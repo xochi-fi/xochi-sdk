@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { CHAIN_NAMES, type ChainId } from "@xochi/client";
 
@@ -18,6 +18,7 @@ import { InfoPopover } from "./InfoPopover.js";
 import { PrivacyBars } from "./PrivacyBars.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { WrapModal } from "./WrapModal.js";
+import { useOverviewListFit } from "./useOverviewListFit.js";
 import { WidgetTabs, widgetTabIds, type WidgetTab } from "../pages/trade/WidgetTabs.js";
 
 export type OverviewTab = "tokens" | "history";
@@ -135,11 +136,19 @@ export function AccountOverview({
     balances.refetch();
     onRefreshHistory();
   };
+  const overviewRef = useRef<HTMLElement>(null);
+  const listFit = useOverviewListFit(overviewRef);
   const accountLabel = primaryName?.name ?? (address ? truncateAddress(address) : "Wallet");
   const formatUsd = (value: number | null) => formatUsdIn(value, currency, livePrices);
 
   return (
     <section
+      ref={overviewRef}
+      style={
+        listFit === null
+          ? undefined
+          : ({ "--cd-overview-list-max": `${listFit}px` } as CSSProperties)
+      }
       className="wallet-overview"
       aria-label="Wallet overview"
       data-tap-target-exemption="compact-wallet-overview"

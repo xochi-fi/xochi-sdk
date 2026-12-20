@@ -266,9 +266,15 @@ describe("frame URL parameters", () => {
       reports.push(init!);
       return Promise.resolve(new Response(null, { status: reports.length === 1 ? 503 : 201 }));
     });
+    // Two steps (item 531): the first click only opens the sheet.
     const report = screen.getByRole("button", { name: "Report a bug" });
     fireEvent.click(report);
-    fireEvent.click(report);
+    expect(reports).toHaveLength(0);
+    const send = within(screen.getByRole("dialog", { name: "Report a bug" })).getByRole("button", {
+      name: "Send",
+    });
+    fireEvent.click(send);
+    fireEvent.click(send);
     expect(reports).toHaveLength(1);
     fireEvent.click(await screen.findByRole("button", { name: "Retry report" }));
     await screen.findByText("Report received.");

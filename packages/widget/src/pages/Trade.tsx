@@ -598,7 +598,10 @@ export function Trade({
   // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
   const candidateD = widgetLook === "candidate-d";
   // Candidate D: Activity keeps the swap card's height (owner rule), read
-  // from the Trade panel whenever it shows the swap card.
+  // from the Trade panel whenever it shows the swap card. Swap carries its
+  // "Report a bug" row inside the card; Activity's sits under it, so that row
+  // is left out of the height Activity holds, or Activity outgrows Swap by it
+  // and the host page scrolls (item 527).
   const [swapPanelHeight, setSwapPanelHeight] = useState<number | null>(null);
   const swapPanelObserver = useRef<ResizeObserver | null>(null);
   const receiveButton = useRef<HTMLButtonElement>(null);
@@ -609,7 +612,10 @@ export function Trade({
     const observer = new ResizeObserver(() => {
       if (panel.hidden || panel.querySelector(".trade-card:not(.widget-panel[hidden] *)") === null)
         return;
-      const height = Math.round(panel.getBoundingClientRect().height);
+      const report = panel.querySelector(".trade-card__actions .widget-report");
+      const height = Math.round(
+        panel.getBoundingClientRect().height - (report?.getBoundingClientRect().height ?? 0),
+      );
       if (height > 0) setSwapPanelHeight(height);
     });
     observer.observe(panel);
@@ -1062,8 +1068,9 @@ export function Trade({
                   chip and wallet sheet, D6): no second chip above it. */}
               {!hostOwnsWalletUi &&
                 !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
-              {/* Opened directly only: a host owns the picker when framed. */}
-              <PreferencesChip enableHighFeeAcknowledgement={enableHighFeeAcknowledgement} />
+              {/* Opened directly only: a host owns the picker when framed.
+                  Candidate D's high-fee reset lives in the wallet sheet. */}
+              <PreferencesChip walletSettings={enableHighFeeAcknowledgement && !candidateD} />
             </div>
 
             {tabsShown && tabs.length === 0 && (

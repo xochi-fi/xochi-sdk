@@ -58,7 +58,7 @@
   margin: -4px 0 -4px auto;
 }
 
-:root[data-look="candidate-d"] :is(.cd-quote__warn, .cd-quote__settled) > svg {
+:root[data-look="candidate-d"] .cd-quote__warn > svg {
   flex-shrink: 0;
   margin-top: 3px;
 }
@@ -158,15 +158,6 @@
 }
 
 :root[data-look="candidate-d"] .cd-quote__muted {
-  color: var(--cd-t2);
-}
-
-:root[data-look="candidate-d"] .cd-quote__settled {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  font-size: 11px;
   color: var(--cd-t2);
 }
 

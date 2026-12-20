@@ -170,6 +170,10 @@ const notices = (): string[] =>
   );
 
 /** The selected mode's single caption, referenced by the segment group. */
+// Candidate D's segments carry the Public and Stealth wording, so the caption
+// under them stays empty for those two modes.
+const caption = (classic: string): string => (candidateD() ? "" : classic);
+
 const modeCaption = (): HTMLElement | null => {
   const group = settlementGroup();
   return document.getElementById(group.getAttribute("aria-describedby") ?? "");
@@ -202,7 +206,7 @@ describe("peer options with non-color cues", () => {
       ).toEqual(["Visible", "Recipient", "Balance"]);
     }
     expect(group.querySelector(".type-btn__meta")).toBeNull();
-    expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
+    expect(modeCaption()?.textContent).toBe(caption("Recipient and amount visible"));
   });
 
   it("reads the settled mode when capabilities answer a few ticks late", async () => {
@@ -217,7 +221,7 @@ describe("peer options with non-color cues", () => {
     );
     await renderTrade(<SwapPanel />);
     expect(selected()).toEqual(["Public"]);
-    expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
+    expect(modeCaption()?.textContent).toBe(caption("Recipient and amount visible"));
   });
 });
 
@@ -253,7 +257,7 @@ describe("zk.money privacy shortcut", () => {
     expect(reasonId).toBeTruthy();
     const reason = reasonId ? document.getElementById(reasonId) : null;
     expect(reason?.textContent).toBe("zk.money is not advertised.");
-    expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
+    expect(modeCaption()?.textContent).toBe(caption("Recipient and amount visible"));
   });
 });
 
@@ -278,7 +282,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     );
     await renderTrade(<SwapPanel />);
     await stealthOffered();
-    expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
+    expect(modeCaption()?.textContent).toBe(caption("Recipient and amount visible"));
     expect(document.querySelector("#stealth-destinations")?.textContent).toBe(
       "Stealth destinations: Ethereum only.",
     );
@@ -390,14 +394,14 @@ describe("stealth blockers are triaged, not collapsed", () => {
 
     await waitFor(() => expect(selected()).toEqual(["Stealth"]), WAIT);
     // The relay is refused before any prompt, so no key-signature warning.
-    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
+    expect(modeCaption()?.textContent).toBe(caption("Recipient hidden, amount visible"));
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
     await waitFor(() => expect(submit?.disabled).toBe(false), WAIT);
     fireEvent.click(submit as HTMLButtonElement);
     await screen.findByText("Connect a wallet in the widget to set up Stealth.", {}, WAIT);
-    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
+    expect(modeCaption()?.textContent).toBe(caption("Recipient hidden, amount visible"));
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
   });
@@ -460,7 +464,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
       }),
     );
     await waitFor(
-      () => expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible"),
+      () => expect(modeCaption()?.textContent).toBe(caption("Recipient hidden, amount visible")),
       WAIT,
     );
   });

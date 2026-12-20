@@ -379,6 +379,36 @@ describe("Candidate D swap card", () => {
     expect(liveRegion().textContent).not.toContain("Outside limits");
   });
 
+  it("clears the earlier quote when the amount drops under the minimum", async () => {
+    const body = L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> };
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/capabilities": {
+          body: { ...body, capabilities: { ...body.capabilities, order_bounds_usd: { min: 5 } } },
+        },
+        "/api/intent/quote": {
+          body: QuoteResponseSchema.parse(quoteWire({ to_amount: "19900000", cost_bps: 22 })),
+        },
+      }),
+    );
+    await renderTrade(<SwapPanel look="candidate-d" />, {
+      connected: true,
+      tokenBalance: 125_430_000n,
+    });
+    const receive = () => document.querySelector<HTMLInputElement>("#swap-receive-amount");
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await waitFor(() => expect(receive()?.value).toBe("19.9"), WAIT);
+    fireEvent.change(payAmount(), { target: { value: "1" } });
+    await waitFor(
+      () =>
+        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+      WAIT,
+    );
+    await waitFor(() => expect(receive()?.value ?? "").not.toBe("19.9"), WAIT);
+    expect(document.body.textContent).not.toMatch(/Fees? \(incl\. network\)/);
+  });
+
   it("offers Max on To after a declined maximum, in place of classic's retry", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
     await renderTrade(<SwapPanel look="candidate-d" />, {

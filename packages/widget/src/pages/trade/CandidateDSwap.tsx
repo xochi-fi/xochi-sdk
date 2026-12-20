@@ -229,12 +229,15 @@ export function WalletChip({
   address,
   hostOwnsWallet,
   balance = null,
+  settings,
 }: {
   address: string | undefined;
-  /** The embedding page owns connect and disconnect: show the address only. */
+  /** The embedding page owns connect and disconnect: no Disconnect here. */
   hostOwnsWallet: boolean;
   /** The From token's balance as the card states it, for the wallet sheet. */
   balance?: string | null;
+  /** Wallet-scoped settings for the sheet (the high-fee reset). */
+  settings?: ReactNode;
 }) {
   const { chain } = useAccount();
   const [sheet, setSheet] = useState<WalletSheetStep | null>(null);
@@ -245,7 +248,8 @@ export function WalletChip({
   const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
   // wagmi leaves `chain` unset on a network outside the config.
   const unsupported = chain === undefined;
-  if (hostOwnsWallet)
+  // A host-owned wallet with nothing to set is the address only.
+  if (hostOwnsWallet && settings === undefined)
     return (
       <span className="cd-wallet cd-wallet--static">
         <WalletIcon />
@@ -277,22 +281,26 @@ export function WalletChip({
         <WalletIcon />
         <span>{short}</span>
       </button>
-      <button
-        ref={disconnectRef}
-        type="button"
-        className="cd-wallet cd-wallet--disconnect"
-        onClick={() => openSheet("confirm", disconnectRef.current)}
-        aria-haspopup="dialog"
-        aria-expanded={sheet === "confirm"}
-        aria-label="Disconnect wallet"
-        title="Disconnect"
-      >
-        <UnplugIcon />
-      </button>
+      {!hostOwnsWallet && (
+        <button
+          ref={disconnectRef}
+          type="button"
+          className="cd-wallet cd-wallet--disconnect"
+          onClick={() => openSheet("confirm", disconnectRef.current)}
+          aria-haspopup="dialog"
+          aria-expanded={sheet === "confirm"}
+          aria-label="Disconnect wallet"
+          title="Disconnect"
+        >
+          <UnplugIcon />
+        </button>
+      )}
       <WalletSheet
         open={sheet !== null}
         step={sheet ?? "details"}
         balance={balance}
+        hostOwnsWallet={hostOwnsWallet}
+        settings={settings}
         onClose={() => {
           setSheet(null);
           // Back to the opener while it is still there (a disconnect removes it).

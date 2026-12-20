@@ -544,7 +544,15 @@
 .quote-support-code input {
   width: 34ch;
   max-width: 100%;
-  font-family: monospace;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--pearl-cream);
+  background: var(--inset-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
   user-select: text;
 }
 
@@ -874,6 +882,12 @@
   gap: 0.25rem 0.75rem;
   margin: 0;
   font-size: 0.8rem;
+}
+
+/* One full-width primary, centred, with Not now under it. */
+.high-fee-review__action {
+  align-self: stretch;
+  min-height: 44px;
 }
 
 .high-fee-review__terms dd {
@@ -1502,4 +1516,56 @@
   min-height: 44px;
   text-transform: none;
   text-decoration: underline;
+}
+
+/* Report a bug, step two (item 531): what to report, one 44 px row each. */
+/* The list, toggle and note line up with the title and actions (1.5rem). */
+.bug-report-sheet__choices {
+  display: flex;
+  flex-direction: column;
+  margin: 0 1.5rem 1rem;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.bug-report-sheet__kind {
+  width: auto;
+  margin: 0 1.5rem 0.75rem;
+}
+
+.bug-report-sheet__kind .type-btn {
+  min-height: 44px;
+}
+
+.bug-report-sheet .modal-btn {
+  min-height: 44px;
+}
+
+.bug-report-sheet__note {
+  display: block;
+  width: calc(100% - 3rem);
+  box-sizing: border-box;
+  margin: 0 1.5rem 1rem;
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-mono);
+  /* 16 px: iOS Safari zooms the page into a focused field set smaller. */
+  font-size: 16px;
+  color: var(--pearl-cream);
+  background: var(--inset-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  resize: none;
+}
+
+.bug-report-sheet__choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--pearl-cream);
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }

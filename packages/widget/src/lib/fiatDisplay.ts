@@ -55,3 +55,22 @@ export function formatUsdIn(
   const rate = usdPerUnit(currency, livePrices);
   return rate === null ? formatFiat(usd, "USD") : formatFiat(usd / rate, currency);
 }
+
+/**
+ * A USD value in `currency` for a figure that also has a USD wording of its
+ * own: null when `currency` is USD or has no live rate, so the caller keeps
+ * that wording unchanged. A positive value under one cent reads "<€0.01".
+ */
+export function convertedFiat(
+  usd: number,
+  currency: PreferenceCurrency,
+  livePrices: Readonly<Record<string, LivePrice>>,
+): string | null {
+  if (currency === "USD") return null;
+  const rate = usdPerUnit(currency, livePrices);
+  if (rate === null) return null;
+  const amount = usd / rate;
+  return amount > 0 && amount < 0.005
+    ? `<${formatFiat(0.01, currency)}`
+    : formatFiat(amount, currency);
+}

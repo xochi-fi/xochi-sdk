@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { setHostCeiling } from "./frameCeiling.js";
 import { frameExtent, onFrameExtent } from "./frameExtent.js";
 import type { HostBridgeLease } from "./hostBridge.js";
 
@@ -22,7 +23,11 @@ export function useHostResize(lease: HostBridgeLease): void {
     const { bridge } = lease;
     if (!lease.active || !bridge || !root) return;
     let viewport = false;
-    let room = 0;
+    /**
+     * The frame height the host's room ends at, fixed when the host measured
+     * it; null without room, when the frame never grows past its own height.
+     */
+    let ceiling: number | null = null;
     let held = 0;
     const report = () => {
       const content = root.getBoundingClientRect().height;
@@ -31,23 +36,30 @@ export function useHostResize(lease: HostBridgeLease): void {
         bridge.resize(Math.max(content, extent));
         return;
       }
-      held = extent === 0 ? 0 : Math.max(held, Math.min(extent, window.innerHeight + room));
+      const limit = ceiling ?? window.innerHeight;
+      held = extent === 0 ? 0 : Math.max(held, Math.min(extent, limit));
       bridge.resize(Math.max(content, held));
     };
     const observer = new ResizeObserver(report);
     observer.observe(root);
     const unsubscribe = onFrameExtent(report);
+    // The room is measured below the frame at its height then. Pin that
+    // bottom: adding it to a height the frame has since grown to counts the
+    // same room twice, and the frame ratchets past the fold (item 527).
     const unsubscribeViewport = bridge.onViewport((insets: { room?: number }) => {
-      const next = insets.room ?? 0;
-      if (viewport && next === room) return;
+      const room = insets.room ?? 0;
+      const next = room > 0 ? window.innerHeight + room : null;
+      if (viewport && next === ceiling) return;
       viewport = true;
-      room = next;
+      ceiling = next;
+      setHostCeiling(next ?? window.innerHeight);
       report();
     });
     return () => {
       observer.disconnect();
       unsubscribe();
       unsubscribeViewport();
+      setHostCeiling(null);
     };
   }, [lease]);
 }

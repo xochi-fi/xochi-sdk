@@ -1,7 +1,8 @@
 /**
  * Candidate D compact wallet overview layout evidence against the shipped CSS:
- * 36 px token rows, >= 8 px gaps, full-row hit areas, no inner scroller, no
- * horizontal overflow, keyboard-focusable controls, and classic isolation.
+ * 36 px token rows, >= 8 px gaps, full-row hit areas, no inner scroller for a
+ * short list and the card's own scroller for a long one, no horizontal
+ * overflow, keyboard-focusable controls, and classic isolation.
  */
 
 import { readFileSync } from "node:fs";
@@ -58,7 +59,7 @@ const accountMark = renderToStaticMarkup(
   <AddressMark value={ACCOUNT} className="wallet-overview__account-mark" shape="square" />,
 );
 
-const overview = `
+const overviewOf = (symbols: string[]) => `
   <section class="wallet-overview" aria-label="Wallet overview"
     data-tap-target-exemption="compact-wallet-overview">
     <header class="wallet-overview__head">
@@ -93,7 +94,7 @@ const overview = `
     </div>
     <div class="wallet-overview__panel" role="tabpanel">
       <div class="wallet-overview__token-list">
-        ${["USDC", "ETH", "WETH"]
+        ${symbols
           .map(
             (symbol, index) => `<button class="wallet-overview__token-row">
               <span class="wallet-overview__token-art"></span>
@@ -105,6 +106,7 @@ const overview = `
       </div>
     </div>
   </section>`;
+const overview = overviewOf(["USDC", "ETH", "WETH"]);
 
 describe.skipIf(!available)("Candidate D wallet overview", () => {
   let browser: Browser;
@@ -117,7 +119,11 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
     await browser.close();
   });
 
-  const open = async (width: number, theme: "dim" | "light" | "dark" = "dim") => {
+  const open = async (
+    width: number,
+    theme: "dim" | "light" | "dark" = "dim",
+    markup: string = overview,
+  ) => {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     const page = await context.newPage();
     const themeAttr = theme === "dim" ? "" : ` data-theme="${theme}"`;
@@ -125,7 +131,7 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
       `<!doctype html><html data-look="candidate-d"${themeAttr}><head><style>${css}</style></head>` +
         `<body style="margin:0"><main class="launch-screen launch-screen--full">` +
         `<div class="widget-panel" id="trade-panel-activity" role="tabpanel">` +
-        `<section class="launch-txlog">${overview}</section></div></main></body></html>`,
+        `<section class="launch-txlog">${markup}</section></div></main></body></html>`,
     );
     return { page, context };
   };
@@ -213,6 +219,33 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
     expect(result.tabs).toEqual({ underlineOnBar: true, firstRowBelowBar: true });
     await context.close();
   });
+
+  it.each([440, 375])(
+    "scrolls a long token list inside the card at %i px, not the page",
+    async (width) => {
+      const symbols = Array.from({ length: 24 }, (_, index) => `TK${index}`);
+      const { page, context } = await open(width, "dim", overviewOf(symbols));
+      const result = await page.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>(".wallet-overview__panel")!;
+        const last = [...document.querySelectorAll<HTMLElement>(".wallet-overview__token-row")].at(
+          -1,
+        )!;
+        last.focus();
+        const panelBox = panel.getBoundingClientRect();
+        const lastBox = last.getBoundingClientRect();
+        return {
+          overview: document.querySelector(".wallet-overview")!.getBoundingClientRect().height,
+          scrolls: panel.scrollHeight > panel.clientHeight,
+          lastInView: lastBox.top >= panelBox.top - 0.5 && lastBox.bottom <= panelBox.bottom + 0.5,
+        };
+      });
+      expect(result.scrolls).toBe(true);
+      expect(result.lastInView).toBe(true);
+      // About the Swap card: head, section bar and five and a half rows.
+      expect(result.overview).toBeLessThanOrEqual(480);
+      await context.close();
+    },
+  );
 
   it("keeps every compact control and row keyboard reachable", async () => {
     const { page, context } = await open(390);

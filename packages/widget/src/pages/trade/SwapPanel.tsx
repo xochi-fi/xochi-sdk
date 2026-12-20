@@ -94,7 +94,8 @@ import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
-import { CANTON_READINESS_NOTE, CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
+import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
+import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
 import type { WidgetLook } from "../../look.js";
 import {
@@ -960,8 +961,14 @@ export function SwapPanel({
                 }`}
                 role="status"
               >
+                {/* Candidate D's segments already say what Public and Stealth
+                    show, so only the Shielded caption repeats here. */}
                 {selectedModeFix ??
-                  (signsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
+                  (signsStealthKey
+                    ? STEALTH_SIGN_WARNING
+                    : candidateD && selectedMode !== "shielded"
+                      ? null
+                      : MODE_META[selectedMode])}
                 {selectedMode === "shielded" && (
                   <span className="shielded-deposit-note">{SHIELDED_DEPOSIT_NOTE}</span>
                 )}
@@ -1047,6 +1054,11 @@ export function SwapPanel({
                   balance={currentBalance !== null ? originBalanceLabel : null}
                   address={isConnected ? address : undefined}
                   hostOwnsWallet={onConnectRequest !== undefined}
+                  settings={
+                    enableHighFeeAcknowledgement && isConnected && address ? (
+                      <ResetHighFee key={address} address={address} />
+                    ) : undefined
+                  }
                 />
               </div>
               <div
@@ -1771,7 +1783,6 @@ export function SwapPanel({
                   autoCapitalize="none"
                   spellCheck={false}
                   aria-invalid={recipientInvalid && sentRecipient.length > 0}
-                  aria-describedby={cantonDestination ? "swap-recipient-readiness" : undefined}
                 />
                 {/* The field's own validation still judges the value, whether it
                 was typed or filled, so there is one verdict and not two. The
@@ -1805,8 +1816,6 @@ export function SwapPanel({
                     {EXTENDED_CHAIN_NAMES[toChainId]} address.
                   </span>
                 )}
-                {/* Readiness before the quote: an unready party is refused before
-                anything locks, and a transfer to one is only a pending offer. */}
                 {cantonDestination && (
                   <>
                     {cantonFill.note && (
@@ -1824,9 +1833,6 @@ export function SwapPanel({
                         Get a Canton wallet
                       </a>
                     )}
-                    <span id="swap-recipient-readiness" className="recipient-field__hint">
-                      {CANTON_READINESS_NOTE}
-                    </span>
                   </>
                 )}
               </div>
@@ -2018,7 +2024,6 @@ export function SwapPanel({
             !reviewedTerms &&
             amountGuidance && (
               <div className="decline-guidance" role="status">
-                <span className="decline-guidance__title">This route needs a larger amount</span>
                 {/* Upstream prose, capped like ErrorDisplay's generic path: the
                     served sentence is normally short, and a hostile or broken
                     solver reason must not become a wall of instruction-shaped
@@ -2040,9 +2045,7 @@ export function SwapPanel({
                   >
                     Increase to at least ${amountGuidance.minimumUsd.toFixed(2)}
                   </button>
-                ) : (
-                  <p className="decline-guidance__hint">Increase the amount and re-quote.</p>
-                )}
+                ) : null}
                 {amountGuidance.fineprintUsd !== null && (
                   <p className="decline-guidance__fineprint">
                     Route minimums move with network costs; the live floor is about $
@@ -2159,92 +2162,95 @@ export function SwapPanel({
             </div>
           )}
 
-          {/* Submit */}
-          <button
-            type="button"
-            className={`submit-btn ${intent.isLoading ? "loading" : ""} ${!isConnected ? "submit-btn--connect" : ""}`}
-            data-state={isConnected ? intent.status : undefined}
-            // The set-up click asks for the Stealth key signature; the
-            // settlement caption carries the warning that goes with it.
-            aria-describedby={signsStealthKey ? settlementCaptionId : undefined}
-            disabled={
-              (addingRobinhood && needsChainSwitch && fromChainId === robinhood.id) ||
-              (!!sendRecipient &&
-                isConnected &&
-                !flowReopenable &&
-                (!sendQuoteMatches || cta.action === "useMax")) ||
-              (setupAction && stealthSetupLoading) ||
-              (isConnected &&
-                // A pending network switch keeps the button live (it triggers the
-                // switch); every other guard still disables it. So does an
-                // in-flight order with the modal closed: the click reopens the
-                // progress view (Phase 5), and the guards below are about
-                // submitting a NEW order.
-                !setupAction &&
-                !needsChainSwitch &&
-                !flowReopenable &&
-                // "Use max (...)" is an action, not a blocked submit.
-                cta.action !== "useMax" &&
-                (intent.isLoading ||
-                  // A dead "Insufficient balance" / "Balance not loaded" CTA.
-                  insufficientBalance ||
-                  // The held quote is for a previous amount; the re-quote decides.
-                  (quoteStale && intent.canSign && !intent.canAllocateDepositRoute) ||
-                  routeBlocked ||
-                  orderOutOfBounds ||
-                  settlementFix !== null ||
-                  recipientInvalid ||
-                  // A refund address is optional, but a WRONG one must not be
-                  // submitted: it only gets used when the swap already failed, so
-                  // a bad value would surface as a lost refund, not a failed swap.
-                  refundInvalid ||
-                  excessiveSlippage ||
-                  (!intent.canSign && !intent.canAllocateDepositRoute && amountBigInt > 0n)))
-            }
-            // A held Enter repeats the button's activation: never let a
-            // repeat confirm the Stealth key setup it armed.
-            onKeyDown={(event) => {
-              if (signsStealthKey && event.repeat && (event.key === "Enter" || event.key === " "))
-                event.preventDefault();
-            }}
-            onClick={
-              !isConnected
-                ? connectWallet
-                : setupAction
-                  ? (retryEditedAmount ??
-                    ((event: ReactMouseEvent<HTMLButtonElement>) => {
-                      // The first click only arms the setup: no wallet request
-                      // until the user confirms it with a separate click. A
-                      // double-click's second click or one that follows the
-                      // arming too fast is not that confirm.
-                      if (signsStealthKey && !stealthSetupArmed) {
-                        armStealthSetup();
-                        return;
-                      }
-                      if (signsStealthKey && !stealthSetupConfirmable(event.detail)) return;
-                      if (candidateD && signsStealthKey) setFirstStealthSwap(true);
-                      void submitWithStealthSetup();
-                    }))
-                  : cta.action === "useMax"
-                    ? () => handlePreset(100)
-                    : () => void handleMarketSubmit()
-            }
-          >
-            {intent.isLoading && <span className="spinner spinner--small" />}
-            {setupAction && stealthSetupLoading
-              ? candidateD && signsStealthKey
-                ? "Sign 1 of 2 in your wallet"
-                : keyStatus === "locked"
-                  ? "Unlocking Stealth..."
-                  : "Setting up Stealth..."
-              : setupAction && retryEditedAmount
-                ? "Get Stealth quote"
-                : signsStealthKey && stealthSetupArmed
-                  ? STEALTH_SETUP_CONFIRM
-                  : cta.label}
-          </button>
+          {/* Submit. An open high-fee review's own action stands in for it. */}
+          {!highFeeCardOpen && (
+            <button
+              type="button"
+              className={`submit-btn ${intent.isLoading ? "loading" : ""} ${!isConnected ? "submit-btn--connect" : ""}`}
+              data-state={isConnected ? intent.status : undefined}
+              // The set-up click asks for the Stealth key signature; the
+              // settlement caption carries the warning that goes with it.
+              aria-describedby={signsStealthKey ? settlementCaptionId : undefined}
+              disabled={
+                (addingRobinhood && needsChainSwitch && fromChainId === robinhood.id) ||
+                (!!sendRecipient &&
+                  isConnected &&
+                  !flowReopenable &&
+                  (!sendQuoteMatches || cta.action === "useMax")) ||
+                (setupAction && stealthSetupLoading) ||
+                (isConnected &&
+                  // A pending network switch keeps the button live (it triggers the
+                  // switch); every other guard still disables it. So does an
+                  // in-flight order with the modal closed: the click reopens the
+                  // progress view (Phase 5), and the guards below are about
+                  // submitting a NEW order.
+                  !setupAction &&
+                  !needsChainSwitch &&
+                  !flowReopenable &&
+                  // "Use max (...)" is an action, not a blocked submit.
+                  cta.action !== "useMax" &&
+                  (intent.isLoading ||
+                    // A dead "Insufficient balance" / "Balance not loaded" CTA.
+                    insufficientBalance ||
+                    // The held quote is for a previous amount; the re-quote decides.
+                    (quoteStale && intent.canSign && !intent.canAllocateDepositRoute) ||
+                    routeBlocked ||
+                    orderOutOfBounds ||
+                    settlementFix !== null ||
+                    recipientInvalid ||
+                    // A refund address is optional, but a WRONG one must not be
+                    // submitted: it only gets used when the swap already failed, so
+                    // a bad value would surface as a lost refund, not a failed swap.
+                    refundInvalid ||
+                    excessiveSlippage ||
+                    (!intent.canSign && !intent.canAllocateDepositRoute && amountBigInt > 0n)))
+              }
+              // A held Enter repeats the button's activation: never let a
+              // repeat confirm the Stealth key setup it armed.
+              onKeyDown={(event) => {
+                if (signsStealthKey && event.repeat && (event.key === "Enter" || event.key === " "))
+                  event.preventDefault();
+              }}
+              onClick={
+                !isConnected
+                  ? connectWallet
+                  : setupAction
+                    ? (retryEditedAmount ??
+                      ((event: ReactMouseEvent<HTMLButtonElement>) => {
+                        // The first click only arms the setup: no wallet request
+                        // until the user confirms it with a separate click. A
+                        // double-click's second click or one that follows the
+                        // arming too fast is not that confirm.
+                        if (signsStealthKey && !stealthSetupArmed) {
+                          armStealthSetup();
+                          return;
+                        }
+                        if (signsStealthKey && !stealthSetupConfirmable(event.detail)) return;
+                        if (candidateD && signsStealthKey) setFirstStealthSwap(true);
+                        void submitWithStealthSetup();
+                      }))
+                    : cta.action === "useMax"
+                      ? () => handlePreset(100)
+                      : () => void handleMarketSubmit()
+              }
+            >
+              {intent.isLoading && <span className="spinner spinner--small" />}
+              {setupAction && stealthSetupLoading
+                ? candidateD && signsStealthKey
+                  ? "Sign 1 of 2 in your wallet"
+                  : keyStatus === "locked"
+                    ? "Unlocking Stealth..."
+                    : "Setting up Stealth..."
+                : setupAction && retryEditedAmount
+                  ? "Get Stealth quote"
+                  : signsStealthKey && stealthSetupArmed
+                    ? STEALTH_SETUP_CONFIRM
+                    : cta.label}
+            </button>
+          )}
           {!flowOpen &&
-            (sendQuoteMatches &&
+            (!highFeeCardOpen &&
+            sendQuoteMatches &&
             !routeBlocked &&
             !orderOutOfBounds &&
             !excessiveSlippage &&

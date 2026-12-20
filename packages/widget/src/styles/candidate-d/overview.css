@@ -331,7 +331,6 @@
 
 :root[data-look="candidate-d"] .wallet-overview__panel {
   min-width: 0;
-  overflow: visible;
 }
 
 :root[data-look="candidate-d"] .wallet-overview__token-list {
@@ -444,9 +443,19 @@
   border: 0;
 }
 
-/* No inner widget scroller: the Candidate D frame grows with Token and History
-   content, and the host page remains the one scroll owner. */
-:root[data-look="candidate-d"] .wallet-overview :is(.wallet-overview__panel, .activity-feed) {
+/* Tokens and History scroll inside the card, so a long list never makes the
+   host page scroll: the card stays about the Swap card's height (item 527). */
+:root[data-look="candidate-d"] .wallet-overview .wallet-overview__panel {
+  max-height: var(--cd-overview-list-max, 236px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__panel :focus-visible {
+  outline-offset: -2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview .activity-feed {
   max-height: none;
   overflow: visible;
 }

@@ -26,6 +26,10 @@ import {
 import { usePrices } from "../hooks/usePrices.js";
 import { quoteExpiryLabel } from "../lib/quoteCountdown.js";
 import { servedFees } from "../lib/feesLabel.js";
+import { convertedFiat } from "../lib/fiatDisplay.js";
+import { formatCostPct } from "../lib/priceImpact.js";
+import { approxUsd } from "../lib/receiptCost.js";
+import { usePreferences } from "../hooks/usePreferences.js";
 import { paymentSummary } from "../lib/paymentSummary.js";
 import { confirmSend, type SendRecipientDisplay } from "../pages/send/sendCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
@@ -89,6 +93,7 @@ export function TransactionPreview({
   fromDecimals,
   toSymbol,
   toDecimals,
+  fromChainId,
   toChainId,
   destination,
   sendRecipientDisplay,
@@ -108,7 +113,12 @@ export function TransactionPreview({
   const action = sendRecipientDisplay ? "send" : "swap";
   const tabsShown = useWidgetTabsShown();
   const claimInXochiApp = useClaimInXochiApp();
-  const { estimateUsd, prices } = usePrices();
+  const { estimateUsd, prices, livePrices } = usePrices();
+  const { currency } = usePreferences().preferences;
+  // The display currency (Preferences, or the host's), at the live rate;
+  // USD, as worded before, when it is USD or has no live rate.
+  const fiat = (usd: number | null): string =>
+    usd == null ? "--" : (convertedFiat(usd, currency, livePrices) ?? usdLabel(usd));
 
   // Modal pauses auto-refresh, so this counts to hard expiry (no buffer).
   // Suppressed while signing; at 0 the modal's expired notice takes over.
@@ -146,6 +156,11 @@ export function TransactionPreview({
     return Number.isFinite(value) && value > 0 ? value : null;
   })();
   const fees = servedFees(quote, inputTokens, prices[fromSymbol]);
+  const feeFiat = fees.usd == null ? null : convertedFiat(fees.usd, currency, livePrices);
+  const feeLabel =
+    fees.bps !== null && feeFiat !== null
+      ? `${approxUsd(feeFiat)} (${formatCostPct(fees.bps)})`
+      : fees.label;
 
   // @xochi/client owns venue/privacy semantics; the widget only renders its
   // canonical disclosure.
@@ -184,6 +199,17 @@ export function TransactionPreview({
   // promise a deposit screen and then open a wallet prompt. The label is derived
   // from the same field, so on every well-formed quote the two agree anyway.
   const isDepositRoute = !!quote.depositAddress;
+  // What the confirm button starts. A pull quote's two signatures are counted
+  // on the Payment row, so that case needs no line here.
+  const nextStep = isDepositRoute
+    ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
+    : approvalFirst === "required"
+      ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
+      : approvalFirst === "unknown"
+        ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
+        : signCount === "twice"
+          ? null
+          : "Next: sign once in the wallet.";
 
   return (
     <>
@@ -211,13 +237,17 @@ export function TransactionPreview({
                   className="inline-token-icon inline-token-icon--lg"
                 />
                 <span className="tx-preview-amount-num">
-                  {fromFormatted} {fromSymbol}
+                  You pay{" "}
+                  <span className="tx-preview-amount-value">
+                    {fromFormatted} {fromSymbol}
+                  </span>
                 </span>
               </span>
               <span className="tx-preview-detail">
-                {isDepositRoute ? "sent manually" : "leaves the connected wallet"}
+                <NetworkMark name={CHAIN_NAMES[fromChainId]} icon={CHAIN_ICONS[fromChainId]} />
+                {isDepositRoute && " · sent manually"}
               </span>
-              <span className="tx-preview-usd">{usdLabel(fromUsd)}</span>
+              <span className="tx-preview-usd">{fiat(fromUsd)}</span>
             </div>
           </div>
 
@@ -255,8 +285,10 @@ export function TransactionPreview({
               <span className="tx-preview-amount">
                 <TokenIcon symbol={toSymbol} className="inline-token-icon inline-token-icon--lg" />
                 <span className="tx-preview-amount-num">
-                  {quote.delivery === "at_least" && "At least "}
-                  {toLabel} {toSymbol}
+                  You get {quote.delivery === "at_least" && "at least "}
+                  <span className="tx-preview-amount-value">
+                    {toLabel} {toSymbol}
+                  </span>
                 </span>
               </span>
               <span className="tx-preview-detail">
@@ -264,16 +296,13 @@ export function TransactionPreview({
                   <>Ethereum deposit for @{destination.recipientTag} on zk.money</>
                 ) : (
                   <>
-                    arrives in {destLabel}
-                    {" on "}
-                    {settlementVenue.icon && (
-                      <img src={settlementVenue.icon} alt="" className="inline-chain-icon" />
-                    )}
-                    {settlementVenue.name}
+                    <NetworkMark name={settlementVenue.name} icon={settlementVenue.icon} />
+                    {" · "}
+                    {destLabel}
                   </>
                 )}
               </span>
-              <span className="tx-preview-usd">{usdLabel(toUsd)}</span>
+              <span className="tx-preview-usd">{fiat(toUsd)}</span>
             </div>
           </div>
         </div>
@@ -293,7 +322,7 @@ export function TransactionPreview({
               served cost incl. the network minimum, never the venue rate alone. */}
             <div className="tx-preview-fee-row">
               <span>Fees (incl. network)</span>
-              <span>{fees.label}</span>
+              <span>{feeLabel}</span>
             </div>
             {longTailTerms && <LongTailTerms terms={longTailTerms} />}
           </div>
@@ -333,14 +362,14 @@ export function TransactionPreview({
             </div>
           ) : null}
 
-          {/* The panel's payment vocabulary. The signature count is left to the
-            note below, which is read off the same pull authorization. */}
+          {/* The panel's payment vocabulary, with the signature count read off
+            the same pull authorization. */}
           <div className="tx-preview-payment">
             <span className="tx-preview-payment-label">Payment</span>
             <span
               className={`tx-preview-payment-value ${paysNoGas(paymentMethod, approval) ? "gasless" : ""}`}
             >
-              {paymentSummary(paymentMethod, false, approval)}
+              {paymentSummary(paymentMethod, Boolean(quote.pullAuthorization), approval)}
             </span>
           </div>
           {permitType === "permit2" && !isDepositRoute && (
@@ -397,26 +426,21 @@ export function TransactionPreview({
           (and stack on the modal's phase live region). At-a-glance only. */}
       {expiryLabel && <p className="tx-preview-expiry">{expiryLabel}</p>}
 
-      <p className="modal-note">
-        {isDepositRoute
-          ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
-          : `${quote.delivery === "at_least" ? "Minimum payout or a full refund." : "Paid as quoted, or a full refund."} ${
-              approvalFirst === "required"
-                ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
-                : approvalFirst === "unknown"
-                  ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
-                  : signCount === "twice"
-                    ? TWO_SIGNATURES_NOTE
-                    : "Next: sign once in the wallet."
-            }`}
-      </p>
+      {nextStep && <p className="modal-note">{nextStep}</p>}
     </>
   );
 }
 
-/** Said once, before the first of the two prompts (the intent, then the pull). */
-export const TWO_SIGNATURES_NOTE = "You'll sign twice: the trade, then the payment.";
-
 // ============================================================
 // Helpers
 // ============================================================
+
+/** A network as its logo and name: the confirm rows' network line. */
+function NetworkMark({ name, icon }: { name: string; icon?: string }) {
+  return (
+    <>
+      {icon && <img src={icon} alt="" className="inline-chain-icon" />}
+      {name}
+    </>
+  );
+}

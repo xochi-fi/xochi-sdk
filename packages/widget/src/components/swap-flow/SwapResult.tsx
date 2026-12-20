@@ -343,22 +343,12 @@ export function SwapResult({
         {isStealth && stealthPayee === "other" && (
           <div className="swap-result__claim-step">
             <h4 className="swap-result__claim-title">Next: the recipient claims it</h4>
-            <p className="swap-result__claim-note">
-              The funds wait at a one-time stealth address derived from the recipient's stealth
-              meta-address. They find and claim it with their own stealth keys; there is nothing
-              left for you to do.
-            </p>
           </div>
         )}
         {isStealth && stealthPayee !== "other" && (
           <div className="swap-result__claim-step">
             <h4 className="swap-result__claim-title">Next: claim the payment</h4>
-            <p className="swap-result__claim-note">
-              The funds wait at a one-time address only the connected wallet can claim. Claiming is
-              free and takes one signature. It can take a little while after delivery before the
-              claim is ready.
-              {claimInXochiApp && ` ${CLAIM_IN_XOCHI_APP}`}
-            </p>
+            {claimInXochiApp && <p className="swap-result__claim-note">{CLAIM_IN_XOCHI_APP}</p>}
             {completion && payout && !offerClaimHere && receiptClaim.kind === "idle" && (
               <button
                 type="button"
@@ -495,30 +485,14 @@ export function SwapResult({
                   ? "Funds delivered"
                   : "Still confirming"}
         </h3>
+        {/* The title says the state. Only a claim made outside these tabs
+            needs a pointer. */}
         <p className="swap-result__desc">
-          {isStealth && stealthPayee === "other"
-            ? stealthDelivered
-              ? "The funds landed at a one-time stealth address only the recipient can spend from. They claim it with their own stealth keys; there is nothing to do. Safe to close this."
-              : "Stealth payouts route to a one-time address only the recipient controls. When it lands, they claim it with their own stealth keys. Safe to close this."
-            : isStealth
-              ? stealthDelivered
-                ? tabsShown
-                  ? "The funds landed at a one-time stealth address that only the connected wallet can spend from. The claim is still being set up; there is nothing to do. Safe to close this. It will show up in Claims when it is ready."
-                  : claimInXochiApp
-                    ? `The funds landed at a one-time stealth address that only the connected wallet can spend from. The claim is still being set up; there is nothing to do. Safe to close this. When it is ready: ${CLAIM_IN_XOCHI_APP}`
-                    : "The funds landed at a one-time stealth address that only the connected wallet can spend from. The claim is still being set up; there is nothing to do. Safe to close this, then claim it on the full widget when it is ready."
-                : tabsShown
-                  ? "Stealth swaps route to a one-time address only the connected wallet controls. When it lands, claim it in the Claims tab to move it into the wallet. You can close this."
-                  : claimInXochiApp
-                    ? `Stealth swaps route to a one-time address only the connected wallet controls. When it lands: ${CLAIM_IN_XOCHI_APP} You can close this.`
-                    : "Stealth swaps route to a one-time address only the connected wallet controls. When it lands, claim it on the full widget, which opens in a new tab, to move it into the wallet. You can close this."
-              : useReceipt
-                ? tabsShown
-                  ? "Funds arrived. Finalizing the last step. Safe to close this and check Activity."
-                  : "Funds arrived. Finalizing the last step. Safe to close this."
-                : tabsShown
-                  ? "This can take a moment. Safe to close this. Track it in the Activity tab."
-                  : "This can take a moment. Safe to close this."}
+          {isStealth && stealthPayee !== "other" && !tabsShown
+            ? claimInXochiApp
+              ? `Safe to close this. ${CLAIM_IN_XOCHI_APP}`
+              : "Safe to close this, then claim it on the full widget when it is ready."
+            : "Safe to close this."}
         </p>
         {/* Same rule as the success ending: no explorer link on a stealth
             surface, the sweep hash is privacy-sensitive (pass-1 4.6). */}

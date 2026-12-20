@@ -11,7 +11,7 @@
  * Disconnect button, the sheet starts on that step.
  */
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useAccount, useDisconnect, useEnsName, useSwitchChain } from "wagmi";
 import { EXTENDED_CHAIN_NAMES } from "@xochi/client";
@@ -46,6 +46,8 @@ export function WalletSheet({
   balance,
   onClose,
   portalTarget,
+  hostOwnsWallet = false,
+  settings,
 }: {
   open: boolean;
   step: WalletSheetStep;
@@ -53,6 +55,10 @@ export function WalletSheet({
   balance: string | null;
   onClose: () => void;
   portalTarget?: HTMLElement | null;
+  /** The embedding page owns disconnect: the sheet offers none. */
+  hostOwnsWallet?: boolean;
+  /** Wallet-scoped settings under the rows (the high-fee reset). */
+  settings?: ReactNode;
 }) {
   const { address, chain, chainId, connector } = useAccount();
   const { data: ensName } = useEnsName({
@@ -275,13 +281,16 @@ export function WalletSheet({
                   ? "Couldn't copy. Select the address to copy it."
                   : ""}
             </p>
-            <button
-              type="button"
-              className="cd-sheet__button cd-sheet__button--quiet"
-              onClick={() => setStep("confirm")}
-            >
-              Disconnect
-            </button>
+            {settings}
+            {!hostOwnsWallet && (
+              <button
+                type="button"
+                className="cd-sheet__button cd-sheet__button--quiet"
+                onClick={() => setStep("confirm")}
+              >
+                Disconnect
+              </button>
+            )}
           </>
         ) : (
           <>

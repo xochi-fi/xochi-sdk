@@ -161,9 +161,8 @@ it.each([true, false])("reviews a restored swap (other recipient: %s)", async (o
   await retry(other ? "Swap · to alice.eth" : "Swap");
   const payout = other ? "alice.eth receives" : "Receive";
   // Candidate D's quote rows head with the payout only for someone else (the
-  // To side states the wallet's own); the settlement promise is its own row.
-  if (candidateD() && !other)
-    await screen.findByText("Settled as quoted or fully refunded", {}, WAIT);
+  // To side states the wallet's own).
+  if (candidateD() && !other) await screen.findByText("Payment", {}, WAIT);
   else
     await screen.findByText(
       candidateD()

@@ -256,11 +256,12 @@ describe("Candidate D look sheets", () => {
       for (const { selector, body } of parseRules(css)) {
         if (declaration(body, "background") !== "var(--cd-cta)") continue;
         // The swap card's action, a sub-page's own Done (one per page), and
-        // each other tab's main action (other.css, one per surface).
+        // each other tab's main action and the Report a bug sheet's Send
+        // (other.css, one per surface).
         expect([
           `shell.css: ${ROOT} .trade-card .submit-btn`,
           `sheet.css: ${ROOT} .cd-sheet__button--primary:not(:disabled)`,
-          `other.css: ${ROOT} :is([id$="-panel-onramp"], [id$="-panel-offramp"], [id$="-panel-send"] > :not(.send-quote), [id$="-panel-send"] > .send-quote > :not(.send-swap-mount), [id$="-panel-activity"], [id$="-panel-claims"], .swap-flow-modal, .toast-container, .modal-overlay[aria-labelledby="wrap-modal-title"]) :is(.send-cta, .modal-btn--confirm, .btn--primary)`,
+          `other.css: ${ROOT} :is([id$="-panel-onramp"], [id$="-panel-offramp"], [id$="-panel-send"] > :not(.send-quote), [id$="-panel-send"] > .send-quote > :not(.send-swap-mount), [id$="-panel-activity"], [id$="-panel-claims"], .swap-flow-modal, .bug-report-sheet, .toast-container, .modal-overlay[aria-labelledby="wrap-modal-title"]) :is(.send-cta, .modal-btn--confirm, .btn--primary)`,
         ]).toContain(
           `${file}: ${selector.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")")}`,
         );

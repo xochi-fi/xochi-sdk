@@ -322,7 +322,7 @@ describe("estimate and review", () => {
       const capabilities = vi.spyOn(runtime.provider, "capabilities");
       await mount(port, undefined, code);
       expect(screen.queryByLabelText("Receive in")).toBeNull();
-      expect(screen.getByText(/Cash out pays in USD/)).toBeTruthy();
+      expect(screen.queryByText(/Cash out pays in/)).toBeNull();
       await chooseRail("8.523033");
       expect(capabilities.mock.calls[0][0].fiat.currency).toBe("USD");
       expect(port.signed).toEqual([]);

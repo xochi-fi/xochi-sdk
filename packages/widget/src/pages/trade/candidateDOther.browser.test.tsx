@@ -237,7 +237,20 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
           edge: getComputedStyle(toast).borderTopColor,
           mark: getComputedStyle(toast, "::before").content,
         }));
+        // Payment-app marks: 16 px, apart, never overlapped (item 527).
+        const providerFaults = Array.from(
+          document.querySelectorAll<HTMLElement>(".ramp-provider-stack"),
+        ).flatMap((stack) => {
+          const marks = Array.from(stack.querySelectorAll(".ramp-tile__icon-slot"), box);
+          return marks.flatMap((mark, index) => [
+            ...(Math.round(mark.width) === 16 ? [] : [`size ${mark.width}`]),
+            ...(index > 0 && mark.left - marks[index - 1]!.right < 3.5
+              ? [`gap ${mark.left - marks[index - 1]!.right}`]
+              : []),
+          ]);
+        });
         return {
+          providerFaults,
           faint,
           toasts,
           upper,
@@ -255,6 +268,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
       expect(result.short).toEqual([]);
       expect(result.cta).toEqual(result.cta.map(() => result.coral));
       expect(result.faint).toEqual([]);
+      expect(result.providerFaults).toEqual([]);
       if (state === "toast") {
         const edge = (tone: string) => result.toasts.find((t) => t.tone === `toast ${tone}`)?.edge;
         expect(new Set([edge("success"), edge("error"), edge("info")]).size).toBe(3);

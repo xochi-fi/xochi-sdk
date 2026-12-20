@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, fireEvent } from "@testing-library/react";
 import { useState } from "react";
 import { mapQuoteResponse, QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
-import { TransactionPreview, TWO_SIGNATURES_NOTE } from "./TransactionPreview.js";
+import { TransactionPreview } from "./TransactionPreview.js";
 import { apiStub, renderTrade } from "../pages/trade/harness.js";
 import { quoteWire } from "../test/intentHarness.js";
 
@@ -51,10 +51,10 @@ describe("zk.money route labeling", () => {
       />,
     );
 
-    const route = screen.getByText(/arrives in/).textContent ?? "";
-    expect(route).toContain("arrives in Stealth");
-    expect(route).toContain("on zk.money");
-    expect(route).not.toContain("Shielded");
+    const route = screen.getByText(/zk\.money/).textContent ?? "";
+    expect(route).toBe("zk.money · Stealth");
+    expect(screen.getByText(/You pay/)).toBeTruthy();
+    expect(screen.getByText(/You get/)).toBeTruthy();
   });
 });
 
@@ -191,11 +191,10 @@ describe("the two-signature note", () => {
     />
   );
 
-  it("says once, before the first prompt, that a pull quote signs twice", async () => {
+  it("counts a pull quote's two signatures on the Payment row, with no note", async () => {
     await renderTrade(preview(true));
-    expect(screen.getAllByText(new RegExp(TWO_SIGNATURES_NOTE.replace(".", "\\.")))).toHaveLength(
-      1,
-    );
+    expect(screen.getByText(/sign twice/).className).toContain("tx-preview-payment-value");
+    expect(document.querySelector(".modal-note")).toBeNull();
   });
 
   it("keeps the one-signature line for a quote without a pull", async () => {

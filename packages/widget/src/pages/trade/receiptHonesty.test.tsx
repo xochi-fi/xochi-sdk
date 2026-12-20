@@ -584,15 +584,15 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
     await waitFor(
       () =>
         // Candidate D: the To well states the payout (no headline repeats it
-        // for the wallet itself); the promise is the rows' own line.
+        // for the wallet itself), and no line restates the promise.
         candidateD()
           ? expect([
               document.querySelector(".cd-quote__head"),
-              document.querySelector(".cd-quote__settled")?.textContent,
+              document.querySelector(".cd-quote__settled"),
               screen.getByRole("textbox", { name: "Amount to receive" }).getAttribute("value") ??
                 (screen.getByRole("textbox", { name: "Amount to receive" }) as HTMLInputElement)
                   .value,
-            ]).toEqual([null, "Settled as quoted or fully refunded", "998"])
+            ]).toEqual([null, null, "998"])
           : expect(document.querySelector(".quote-headline__main")?.textContent).toBe(
               "Receive 998 USDC, paid as quoted or fully refunded.",
             ),
@@ -631,7 +631,10 @@ describe("amount-too-small guidance (R7)", () => {
         expect(screen.getByRole("button", { name: "Increase to at least $672.00" })).toBeTruthy(),
       WAIT,
     );
-    expect(screen.getByText("This route needs a larger amount")).toBeTruthy();
+    // One line: the served sentence, with no title or hint around it.
+    expect(
+      document.querySelectorAll(".decline-guidance__title, .decline-guidance__hint"),
+    ).toHaveLength(0);
 
     // ONE message. Two -- guidance blaming the route and an error banner
     // blaming the user -- is the failure mode, and the generic display is the

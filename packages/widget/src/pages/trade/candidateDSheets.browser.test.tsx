@@ -167,9 +167,10 @@ describe.skipIf(!available)("Candidate D sheets", () => {
         addressCut: address !== null && address.scrollWidth > address.clientWidth + 0.5,
         titleCut,
         danger: document.querySelector(".cd-sheet__button--danger")?.textContent ?? null,
-        icons: Array.from(document.querySelectorAll(".cd-quote__warn, .cd-quote__settled")).map(
+        icons: Array.from(document.querySelectorAll(".cd-quote__warn")).map(
           (line) => line.querySelector("svg") !== null,
         ),
+        settled: document.querySelectorAll(".cd-quote__settled").length,
       };
     }, TALL);
     await context.close();
@@ -182,6 +183,7 @@ describe.skipIf(!available)("Candidate D sheets", () => {
     expect(result.titleCut).toBe(false);
     if (state === "confirm") expect(result.danger).toBe("Disconnect");
     expect(result.icons).toEqual(result.icons.map(() => true));
-    if (state === "quote") expect(result.icons.length).toBeGreaterThan(0);
+    // No settlement line under the quote rows (item 527).
+    expect(result.settled).toBe(0);
   });
 });
