@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-20
+
 ### Added
 
 - Ramp receipts: Buy shows the intent's Base transaction ("Purchase transaction", a Basescan link) as soon as the wallet returns it, and keeps it after a reload. Only that public transaction hash is stored; it is on-chain already and leads to the intent, which the widget itself never stores. Cash out shows the approval and deposit transactions as soon as they are sent, not only after the payout.
