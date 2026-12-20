@@ -300,7 +300,10 @@ export function useSwapAmount({
   }, [anchoredAmount, flowOpen, intent.status, intent.requestQuote]);
 
   // An amount outside the route's bounds is never quoted, so a quote held for
-  // an earlier amount would still show its payout and fee: clear it.
+  // an earlier amount would still show its payout and fee: clear it. Pay side
+  // only: the bounds are on the pay amount, and on the receive anchor every
+  // edit re-quotes (the solver refuses an out-of-bounds size itself), so the
+  // quote shown is always the typed amount's.
   const holdsQuote = intent.quote != null;
   useEffect(() => {
     if (
