@@ -949,7 +949,10 @@ describe("send to a payment app", () => {
     const picker = await openRampPicker("Payout app");
     expandUnavailableApps(picker);
     await within(picker).findByRole("button", { name: /Wise/ }, WAIT);
-    expect(within(picker).getAllByRole("button", { pressed: false })).toHaveLength(1);
+    // The one live app is preselected (its estimate is a read; nothing is signed).
+    await waitFor(() =>
+      expect(within(picker).getAllByRole("button", { pressed: true })).toHaveLength(1),
+    );
     const wise = within(picker).getByRole("button", { name: /Wise/ });
     expect(wise.textContent).toContain("Wise");
     expect(

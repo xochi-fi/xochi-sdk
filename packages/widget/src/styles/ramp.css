@@ -484,9 +484,10 @@ button.ramp-tile {
 /* The setup step's one secondary action, as a text link: one primary per step. */
 .ramp-account-setup__change {
   justify-self: center;
+  min-height: 44px;
   background: none;
   border: 0;
-  padding: 0.25rem;
+  padding: 0.25rem 0.5rem;
   font: inherit;
   font-size: 0.875em;
   color: var(--text-secondary);
@@ -924,4 +925,15 @@ button.ramp-tile {
 .ramp-tile:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
+}
+
+/* A ramp step's public transaction (TxReceipt): readable ink, a 44 px target. */
+.ramp-receipt__tx a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
 }

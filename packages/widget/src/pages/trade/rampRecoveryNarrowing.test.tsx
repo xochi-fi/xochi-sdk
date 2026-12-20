@@ -23,12 +23,10 @@ import { WAIT, testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 10 }) });
 
-/** One wallet step: an enabled prompt, one signature, and the prompt settled. */
+/** The wallet steps prompt on their own after the hold; a click only resumes a declined one. */
 async function approveInWallet(port: { signed: readonly unknown[] }, count: number) {
-  if (count === 2) await screen.findByText(/Next: Create deposit/, {}, WAIT);
-  const button = await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
-  await waitFor(() => expect(button).toHaveProperty("disabled", false), WAIT);
-  fireEvent.click(button);
+  const resume = screen.queryByRole("button", { name: "Approve in wallet" });
+  if (resume && port.signed.length < count) fireEvent.click(resume);
   await waitFor(() => expect(port.signed).toHaveLength(count), WAIT);
   await waitFor(
     () => expect(screen.queryByRole("button", { name: "Waiting for wallet…" })).toBeNull(),
@@ -127,19 +125,14 @@ describe("a host that drops Peer", () => {
       { connected: true },
     );
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
-    await openRampPicker("Payout app");
-    await screen.findByRole("button", { name: /Wise/ }, WAIT);
-    fireEvent.click(screen.getByRole("button", { name: /Wise/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
+    const apps = await openRampPicker("Payout app");
+    fireEvent.click(await within(apps).findByRole("button", { name: /Wise/ }, WAIT));
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
-    const form = within(screen.getByRole("form", { name: "Payout account" }));
+    const form = within(screen.getByRole("group", { name: "Payout account" }));
     fireEvent.change(form.getByLabelText(/Your own .* account/), {
       target: { value: "synthetic-own-handle-42" },
     });
-    fireEvent.click(form.getByLabelText(/account is mine/));
-    fireEvent.click(form.getByRole("button", { name: "Use this account" }));
-    fireEvent.click(screen.getByLabelText(/I accept the terms/));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
     for (const count of [1, 2]) {
       await approveInWallet(port, count);
     }
@@ -173,7 +166,7 @@ describe("a host that drops Peer", () => {
     await waitFor(() => expect(status).toHaveBeenCalledTimes(1), WAIT);
     expect(within(recovery).getByRole("status").textContent).toBe("Checking cash-out status…");
     expect(within(recovery).queryByLabelText("USDC to cash out")).toBeNull();
-    expect(within(recovery).queryByRole("button", { name: "Get estimate" })).toBeNull();
+    expect(within(recovery).queryByRole("region", { name: "Review cash-out" })).toBeNull();
     expect(capabilities).not.toHaveBeenCalled();
     expect(preview).not.toHaveBeenCalled();
     releaseStatus();

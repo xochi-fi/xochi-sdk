@@ -70,13 +70,12 @@ it("stores nothing for a reviewed quote, then stores and recovers the submitted 
       store={deferredRampStore(durable)}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  fireEvent.click(await screen.findByRole("checkbox"));
+  await screen.findByRole("button", { name: "Hold to buy" });
   // Reviewed and accepted, not submitted: nothing on disk.
   expect(rampKeys()).toEqual([]);
   expect(listRampSummaries()).toEqual([]);
 
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   // The payment step names the exact amount, every provider decimal.
   expect(screen.getByText(/^Pay exactly 25\.996971 USD to /)).toBeTruthy();
@@ -123,9 +122,8 @@ it("reports nothing sent when the quote expires during the final approval storag
     },
   });
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  fireEvent.click(await screen.findByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  await screen.findByRole("button", { name: "Hold to buy" });
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 
   await screen.findByText("Not started. Nothing sent.");
   expect(expiredDuringRead).toBe(true);
@@ -152,14 +150,16 @@ it("releases the Buy summary if storage fails before approval starts", async () 
     },
   });
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  fireEvent.click(await screen.findByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  await screen.findByRole("button", { name: "Hold to buy" });
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 
   await screen.findByText("Checkout could not start. Nothing sent. Try again.");
   expect(approve).not.toHaveBeenCalled();
   expect(listRampSummaries()).toEqual([]);
-  expect(screen.getByRole("button", { name: "New quote" })).toBeTruthy();
+  // Nothing was sent: the same hold is the way forward.
+  expect(screen.getByRole("button", { name: "Hold to buy" }).getAttribute("aria-disabled")).toBe(
+    "false",
+  );
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 });
 
@@ -184,9 +184,8 @@ it("ends an unsubmitted Buy for the host: checkout could not start, then a retry
       makeEmitter={makeEmitter}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  fireEvent.click(await screen.findByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  await screen.findByRole("button", { name: "Hold to buy" });
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   await screen.findByText("Checkout could not start. Nothing sent. Try again.");
   const lifecycle = () => events.filter((e) => e.name.startsWith("ramp:"));
   const [started] = lifecycle();
@@ -197,8 +196,7 @@ it("ends an unsubmitted Buy for the host: checkout could not start, then a retry
   ]);
 
   // The retry is a new operation that ends the same way; nothing asks for recovery.
-  fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   await waitFor(() => expect(lifecycle()).toHaveLength(4));
   expect(lifecycle().map((e) => e.name)).toEqual([
     "ramp:started",
@@ -225,12 +223,11 @@ it("ends a Buy whose approval returns unsubmitted (quoted) for the host", async 
       makeEmitter={makeEmitter}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  fireEvent.click(await screen.findByRole("checkbox"));
+  await screen.findByRole("button", { name: "Hold to buy" });
   // S4 re-reads Peer's offers before approving; that read fails, so the leg
   // comes back quoted and nothing is signaled.
   vi.spyOn(h.runtime.provider, "capabilities").mockRejectedValue(new Error("offline"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   await screen.findByText("Checkout could not start. Nothing sent. Try again.");
   await waitFor(() =>
     expect(events.filter((e) => e.name === "ramp:terminal")).toMatchObject([{ peer: "failed" }]),
@@ -250,8 +247,7 @@ it("drops a quote that is never submitted when its view closes", async () => {
       store={deferredRampStore(backing())}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  await screen.findByRole("checkbox");
+  await screen.findByRole("button", { name: "Hold to buy" });
   cleanup();
   expect(rampKeys()).toEqual([]);
   expect(listRampSummaries()).toEqual([]);

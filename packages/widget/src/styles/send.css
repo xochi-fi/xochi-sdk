@@ -858,3 +858,44 @@
   color: var(--text-secondary);
   font-size: inherit;
 }
+
+/* Press and hold to confirm (components/HoldButton.tsx): the fill grows over
+   the hold, in the button's own ink, so every look and theme keeps its CTA. */
+.hold-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.hold-btn__fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: currentColor;
+  opacity: 0.18;
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.hold-btn--holding .hold-btn__fill {
+  transform: scaleX(1);
+  transition: transform var(--hold-ms, 1000ms) linear;
+}
+
+.hold-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No sweep: the label ("Keep holding…") carries the hold instead. */
+  .hold-btn--holding .hold-btn__fill {
+    transition: none;
+    transform: scaleX(0);
+  }
+}

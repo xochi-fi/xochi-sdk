@@ -85,10 +85,8 @@ async function lend(hostExtension: PeerExtensionHost, firstParty = true) {
 }
 
 async function checkout() {
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   await screen.findByText("You pay");
-  fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 }
 
 it("completes Buy in the frame through the host's extension, with no handoff", async () => {
@@ -120,9 +118,7 @@ it("completes Buy in the frame through the host's extension, with no handoff", a
     expect(screen.queryByRole("button", { name: "Connect Peer extension" })).toBeNull(),
   );
   expect(hostReads).toHaveBeenCalled();
-  const accept = screen.getByRole<HTMLInputElement>("checkbox");
-  if (!accept.checked) fireEvent.click(accept);
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 
   fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
   // The capture opened in the HOST's extension, not the frame's.
@@ -131,7 +127,6 @@ it("completes Buy in the frame through the host's extension, with no handoff", a
   await act(async () => {
     host.deliver(h.goodCapture());
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
   await vi.waitFor(() => expect(h.counts()).toEqual({ signals: 1, fulfills: 1 }));
   expect(screen.queryByRole("link", { name: "Open Buy" })).toBeNull();
 });
@@ -170,8 +165,8 @@ it("enrolls through the host and requotes in place without repeating checkout", 
     });
   });
   // The purchase stays: a fresh quote for the same amount and app, ready to confirm.
-  await screen.findByText("Verified with Peer. Confirm to buy.");
-  expect(screen.getByRole("button", { name: "Confirm purchase" })).toBeTruthy();
+  await screen.findByText("Verified with Peer. Hold to buy.");
+  expect(screen.getByRole("button", { name: "Hold to buy" })).toBeTruthy();
   expect(reset).not.toHaveBeenCalled();
   expect(authenticate).toHaveBeenCalledOnce();
   expect(h.enrollments).toHaveLength(1);

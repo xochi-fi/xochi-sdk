@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Ramp confirms with one press and hold. "Hold to buy" and "Hold to cash out" (hold the pointer, Space or Enter for a second; letting go early cancels) replace the consent and "this account is mine" checkboxes, the "Use this account" step and the Confirm click. The terms stay one "Terms" toggle away and, with what holding accepts, are read with the button; a screen reader's activation confirms directly. The amount and app cannot change while a hold is confirming. The fill follows the hold, or under reduced motion the label says "Keep holding…".
+- Ramp quotes on its own. Entering an amount preselects the app used last (else the best estimate) and fetches the Buy quote or the Cash out estimate with no "Get quote" or "Get estimate" button. A lapsed quote or estimate is replaced in place (the review and what is typed in it stay) while the page is visible and was used in the last few minutes; otherwise, or after an immediate second lapse, one "Try again" or "New estimate" asks first. A failed quote or estimate offers one "Try again". The Cash out review sits under the amount and app, so changing either re-estimates instead of opening a separate step. A preselected app is kept once its review shows: a refresh never moves it.
+- Cash out's wallet steps follow the hold: the USDC approval, then the deposit, prompt one after the other with no "Approve in wallet" click (a declined prompt waits for one). They stay two prompts: the deposit's preparation checks the approval on-chain first, so the two cannot be sent as one batch.
+- Buy confirms the captured payment on Base by itself after "Capture payment in Peer", with no "Confirm payment" click (the review's steps still name that wallet prompt). Only a capture Peer accepted in this view does; a resumed purchase never prompts unasked.
+- Ramp fits its frame at 390 x 844 and 1280 x 800 (a browser check holds seven states: Buy's quote, checkout and payment step; Cash out's review, setup, Seller Autopilot step and open order): the escrow address moved into the review's (i), the account form shows its format as a placeholder, an order's totals are one line each (zero rows hidden), its progress is one wrapped line, withdrawing unmatched USDC is folded until asked for, and a started purchase drops the quote's detail row.
+
 ## [0.19.5] - 2026-12-20
 
 Pins the `@xochi/client` 0.13.1 release (item 546). No other widget change since 0.19.4.

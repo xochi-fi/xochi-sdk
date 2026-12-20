@@ -217,17 +217,24 @@ describe.skipIf(!available)("Peer extension bridge in Chromium", () => {
     );
     const handle = await page.waitForSelector("iframe");
     const frame = (await handle.contentFrame())!;
-    await frame.getByRole("button", { name: "Get quote" }).waitFor();
+    await frame.getByRole("button", { name: "Hold to buy" }).waitFor();
     expect(errors).toEqual([]);
     return { context, page, frame };
   }
 
-  async function confirm(frame: Frame): Promise<void> {
-    await frame.getByRole("button", { name: "Get quote" }).click();
+  /** A real press and hold on "Hold to buy" (the quote came on its own). */
+  async function hold(frame: Frame): Promise<void> {
+    const button = frame.getByRole("button", { name: "Hold to buy" });
     await frame.getByText("You pay").waitFor();
-    const accept = frame.getByRole("checkbox");
-    if (!(await accept.isChecked())) await accept.check();
-    await frame.getByRole("button", { name: "Confirm purchase" }).click();
+    await button.hover();
+    const page = frame.page();
+    await page.mouse.down();
+    await page.waitForTimeout(1_200);
+    await page.mouse.up();
+  }
+
+  async function confirm(frame: Frame): Promise<void> {
+    await hold(frame);
   }
 
   /** Nothing in the frame is wider than the frame, and the frame fits the viewport. */
@@ -271,7 +278,7 @@ describe.skipIf(!available)("Peer extension bridge in Chromium", () => {
         const page = await context.newPage();
         await page.goto(`${hostOrigin}/?frame=${encodeURIComponent(frame127)}&bridge=1`);
         const frame = (await (await page.waitForSelector("iframe")).contentFrame())!;
-        await frame.getByRole("button", { name: "Get quote" }).waitFor();
+        await frame.getByRole("button", { name: "Hold to buy" }).waitFor();
         await page.waitForFunction(() => "peer" in window);
         expect(await frame.evaluate(() => "peer" in window)).toBe(false);
         expect(await frame.evaluate(() => window.hostPeer() !== null)).toBe(true);
@@ -373,9 +380,7 @@ describe.skipIf(!available)("Peer extension bridge in Chromium", () => {
           state: "detached",
         });
         expect(await frame.getByRole("link").count()).toBe(0);
-        const accept = frame.getByRole("checkbox");
-        if (!(await accept.isChecked())) await accept.check();
-        await frame.getByRole("button", { name: "Confirm purchase" }).click();
+        await hold(frame);
         const capture = frame.getByRole("button", { name: "Capture payment in Peer" });
         await capture.waitFor();
         await fits(page, frame, size.width);
@@ -400,7 +405,7 @@ describe.skipIf(!available)("Peer extension bridge in Chromium", () => {
             (window as unknown as { peerMock: { deliver(m: unknown): void } }).peerMock.deliver(m),
           message,
         );
-        await frame.getByRole("button", { name: "Confirm payment" }).click();
+        // Confirming the captured payment on Base follows on its own.
         await frame.waitForFunction(() => window.buy.counts().fulfills === 1);
         expect(await frame.evaluate(() => window.buy.counts())).toEqual({
           signals: 1,

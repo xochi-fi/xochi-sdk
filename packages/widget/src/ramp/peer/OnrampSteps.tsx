@@ -108,6 +108,24 @@ export function OnrampSteps({
     expected_revision: snapshot.revision,
     idempotency_key: crypto.randomUUID(),
   });
+  /**
+   * This view captured the payment: confirming it on Base follows on its own
+   * (the wallet prompt opens without another click). Once per capture; a
+   * failure leaves "Confirm payment" as the way forward.
+   */
+  const autoFinalize = useRef(false);
+  useEffect(() => {
+    if (
+      !autoFinalize.current ||
+      busy ||
+      otherWallet ||
+      peer.state !== "action_required" ||
+      phase !== "finalize"
+    )
+      return;
+    autoFinalize.current = false;
+    void run(async () => onSnapshot(await client.interact(id, {}, context())));
+  });
   const checkStatus = () =>
     void run(async () => {
       // A resumed purchase's instructions: one wallet signature, only from this click.
@@ -181,7 +199,15 @@ export function OnrampSteps({
                   setNote("Peer not ready");
                   return;
                 }
-                void run(async () => onSnapshot(await client.interact(id, {}, context())));
+                autoFinalize.current = true;
+                void run(async () => {
+                  try {
+                    onSnapshot(await client.interact(id, {}, context()));
+                  } finally {
+                    // Armed only by a capture Peer accepted: anything else disarms it.
+                    if (runtime.phase(id) !== "finalize") autoFinalize.current = false;
+                  }
+                });
               }}
             >
               Capture payment in Peer
@@ -221,7 +247,10 @@ export function OnrampSteps({
           }
         </button>
       )}
-      <p role="status">{status}</p>
+      {/* While a step is asked for, its heading says it: the line is for screen readers. */}
+      <p role="status" className={peer.state === "action_required" ? "sr-only" : undefined}>
+        {status}
+      </p>
       {note && <p role="status">{note}</p>}
     </section>
   );

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createBrowserRampOperationStore, type RampOperationStore } from "@xochi/client";
 import { BuyOnramp } from "../peer/BuyOnramp.js";
@@ -44,9 +44,8 @@ afterEach(() => {
 async function approved(h: Awaited<ReturnType<typeof buyerHarness>>, store: RampOperationStore) {
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  fireEvent.click(await screen.findByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  await screen.findByRole("button", { name: "Hold to buy" });
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 }
 /** Simulate a reload: the page and its in-memory provider are gone; storage remains. */
 function reload(h: Awaited<ReturnType<typeof buyerHarness>>, store: RampOperationStore) {
@@ -98,13 +97,9 @@ it("resumes after intent signaling without a second intent", async () => {
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Pay"));
 
   fireEvent.click(open);
-  await act(async () => h.extension.deliver(h.goodCapture()));
   h.setPayout("released");
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: "Confirm payment",
-    }),
-  );
+  await act(async () => h.extension.deliver(h.goodCapture()));
+  // Confirming the captured payment on Base follows on its own.
   await screen.findByText("USDC received");
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
   expectNoSecretsStored(h);
@@ -114,11 +109,13 @@ it("resumes after payment capture by re-capturing, never paying or signaling aga
   const h = await buyerHarness(Date.now());
   const store = browserStore();
   await approved(h, store);
+  const abandon = h.holdFulfill();
   fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
   await act(async () => h.extension.deliver(h.goodCapture()));
-  await screen.findByRole("button", {
-    name: "Confirm payment",
-  });
+  // Confirming on Base starts on its own; the page reloads before the wallet answers.
+  await vi.waitFor(() => expect(h.fulfillStarts()).toBe(1));
+  expect(h.counts().fulfills).toBe(0);
+  await act(async () => abandon());
 
   // The captured proof lived only in provider memory; the reload drops it.
   reload(h, store);
@@ -129,11 +126,7 @@ it("resumes after payment capture by re-capturing, never paying or signaling aga
   fireEvent.click(reopen);
   expect(h.extension.opens).toBe(2);
   await act(async () => h.extension.deliver(h.goodCapture()));
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: "Confirm payment",
-    }),
-  );
+  // Confirming the captured payment on Base follows on its own.
   await screen.findByText(/Waiting for Peer|USDC received/);
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
   expectNoSecretsStored(h);
@@ -195,13 +188,9 @@ it("resumes a fulfilled purchase whose payout is held, with an estimate and no g
   const store = browserStore();
   await approved(h, store);
   fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
-  await act(async () => h.extension.deliver(h.goodCapture()));
   h.setPayout("held");
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: "Confirm payment",
-    }),
-  );
+  await act(async () => h.extension.deliver(h.goodCapture()));
+  // Confirming the captured payment on Base follows on its own.
   await screen.findByText(/Held by Peer up to 14 days\./);
   const held = getRampSummary(listRampSummaries()[0].operation_id)!;
   expect(held).toMatchObject({ payout_state: "held", state: "processing", terminal: false });
@@ -278,9 +267,8 @@ it("disables a live purchase's actions after the wallet changes", async () => {
       connected={ACCOUNT}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  fireEvent.click(await screen.findByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  await screen.findByRole("button", { name: "Hold to buy" });
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   view.rerender(
     <BuyOnramp

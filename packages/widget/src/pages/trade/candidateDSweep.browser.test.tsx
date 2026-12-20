@@ -7,6 +7,7 @@
  * unsupported network, Ramp's Buy and Cash out (with its payout rails too),
  * Transfer and its send quote, Claim,
  * Activity with twelve rows and one expanded, the Trust row in each state,
+ * Ramp's hold-to-confirm, setup, Seller Autopilot and order states,
  * the Trust picker three ways),
  * the swap card's states, the token and network pickers, the recipient menu
  * and sheets, the wallet sheet, the quote rows, and the other tabs' dense
@@ -103,6 +104,18 @@ function pages(): { name: string; body: string; tall: boolean }[] {
           ? inside(`<div class="widget-panel" role="tabpanel">${html}</div>`)
           : over(html),
       tall: false,
+    });
+  // Ramp's Buy and Cash out states (rampFit*Dom.test.tsx): Cash out's are
+  // whole pages; Buy's are its section, audited inside the frame.
+  for (const [name, html] of Object.entries(fixture("ramp-fit-dom")))
+    all.push({ name: `ramp:${name}`, body: html, tall: true });
+  for (const [name, html] of Object.entries(fixture("ramp-fit-buy-dom")))
+    all.push({
+      name: `ramp:${name}`,
+      body: inside(
+        `<div class="widget-panel" role="tabpanel"><div class="send-card">${html}</div></div>`,
+      ),
+      tall: true,
     });
   for (const [name, html] of Object.entries(fixture("candidate-d-other-dom")))
     all.push({

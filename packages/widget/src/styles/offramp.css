@@ -116,3 +116,40 @@
   color: var(--text-emphasis);
   text-underline-offset: 0.15em;
 }
+
+/* An order's totals, one line each: the card stays inside the frame. */
+.ramp-order__totals {
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.ramp-order__totals > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.ramp-order__totals dd {
+  margin: 0;
+}
+
+/* Progress as one wrapped line of steps, not a column. */
+.ramp-order__steps {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.75rem;
+  padding-left: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+
+/* Withdrawing unmatched USDC is a choice, not a step: folded until asked for. */
+.ramp-withdraw > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}

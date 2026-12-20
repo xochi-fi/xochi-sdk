@@ -81,6 +81,8 @@ export class MemoryMaker implements PeerMakerIO {
   /** Seller rate in the maker evidence; changing it changes the terms. */
   rate = { numerator: "99", denominator: "100" };
   refuseRegistration = false;
+  /** How long an offer and its estimate stay valid. */
+  ttlMs = 20_000;
   credential: "verified" | "missing" = "verified";
   registeredAccounts: string[] = [];
   depositPlans = 0;
@@ -171,7 +173,7 @@ export class MemoryMaker implements PeerMakerIO {
   evidence(intent: RampIntent, rail: string, wallet: string) {
     return {
       observed_at: new Date(this.clock.t).toISOString(),
-      valid_until: new Date(this.clock.t + 20_000).toISOString(),
+      valid_until: new Date(Math.max(Date.now(), this.clock.t) + this.ttlMs).toISOString(),
       rail,
       currency: intent.fiat.currency,
       chain_id: "eip155:8453",
@@ -200,6 +202,8 @@ export interface TestOfframpPort extends OfframpPort {
   signed: WalletCall[];
   /** What the next wallet prompt does. */
   walletAnswer: "approve" | "reject" | "lost";
+  /** Runs once a prompt is approved and broadcast, before the page hears back. */
+  afterSend?: (action: MakerWalletAction) => void;
   /** Whether a signed transaction lands on the chain at once. */
   autoConfirm: boolean;
   chain: number;
@@ -236,7 +240,7 @@ export function memoryOfframpPort(options: {
         reads: {
           bestByPlatform: async () => {
             const raw = served();
-            raw.responseObject.quoteExpiresAt = new Date(now() + 20_000).toISOString();
+            raw.responseObject.quoteExpiresAt = new Date(now() + maker.ttlMs).toISOString();
             for (const p of raw.responseObject.platformQuotes)
               if (p.bestQuote) p.bestQuote.intent.toAddress = account;
             return raw;
@@ -283,6 +287,7 @@ export function memoryOfframpPort(options: {
         const hash = `0x${(++txCount).toString(16).padStart(64, "a")}` as Hex;
         port.lastHash = hash;
         if (port.autoConfirm) maker.confirm(hash, plan.action);
+        port.afterSend?.(plan.action);
         if (port.walletAnswer === "lost") throw new Error("connection lost");
         return hash;
       },

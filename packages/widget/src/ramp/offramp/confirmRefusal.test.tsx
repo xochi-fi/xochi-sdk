@@ -43,19 +43,15 @@ async function reviewAndConfirm(port: TestOfframpPort, beforeConfirm: () => void
   fireEvent.change(await screen.findByLabelText("USDC to cash out", {}, WAIT), {
     target: { value: "25" },
   });
-  await openRampPicker("Payout app");
-  fireEvent.click(await screen.findByRole("button", { name: /Wise/ }, WAIT));
-  fireEvent.click(screen.getByRole("button", { name: "Get estimate" }));
+  const apps = await openRampPicker("Payout app");
+  fireEvent.click(await within(apps).findByRole("button", { name: /Wise/ }, WAIT));
   await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
-  const form = within(screen.getByRole("form", { name: "Payout account" }));
+  const form = within(screen.getByRole("group", { name: "Payout account" }));
   fireEvent.change(form.getByLabelText(/Your own .* account/), {
     target: { value: "synthetic-own-handle-42" },
   });
-  fireEvent.click(form.getByLabelText(/account is mine/));
-  fireEvent.click(form.getByRole("button", { name: "Use this account" }));
-  fireEvent.click(screen.getByLabelText(/I accept the terms/));
   beforeConfirm();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm cash-out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
   return screen.findByRole("region", { name: "Cash-out order" }, WAIT);
 }
 

@@ -279,14 +279,18 @@ describe("Buy rails", () => {
     );
     typeAmount("25");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    const trigger = screen.getByRole("button", { name: "Payment app" });
+    // The best app is preselected and its review rendered (a read only).
+    expect(renderSelected).toHaveBeenCalled();
+    const trigger = screen.getByRole("button", { name: /^Payment app/ });
     fireEvent.click(trigger);
     const wise = screen.getByRole("button", { name: "Wise" });
 
     clock.t += 21_000;
+    renderSelected.mockClear();
     fireEvent.click(wise);
-    expect(renderSelected).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(21_000));
+    // Lapsed: neither the click nor the preselection keeps an expired offer.
+    expect(renderSelected).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Wise" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
@@ -324,6 +328,42 @@ describe("Buy rails", () => {
     expect(screen.queryAllByText(/Expired|No payment apps/)).toHaveLength(0);
     expect(amountInput().disabled).toBe(true);
     expect(port.calls).toHaveLength(1);
+  });
+
+  it("unlocks a lapsed, unsent purchase for a fresh read of the same app", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = recordedPort({ account: ACCOUNT, clock });
+    renderRails(
+      port,
+      <RampRails
+        direction="onramp"
+        account={ACCOUNT}
+        active
+        renderSelected={(_intent, offer, lock, renew) => (
+          <>
+            <button type="button" onClick={() => lock()}>
+              {`Quote via ${offer.rail.id}`}
+            </button>
+            <button type="button" onClick={renew}>
+              Renew
+            </button>
+          </>
+        )}
+      />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByRole("button", { name: /^Quote via / }));
+    expect(amountInput().disabled).toBe(true);
+    const app = screen.getByRole("button", { name: /^Quote via / }).textContent;
+
+    // The view says its offer lapsed with nothing sent: the rails read again.
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(amountInput().disabled).toBe(false);
+    expect(port.calls).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /^Quote via / }).textContent).toBe(app);
   });
 
   it("refetches on an amount change and ignores the superseded response", async () => {

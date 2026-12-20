@@ -221,8 +221,11 @@ The trusted UI/wallet sequence is:
    figures after the user confirms (another pending estimate is refused). The next step is then prepared on them. An estimate that lapses
    before approval still fails `quote_expired`, because the review redoes it.
 4. Report the public transaction hash with `recordSubmission`, then reconcile
-   `check_status`. A confirmed allowance requests another explicit `interact` for
-   deposit creation. If the wallet definitively rejected before broadcast, call
+   `check_status`. A confirmed allowance requests another `interact` for deposit
+   creation: the widget chains it after the same hold that approved the allowance
+   (the deposit's preparation simulates against the confirmed allowance, so the two
+   cannot be one batch), until the wallet declines a prompt; a resumed order never
+   prompts unasked. If the wallet definitively rejected before broadcast, call
    `recordWalletRejection`; a missing hash alone is never evidence of rejection.
 5. Poll `orderStatus` to rebuild `awaiting_buyer`, `matched`, `delivering`,
    `delivered`, or `returned`. Pending phases map to `processing`, verified complete
@@ -325,9 +328,13 @@ Peer environment setting. Chrome/Brave desktop readiness comes from extension
 after the exact quote is shown. In a frame, a first-party host's extension serves
 readiness, connect and capture over the frame bridge (`@xochi/widget-lib`
 `peerExtension`); otherwise a missing extension offers "Open Buy" in a new tab
-(`buyHandoff.ts`). Mobile web cannot signal an intent. Installing, connecting, signaling, capture, and fulfillment each
-require their own named user action; the extension opens synchronously from the
-capture button, before asynchronous S4 reservation work.
+(`buyHandoff.ts`). Mobile web cannot signal an intent. Installing, connecting, signaling
+(the "Hold to buy" hold) and capture each require their own named user action; the
+extension opens synchronously from the capture button, before asynchronous S4
+reservation work. Fulfillment follows the capture it confirms without another click
+(its wallet prompt is the user's confirmation, and the review's steps name it); only a
+capture this view started arms it, and a failed or unaccepted capture disarms it, so a
+resumed purchase or a later "Check status" never prompts the wallet unasked.
 
 Review binds the quote, exact economics, expiry, rail, currency and recipient.
 Changing a bound field clears the review and approval; expiration also clears

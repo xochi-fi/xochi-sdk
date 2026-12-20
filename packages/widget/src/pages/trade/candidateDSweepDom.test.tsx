@@ -139,6 +139,8 @@ const check = (page: Page): void => {
     .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
     .replace(/New price in \d+ seconds?/g, "New price in 30 seconds")
     .replace(/↻ \d+s/g, "↻ 30s")
+    // Cash out's estimate follows the app on its own: its clock time is the run's.
+    .replace(/Valid until \d{1,2}:\d{2} [AP]M/g, "Valid until 12:00 PM")
     .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"');
   if (!update) expect(withIds(captured[page])).toBe(withIds(stored[page] ?? ""));
 };
