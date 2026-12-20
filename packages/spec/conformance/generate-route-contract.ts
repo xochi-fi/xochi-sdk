@@ -3829,7 +3829,9 @@ const HTTP_CASES = [
     title: "long-tail execute: a Permit2 nonce another sale spent (SPEC §3.5)",
     // Riddler's `LongTail.ExecuteRefusal` (item 516): a nonce another of the owner's sales
     // landed on is permanent for the quote (422 `validation_failed`, `pull_nonce_spent`), and
-    // answered before the claim and the pull. A reverted sale never spends its nonce.
+    // answered before the claim and the pull. The same re-check inside the sale's create,
+    // after the claim, answers an unmarked 503 `pull_failed` (`sale_not_sent`). A reverted
+    // sale never spends its nonce.
     cases: [
       {
         name: "pull-nonce-spent",
@@ -3846,6 +3848,37 @@ const HTTP_CASES = [
           origin_token_moved: false,
         },
         client: { resend_same_request: false, next: "requote_with_fresh_permit2_nonce" },
+      },
+      {
+        // The race: the re-check inside the sale's create refuses after the claim. Unmarked,
+        // so in doubt for the client; the intent fails and the quote is spent.
+        name: "nonce-recheck-after-claim-sale-not-sent",
+        execution_order: "atomic_sale",
+        at: "sale_create_after_claim",
+        recheck_refusals: [
+          "pull_nonce_spent",
+          "pull_nonce_held",
+          "origin_pulls_unreadable",
+          "send_failed_not_broadcast",
+        ],
+        request: { path: "/xochi/execute" },
+        expect: {
+          status: 503,
+          error: "pull_failed",
+          message: "The origin token's sale was not sent -- request a new quote to retry",
+          details: { reason: "sale_not_sent" },
+          markers_absent: ["funds_moved", "accepted"],
+          claimed: true,
+          pull_calls: 0,
+          origin_token_moved: false,
+          intent_status: "failed",
+          retry_same_quote: { status: 409, error: "already_executed" },
+        },
+        client: {
+          reads_as: "in_doubt",
+          resend_same_request: false,
+          next: "poll_status_then_requote_on_failed",
+        },
       },
       {
         name: "other-sale-reverted-nonce-not-spent",

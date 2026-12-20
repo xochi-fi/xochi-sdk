@@ -655,22 +655,27 @@ describe("http-cases.json", () => {
   it("H8: a Permit2 nonce another sale spent is a permanent, not-executed refusal", () => {
     type H8Case = {
       name: string;
-      other_sale: { same: string[]; state: string };
+      other_sale?: { same: string[]; state: string };
       request: { path: string };
       expect: Json & { details?: Json };
       client?: Json;
     };
     const h8 = httpCase("H8") as HttpCase & { cases: H8Case[] };
     const byName = new Map(h8.cases.map((c) => [c.name, c] as const));
-    expect([...byName.keys()]).toEqual(["pull-nonce-spent", "other-sale-reverted-nonce-not-spent"]);
+    expect([...byName.keys()]).toEqual([
+      "pull-nonce-spent",
+      "nonce-recheck-after-claim-sale-not-sent",
+      "other-sale-reverted-nonce-not-spent",
+    ]);
     for (const c of h8.cases) {
       expect(c.request.path).toBe("/xochi/execute");
-      expect(c.other_sale.same).toEqual(["origin_chain", "owner", "permit2_nonce"]);
+      if (c.other_sale)
+        expect(c.other_sale.same).toEqual(["origin_chain", "owner", "permit2_nonce"]);
     }
     // SPEC §3.5: 422 validation_failed, refused before the claim and the pull, so it carries
     // the not-executed marker; the client re-quotes with a fresh nonce and never resends.
     const spent = byName.get("pull-nonce-spent")!;
-    expect(spent.other_sale.state).toBe("landed");
+    expect(spent.other_sale!.state).toBe("landed");
     expect(spent.expect).toEqual({
       status: 422,
       error: "validation_failed",
@@ -684,9 +689,34 @@ describe("http-cases.json", () => {
       resend_same_request: false,
       next: "requote_with_fresh_permit2_nonce",
     });
+    // The race: the re-check after the claim carries no marker, so §3.5 reads it as in doubt;
+    // the intent fails, the quote is spent, and the client re-quotes once status is failed.
+    const race = byName.get("nonce-recheck-after-claim-sale-not-sent")!;
+    expect(race.expect).toEqual({
+      status: 503,
+      error: "pull_failed",
+      message: "The origin token's sale was not sent -- request a new quote to retry",
+      details: { reason: "sale_not_sent" },
+      markers_absent: ["funds_moved", "accepted"],
+      claimed: true,
+      pull_calls: 0,
+      origin_token_moved: false,
+      intent_status: "failed",
+      retry_same_quote: { status: 409, error: "already_executed" },
+    });
+    expect(race.expect.details).not.toHaveProperty("funds_moved");
+    expect(race.expect.details).not.toHaveProperty("accepted");
+    expect((race as unknown as { recheck_refusals: string[] }).recheck_refusals).toContain(
+      "pull_nonce_spent",
+    );
+    expect(race.client).toEqual({
+      reads_as: "in_doubt",
+      resend_same_request: false,
+      next: "poll_status_then_requote_on_failed",
+    });
     // A reverted sale never consumed its Permit2 nonce.
     const reverted = byName.get("other-sale-reverted-nonce-not-spent")!;
-    expect(reverted.other_sale.state).toBe("reverted");
+    expect(reverted.other_sale!.state).toBe("reverted");
     expect(reverted.expect).toEqual({ reason_never: "pull_nonce_spent" });
     // The venue's reason is never the client-side one.
     expect(JSON.stringify(h8)).not.toContain("pull_nonce_reused");

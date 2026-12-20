@@ -639,6 +639,45 @@
           }
         },
         {
+          "name": "nonce-recheck-after-claim-sale-not-sent",
+          "execution_order": "atomic_sale",
+          "at": "sale_create_after_claim",
+          "recheck_refusals": [
+            "pull_nonce_spent",
+            "pull_nonce_held",
+            "origin_pulls_unreadable",
+            "send_failed_not_broadcast"
+          ],
+          "request": {
+            "path": "/xochi/execute"
+          },
+          "expect": {
+            "status": 503,
+            "error": "pull_failed",
+            "message": "The origin token's sale was not sent -- request a new quote to retry",
+            "details": {
+              "reason": "sale_not_sent"
+            },
+            "markers_absent": [
+              "funds_moved",
+              "accepted"
+            ],
+            "claimed": true,
+            "pull_calls": 0,
+            "origin_token_moved": false,
+            "intent_status": "failed",
+            "retry_same_quote": {
+              "status": 409,
+              "error": "already_executed"
+            }
+          },
+          "client": {
+            "reads_as": "in_doubt",
+            "resend_same_request": false,
+            "next": "poll_status_then_requote_on_failed"
+          }
+        },
+        {
           "name": "other-sale-reverted-nonce-not-spent",
           "execution_order": "atomic_sale",
           "other_sale": {
