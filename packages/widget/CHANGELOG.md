@@ -7,6 +7,10 @@
 - `WidgetSettings.deployment` (`"production"` or `"staging"`) says which deployment a build is. A staging build keeps its staging-only surfaces (the deployment `look`, World ID in `credentialProof`) whatever Peer environment it trades on, so staging can run Ramp on Peer production, the only environment with offers and the only one whose API signatures Peer documents. Unset keeps today's rule: staging only when `peerEnvironment` is `"staging"`. Any other value fails configuration.
 - `widgetLook()` returns the deployment look this document's settings resolved to, so a host can check its own configuration (for example, that its staging build on Peer production still gets Candidate D).
 
+### Changed
+
+- A cash-out whose estimate lapses or changes between wallet steps no longer fails into "New cash-out". Every step after Confirm reads the estimate again, including a lapse that lands during Peer's readiness read and a change inside the window. Unchanged rate, fees and bounds continue with no extra prompt. Changed terms show once on the order card ("Estimate changed. Now about 24.25 USD. Nothing sent."), and one **Confirm new estimate** click adopts them and goes on to the wallet step they were holding. Nothing is signed meanwhile. Peer provider: `MakerEstimateChanged`, `orderStatus().estimate`, `acceptEstimate(id, capabilityRevision)`, which refuses (`quote_changed`) any estimate other than the one shown.
+
 ### Fixed
 
 - Cash out no longer fails "Estimate expired. Nothing deposited." while the estimate on screen is still valid. The Peer provider timed every later check (approve, prepare, each wallet step) from the payout-app list's offer, read before the estimate, so the review lost the time discovery and the user's pick had already used: about 15 s of a 30 s window on staging. It now keeps the offer the estimate itself read, so the window is the one the review shows.

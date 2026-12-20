@@ -22,7 +22,7 @@ import {
   type ProtectedMakerMapping,
 } from "./protectedMapping.js";
 import { boundedPeerRead, checkPeerAbort, fetchPeerCapabilities } from "./discovery.js";
-import { previewPeerOffer } from "./preview.js";
+import { previewPeerOffer, renewPeerEstimate } from "./preview.js";
 import type { PeerDiscoveryOptions, PeerDiscoveryResult } from "./types.js";
 
 export type MakerPhase = "awaiting_buyer" | "matched" | "delivering" | "delivered" | "returned";
@@ -129,6 +129,20 @@ export class MakerSetupRequired extends Error {
     super("setup_required");
   }
 }
+/**
+ * An approved cash-out's estimate lapsed and the re-read terms differ. No wallet
+ * plan is handed out until the user confirms the new estimate (`acceptEstimate`).
+ */
+export class MakerEstimateChanged extends Error {
+  constructor() {
+    super("estimate_changed");
+  }
+}
+/** Public figures of an estimate awaiting the user's confirmation. */
+export type MakerEstimate = Pick<
+  RampPreview,
+  "pay" | "receive" | "fees" | "expires_at" | "capability_revision"
+>;
 export class MakerWithdrawalBlocked extends Error {
   constructor() {
     super("active_intent_blocks_withdrawal");
@@ -151,6 +165,8 @@ interface Entry {
   phase?: MakerPhase;
   withdrawalAmount?: string;
   reason?: MakerReason;
+  /** Re-read terms that differ from the approved ones, awaiting confirmation. */
+  replacement?: { preview: RampPreview; offer: RampOffer };
   transactionHashes: Set<string>;
   commandRevision: bigint;
   receipts: Map<string, { fingerprint: string; snapshot: RampSnapshot }>;
@@ -243,6 +259,13 @@ export interface PeerOfframpProvider extends RampProvider {
   ): Promise<void>;
   /** Use only when the wallet confirms that no transaction was broadcast. */
   recordWalletRejection(operationId: string): Promise<void>;
+  /**
+   * The user confirmed the changed estimate shown from `orderStatus().estimate`,
+   * named by its `capability_revision`: a different pending estimate (changed
+   * again, or in another tab) is refused with `quote_changed`. Its terms replace
+   * the approved ones; the next wallet step is prepared anew.
+   */
+  acceptEstimate(operationId: string, capabilityRevision: string): Promise<void>;
   prepareWithdrawal(
     operationId: string,
     amount: string,
@@ -258,6 +281,8 @@ export interface PeerOfframpProvider extends RampProvider {
     reason?: MakerReason;
     amounts?: MakerOrderAmounts;
     depositTransaction?: string;
+    /** Changed terms awaiting the user's confirmation; nothing is signable until then. */
+    estimate?: MakerEstimate;
   }>;
 }
 export function createPeerOfframpProvider(options: {
@@ -444,10 +469,16 @@ export function createPeerOfframpProvider(options: {
     return copy(e.snapshot);
   }
   async function fresh(e: Entry, signal?: AbortSignal) {
-    if (Date.parse(e.preview.expires_at) <= now()) fail("quote_expired");
+    if (e.replacement) throw new MakerEstimateChanged();
+    // Before approval a lapsed estimate is the review's to redo.
+    if (!e.approved && Date.parse(e.preview.expires_at) <= now()) fail("quote_expired");
     const ready = await readReady(e.intent, e.offer.rail.id, signal);
     const code = refusedRails.has(e.offer.rail.id) ? "setup_required" : readinessCode(ready);
     if (code) fail(code);
+    // Approved: every step re-reads the estimate, lapsed or not (a lapse can also
+    // land during the readiness read above). Unchanged terms continue; changed
+    // terms wait for one confirmation. Never a dead end into a new cash-out.
+    if (e.approved) return renew(e, signal);
     // Re-read authoritative maker bounds/rate/fees, and require another review if changed.
     const preview = await previewPeerOffer(e.offer, e.intent, e.preview.operation_id, {
       ...options.discovery,
@@ -455,6 +486,28 @@ export function createPeerOfframpProvider(options: {
     });
     checkPeerAbort(signal);
     if (!preview.ok) fail(preview.code);
+  }
+  /**
+   * An approved estimate lapsed mid cash-out: read it again. Unchanged terms
+   * (the same `capability_revision`: rate, bounds, fees, seller) continue under
+   * the new window; changed terms wait for the user (`acceptEstimate`).
+   */
+  async function renew(e: Entry, signal?: AbortSignal) {
+    const read = await renewPeerEstimate(e.offer, e.intent, e.preview.operation_id, {
+      ...options.discovery,
+      signal,
+    });
+    checkPeerAbort(signal);
+    if (!read.ok) fail(read.code);
+    if (read.offer.capability_revision === e.offer.capability_revision) {
+      e.offer = copy(read.offer);
+      e.preview = { ...e.preview, expires_at: read.preview.expires_at };
+      if (e.plan) e.plan = { ...e.plan, expiresAt: read.preview.expires_at };
+      return;
+    }
+    delete e.plan;
+    e.replacement = { preview: copy(read.preview), offer: copy(read.offer) };
+    throw new MakerEstimateChanged();
   }
   function validatePlan(
     transaction: MakerPreparedTransaction,
@@ -787,7 +840,14 @@ export function createPeerOfframpProvider(options: {
           if (e.depositId) return refresh(e, signal); // Withdrawal requires a separately named amount/review.
           if (e.plan) return copy(e.snapshot);
           if (!e.approved) fail();
-          await fresh(e, signal);
+          try {
+            await fresh(e, signal);
+          } catch (error) {
+            // Changed terms park the order: nothing to sign until the user confirms them.
+            if (error instanceof MakerEstimateChanged)
+              return update(e, "action_required", ["interact", "check_status"]);
+            throw error;
+          }
           if (!e.ownAccount) fail("setup_required");
           if (
             !(await boundedPeerRead(
@@ -868,13 +928,21 @@ export function createPeerOfframpProvider(options: {
       checkPeerAbort(signal);
       return access(store, async (entries) => {
         const e = entry(entries, id);
+        if (e.replacement && !e.claimed) throw new MakerEstimateChanged();
         if (!e.plan || e.claimed) fail();
-        if (Date.parse(e.plan.expiresAt) <= now()) {
-          delete e.plan;
-          fail("quote_expired");
-        }
-        if (e.plan.action !== "withdraw_unmatched") await fresh(e, signal);
-        else {
+        if (e.plan.action !== "withdraw_unmatched") {
+          // A lapsed plan is renewed with its estimate (fresh), or withdrawn if the terms changed.
+          await fresh(e, signal);
+          if (!e.plan) throw new MakerEstimateChanged();
+          if (Date.parse(e.plan.expiresAt) <= now()) {
+            delete e.plan;
+            fail("quote_expired");
+          }
+        } else {
+          if (Date.parse(e.plan.expiresAt) <= now()) {
+            delete e.plan;
+            fail("quote_expired");
+          }
           if (!e.depositId || !e.withdrawalAmount) fail();
           let facts: MakerDepositFacts;
           try {
@@ -946,6 +1014,20 @@ export function createPeerOfframpProvider(options: {
         );
       });
     },
+    async acceptEstimate(id, capabilityRevision) {
+      await access(store, async (entries) => {
+        const e = entry(entries, id);
+        if (!e.replacement || !e.approved || e.depositId || e.claimed) fail();
+        if (e.replacement.preview.capability_revision !== capabilityRevision) fail("quote_changed");
+        // The user saw and confirmed these figures. If they lapse too, the next
+        // step re-reads them against this confirmed revision.
+        e.preview = e.replacement.preview;
+        e.offer = e.replacement.offer;
+        delete e.replacement;
+        delete e.plan;
+        update(e, "action_required", ["interact", "check_status"]);
+      });
+    },
     prepareWithdrawal(id, amount, context, signal) {
       return command(
         id,
@@ -997,6 +1079,17 @@ export function createPeerOfframpProvider(options: {
             ? { phase: entries.get(id)?.phase }
             : {}),
           ...(entries.get(id)?.reason ? { reason: entries.get(id)?.reason } : {}),
+          ...(current?.replacement
+            ? {
+                estimate: copy({
+                  pay: current.replacement.preview.pay,
+                  receive: current.replacement.preview.receive,
+                  fees: current.replacement.preview.fees,
+                  expires_at: current.replacement.preview.expires_at,
+                  capability_revision: current.replacement.preview.capability_revision,
+                }),
+              }
+            : {}),
         };
       });
     },

@@ -62,6 +62,7 @@ import {
   progressSteps,
   usdcDecimal,
   WALLET_ACTION_LABELS,
+  estimateChangedHeadline,
 } from "./model.js";
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
@@ -1018,14 +1019,19 @@ function OrderStep({
     order.phase === "delivered" ||
     (order.amounts !== undefined && BigInt(order.amounts.filled) > 0n) ||
     order.snapshot.peer.partial_result !== undefined;
-  const headline = orderHeadline(order.snapshot, order.phase, order.reason);
+  const headline = order.estimate
+    ? estimateChangedHeadline(order.estimate)
+    : orderHeadline(order.snapshot, order.phase, order.reason);
   const steps = progressSteps(order.phase);
   const leg = order.snapshot.peer;
   // Re-read on every render: the port's chain is the wallet's, not React state.
   void chainId;
   const onBase = port.wallet.chainId() === BASE_CHAIN_ID;
+  const estimateDue = order.estimate !== undefined && leg.state === "action_required";
   const walletDue =
-    leg.state === "action_required" && (!recoveryOnly || order.nextAction === "withdraw_unmatched");
+    !estimateDue &&
+    leg.state === "action_required" &&
+    (!recoveryOnly || order.nextAction === "withdraw_unmatched");
   const needsHash = leg.state === "in_doubt" && order.pendingAction !== undefined;
   const withdrawable = canWithdraw(order.snapshot, order.phase);
   const withdrawValue =
@@ -1101,6 +1107,19 @@ function OrderStep({
             </li>
           ))}
         </ol>
+      )}
+
+      {estimateDue && (
+        <div className="send-form">
+          <button
+            type="button"
+            className="submit-btn send-cta"
+            disabled={flow.busy !== false}
+            onClick={() => void flow.confirmNewEstimate()}
+          >
+            {flow.busy === "wallet" ? "Waiting for wallet…" : "Confirm new estimate"}
+          </button>
+        </div>
       )}
 
       {walletDue && (

@@ -549,6 +549,45 @@ describe("wallet approvals and order progress", () => {
     expect(activity).toMatch(/to your Wise \(USD\).*Paid out/);
   });
 
+  it("goes on through a lapsed estimate with unchanged terms, asking nothing more", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail();
+    await confirmReview();
+    await approveInWallet(port, 1);
+    await screen.findByText(/Next: Create deposit/, {}, WAIT);
+    // The approval's receipt outlasts the estimate's window.
+    port.maker.clock.t = Date.now() + 60_000;
+    await approveInWallet(port, 2);
+    expect(port.signed.map((c) => c.action)).toEqual(["approve_usdc", "create_deposit"]);
+    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    expect(screen.queryByRole("button", { name: "Confirm new estimate" })).toBeNull();
+    expect(screen.queryByText(/expired|New cash-out/i)).toBeNull();
+  });
+
+  it("shows changed terms once, then one click continues to the wallet", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail();
+    await confirmReview();
+    await approveInWallet(port, 1);
+    await screen.findByText(/Next: Create deposit/, {}, WAIT);
+    port.maker.clock.t = Date.now() + 60_000;
+    port.maker.rate = { numerator: "97", denominator: "100" };
+    fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    await within(order).findByText("Estimate changed", { selector: "strong" }, WAIT);
+    expect(order.textContent).toContain("Now about 24.25 USD. Nothing sent.");
+    // Not a failure: no dead end, no second message, and nothing signed meanwhile.
+    expect(screen.queryByText(/Step failed|New cash-out|Peer error/)).toBeNull();
+    expect(port.signed).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm new estimate" }));
+    await waitFor(() => expect(port.signed).toHaveLength(2), WAIT);
+    expect(port.signed[1].action).toBe("create_deposit");
+    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    expect(order.textContent).toContain("Estimate: about 24.25 USD");
+  });
+
   it("records a declined prompt and lets the user approve again", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.hasAllowance = true;
