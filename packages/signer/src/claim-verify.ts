@@ -7,7 +7,10 @@
 import {
   computeUserOpHash,
   decodeCreateAccountCall,
+  decodeErc20TransferData,
   decodeErc20TransferExecute,
+  decodeExecuteBatch,
+  decodeNativeTransferExecute,
   ENTRYPOINT_V08_ADDRESS,
   isEip7702FactoryMarker,
   UserOperationError,
@@ -16,6 +19,7 @@ import {
   type UserOperationV08,
 } from "./erc4337";
 import { sameAddressish, sameNumeric } from "./compare";
+import { ERC5564_NATIVE_TOKEN } from "./stealth-receive";
 
 export class XochiClaimMismatchError extends Error {
   constructor(message: string) {
@@ -34,7 +38,26 @@ export interface PreparedClaim {
   entryPoint?: string;
   /** The SPONSORED op: the one the hash was computed over. Absent on the same deployments. */
   userOperation?: UserOperationV08;
+  /**
+   * Decimal base units the op pays out (Riddler item 535). Display only: the amount signed is
+   * the one decoded from `callData`, and a served value that disagrees with it is refused.
+   */
+  payoutAmount?: string;
   [key: string]: unknown;
+}
+
+/**
+ * A `fullBalance: true` prepare (Riddler item 535): the op pays out the account's whole
+ * balance of the payout token instead of exactly the announced amount. Both numbers are the
+ * CLIENT's: the announced amount from the on-chain announcement, the balance from its own
+ * `balanceOf(sender)` (`eth_getBalance` for native ETH) on the claim chain. Never pass a
+ * balance the server served: the check is that the op moves what the client sees.
+ */
+export interface FullBalanceExpectation {
+  /** Amount the announcement says was paid, in base units. Must be positive. */
+  announcedAmount: bigint | string | number;
+  /** The account's live balance of the payout token, read by the client. */
+  liveBalance: bigint | string | number;
 }
 
 /** What the client independently knows a claim should do, from its own request + `/xochi/status`. */
@@ -52,6 +75,14 @@ export interface ClaimExpectation {
   settlementChainId?: number | string | null;
   expectedToken?: string | null;
   expectedAmount?: string | number | bigint | null;
+  /**
+   * Set exactly when the request sent `fullBalance: true`. Then the op must pay out
+   * `liveBalance`, which must be at least `announcedAmount`, the response must carry a
+   * matching `payoutAmount`, and a native payout (`expectedToken` is the ERC-5564 native
+   * token) is accepted as `execute(recipient, amount, "")`. Absent, the default path is
+   * unchanged: ERC-20 only, the amount not enforced.
+   */
+  fullBalance?: FullBalanceExpectation | null;
   /** Turn every gap into a refusal instead of a `{verified: false}` report. Opt-in. */
   requireVerified?: boolean;
 }
@@ -190,9 +221,22 @@ export function assertPreparedClaimMatchesRequest(
     );
   }
 
+  // A native payout is accepted only on the full-balance path and only when the caller named
+  // the native token: on the default path the SDK keeps refusing anything but the ERC-20 shape.
+  const nativePayout =
+    expected.fullBalance != null &&
+    typeof expected.expectedToken === "string" &&
+    expected.expectedToken.toLowerCase() === ERC5564_NATIVE_TOKEN;
+
   let transfer: ReturnType<typeof decodeErc20TransferExecute>;
   try {
-    transfer = decodeErc20TransferExecute(op.callData);
+    if (nativePayout) {
+      const native = decodeNativeTransferExecute(op.callData);
+      // The ETH rides as the call's value; report it as the amount, with no extra value.
+      transfer = { token: ERC5564_NATIVE_TOKEN, value: 0n, to: native.to, amount: native.amount };
+    } else {
+      transfer = decodeErc20TransferExecute(op.callData);
+    }
   } catch (e) {
     if (e instanceof UserOperationError) {
       throw new XochiClaimMismatchError(e.message);
@@ -246,7 +290,62 @@ export function assertPreparedClaimMatchesRequest(
     }
   }
 
+  const served = prepared.payoutAmount;
+  if (expected.fullBalance != null) {
+    const announced = uintOf(expected.fullBalance.announcedAmount);
+    const live = uintOf(expected.fullBalance.liveBalance);
+    if (announced === null || announced === 0n || live === null) {
+      throw new XochiClaimMismatchError(
+        "a full-balance claim needs the announced amount and the live balance as non-negative " +
+          "integers read by this client (the announced amount positive) -- without them the payout " +
+          "cannot be bounded. Refusing to sign.",
+      );
+    }
+    if (transfer.amount < announced) {
+      throw new XochiClaimMismatchError(
+        `the UserOperation pays out ${transfer.amount} base units, less than the ${announced} the ` +
+          "announcement says was paid -- a full-balance claim never pays less. Refusing to sign.",
+      );
+    }
+    if (transfer.amount !== live) {
+      throw new XochiClaimMismatchError(
+        `the UserOperation pays out ${transfer.amount} base units but the account holds ${live} -- ` +
+          "a full-balance claim moves exactly the live balance. Refusing to sign.",
+      );
+    }
+    if (served === undefined || served === null) {
+      throw new XochiClaimMismatchError(
+        "claim/prepare answered a full-balance request without payoutAmount, so it is not a " +
+          "full-balance response. Refusing to sign.",
+      );
+    }
+  }
+  if (served !== undefined && served !== null) {
+    if (typeof served !== "string" || !/^(0|[1-9][0-9]*)$/.test(served)) {
+      throw new XochiClaimMismatchError(
+        `claim/prepare served payoutAmount ${JSON.stringify(served)}, which is not a decimal ` +
+          "base-unit amount. Refusing to sign.",
+      );
+    }
+    if (BigInt(served) !== transfer.amount) {
+      throw new XochiClaimMismatchError(
+        `claim/prepare says the payout is ${served} base units but the UserOperation pays out ` +
+          `${transfer.amount} -- what would be shown is not what would be signed. Refusing to sign.`,
+      );
+    }
+  }
+
   return { verified: true, token: transfer.token, amount: String(transfer.amount) };
+}
+
+/** A non-negative integer from a bigint, a safe integer or a decimal string; null otherwise. */
+function uintOf(value: unknown): bigint | null {
+  if (typeof value === "bigint") return value >= 0n ? value : null;
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : null;
+  }
+  if (typeof value === "string" && /^(0|[1-9][0-9]*)$/.test(value)) return BigInt(value);
+  return null;
 }
 
 // Refusal reasons a UI shows verbatim. Shared by both verifiers, so an EIP-7702
@@ -340,10 +439,43 @@ export type VerifyClaimUserOpResult<A extends ClaimAnnouncement = ClaimAnnouncem
  * is a check with an off switch.
  *
  * NOT checked: the payout amount. The caller gets `decoded.amount` and `announced` back to
- * show the user.
+ * show the user. A `fullBalance: true` prepare is verified by
+ * {@link verifyFullBalanceClaimUserOp} instead, which does check it.
  */
 export function verifyClaimUserOp<A extends ClaimAnnouncement>(
   params: VerifyClaimUserOpParams<A>,
+): VerifyClaimUserOpResult<A> {
+  return verifySimpleAccountClaim(params, null);
+}
+
+/** The inputs a `fullBalance: true` claim adds (Riddler item 535). Both are required. */
+export interface FullBalanceClaimParams {
+  /**
+   * The response's `payoutAmount`, as served. Required to be a decimal equal to the decoded
+   * amount: a full-balance response without it is not one.
+   */
+  servedPayoutAmount: unknown;
+  /** The client's own announced amount and live balance; see {@link FullBalanceExpectation}. */
+  fullBalance: FullBalanceExpectation;
+}
+
+/**
+ * {@link verifyClaimUserOp} for a prepare that sent `fullBalance: true` (Riddler item 535):
+ * every check it runs, then the payout is held to the client's numbers. The decoded amount
+ * must equal `fullBalance.liveBalance` (the client's own `balanceOf(sender)`, or
+ * `eth_getBalance` for native) and be at least `fullBalance.announcedAmount`, and
+ * `servedPayoutAmount` must be present and equal to it. When the announcement names native
+ * ETH, the op must be `execute(recipient, amount, "")`.
+ */
+export function verifyFullBalanceClaimUserOp<A extends ClaimAnnouncement>(
+  params: VerifyClaimUserOpParams<A> & FullBalanceClaimParams,
+): VerifyClaimUserOpResult<A> {
+  return verifySimpleAccountClaim(params, params);
+}
+
+function verifySimpleAccountClaim<A extends ClaimAnnouncement>(
+  params: VerifyClaimUserOpParams<A>,
+  full: FullBalanceClaimParams | null,
 ): VerifyClaimUserOpResult<A> {
   const { userOperation: op, entryPoint, servedChainId, expectedChainId, announced } = params;
   const refuse = (reason: string): VerifyClaimUserOpResult<A> => ({ ok: false, reason });
@@ -370,6 +502,7 @@ export function verifyClaimUserOp<A extends ClaimAnnouncement>(
         chainId: servedChainId,
         entryPoint,
         userOperation: op,
+        payoutAmount: full?.servedPayoutAmount as string | undefined,
       },
       {
         recipient: params.recipientAddress,
@@ -378,6 +511,7 @@ export function verifyClaimUserOp<A extends ClaimAnnouncement>(
         // The recipient check reads the INNER transfer, which decodes the same against any
         // target, so the outer call is bound to the token the announcement names.
         expectedToken: announced.token,
+        fullBalance: full?.fullBalance ?? null,
         requireVerified: true,
       },
     );
@@ -494,10 +628,28 @@ export type VerifyEip7702ClaimUserOpResult<
  * The authorization's nonce is taken from the op: a wrong one only makes the
  * authorization inert, never valid elsewhere, because the chain and delegate are pinned.
  *
- * NOT checked: the payout amount, as in {@link verifyClaimUserOp}.
+ * NOT checked: the payout amount, as in {@link verifyClaimUserOp}. A `fullBalance: true`
+ * prepare is verified by {@link verifyFullBalanceEip7702ClaimUserOp}.
  */
 export function verifyEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
   params: VerifyEip7702ClaimUserOpParams<A>,
+): VerifyEip7702ClaimUserOpResult<A> {
+  return verifyEip7702Claim(params, null);
+}
+
+/**
+ * {@link verifyEip7702ClaimUserOp} for a prepare that sent `fullBalance: true`, with the
+ * payout checks of {@link verifyFullBalanceClaimUserOp}.
+ */
+export function verifyFullBalanceEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
+  params: VerifyEip7702ClaimUserOpParams<A> & FullBalanceClaimParams,
+): VerifyEip7702ClaimUserOpResult<A> {
+  return verifyEip7702Claim(params, params);
+}
+
+function verifyEip7702Claim<A extends Eip7702ClaimAnnouncement>(
+  params: VerifyEip7702ClaimUserOpParams<A>,
+  full: FullBalanceClaimParams | null,
 ): VerifyEip7702ClaimUserOpResult<A> {
   const { userOperation: op, entryPoint, servedChainId, expectedChainId, announced } = params;
   const refuse = (reason: string): VerifyEip7702ClaimUserOpResult<A> => ({ ok: false, reason });
@@ -550,12 +702,14 @@ export function verifyEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
         chainId: servedChainId,
         entryPoint,
         userOperation: op,
+        payoutAmount: full?.servedPayoutAmount as string | undefined,
       },
       {
         recipient: params.recipientAddress,
         counterfactualAddress: params.stealthAddress,
         settlementChainId: expectedChainId,
         expectedToken: announced.token,
+        fullBalance: full?.fullBalance ?? null,
         requireVerified: true,
       },
     );
@@ -575,4 +729,270 @@ export function verifyEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
         : `claim verification failed unexpectedly: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// Full sweep (Riddler item 535)
+// ---------------------------------------------------------------------------------------
+
+/** `sweep.calls[i].token` for the account's native ETH. */
+export const SWEEP_NATIVE_TOKEN = "0x0000000000000000000000000000000000000000";
+
+/** One entry of the prepare response's `sweep.calls`. */
+export interface SweepCallEntry {
+  /** ERC-20 contract, or {@link SWEEP_NATIVE_TOKEN} for native ETH. */
+  token: string;
+  /** Decimal base units. */
+  amount: string;
+}
+
+/** The `/claim/prepare` response's `sweep` object for `action: "sweep"`. */
+export interface PreparedSweep {
+  calls: SweepCallEntry[];
+  /** The server's USD estimate of the whole sweep. Display only; never checked. */
+  valueUsd?: unknown;
+}
+
+/** One live balance the client read itself on the claim chain. */
+export interface SweepLiveBalance {
+  /** ERC-20 contract, or {@link SWEEP_NATIVE_TOKEN} for native ETH. */
+  token: string;
+  /** `balanceOf(account)`, or `eth_getBalance(account)` for native. */
+  balance: bigint;
+}
+
+/** Stable refusal codes of {@link verifySweepUserOp}, named by the `claim-sweep.json` vectors. */
+export type SweepRefusalCode =
+  | "no_op"
+  | "wrong_chain"
+  | "entry_point"
+  | "hash_mismatch"
+  | "wrong_sender"
+  | "account_code"
+  | "no_paymaster"
+  | "bad_recipient"
+  | "bad_sweep"
+  | "bad_balances"
+  | "not_execute_batch"
+  | "call_count"
+  | "token_mismatch"
+  | "wrong_recipient"
+  | "call_shape"
+  | "amount_mismatch"
+  | "balance_missing"
+  | "balance_mismatch";
+
+export interface VerifySweepUserOpParams {
+  /** The op the server served, or undefined if it served none. */
+  userOperation: UserOperationV08 | undefined;
+  /** EntryPoint the hash was computed against, as served. */
+  entryPoint: string | undefined;
+  /** The digest the client is being asked to sign. */
+  servedUserOpHash: string;
+  /** Chain the SERVER says the hash was computed over; checked before recomputing. */
+  servedChainId: number;
+  /** Chain the client read the balances on. */
+  expectedChainId: number;
+  /**
+   * The account being swept, as the client knows it: the counterfactual SimpleAccount, or
+   * `address(P')` for an `eip7702` payment. The op's `sender`.
+   */
+  senderAddress: string;
+  /** The recipient the ownership proof was signed over. Every call must pay it. */
+  recipientAddress: string;
+  /** The response's `sweep` object, as served (validated here). */
+  sweep: unknown;
+  /** Every balance the client read itself; one entry per swept token. Never served values. */
+  liveBalances: readonly SweepLiveBalance[];
+}
+
+export type VerifySweepUserOpResult =
+  | {
+      ok: true;
+      /** What the op moves, in `sweep.calls` order. Native ETH is {@link SWEEP_NATIVE_TOKEN}. */
+      calls: { token: string; amount: bigint }[];
+      /** The served USD estimate, echoed unchecked for display. */
+      valueUsd: unknown;
+    }
+  | { ok: false; code: SweepRefusalCode; reason: string };
+
+const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+const DECIMAL_RE = /^(0|[1-9][0-9]*)$/;
+
+/**
+ * Decides whether a prepared full sweep (`action: "sweep"`, Riddler item 535) is safe to sign.
+ * The op is one `executeBatch` that moves the account's whole balance of every token in
+ * `sweep.calls` to the recipient: `transfer(recipient, balance)` per ERC-20, plus at most one
+ * `Call{recipient, balance, ""}` for native ETH.
+ *
+ * In order: the op and EntryPoint are present; the served chain is the one the client read
+ * balances on; the EntryPoint is the pinned v0.8 one; the op recomputes to the served hash;
+ * `sender` is the swept account; the op carries no initCode or authorization (a sweep runs
+ * only after a claim, so the account already exists or is already delegated); a paymaster
+ * sponsors it; the recipient is an address that is neither zero nor the sender; `sweep` is
+ * well formed (non-empty, positive decimal amounts, no token twice); and then, call by call in
+ * `sweep.calls` order, the call pays the recipient exactly that entry's token and amount, and
+ * the amount is the client's own live balance of the token. No other call, no value except
+ * the single native entry.
+ *
+ * Every input is required. Returns a stable `code` beside the prose `reason`.
+ */
+export function verifySweepUserOp(params: VerifySweepUserOpParams): VerifySweepUserOpResult {
+  const { userOperation: op, entryPoint, servedChainId, expectedChainId } = params;
+  const refuse = (code: SweepRefusalCode, reason: string): VerifySweepUserOpResult => ({
+    ok: false,
+    code,
+    reason,
+  });
+
+  if (!op || !entryPoint) return refuse("no_op", REASON.noOp);
+  if (servedChainId !== expectedChainId) return refuse("wrong_chain", REASON.wrongChain);
+  if (String(entryPoint).toLowerCase() !== ENTRYPOINT_V08_ADDRESS.toLowerCase()) {
+    return refuse("entry_point", "The operation names an unexpected EntryPoint.");
+  }
+
+  let recomputed: string;
+  try {
+    recomputed = computeUserOpHash(op, entryPoint, servedChainId);
+  } catch (e) {
+    if (e instanceof UserOperationError) return refuse("hash_mismatch", e.message);
+    throw e;
+  }
+  if (recomputed.toLowerCase() !== String(params.servedUserOpHash).toLowerCase()) {
+    return refuse("hash_mismatch", "The digest to sign is not the hash of the operation served.");
+  }
+
+  const sender = typeof op.sender === "string" ? op.sender : "";
+  if (!EVM_ADDRESS_RE.test(sender) || !sameAddressish(sender, params.senderAddress)) {
+    return refuse("wrong_sender", "The operation spends from a different account.");
+  }
+
+  const empty = (v: unknown) => v === undefined || v === null || v === "0x";
+  if (!empty(op.factory) || !empty(op.factoryData) || !empty(op.eip7702Auth)) {
+    return refuse("account_code", REASON.wrongAccountCode);
+  }
+
+  if (op.paymaster === undefined || op.paymaster === null || op.paymaster === "0x") {
+    return refuse(
+      "no_paymaster",
+      "The operation is not sponsored, so the account would pay its own gas from the balance being swept.",
+    );
+  }
+
+  const recipient = params.recipientAddress;
+  if (
+    !EVM_ADDRESS_RE.test(recipient) ||
+    recipient.toLowerCase() === SWEEP_NATIVE_TOKEN ||
+    sameAddressish(recipient, sender)
+  ) {
+    return refuse("bad_recipient", "The sweep recipient is not a payable address.");
+  }
+
+  const entries = sweepEntries(params.sweep);
+  if (!entries) return refuse("bad_sweep", "The server's sweep summary is malformed.");
+
+  const live = new Map<string, bigint>();
+  for (const b of params.liveBalances) {
+    const token = typeof b?.token === "string" ? b.token.toLowerCase() : "";
+    if (
+      !EVM_ADDRESS_RE.test(token) ||
+      typeof b.balance !== "bigint" ||
+      b.balance < 0n ||
+      live.has(token)
+    ) {
+      return refuse("bad_balances", "The balances read for this account are malformed.");
+    }
+    live.set(token, b.balance);
+  }
+
+  let calls: ReturnType<typeof decodeExecuteBatch>;
+  try {
+    calls = decodeExecuteBatch(op.callData);
+  } catch (e) {
+    if (e instanceof UserOperationError) return refuse("not_execute_batch", e.message);
+    throw e;
+  }
+  if (calls.length !== entries.length) {
+    return refuse(
+      "call_count",
+      "The operation makes a different number of transfers than the sweep lists.",
+    );
+  }
+
+  for (const [i, entry] of entries.entries()) {
+    const call = calls[i]!;
+    let to: string;
+    let amount: bigint;
+    if (entry.token === SWEEP_NATIVE_TOKEN) {
+      if (call.data !== "0x") {
+        return refuse("call_shape", "The native transfer carries a contract call.");
+      }
+      to = call.target;
+      amount = call.value;
+    } else {
+      if (!sameAddressish(call.target, entry.token)) {
+        return refuse(
+          "token_mismatch",
+          "The operation moves a different token than the sweep lists.",
+        );
+      }
+      if (call.value !== 0n) {
+        return refuse("call_shape", "A token transfer also sends native value.");
+      }
+      const transfer = decodeErc20TransferData(call.data);
+      if (!transfer) return refuse("call_shape", "A call is not a plain token transfer.");
+      to = transfer.to;
+      amount = transfer.amount;
+    }
+    if (!sameAddressish(to, recipient)) {
+      return refuse(
+        "wrong_recipient",
+        "The operation pays someone other than the requested recipient.",
+      );
+    }
+    if (amount !== entry.amount) {
+      return refuse(
+        "amount_mismatch",
+        "The operation moves a different amount than the sweep lists.",
+      );
+    }
+    const balance = live.get(entry.token);
+    if (balance === undefined) {
+      return refuse("balance_missing", "No balance was read for a token the sweep moves.");
+    }
+    if (amount !== balance) {
+      return refuse(
+        "balance_mismatch",
+        "The operation does not move the account's whole balance of a token.",
+      );
+    }
+  }
+
+  const sweep = params.sweep as PreparedSweep;
+  return {
+    ok: true,
+    calls: entries.map((e) => ({ token: e.token, amount: e.amount })),
+    valueUsd: sweep.valueUsd,
+  };
+}
+
+/** `sweep.calls`, normalised; null when malformed. Lowercase tokens, positive amounts. */
+function sweepEntries(sweep: unknown): { token: string; amount: bigint }[] | null {
+  if (typeof sweep !== "object" || sweep === null) return null;
+  const calls = (sweep as Record<string, unknown>).calls;
+  if (!Array.isArray(calls) || calls.length === 0) return null;
+  const seen = new Set<string>();
+  const out: { token: string; amount: bigint }[] = [];
+  for (const c of calls) {
+    if (typeof c !== "object" || c === null) return null;
+    const { token, amount } = c as Record<string, unknown>;
+    if (typeof token !== "string" || !EVM_ADDRESS_RE.test(token)) return null;
+    if (typeof amount !== "string" || !DECIMAL_RE.test(amount)) return null;
+    const t = token.toLowerCase();
+    const a = BigInt(amount);
+    if (a === 0n || seen.has(t)) return null;
+    seen.add(t);
+    out.push({ token: t, amount: a });
+  }
+  return out;
 }

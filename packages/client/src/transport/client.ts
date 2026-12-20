@@ -25,7 +25,7 @@ import {
   READ_TOKEN_LENGTH,
   READ_TOKEN_PATTERN,
 } from "../shared/index.js";
-import type { PreparedClaim, SignedEip7702Authorization } from "@xochi/signer";
+import type { PreparedClaim, PreparedSweep, SignedEip7702Authorization } from "@xochi/signer";
 import {
   decodeEscrowStatus,
   decodeWireStatus,
@@ -446,6 +446,12 @@ function deriveRetryTarget(headers: Headers, body: string, nowSec: number): numb
  */
 export interface PreparedStealthClaim extends PreparedClaim {
   success: boolean;
+  /**
+   * `action: "sweep"` only (Riddler item 535): what the `executeBatch` moves, one entry per
+   * token, native ETH as the zero address. Verify with `checkPreparedSweep` against balances
+   * the client read itself; never treat these amounts as balances.
+   */
+  sweep?: PreparedSweep;
 }
 
 /** `POST /api/stealth/claim/submit` 200 body. */
@@ -454,6 +460,13 @@ export interface SubmittedStealthClaim {
   txHash?: string;
   opHash?: string;
   blockNumber?: number;
+  /** Decimal base units the op paid out (Riddler item 535). Display only. */
+  payoutAmount?: string;
+  /**
+   * Whether the intent is now claimed. A sweep answers false: it moves balances, not the
+   * payout record.
+   */
+  claimed?: boolean;
 }
 
 /**
@@ -628,6 +641,21 @@ export interface XochiClient {
     counterfactualAddress: string;
     recipientAddress: string;
     chainId?: number;
+    /**
+     * Riddler item 535. True pays out the account's whole balance of the payout token (at
+     * least the announced amount, else `payout_balance_short`); verify with `fullBalance`
+     * set on `checkPreparedClaim` / `verifyFullBalanceClaimUserOp`. Default false: exactly
+     * the announced amount.
+     */
+    fullBalance?: boolean;
+    /** `"sweep"`: move every token balance (and optionally ETH) to the recipient. */
+    action?: "sweep";
+    /**
+     * The stealth-key ownership proof (`signClaimSweepProof` for a sweep, which always
+     * requires it) and the `issuedAt` it was signed with.
+     */
+    ownershipProof?: string;
+    proofIssuedAt?: number;
   }): Promise<CallResult<PreparedStealthClaim>>;
   submitStealthClaim(body: {
     userOpHash: string;

@@ -4,6 +4,12 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Full-balance stealth claims (Riddler item 535, draft wire): `verifyFullBalanceClaimUserOp` and `verifyFullBalanceEip7702ClaimUserOp`, and `ClaimExpectation.fullBalance` on `assertPreparedClaimMatchesRequest`. The payout must equal the live balance the client read (`balanceOf`, or `eth_getBalance` for native), be at least the announced amount, and match the served `payoutAmount`; a native payout `execute(recipient, amount, "")` is accepted on this path only, when the announcement names native ETH. `PreparedClaim.payoutAmount`: when served on any path, it must equal the decoded amount.
+- Full stealth sweep (Riddler item 535, draft wire): `ClaimAction` gains `"sweep"` (the v2 challenge `xochi-claim-prepare-v2:{chain_id}:{counterfactual}:sweep:{recipient}:{issued_at}`), `signClaimSweepProof` (refuses a zero, self or malformed recipient), and `verifySweepUserOp`, which binds a served `executeBatch` to the proof-bound recipient, to `sweep.calls` exactly (order, tokens, amounts) and to the client's live balances, with no initCode and a paymaster, returning a stable `SweepRefusalCode`. Tested against `@xochi/spec` `conformance/claim-sweep.json`.
+- `decodeExecuteBatch`, `decodeNativeTransferExecute`, `decodeErc20TransferData` and `SIMPLE_ACCOUNT_EXECUTE_BATCH_SELECTOR` (`erc4337.ts`); `SWEEP_NATIVE_TOKEN`.
+
 ## [0.16.0] - 2026-12-20
 
 Breaking: `LongTailSigningContext` and fail-closed Permit2 signing; see Migration.

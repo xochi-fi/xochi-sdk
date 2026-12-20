@@ -76,6 +76,11 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
 - **`conformance/shielded-readiness.json`** + `.schema.json`: the pxe-bridge readiness
   attestations (`Membership`, `RecipientDeployment`, `RootUpdate`) under the
   `Xochi Shielded Readiness` domain, with replay and record-parse refusals. Public test key.
+- **`conformance/claim-sweep.json`** + `.schema.json`: the full stealth sweep and the
+  full-balance claim (Riddler item 535, PROVISIONAL): the `action: "sweep"` ownership proof (the
+  v2 claim-prepare challenge), `executeBatch` sweeps against `sweep.calls` and the client's own
+  live balances with the verifier's verdict and refusal code, and `fullBalance` claims (ERC-20
+  and native). Public test key only.
 - **`conformance/stealth.json`** + `.schema.json`: ERC-5564 key derivation (`derive_keys`) and
   generation (`generate`), SPEC §2.4. The vectors are `@xochi/signer`'s `stealth_vectors.json`
   (pinned since 6da48e4b); Riddler's vendored copy carries the same `vectors`. TEST signatures only.
@@ -176,6 +181,11 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   every v2 identity's keys follow from it. When ERC-8441 changes its parameter set, the signer's
   `STEALTH_V2_ML_KEM` and `ERC8441_REVISION` move together with a regenerated file; the master
   secret and the 128-byte seed do not change.
+- **`claim-sweep.json`** is generated here (`npm run generate:claim-sweep -w @xochi/spec`) with
+  ethers and viem, importing nothing from `@xochi/signer`, whose `claim-verify.ts` is tested
+  against it. Its `proofs` mirror a challenge Riddler is authoritative for: once Riddler's
+  `/xochi/vectors/claim-prepare-proof.json` carries sweep cases and is re-vendored into
+  `@xochi/signer`, the two must agree.
 - **The sweep sets** (`sweep/*.json`) are generated here (`npm run generate:sweep -w @xochi/spec`)
   with ethers only, importing nothing from `@xochi/signer`, whose `stealth-sweep.ts` is tested
   against them. They moved from Riddler (`contracts/stealth-sweeper/vectors/generate.mjs`, #1602),

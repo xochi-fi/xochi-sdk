@@ -9,7 +9,8 @@
 import { describe, it, expect } from "vitest";
 import { encodeFunctionData, parseAbi } from "viem";
 import { ENTRYPOINT_V08_ADDRESS, computeUserOpHash, type PreparedClaim } from "@xochi/signer";
-import { checkPreparedClaim, type PreparedClaimExpectation } from "./claim.js";
+import { checkPreparedClaim, checkPreparedSweep, type PreparedClaimExpectation } from "./claim.js";
+import { CLAIM_ERROR_CATEGORIES, classifyClaimError } from "./claimErrors.js";
 
 const COUNTERFACTUAL = "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
 const RECIPIENT = "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
@@ -128,4 +129,110 @@ describe("checkPreparedClaim", () => {
       if (!result.ok) expect(result.reason).toContain("Refusing to sign");
     },
   );
+});
+
+describe("checkPreparedClaim with fullBalance (Riddler item 535)", () => {
+  const full = { ...expected, fullBalance: { announcedAmount: 2_000_000n, liveBalance: AMOUNT } };
+
+  it("accepts the live balance with a matching payoutAmount", () => {
+    expect(checkPreparedClaim({ ...prepared(), payoutAmount: String(AMOUNT) }, full)).toEqual({
+      ok: true,
+      token: expect.any(String),
+      amount: String(AMOUNT),
+    });
+  });
+
+  it("refuses without payoutAmount, or when the account holds more", () => {
+    expect(checkPreparedClaim(prepared(), full).ok).toBe(false);
+    const more = { ...full, fullBalance: { announcedAmount: 1n, liveBalance: AMOUNT + 1n } };
+    const r = checkPreparedClaim({ ...prepared(), payoutAmount: String(AMOUNT) }, more);
+    expect(r).toMatchObject({ ok: false, errorCategory: "claim_op_unverified" });
+  });
+});
+
+describe("checkPreparedSweep", () => {
+  const ABI = parseAbi([
+    "function executeBatch((address target, uint256 value, bytes data)[] calls)",
+    "function transfer(address to, uint256 amount)",
+  ]);
+  const op = (to: string) => {
+    const userOperation = {
+      ...prepared().userOperation!,
+      callData: encodeFunctionData({
+        abi: ABI,
+        functionName: "executeBatch",
+        args: [
+          [
+            {
+              target: USDC_MAINNET,
+              value: 0n,
+              data: encodeFunctionData({
+                abi: ABI,
+                functionName: "transfer",
+                args: [to as `0x${string}`, AMOUNT],
+              }),
+            },
+          ],
+        ],
+      }),
+    };
+    return {
+      userOperation,
+      entryPoint: ENTRYPOINT_V08_ADDRESS,
+      servedUserOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+      servedChainId: 1,
+      expectedChainId: 1,
+      senderAddress: COUNTERFACTUAL,
+      recipientAddress: RECIPIENT,
+      sweep: { calls: [{ token: USDC_MAINNET, amount: String(AMOUNT) }], valueUsd: "2.50" },
+      liveBalances: [{ token: USDC_MAINNET, balance: AMOUNT }],
+    };
+  };
+
+  it("accepts a sweep of the live balance to the recipient", () => {
+    expect(checkPreparedSweep(op(RECIPIENT))).toMatchObject({ ok: true, valueUsd: "2.50" });
+  });
+
+  it("refuses a sweep to another address as claim_op_unverified with its code", () => {
+    expect(checkPreparedSweep(op(ATTACKER))).toMatchObject({
+      ok: false,
+      errorCategory: "claim_op_unverified",
+      code: "wrong_recipient",
+    });
+  });
+});
+
+describe("classifyClaimError", () => {
+  it.each([
+    ["payout_balance_short", 422, false],
+    ["sweep_requires_claim", 409, false],
+    ["sweep_below_minimum", 422, false],
+    ["sweep_nothing_to_move", 422, false],
+    ["sweep_balances_unavailable", 503, true],
+  ] as const)("%s", (category, status, retryable) => {
+    expect(classifyClaimError({ ok: false, error: "x", status, errorCategory: category })).toEqual({
+      category,
+      status,
+      retryable,
+    });
+  });
+
+  it("is null for success, an unknown category, none, or an inherited key", () => {
+    expect(classifyClaimError({ ok: true, data: {} })).toBeNull();
+    expect(
+      classifyClaimError({ ok: false, error: "x", errorCategory: "claim_pending" }),
+    ).toBeNull();
+    expect(classifyClaimError({ ok: false, error: "x" })).toBeNull();
+    expect(classifyClaimError({ ok: false, error: "x", errorCategory: "constructor" })).toBeNull();
+  });
+
+  it("lists exactly the five item-535 categories", () => {
+    expect([...CLAIM_ERROR_CATEGORIES].sort()).toEqual([
+      "payout_balance_short",
+      "sweep_balances_unavailable",
+      "sweep_below_minimum",
+      "sweep_nothing_to_move",
+      "sweep_requires_claim",
+    ]);
+  });
 });
