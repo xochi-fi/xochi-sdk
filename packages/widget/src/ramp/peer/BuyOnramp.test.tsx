@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import * as walletAuth from "./walletAuth.js";
 import * as peerSdk from "@zkp2p/sdk";
 import { BuyOnramp } from "./BuyOnramp.js";
-import { buyerHarness, MemoryExtension } from "../../test/buyerPort.js";
+import { buyerHarness, MemoryExtension, SIGNAL_TX } from "../../test/buyerPort.js";
 import { buildRampIntent } from "../availability/model.js";
 import { createPeerBuyerDriver } from "./buyerDriver.js";
 import { fetchPeerCapabilities, peerConfiguration } from "./discovery.js";
@@ -291,6 +291,8 @@ it.each([
   ["transaction preparation rejects before expiry", 3, 1],
   ["recovery checkpoint write fails before expiry", 3, 1],
   ["wallet prompt rejects with an expiry message", 3, 1],
+  ["wallet declines the purchase transaction", 3, 1],
+  ["wallet declines the Peer signature", 3, 1],
 ] as const)("handles %s in Buy", async (scenario, discoveryCalls, exactCalls) => {
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
@@ -413,6 +415,8 @@ it.each([
     await Promise.resolve();
     if (scenario === "expires during curator gating") clock.mockReturnValue(now + 25_000);
     if (scenario === "curator rejects before expiry") throw new Error("provider declined");
+    if (scenario === "wallet declines the Peer signature")
+      throw Object.assign(new Error("User rejected the request."), { code: 4001 });
     return {
       offchainId: "fixture",
       signedIntent: "0x",
@@ -442,6 +446,12 @@ it.each([
   const preparationFailure = scenario === "transaction preparation rejects before expiry";
   const expiredCheckpoint = scenario === "expires while the recovery checkpoint is written";
   if (walletPrompt) sendTransaction.mockRejectedValue(new Error("quote_expired"));
+  const txDeclined = scenario === "wallet declines the purchase transaction";
+  const signDeclined = scenario === "wallet declines the Peer signature";
+  if (txDeclined)
+    sendTransaction.mockRejectedValue(
+      Object.assign(new Error("User rejected the request."), { name: "UserRejectedRequestError" }),
+    );
   const driver = createPeerBuyerDriver({
     wallet: {
       account: { address },
@@ -471,7 +481,13 @@ it.each([
   render(<BuyOnramp intent={intent} offer={offers[0]!} runtime={runtime} />);
   if (scenario === "stale original") clock.mockReturnValue(now + 10_001);
   fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  if (scenario.startsWith("expires ") || scenario.endsWith("before expiry") || walletPrompt) {
+  if (
+    scenario.startsWith("expires ") ||
+    scenario.endsWith("before expiry") ||
+    walletPrompt ||
+    txDeclined ||
+    signDeclined
+  ) {
     if (pendingWallet) {
       await screen.findByText("You pay");
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -486,11 +502,13 @@ it.each([
       await screen.findByText(
         walletPrompt
           ? "Status unknown. Don’t pay again."
-          : identityFailure
-            ? "Check your wallet connection and Base network. Nothing sent."
-            : checkpointFailure || preparationFailure || curatorFailure
-              ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
-              : "Not started. Nothing sent.",
+          : txDeclined || signDeclined
+            ? "You declined in your wallet. Nothing was sent."
+            : identityFailure
+              ? "Check your wallet connection and Base network. Nothing sent."
+              : checkpointFailure || preparationFailure || curatorFailure
+                ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
+                : "Not started. Nothing sent.",
       );
     }
     // The wallet's identity is checked before Peer's signing prompt, so a changed or
@@ -502,18 +520,25 @@ it.each([
       scenario === "expires while the wallet account changes";
     expect(sign).toHaveBeenCalledTimes(walletRead ? 0 : 1);
     expect(prepare).toHaveBeenCalledTimes(
-      scenario === "expires during curator gating" || curatorFailure || walletRead ? 0 : 1,
+      scenario === "expires during curator gating" || curatorFailure || walletRead || signDeclined
+        ? 0
+        : 1,
     );
     expect(checkpoint).toHaveBeenCalledTimes(
-      walletPrompt || expiredCheckpoint || checkpointFailure ? 1 : 0,
+      walletPrompt || expiredCheckpoint || checkpointFailure || txDeclined ? 1 : 0,
     );
-    expect(removeCheckpoint).toHaveBeenCalledTimes(expiredCheckpoint || checkpointFailure ? 1 : 0);
+    // A declined transaction was never broadcast: its recovery binding goes too.
+    expect(removeCheckpoint).toHaveBeenCalledTimes(
+      expiredCheckpoint || checkpointFailure || txDeclined ? 1 : 0,
+    );
     const quoted = await previewCall.mock.results[0]!.value;
     const summary = getRampSummary(quoted.operation_id);
     if (walletPrompt) expect(summary).toMatchObject({ submitted: true, state: "in_doubt" });
     else {
       expect(summary).toBeUndefined();
-      expect(screen.getByRole("button", { name: "New quote" })).toBeTruthy();
+      // One way forward, never a Confirm that repeats the refused checkout.
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Confirm purchase" })).toBeNull();
     }
     expect(screen.queryByRole("link")).toBeNull();
   } else if (scenario === "expiry renewal") {
@@ -532,7 +557,7 @@ it.each([
   }
   expect(reads.bestByPlatform).toHaveBeenCalledTimes(discoveryCalls);
   expect(reads.quote).toHaveBeenCalledTimes(exactCalls);
-  expect(sendTransaction).toHaveBeenCalledTimes(walletPrompt ? 1 : 0);
+  expect(sendTransaction).toHaveBeenCalledTimes(walletPrompt || txDeclined ? 1 : 0);
   expect(signTypedData).not.toHaveBeenCalled();
   expect(signMessage).not.toHaveBeenCalled();
   expect(extension.opens).toBe(0);
@@ -600,6 +625,28 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
   await screen.findByText("USDC received");
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
+});
+
+it("names each checkout stage and keeps the purchase transaction as a receipt", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const release = h.holdSignal();
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
+  await screen.findByText("You pay");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  // Held at Base confirmation: the wait is named and the transaction is already shareable.
+  await screen.findByText("Confirming on Base…");
+  const link = screen.getByRole("link", { name: new RegExp(SIGNAL_TX) });
+  expect(link.getAttribute("href")).toBe(`https://basescan.org/tx/${SIGNAL_TX}`);
+  const quoted = getRampSummary(h.preview.operation_id);
+  expect(quoted?.signal_tx).toBe(SIGNAL_TX);
+  await act(async () => release());
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
+  // The receipt stays with the purchase after the intent is on-chain.
+  expect(screen.getByRole("link", { name: new RegExp(SIGNAL_TX) })).toBeTruthy();
+  expect(screen.queryByText("Confirming on Base…")).toBeNull();
 });
 
 it.each(["recipient", "currency", "amount", "rail", "revision"])(

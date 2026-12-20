@@ -33,6 +33,8 @@ import {
   type PeerIdentityCapture,
 } from "./onramp.js";
 import * as walletAuth from "./walletAuth.js";
+import { isUserRejection } from "../../lib/signFailure.js";
+import type { PeerCheckoutStage } from "./onramp.js";
 
 const buyerEvents = [
   {
@@ -214,6 +216,25 @@ export function signedReferralFees(
   });
   if (delivered !== receive) throw new PeerPresubmitFailure("quote_changed");
   return fees;
+}
+
+/**
+ * A failed Peer `/v3/sign` request as a bounded presubmit code: the user's own
+ * no, an unanswered request, or Peer's refusal. Logged with Peer's HTTP status
+ * and `errorCode` only (never its message, the request or an address).
+ */
+function signFailure(error: unknown): PeerPresubmitFailure {
+  if (isUserRejection(error)) return new PeerPresubmitFailure("approval_rejected");
+  const timeout =
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError" || error instanceof TypeError);
+  console.warn(
+    "[xochi-widget] Peer /v3/sign failed",
+    error instanceof walletAuth.PeerApiError
+      ? { status: error.status, code: error.code ?? null }
+      : { kind: timeout ? "timeout" : error instanceof Error ? error.name : "unknown" },
+  );
+  return new PeerPresubmitFailure(timeout ? "provider_timeout" : "provider_declined");
 }
 
 /** SDK wallet writes are prepared separately, then submitted through the connected wallet. */
@@ -452,13 +473,14 @@ export function createPeerBuyerDriver(
         if (expiresAt <= checkedAt) throw new PeerPresubmitFailure("quote_expired");
         return checkedAt;
       }
-      async function prepareSignal() {
+      async function prepareSignal(progress?: (stage: PeerCheckoutStage) => void) {
         const signer = walletSigner();
         if (!signer) throw new Error("provider_declined");
         if (!(await walletIsAccount())) throw new PeerPresubmitFailure("session_conflict");
         // Before Peer's prompt: a contract wallet's signature would only be refused.
         if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
         requireFreshQuote();
+        progress?.("sign");
         const response = await walletAuth
           .peerSignIntentV3(
             {
@@ -487,7 +509,7 @@ export function createPeerBuyerDriver(
               peerIdentityAction(offer.rail.id)
             )
               throw new PeerIdentityRequired();
-            throw new Error("provider_declined");
+            throw signFailure(error);
           });
         requireFreshQuote();
         const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
@@ -531,7 +553,7 @@ export function createPeerBuyerDriver(
       return {
         preview,
         paymentRecipient: "",
-        async signal() {
+        async signal(progress) {
           let approval: Awaited<ReturnType<typeof prepareSignal>>;
           const checkpointKey = resumeKey(preview.operation_id);
           let checkpointStore: ReturnType<typeof storage> | undefined;
@@ -539,7 +561,7 @@ export function createPeerBuyerDriver(
           try {
             const remainingMs = expiresAt - requireFreshQuote();
             approval = await Promise.race([
-              prepareSignal(),
+              prepareSignal(progress),
               new Promise<never>((_, reject) => {
                 expiryTimer = setTimeout(
                   () => reject(new PeerPresubmitFailure("quote_expired")),
@@ -586,11 +608,30 @@ export function createPeerBuyerDriver(
               error instanceof PeerContractWallet
             )
               throw error;
+            console.warn(
+              "[xochi-widget] Peer checkout could not be prepared",
+              error instanceof Error ? error.name : "unknown",
+            );
             throw new PeerPresubmitFailure("provider_declined");
           } finally {
             clearTimeout(expiryTimer);
           }
-          const receipt = await confirmed(await send(approval.tx));
+          progress?.("send");
+          let hash: Hex;
+          try {
+            hash = await send(approval.tx);
+          } catch (error) {
+            // Only the user's own no (4001) proves nothing was broadcast.
+            if (!isUserRejection(error)) throw error;
+            try {
+              checkpointStore?.removeItem(checkpointKey);
+            } catch {
+              // The binding stays; a resume finds no intent and reads it expired.
+            }
+            throw new PeerPresubmitFailure("approval_rejected");
+          }
+          progress?.("confirm", hash);
+          const receipt = await confirmed(hash);
           const events = parseEventLogs({
             abi: buyerEvents,
             eventName: "IntentSignaled",

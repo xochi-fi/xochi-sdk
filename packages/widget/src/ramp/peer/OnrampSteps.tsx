@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RampClient, RampSnapshot } from "@xochi/client";
 import { formatRampTime } from "../availability/model.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
+import { TxReceipt } from "./TxReceipt.js";
 
 export interface OnrampStepsProps {
   runtime: PeerOnrampRuntime;
@@ -34,6 +35,8 @@ export interface OnrampStepsProps {
   resumed?: boolean;
   /** The exact amount to pay, every provider decimal (e.g. "25.996971 USD"). Never rounded. */
   pay?: string;
+  /** The public Base transaction that signaled the intent: the shareable receipt. */
+  transaction?: string;
 }
 
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -62,6 +65,7 @@ export function OnrampSteps({
   heldSince,
   resumed,
   pay,
+  transaction,
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -153,6 +157,7 @@ export function OnrampSteps({
         {title}
       </h4>
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
+      {transaction && <TxReceipt hash={transaction} label="Purchase transaction" />}
       {peer.state === "action_required" && phase === "payment" && (
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}

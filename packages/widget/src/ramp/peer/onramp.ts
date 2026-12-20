@@ -30,6 +30,12 @@ export type PeerSetupCode =
   | "peer_extension_update"
   | "peer_identity_enrollment"
   | "peer_contract_wallet";
+/**
+ * Where a checkout is between Confirm and the signaled intent: `sign` (Peer's
+ * request signature), `send` (the intent transaction in the wallet), `confirm`
+ * (waiting for Base, with the public transaction hash).
+ */
+export type PeerCheckoutStage = "sign" | "send" | "confirm";
 export type BuyerPhase =
   | "review"
   | "payment"
@@ -104,7 +110,7 @@ export interface PeerBuyerDriver {
   ): Promise<{
     preview: RampPreview;
     paymentRecipient: string;
-    signal(): Promise<{
+    signal(progress?: (stage: PeerCheckoutStage, transactionHash?: string) => void): Promise<{
       intentHash: string;
       expiresAt: number;
       paymentRecipient?: string;
@@ -163,13 +169,17 @@ interface Operation {
   receiveAtomic: string;
   paymentRecipient: string;
   /** Absent on a resumed operation: a lost runtime can never signal a second intent. */
-  signal?: () => Promise<{
+  signal?: (progress?: (stage: PeerCheckoutStage, transactionHash?: string) => void) => Promise<{
     intentHash: string;
     expiresAt: number;
     paymentRecipient?: string;
     signaledAt?: number;
   }>;
   intentHash?: string;
+  /** The public signalIntent transaction, once the wallet returned it. */
+  signalTransaction?: string;
+  /** The current checkout stage, while approve() is in flight. */
+  checkoutStage?: PeerCheckoutStage;
   expiresAt?: number;
   signaledAt?: number;
   state: RampSnapshot["peer"]["state"];
@@ -229,6 +239,8 @@ type PeerPresubmitCode =
   | "quote_expired"
   | "quote_changed"
   | "session_conflict"
+  | "approval_rejected"
+  | "provider_timeout"
   | "provider_declined";
 
 /** A definitive checkout failure before the driver requested wallet submission. */
@@ -251,6 +263,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
   let capturing: string | undefined;
   const usedCaptures = new Set<string>();
   const extension = options.extension;
+  const checkoutListeners = new Set<(id: string) => void>();
+  function notifyCheckout(id: string) {
+    for (const listener of checkoutListeners) listener(id);
+  }
+  function finishCheckout(id: string, op: Operation) {
+    op.checkoutStage = undefined;
+    notifyCheckout(id);
+  }
   async function checkReadiness(platform: string): Promise<PeerSetupCode | undefined> {
     const check = ++readinessCheck;
     let code: PeerSetupCode | undefined;
@@ -473,7 +493,11 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       const approvedAfter = now();
       op.state = "in_doubt";
       try {
-        const signaled = await op.signal();
+        const signaled = await op.signal((stage, transactionHash) => {
+          op.checkoutStage = stage;
+          if (transactionHash) op.signalTransaction = transactionHash;
+          notifyCheckout(preview.operation_id);
+        });
         op.paymentRecipient = signaled.paymentRecipient ?? op.paymentRecipient;
         if (!op.paymentRecipient) throw new Error("invalid_request");
         op.intentHash = signaled.intentHash;
@@ -482,8 +506,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.state = "action_required";
         op.phase = "payment";
       } catch (error) {
-        if (error instanceof PeerPresubmitFailure)
+        if (error instanceof PeerPresubmitFailure) {
+          finishCheckout(preview.operation_id, op);
           return failApproval(preview.operation_id, op, error.code);
+        }
         if (error instanceof PeerContractWallet) {
           setup = "peer_contract_wallet";
           op.state = "failed";
@@ -505,6 +531,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           };
         }
       }
+      finishCheckout(preview.operation_id, op);
       return snapshot(preview.operation_id);
     },
     async interact(id) {
@@ -680,6 +707,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       op.payeePending = false;
     },
     checkReadiness,
+    /** Follow a checkout's stage (`checkoutStage`) while Confirm is in flight. */
+    onCheckout(listener: (id: string) => void): () => void {
+      checkoutListeners.add(listener);
+      return () => checkoutListeners.delete(listener);
+    },
+    checkoutStage: (id: string) => operations.get(id)?.checkoutStage,
+    /** The public signalIntent transaction hash, once the wallet returned one. */
+    signalTransaction: (id: string) => operations.get(id)?.signalTransaction,
     setupRequired: () => setup,
     isUnsubmitted: (id: string) => operations.get(id)?.submitted === false,
     setupAvailability: () =>

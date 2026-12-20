@@ -50,6 +50,9 @@ export class MemoryExtension implements PeerExtensionSdk {
     for (const callback of this.callbacks) callback(message);
   }
 }
+/** The public transaction the harness's signal reports, as a wallet would. */
+export const SIGNAL_TX = `0x${"5a".repeat(32)}`;
+
 export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
   const clock = { now };
   const extension = new MemoryExtension();
@@ -70,9 +73,12 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
   const offer = result.offers.find((row) => row.rail.id === "wise")!;
   const economics = result.estimates.find((row) => row.offerId === offer.offer_id)!;
   let signals = 0,
-    fulfills = 0;
+    fulfills = 0,
+    quotes = 0;
   let payout: Awaited<ReturnType<PeerBuyerDriver["status"]>> = "pending";
   let signalError: unknown;
+  /** Holds a signal in its `confirm` stage until released (`holdSignal`). */
+  let signalGate: Promise<void> | undefined;
   // In-memory "chain": what a reload can re-find by read-only lookup.
   // `signedPayee`: Peer reveals the payee only to a wallet-signed read (`revealPayee`).
   const chain = { signaled: false, fulfilled: false, findable: true, signedPayee: false };
@@ -106,13 +112,26 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
       signalError = undefined;
     },
     async quote() {
+      quotes++;
       return {
-        preview,
+        // Like the live driver, every later quote is a new operation; the first
+        // stays `preview` so tests can name it.
+        preview:
+          quotes === 1
+            ? preview
+            : { ...preview, operation_id: crypto.randomUUID(), quote_id: crypto.randomUUID() },
         paymentRecipient: privateRecipient,
-        async signal() {
+        async signal(progress) {
           signals++;
+          progress?.("sign");
+          if (signalError) {
+            chain.signaled = true;
+            throw signalError;
+          }
+          progress?.("send");
           chain.signaled = true;
-          if (signalError) throw signalError;
+          progress?.("confirm", SIGNAL_TX);
+          await signalGate;
           return { intentHash: privateHash, expiresAt: now + 120_000 };
         },
       };
@@ -213,6 +232,17 @@ export async function buyerHarness(now = NOW, account: string = ACCOUNT) {
     lookups,
     setPayout: (value: typeof payout) => {
       payout = value;
+    },
+    /** Hold the next signals at Base confirmation; call the result to release them. */
+    holdSignal: () => {
+      let release!: () => void;
+      signalGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        signalGate = undefined;
+        release();
+      };
     },
     setSignalError: (value: unknown) => {
       signalError = value;

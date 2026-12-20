@@ -437,10 +437,7 @@ export function useOfframp(
     [recoveryOnly, runtime, busy],
   );
   /** What is left after registration for a rail Peer still gates (see the provider). */
-  const sellerSetup = useCallback(
-    (rail: string) => runtime?.provider.sellerSetup(rail),
-    [runtime],
-  );
+  const sellerSetup = useCallback((rail: string) => runtime?.provider.sellerSetup(rail), [runtime]);
   /**
    * Opens Peer's connect page from the user's click. Resolves true once Peer
    * reports the account connected; false (with a notice) otherwise.
@@ -452,20 +449,25 @@ export function useOfframp(
       // Opened synchronously, inside the click: nothing is awaited before it.
       const connecting = runtime.provider.connectSeller(rail);
       setBusy("setup");
-      return connecting.then(
-        () => true,
-        (error: unknown) => {
-          const code =
-            error && typeof error === "object" && "code" in error && typeof error.code === "string"
-              ? error.code
-              : error instanceof Error
-                ? error.message
-                : "unknown";
-          console.warn("[xochi-widget] Peer seller connect did not finish", rail, code);
-          setSetupNotice(code === "popup_blocked" ? CONNECT_BLOCKED : CONNECT_UNFINISHED);
-          return false;
-        },
-      ).finally(() => setBusy(false));
+      return connecting
+        .then(
+          () => true,
+          (error: unknown) => {
+            const code =
+              error &&
+              typeof error === "object" &&
+              "code" in error &&
+              typeof error.code === "string"
+                ? error.code
+                : error instanceof Error
+                  ? error.message
+                  : "unknown";
+            console.warn("[xochi-widget] Peer seller connect did not finish", rail, code);
+            setSetupNotice(code === "popup_blocked" ? CONNECT_BLOCKED : CONNECT_UNFINISHED);
+            return false;
+          },
+        )
+        .finally(() => setBusy(false));
     },
     [recoveryOnly, runtime, busy],
   );
