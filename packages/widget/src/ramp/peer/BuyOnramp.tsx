@@ -127,12 +127,27 @@ export function BuyOnramp({
   const enrollment = setup === "peer_identity_enrollment";
   // This checkout cannot resume: hide consent and Confirm until a new purchase.
   const stopped = enrollment || setup === "peer_contract_wallet";
+  /**
+   * A purchase that never crossed the wallet boundary ended (checkout could
+   * not start, a new quote or amount, the view closed): nothing was sent, so
+   * tell the host it ended rather than leave its progress notice up.
+   */
+  function endUnsubmitted(how: "abandoned" | "failed" = "abandoned") {
+    const e = emitter.current;
+    if (e && summary.current?.submitted === false) {
+      // Leaving on purpose is not a Peer failure: no failure report for it.
+      if (how === "abandoned") e.abandoned();
+      else e.terminal("failed");
+    }
+    emitter.current = undefined;
+  }
   function remember(next: RampOperationSummary) {
     summary.current = next;
     upsertRampSummary(next);
   }
   useEffect(() => {
     generation.current++;
+    endUnsubmitted();
     // A superseded review never crossed the wallet boundary; drop it from resume.
     const previous = summary.current;
     if (previous && !previous.submitted) abandonRampSummary(previous.operation_id);
@@ -154,6 +169,7 @@ export function BuyOnramp({
   }, [bound, client]);
   useEffect(
     () => () => {
+      endUnsubmitted();
       runtime?.dispose();
       // The in-memory provider state is gone: a remaining operation becomes resumable.
       if (summary.current) markRampOperationLive(summary.current.operation_id, false);
@@ -222,6 +238,7 @@ export function BuyOnramp({
       setSetup(undefined);
       setPreview(undefined);
       setSnapshot(undefined);
+      endUnsubmitted();
       const previous = summary.current;
       if (previous && !previous.submitted) {
         abandonRampSummary(previous.operation_id);
@@ -368,6 +385,8 @@ export function BuyOnramp({
                           // Persist uncertainty BEFORE the wallet boundary: a reload
                           // mid-approval resumes in doubt and never signals again.
                           const approvedAt = new Date().toISOString();
+                          // A retry is a new operation: end the one that never started.
+                          endUnsubmitted();
                           emitter.current = makeEmitter("onramp");
                           if (summary.current)
                             remember({
@@ -396,6 +415,7 @@ export function BuyOnramp({
                             if (!isCurrent()) return;
                             if (!runtime.isUnsubmitted(preview.operation_id)) throw error;
                             if (summary.current) remember({ ...summary.current, submitted: false });
+                            endUnsubmitted("failed");
                             setAccepted(false);
                             setNote("Checkout could not start. Nothing sent. Try again.");
                             return;
@@ -407,8 +427,11 @@ export function BuyOnramp({
                             (runtime.isUnsubmitted(next.operation_id) ||
                               checkoutSetup !== undefined);
                           publish(next, unsubmitted);
-                          if (unsubmitted && next.peer.state === "quoted")
+                          if (unsubmitted && next.peer.state === "quoted") {
                             setNote("Checkout could not start. Nothing sent. Try again.");
+                            // Nothing was sent: end it for the host, as the thrown path does.
+                            endUnsubmitted("failed");
+                          }
                           setSetup(checkoutSetup);
                           setAccepted(false);
                         })

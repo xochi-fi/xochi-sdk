@@ -78,6 +78,8 @@ export class MemoryMaker implements PeerMakerIO {
     sellerSetup: "ready",
   };
   hasAllowance = false;
+  /** Seller rate in the maker evidence; changing it changes the terms. */
+  rate = { numerator: "99", denominator: "100" };
   refuseRegistration = false;
   credential: "verified" | "missing" = "verified";
   registeredAccounts: string[] = [];
@@ -164,7 +166,7 @@ export class MemoryMaker implements PeerMakerIO {
       chain_id: "eip155:8453",
       asset_id: config.settlement.asset_id,
       decimals: 6,
-      rate: { numerator: "99", denominator: "100" },
+      rate: { ...this.rate },
       bounds: { minimum: "1000000", maximum: "1000000000" },
       fees: [],
       credential: this.credential,

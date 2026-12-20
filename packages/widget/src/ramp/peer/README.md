@@ -203,6 +203,15 @@ The trusted UI/wallet sequence is:
    No method broadcasts, signs or receives a private key. Wallet calldata is
    wallet-only material; never forward it through host callbacks or bridge events.
    The wallet must match the plan's public `account` sender before signing.
+   After approval every `interact` and `takeUnsignedPlan` reads the estimate
+   again, lapsed or not. The same `capability_revision` (rate, bounds, fees,
+   seller) continues under the new window with no prompt. Changed terms park
+   the order in `action_required` with no plan: `takeUnsignedPlan` throws
+   `MakerEstimateChanged`, `orderStatus().estimate` carries the new public
+   figures and their `capability_revision`, and
+   `acceptEstimate(operationId, capabilityRevision)` adopts exactly those
+   figures after the user confirms (another pending estimate is refused). The next step is then prepared on them. An estimate that lapses
+   before approval still fails `quote_expired`, because the review redoes it.
 4. Report the public transaction hash with `recordSubmission`, then reconcile
    `check_status`. A confirmed allowance requests another explicit `interact` for
    deposit creation. If the wallet definitively rejected before broadcast, call
