@@ -2,18 +2,26 @@
 
 ## [Unreleased]
 
+## [0.19.9] - 2026-12-21
+
+The first published release since 0.19.6. 0.19.7 and 0.19.8 were tagged (`widget-v0.19.7`, `widget-v0.19.8`) but never published: release.yml's prerequisites guard refused both while the pinned `@xochi/sdk` 0.11.0 lagged `packages/sdk/src`. 0.19.9 ships their entries below plus this pin.
+
 ### Changed
 
 - Pins `@xochi/sdk` 0.11.1 (was 0.11.0), whose `decodeContractError` names ERC-8262's `VerifierAddressRevoked`. No widget code changes.
 
-## [0.19.8] - 2026-12-20
+## [0.19.8] - 2026-12-20 [SKIPPED]
+
+Tagged, never published; shipped in 0.19.9.
 
 ### Changed
 
 - Buy no longer shows "Check again" once an app is chosen (its quote renews on its own, and "Try again" after a failed quote reads the offers again); it comes back when no app can be chosen. The hold's line says where the USDC goes ("Holding accepts the quote and terms. To 0x1234…5678."), the full wallet is behind the quote's (i), now named "Quote details", the steps line is shorter ("Approve in wallet, pay from your own app, capture in Peer, confirm in wallet."), and the rate leaves a purchase under way. Buy's quote now fits a 390 x 844 phone on staging.xochi.fi/trade even while the host's first-visit consent sheet keeps 147 px, where the page had scrolled 67 px.
 - Cash out's review shows the rate beside the app, so each amount keeps one line, and its hold says "Holding deposits to Peer escrow, confirms your own account and accepts the terms." (the escrow address stays behind (i)). Every Ramp state checked fits the 1280 x 800 desktop frame (800 x 692) as measured on staging.
 
-## [0.19.7] - 2026-12-20
+## [0.19.7] - 2026-12-20 [SKIPPED]
+
+Tagged, never published; shipped in 0.19.9.
 
 ### Fixed
 
