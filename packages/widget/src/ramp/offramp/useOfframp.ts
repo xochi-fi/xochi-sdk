@@ -114,6 +114,10 @@ export type OfframpBusy =
   | "setup";
 
 const DECLINED = "Declined in wallet. Nothing sent.";
+const PEER_APP_SETUP = "Finish setup in the Peer app";
+const SETUP_UNREACHABLE = "Peer unreachable. Nothing registered. Try again.";
+const CONNECT_BLOCKED = "Allow pop-ups for this site, then connect again.";
+const CONNECT_UNFINISHED = "Not connected yet. Connect again to finish.";
 const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothing is resent.";
 
 /**
@@ -122,8 +126,11 @@ const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothin
  */
 const NOTICE_REPORTS: ReadonlyMap<string, DiagReport> = new Map<string, DiagReport>([
   ["No fresh estimate. Check again.", { flow: "cashout", stage: "review", code: "provider_error" }],
-  ["Finish setup in the Peer app", { flow: "cashout", stage: "rails", code: "setup_required" }],
+  [PEER_APP_SETUP, { flow: "cashout", stage: "rails", code: "setup_required" }],
   ["Account rejected by Peer", { flow: "cashout", stage: "rails", code: "provider_declined" }],
+  [SETUP_UNREACHABLE, { flow: "cashout", stage: "rails", code: "network" }],
+  [CONNECT_BLOCKED, { flow: "cashout", stage: "rails", code: "setup_required" }],
+  [CONNECT_UNFINISHED, { flow: "cashout", stage: "rails", code: "setup_required" }],
   ["Estimate expired", { flow: "cashout", stage: "review", code: "estimate_expired" }],
   [
     "USDC not confirmed. Check balance.",
@@ -395,27 +402,70 @@ export function useOfframp(
     [recoveryOnly, runtime, busy, port],
   );
 
-  /** Explicit own-account setup for a rail Peer marks as needing it. */
+  /**
+   * Explicit own-account setup for a rail Peer marks as needing it. `refused`:
+   * Peer wants setup in its app first; `failed`: the registration did not land
+   * (a refusal or an unreachable Peer, worded apart).
+   */
   const setupAccount = useCallback(
-    async (rail: string, payee: string): Promise<boolean> => {
-      if (recoveryOnly || !runtime || busy) return false;
+    async (rail: string, payee: string): Promise<"registered" | "refused" | "failed"> => {
+      if (recoveryOnly || !runtime || busy) return "failed";
       setBusy("setup");
       setNotice(undefined);
       setSetupNotice(undefined);
       try {
         await runtime.provider.setupOwnAccount(rail, payee.trim(), "own_account");
         registered.current.set(rail, maskPayee(payee));
-        return true;
+        return "registered";
       } catch (error) {
-        setSetupNotice(
-          error instanceof MakerSetupRequired
-            ? "Finish setup in the Peer app"
-            : "Account rejected by Peer",
+        if (error instanceof MakerSetupRequired) {
+          setSetupNotice(PEER_APP_SETUP);
+          return "refused";
+        }
+        const unreachable = error instanceof Error && error.message === "provider_timeout";
+        console.warn(
+          "[xochi-widget] Peer account registration failed",
+          rail,
+          error instanceof Error ? error.message : "unknown",
         );
-        return false;
+        setSetupNotice(unreachable ? SETUP_UNREACHABLE : "Account rejected by Peer");
+        return "failed";
       } finally {
         setBusy(false);
       }
+    },
+    [recoveryOnly, runtime, busy],
+  );
+  /** What is left after registration for a rail Peer still gates (see the provider). */
+  const sellerSetup = useCallback(
+    (rail: string) => runtime?.provider.sellerSetup(rail),
+    [runtime],
+  );
+  /**
+   * Opens Peer's connect page from the user's click. Resolves true once Peer
+   * reports the account connected; false (with a notice) otherwise.
+   */
+  const connectSeller = useCallback(
+    (rail: string): Promise<boolean> => {
+      if (recoveryOnly || !runtime || busy) return Promise.resolve(false);
+      setSetupNotice(undefined);
+      // Opened synchronously, inside the click: nothing is awaited before it.
+      const connecting = runtime.provider.connectSeller(rail);
+      setBusy("setup");
+      return connecting.then(
+        () => true,
+        (error: unknown) => {
+          const code =
+            error && typeof error === "object" && "code" in error && typeof error.code === "string"
+              ? error.code
+              : error instanceof Error
+                ? error.message
+                : "unknown";
+          console.warn("[xochi-widget] Peer seller connect did not finish", rail, code);
+          setSetupNotice(code === "popup_blocked" ? CONNECT_BLOCKED : CONNECT_UNFINISHED);
+          return false;
+        },
+      ).finally(() => setBusy(false));
     },
     [recoveryOnly, runtime, busy],
   );
@@ -736,6 +786,8 @@ export function useOfframp(
     clearSetupNotice: () => setSetupNotice(undefined),
     estimate,
     setupAccount,
+    sellerSetup,
+    connectSeller,
     edit,
     confirm,
     switchNetwork,

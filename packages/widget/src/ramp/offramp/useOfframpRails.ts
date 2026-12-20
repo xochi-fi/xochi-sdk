@@ -103,6 +103,11 @@ export function useOfframpRails(input: {
     return () => clearTimeout(timer);
   }, [port, offers, now]);
 
-  const refresh = useCallback(() => setNonce((n) => n + 1), []);
+  // Loading at once, in the same render as the caller's own update: no frame
+  // shows the previous read as current (the read effect re-checks its inputs).
+  const refresh = useCallback(() => {
+    setState((current) => (current.status === "idle" ? current : { status: "loading" }));
+    setNonce((n) => n + 1);
+  }, []);
   return { state, now, refresh };
 }

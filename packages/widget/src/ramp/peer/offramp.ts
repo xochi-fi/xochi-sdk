@@ -90,6 +90,16 @@ export interface PeerMakerIO {
   readiness(intent: RampIntent, rail: string, signal?: AbortSignal): Promise<MakerReadiness>;
   /** POST /v2/makers/create, via SDK registerPayeeDetails. Own account only. */
   registerOwnPayee(rail: string, ownAccount: string): Promise<string>;
+  /**
+   * Connect Seller Autopilot for a registered own account through Peer's hosted
+   * page (a popup opened before the first await, so call it inside the user's
+   * click). Resolves once Peer reports the account connected. Absent, or
+   * rejecting with `invalid_request` for a rail it cannot connect: the user
+   * finishes setup in the Peer app instead.
+   */
+  connectSeller?(rail: string, ownAccount: string, payeeHash: string): Promise<void>;
+  /** Rails `connectSeller` can connect from the widget. */
+  connectableRails?: readonly string[];
   allowance(owner: string, amount: string, signal?: AbortSignal): Promise<boolean>;
   prepareApproval(amount: string): Promise<MakerPreparedTransaction>;
   prepareDeposit(
@@ -248,6 +258,14 @@ export interface PeerOfframpProvider extends RampProvider {
   status(operationId: string, signal?: AbortSignal): Promise<RampSnapshot>;
   /** Explicit setup-only registration; returns no payee/provider identifier. */
   setupOwnAccount(rail: string, account: string, ownership: "own_account"): Promise<void>;
+  /**
+   * The setup step left for a rail Peer still gates after this runtime registered
+   * its own account: `connect` (the widget opens Peer's hosted connect page) or
+   * `peer_app` (only the Peer app can finish it). Undefined before registration.
+   */
+  sellerSetup(rail: string): "connect" | "peer_app" | undefined;
+  /** Call inside the user's click: opens Peer's connect page for `sellerSetup` `connect`. */
+  connectSeller(rail: string): Promise<void>;
   /** Trusted local UI input. This confirms the handle belongs to the connected user. */
   setOwnAccount(operationId: string, account: string, ownership: "own_account"): Promise<void>;
   /** Single-use handoff to the caller's wallet. Claiming creates uncertainty until reconciled. */
@@ -717,8 +735,25 @@ export function createPeerOfframpProvider(options: {
           refusedRails.add(rail);
           throw new MakerSetupRequired();
         }
-        fail("provider_declined");
+        fail(
+          error instanceof Error && error.message === "provider_timeout"
+            ? "provider_timeout"
+            : "provider_declined",
+        );
       }
+    },
+    sellerSetup(rail) {
+      if (!registrations.has(rail)) return undefined;
+      return io.connectSeller && io.connectableRails?.includes(rail) ? "connect" : "peer_app";
+    },
+    connectSeller(rail) {
+      const registration = registrations.get(rail);
+      if (!registration || !io.connectSeller || !io.connectableRails?.includes(rail))
+        return Promise.reject(new Error("invalid_request"));
+      // No await before this call: the popup must open inside the user's click.
+      return io.connectSeller(rail, registration.account, registration.hash).then(() => {
+        refusedRails.delete(rail);
+      });
     },
     async capabilities(intent, signal) {
       checkPeerAbort(signal);

@@ -433,10 +433,7 @@ describe("estimate and review", () => {
 });
 
 describe("payment app setup", () => {
-  it("keeps app choices together, preserves a failed draft, and enables an estimate after setup", async () => {
-    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
-    port.maker.ready.sellerSetup = "required";
-    port.maker.refuseRegistration = true;
+  async function chooseSetupRail(port: ReturnType<typeof memoryOfframpPort>) {
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     await openRampPicker("Payout app");
@@ -446,36 +443,101 @@ describe("payment app setup", () => {
     expect(within(apps).queryByRole("form")).toBeNull();
     fireEvent.click(revolut);
     expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
+    return within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+  }
+  /** The setup action once Peer's recheck settled (it is inert while checking). */
+  async function readyAction(role: "button" | "link", name: string) {
+    let action!: HTMLElement;
+    await waitFor(() => {
+      action = screen.getByRole(role, { name });
+      expect(action.getAttribute("aria-disabled")).toBe("false");
+    }, WAIT);
+    return action;
+  }
+  /** The user opens the Peer app, then returns to this tab. */
+  async function returnFromPeerApp() {
+    const link = await readyAction("link", "Open Peer app");
+    expect(link.getAttribute("href")).toBe("https://app.peer.xyz");
+    fireEvent.click(link);
+    fireEvent(window, new Event("focus"));
+  }
 
-    const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+  it("registers without an ownership checkbox, then finishes in the Peer app and estimates on return", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.refuseRegistration = true;
+    const setup = await chooseSetupRail(port);
     const tag = setup.getByRole("textbox", { name: "Revolut tag" });
     const submit = setup.getByRole("button", { name: "Register with Peer" });
-    fireEvent.change(tag, { target: { value: PAYEE } });
     expect(submit).toHaveProperty("disabled", true);
+    expect(setup.queryByRole("checkbox")).toBeNull();
+    fireEvent.change(tag, { target: { value: PAYEE } });
+    expect(submit).toHaveProperty("disabled", false);
     expect(port.maker.registeredAccounts).toEqual([]);
 
-    fireEvent.click(setup.getByRole("checkbox", { name: "This Revolut account is mine" }));
+    // Peer refuses until its app finishes setup: one primary, never a "check again".
     fireEvent.click(submit);
-    const alert = await setup.findByRole("alert", {}, WAIT);
-    expect(alert.textContent).toBe("Finish setup in the Peer app");
-    expect(tag).toHaveProperty("value", PAYEE);
-    expect(port.maker.registeredAccounts).toEqual([]);
-
-    port.maker.refuseRegistration = false;
-    fireEvent.click(submit);
-    await screen.findByText(/Finish setup in the Peer app, then check again/, {}, WAIT);
+    await screen.findByRole("link", { name: "Open Peer app" }, WAIT);
     expect(screen.queryByRole("form", { name: "Set up Revolut with Peer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(port.maker.registeredAccounts).toEqual([]);
+
+    // Back from the Peer app: the registration is retried on its own.
+    port.maker.refuseRegistration = false;
+    await returnFromPeerApp();
+    await waitFor(() => expect(port.maker.registeredAccounts).toEqual([PAYEE]), WAIT);
+    await screen.findByText(/Finish Revolut setup in the Peer app/, {}, WAIT);
     expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
 
+    // Peer now reads ready: the estimate follows without another click.
     port.maker.ready.sellerSetup = "ready";
-    fireEvent.click(await screen.findByRole("button", { name: "Check again" }, WAIT));
-    await screen.findByText("Revolut account registered with Peer.", {}, WAIT);
-    await openRampPicker("Payout app");
-    expect(
-      await screen.findByRole("button", { name: "Revolut", pressed: true }, WAIT),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Get estimate" })).toHaveProperty("disabled", false);
+    await returnFromPeerApp();
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     expect(port.maker.registeredAccounts).toEqual([PAYEE]);
+    expect(port.signed).toEqual([]);
+  });
+
+  it("goes straight to the estimate when registration alone readies the rail", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    const setup = await chooseSetupRail(port);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    const registering = port.maker;
+    const original = registering.registerOwnPayee.bind(registering);
+    registering.registerOwnPayee = async (rail, account) => {
+      const hash = await original(rail, account);
+      registering.ready.sellerSetup = "ready";
+      return hash;
+    };
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(screen.queryByText(/registered with Peer/)).toBeNull();
+  });
+
+  it("connects Seller Autopilot from the widget, rechecks however the popup ends", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.connectableRails = ["revolut"];
+    port.maker.connectOutcome = "closed";
+    const setup = await chooseSetupRail(port);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const connect = await readyAction("button", "Connect Revolut");
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+
+    fireEvent.click(connect);
+    const alert = await screen.findByRole("alert", {}, WAIT);
+    expect(alert.textContent).toBe("Not connected yet. Connect again to finish.");
+    expect(port.maker.connects).toEqual(["revolut"]);
+
+    port.maker.connectOutcome = "connected";
+    fireEvent.click(await readyAction("button", "Connect Revolut"));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(port.maker.connects).toEqual(["revolut", "revolut"]);
     expect(port.signed).toEqual([]);
   });
 });

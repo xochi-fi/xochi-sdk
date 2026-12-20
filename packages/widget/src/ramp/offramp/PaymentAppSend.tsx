@@ -29,6 +29,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
@@ -267,12 +268,20 @@ function EditStep({
   const max =
     balance !== null && cap !== undefined && balance > BigInt(cap) ? BigInt(cap) : balance;
   const [selected, setSelected] = useState<string>();
-  const [setupComplete, setSetupComplete] = useState<string>();
-  const setupStatus = useRef<HTMLParagraphElement>(null);
+  /**
+   * Own-account registrations this view made, by rail: the typed account stays
+   * here (never beyond the provider) so a Peer-app refusal can re-register on return.
+   */
+  const [registrations, setRegistrations] = useState<
+    ReadonlyMap<string, { account: string; refused: boolean; name: string }>
+  >(new Map());
+  /** The rail whose estimate follows on its own once setup lands: no extra click. */
+  const [autoEstimate, setAutoEstimate] = useState<string>();
+  const setupStatus = useRef<HTMLHeadingElement>(null);
   const settingUp = flow.busy === "setup";
   function selectApp(rail?: string) {
     setSelected(rail);
-    setSetupComplete(undefined);
+    setAutoEstimate(undefined);
     flow.clearSetupNotice();
   }
   const amount = parseRampAmount(amountText);
@@ -336,11 +345,41 @@ function EditStep({
       currentEstimate.current = undefined;
     };
   }, [active, chosen?.offer]);
+  const registration = selected !== undefined ? registrations.get(selected) : undefined;
+  // Registered, yet Peer still gates the rail: Seller Autopilot is the step left.
+  // It stays on screen while Peer is read again, so nothing else flashes up.
+  const sellerStep =
+    selected !== undefined && registration && !chosen && (setupChoice || state.status === "loading")
+      ? registration.refused
+        ? "peer_app"
+        : (flow.sellerSetup(selected) ?? "peer_app")
+      : undefined;
   useLayoutEffect(() => {
-    if (setupComplete && active && document.activeElement === document.body) {
+    if (sellerStep && active && document.activeElement === document.body) {
       setupStatus.current?.focus();
     }
-  }, [active, checked, setupComplete]);
+  }, [active, sellerStep]);
+  // Setup landed and the rail is selectable: the estimate follows without a click.
+  useEffect(() => {
+    if (
+      !autoEstimate ||
+      chosen?.card.id !== autoEstimate ||
+      state.status !== "done" ||
+      flow.busy !== false
+    )
+      return;
+    setAutoEstimate(undefined);
+    void flow.estimate(chosen.offer, state.intent, () => currentEstimate.current === chosen.offer);
+  }, [autoEstimate, chosen, state, flow]);
+  async function register(rail: string, name: string, account: string) {
+    const outcome = await flow.setupAccount(rail, account);
+    if (outcome === "failed") return;
+    setRegistrations((map) =>
+      new Map(map).set(rail, { account, name, refused: outcome === "refused" }),
+    );
+    setAutoEstimate(rail);
+    refresh();
+  }
   const lost =
     selected !== undefined &&
     !chosen &&
@@ -545,31 +584,41 @@ function EditStep({
           setup={setup.length ? (close) => choices(setup, close) : undefined}
         />
       )}
-      {setupChoice && !setupComplete && (
+      {setupChoice && !sellerStep && !registration?.refused && (
         <AccountSetup
           key={setupChoice.card.id}
           flow={flow}
-          rail={setupChoice.offer.rail.id}
           name={setupChoice.card.name}
           requirements={setupChoice.card.needs}
-          onDone={() => {
-            setSetupComplete(setupChoice.card.name);
-            refresh();
+          onSubmit={(account) =>
+            register(setupChoice.offer.rail.id, setupChoice.card.name, account)
+          }
+        />
+      )}
+      {sellerStep && registration && selected !== undefined && (
+        <SellerSetup
+          key={selected}
+          flow={flow}
+          headingRef={setupStatus}
+          rail={selected}
+          name={registration.name}
+          step={sellerStep}
+          checking={state.status === "loading"}
+          onRecheck={() => {
+            setAutoEstimate(selected);
+            // A refused registration is retried: the Peer app may have finished it.
+            if (registration.refused)
+              void register(selected, registration.name, registration.account);
+            else refresh();
           }}
         />
       )}
-      {setupComplete && (
-        <p ref={setupStatus} className="send-note" role="status" tabIndex={-1}>
-          {`${setupComplete} account registered with Peer.`}
-          {setupChoice && " Finish setup in the Peer app, then check again."}
-        </p>
-      )}
-      {checked && (
+      {checked && !setupChoice && !sellerStep && (
         <button type="button" className="send-secondary" disabled={settingUp} onClick={refresh}>
           Check again
         </button>
       )}
-      {!setupChoice && (!setupComplete || checked) && (
+      {!setupChoice && !sellerStep && (
         <div className="ramp-bottom-action">
           {!account && onConnectRequest ? (
             <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
@@ -666,9 +715,10 @@ function PayeeFields({
 }: {
   rail: string;
   value: string;
-  owned: boolean;
+  /** Absent: no ownership checkbox (setup states ownership in its copy). */
+  owned?: boolean;
   onValue: (v: string) => void;
-  onOwned: (v: boolean) => void;
+  onOwned?: (v: boolean) => void;
   error?: string;
   setup?: boolean;
   disabled?: boolean;
@@ -713,35 +763,34 @@ function PayeeFields({
           </span>
         )}
       </label>
-      <label className="send-check">
-        <input
-          type="checkbox"
-          checked={owned}
-          disabled={disabled}
-          onChange={(e) => onOwned(e.target.checked)}
-        />
-        <span>{`This ${rail} account is mine`}</span>
-      </label>
+      {onOwned && (
+        <label className="send-check">
+          <input
+            type="checkbox"
+            checked={owned ?? false}
+            disabled={disabled}
+            onChange={(e) => onOwned(e.target.checked)}
+          />
+          <span>{`This ${rail} account is mine`}</span>
+        </label>
+      )}
     </>
   );
 }
 
 function AccountSetup({
   flow,
-  rail,
   name,
   requirements,
-  onDone,
+  onSubmit,
 }: {
   flow: Flow;
-  rail: string;
   name: string;
   requirements: string[];
-  onDone: () => void;
+  onSubmit: (account: string) => void;
 }) {
   const titleId = useId();
   const [value, setValue] = useState("");
-  const [owned, setOwned] = useState(false);
   const error = value === "" ? undefined : payeeError(value);
   const disclosures = requirements.filter((requirement) => requirement !== "Your own account");
   return (
@@ -750,29 +799,25 @@ function AccountSetup({
       aria-labelledby={titleId}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        if (payeeError(value) || !owned || flow.busy !== false) return;
-        void flow.setupAccount(rail, value).then((ok) => {
-          if (!ok) return;
-          onDone();
-        });
+        if (payeeError(value) || flow.busy !== false) return;
+        onSubmit(value);
       }}
     >
       <div className="ramp-account-setup__intro">
         <h3 id={titleId} className="ramp-rail__name">{`Set up ${name} with Peer`}</h3>
-        <p className="send-note">Peer handles your payment data.</p>
-        {disclosures.length > 0 && <p className="send-note">{disclosures.join(". ")}.</p>}
+        <p className="send-note">
+          {["Your own account. Peer handles your payment data", ...disclosures].join(". ")}.
+        </p>
       </div>
       <PayeeFields
         setup
         rail={name}
         value={value}
-        owned={owned}
         disabled={flow.busy === "setup"}
         onValue={(next) => {
           setValue(next);
           flow.clearSetupNotice();
         }}
-        onOwned={setOwned}
         error={error}
       />
       {flow.setupNotice && (
@@ -783,12 +828,106 @@ function AccountSetup({
       <button
         type="submit"
         className="submit-btn send-cta"
-        disabled={!owned || payeeError(value) !== undefined}
+        disabled={value === "" || payeeError(value) !== undefined}
         aria-disabled={flow.busy !== false}
       >
         {flow.busy === "setup" ? "Registering…" : "Register with Peer"}
       </button>
     </form>
+  );
+}
+
+/** Peer's app, where setup the widget cannot do is finished. */
+const PEER_APP_URL = "https://app.peer.xyz";
+
+/**
+ * The step left after registration on a rail Peer still gates (Seller
+ * Autopilot): one primary action, and an automatic recheck when it ends or
+ * the user comes back to this tab. Never a "check again" dead end.
+ */
+function SellerSetup({
+  flow,
+  headingRef,
+  rail,
+  name,
+  step,
+  checking,
+  onRecheck,
+}: {
+  flow: Flow;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  rail: string;
+  name: string;
+  step: "connect" | "peer_app";
+  checking: boolean;
+  onRecheck: () => void;
+}) {
+  const away = useRef(false);
+  const recheck = useRef(onRecheck);
+  recheck.current = onRecheck;
+  useEffect(() => {
+    if (step !== "peer_app") return;
+    // Back from the Peer app: read Peer again on its own.
+    const back = () => {
+      if (!away.current || document.visibilityState !== "visible") return;
+      away.current = false;
+      recheck.current();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+  }, [step]);
+  const busy = flow.busy !== false || checking;
+  return (
+    <div className="send-form ramp-account-setup">
+      <div className="ramp-account-setup__intro">
+        <h3 ref={headingRef} tabIndex={-1} className="ramp-rail__name">
+          {`Connect ${name} to Peer`}
+        </h3>
+        <p className="send-note" role="status">
+          {checking
+            ? "Checking Peer…"
+            : step === "connect"
+              ? `Registered. Peer confirms buyer payments from your ${name} receipts.`
+              : `Registered. Finish ${name} setup in the Peer app; this updates when you return.`}
+        </p>
+      </div>
+      {flow.setupNotice && (
+        <p className="send-field__error" role="alert">
+          {flow.setupNotice}
+        </p>
+      )}
+      {step === "connect" ? (
+        <button
+          type="button"
+          className="submit-btn send-cta"
+          aria-disabled={busy}
+          onClick={() => {
+            if (busy) return;
+            // Opens Peer's page inside this click; rechecks however it ends.
+            void flow.connectSeller(rail).then(() => recheck.current());
+          }}
+        >
+          {flow.busy === "setup" ? `Connecting ${name}…` : `Connect ${name}`}
+        </button>
+      ) : (
+        <a
+          className="submit-btn send-cta"
+          href={PEER_APP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-disabled={busy}
+          onClick={() => {
+            away.current = true;
+          }}
+        >
+          Open Peer app
+        </a>
+      )}
+    </div>
   );
 }
 

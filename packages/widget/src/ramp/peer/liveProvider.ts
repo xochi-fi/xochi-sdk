@@ -1,4 +1,6 @@
 import { atomic, type RampIntent } from "@xochi/client";
+import { openVenmoGmailConnect, openXMoneyConnect } from "@zkp2p/sdk";
+import { PEER_ENVIRONMENT } from "../../config.js";
 import { boundedPeerRead, checkPeerAbort, peerConfiguration, peerReads } from "./discovery.js";
 import {
   createDefaultMakerReads,
@@ -20,10 +22,11 @@ export function createLivePeerOfframpProvider(options: {
   now?: () => number;
   discoveryReads?: Pick<PeerDiscoveryReads, "bestByPlatform" | "quote">;
 }) {
-  const registered = new Set<string>();
+  /** Registered payee hash per rail, provider-private. */
+  const registered = new Map<string, string>();
   const defaults = createDefaultMakerReads({
     ...options,
-    registered: (rail) => registered.has(rail),
+    registered: (rail) => registered.get(rail),
   });
   const discovery: PeerDiscoveryOptions = {
     environment: options.environment,
@@ -42,13 +45,25 @@ export function createLivePeerOfframpProvider(options: {
     async registerOwnPayee(rail, account) {
       try {
         const hash = await sdkIO.registerOwnPayee(rail, account);
-        registered.add(rail);
+        registered.set(rail, hash);
         return hash;
       } catch (error) {
         registered.delete(rail);
         if (error instanceof MakerSetupRequired) throw error;
+        if (error instanceof Error && error.message === "provider_timeout") throw error;
         throw new Error("provider_declined");
       }
+    },
+    // Peer hosts the mailbox connect page on production only (app.peer.xyz).
+    connectableRails:
+      (options.environment ?? PEER_ENVIRONMENT) === "production" ? ["venmo", "xmoney"] : [],
+    connectSeller(rail, account, payeeHash) {
+      const payeeDetails = payeeHash as `0x${string}`;
+      if (rail === "venmo")
+        return openVenmoGmailConnect({ payeeDetails, payeeUsername: account }).then(() => {});
+      if (rail === "xmoney")
+        return openXMoneyConnect({ payeeDetails, payeeUsername: account }).then(() => {});
+      return Promise.reject(new Error("invalid_request"));
     },
     async prepareDeposit(input, signal) {
       const tx = await sdkIO.prepareDeposit(input, signal);
