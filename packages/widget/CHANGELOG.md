@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.19.5] - 2026-12-20
+
+Pins the `@xochi/client` 0.13.1 release (item 546). No other widget change since 0.19.4.
+
+### Changed
+
+- Pins `@xochi/client` 0.13.1 (was 0.13.0), whose `TRUSTED_LONG_TAIL_SELLERS` trusts Riddler production's Arbitrum AtomicSeller, so a firm Arbitrum long-tail quote from `https://riddler.axol.io` with that seller can pass the client's checks. Every other deployment and chain still trusts no seller.
+
 ## [0.19.4] - 2026-12-20
 
 ### Added
