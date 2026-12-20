@@ -187,7 +187,8 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
-  expect(screen.getByText(/Not charged yet/)).toBeTruthy();
+  // Paying comes later, from the buyer's own app: the steps say so before the hold.
+  expect(screen.getByText(/pay from your own app/)).toBeTruthy();
   expect(screen.queryByText(/Buy on desktop/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(state).not.toHaveBeenCalled();
@@ -563,12 +564,15 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   const lead = document.querySelector(".ramp-quote__lead")!.textContent;
   expect(lead).toBe("You pay25.996971 USDYou get25 USDCRate1:1.04");
   expect(lead).not.toMatch(/fee/i);
-  fireEvent.click(screen.getByRole("button", { name: "Buy disclosures" }));
-  // The fee, in USDC, is under (i), so the lead never mixes units.
-  expect(screen.getByRole("dialog", { name: "Buy disclosures" }).textContent).toBe(
-    "Your name is tied to this walletFeesPeer fee: 0.239777 USDC",
+  fireEvent.click(screen.getByRole("button", { name: "Quote details" }));
+  // The fee, in USDC, and the receiving wallet are under (i), so the lead never mixes units.
+  const about = screen.getByRole("dialog", { name: "Quote details" });
+  expect(about.textContent).toBe(
+    `Your name is tied to this walletTo wallet0x1111…1111${h.intent.recipient}FeesPeer fee: 0.239777 USDC`,
   );
-  expect(screen.getByText(h.intent.recipient)).toBeTruthy();
+  expect(within(about).getByText(h.intent.recipient)).toBeTruthy();
+  // Where the USDC goes is also read with the hold, before any wallet prompt.
+  expect(screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./)).toBeTruthy();
   // Terms collapse into one toggle; the hold still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
   const describedBy = screen
@@ -579,7 +583,7 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
   // Steps stay visible above consent, outside the collapsed terms.
   const steps = screen.getByText(
-    "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.",
+    "Approve in wallet, pay from your own app, capture in Peer, confirm in wallet.",
   );
   expect(steps.closest("[hidden]")).toBeNull();
   expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);
@@ -657,6 +661,19 @@ it.each(["recipient", "currency", "amount", "rail", "revision"])(
     expect(h.extension.opens).toBe(0);
   },
 );
+
+it("reads the offers again on Try again when the rails can, not the same offer", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const preview = vi
+    .spyOn(h.runtime.provider, "preview")
+    .mockRejectedValueOnce(new Error("provider_declined"));
+  const onStale = vi.fn();
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} onStale={onStale} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(onStale).toHaveBeenCalledOnce();
+  expect(preview).toHaveBeenCalledOnce();
+});
 
 it("replaces a lapsed quote in place while its offer is valid and someone is here", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

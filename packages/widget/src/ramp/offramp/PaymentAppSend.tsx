@@ -1119,6 +1119,7 @@ function ReviewStep({
       <div className="ramp-quote">
         <InfoPopover label="Cash out disclosures">
           <p>{RAMP_PRIVACY_SUMMARY.offramp}</p>
+          <p>Deposit to Peer escrow</p>
           {escrow && (
             <dl className="ramp-quote__escrow">
               <dt>Escrow address</dt>
@@ -1151,12 +1152,6 @@ function ReviewStep({
                 : "Unknown"}
             </dd>
           </div>
-          {rate && (
-            <div>
-              <dt>Rate</dt>
-              <dd className="ramp-quote__amount">{rate}</dd>
-            </div>
-          )}
         </dl>
         <div className="ramp-quote__meta-row">
           <dl className="ramp-quote__meta">
@@ -1164,6 +1159,13 @@ function ReviewStep({
               <dt>App</dt>
               <dd>{quote.railName}</dd>
             </div>
+            {/* The rate beside the app, so the two amounts keep a line each. */}
+            {rate && (
+              <div>
+                <dt>Rate</dt>
+                <dd>{rate}</dd>
+              </div>
+            )}
             {fees.length > 0 && (
               <div>
                 <dt>Fees</dt>
@@ -1189,10 +1191,6 @@ function ReviewStep({
                 <dd>{confirmedMask}</dd>
               </div>
             )}
-            <div>
-              <dt>Deposit to</dt>
-              <dd>Peer escrow</dd>
-            </div>
           </dl>
         </div>
       </div>
@@ -1207,7 +1205,7 @@ function ReviewStep({
         direction="offramp"
         id={termsId}
         acceptsId={acceptsId}
-        accepts="Holding confirms this is your own account and accepts the terms."
+        accepts="Holding deposits to Peer escrow, confirms your own account and accepts the terms."
       />
 
       {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}

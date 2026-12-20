@@ -68,7 +68,7 @@ export interface BuyOnrampProps {
   makeEmitter?: typeof createRampEmitter;
 }
 /** Flow steps, shown above consent. */
-const STEPS = "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.";
+const STEPS = "Approve in wallet, pay from your own app, capture in Peer, confirm in wallet.";
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 /** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
 export function setupMessage(code: PeerSetupCode): string {
@@ -361,16 +361,29 @@ export function BuyOnramp({
       ) : (
         <>
           {!submitted && !summary.current?.submitted && (!preview || expired) && !busy && note && (
-            <button type="button" className="submit-btn send-cta" onClick={review}>
+            <button
+              type="button"
+              className="submit-btn send-cta"
+              // With rails around, read the offers again too: the chosen one may be gone.
+              onClick={() => (onStale ? onStale() : review())}
+            >
               Try again
             </button>
           )}
           {preview && (
             <>
               <div className="ramp-quote">
-                <InfoPopover label="Buy disclosures">
+                <InfoPopover label="Quote details">
                   <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
                   <dl className="ramp-quote__meta">
+                    {/* The connected wallet: behind (i), out of the fold. */}
+                    <div>
+                      <dt>To wallet</dt>
+                      <dd title={intent.recipient}>
+                        <span aria-hidden="true">{short(intent.recipient)}</span>
+                        <span className="sr-only">{intent.recipient}</span>
+                      </dd>
+                    </div>
                     <div>
                       <dt>Fees</dt>
                       <dd>
@@ -391,7 +404,8 @@ export function BuyOnramp({
                     <dt>You get</dt>
                     <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
                   </div>
-                  {rate && (
+                  {/* Under way, the two amounts are what matter. */}
+                  {rate && !submitted && (
                     <div>
                       <dt>Rate</dt>
                       <dd className="ramp-quote__amount">{rate}</dd>
@@ -412,13 +426,6 @@ export function BuyOnramp({
                           <time dateTime={preview.expires_at}>
                             {formatRampTime(preview.expires_at)}
                           </time>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>To wallet</dt>
-                        <dd title={intent.recipient}>
-                          <span aria-hidden="true">{short(intent.recipient)}</span>
-                          <span className="sr-only">{intent.recipient}</span>
                         </dd>
                       </div>
                     </dl>
@@ -444,7 +451,7 @@ export function BuyOnramp({
                     direction="onramp"
                     id={termsId}
                     acceptsId={acceptsId}
-                    accepts="Holding accepts the quote and terms. Not charged yet."
+                    accepts={`Holding accepts the quote and terms. To ${short(intent.recipient)}.`}
                   />
                   <div className="send-review__actions ramp-actions">
                     <HoldButton
