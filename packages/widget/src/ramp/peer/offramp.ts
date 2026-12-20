@@ -139,7 +139,10 @@ export class MakerEstimateChanged extends Error {
   }
 }
 /** Public figures of an estimate awaiting the user's confirmation. */
-export type MakerEstimate = Pick<RampPreview, "pay" | "receive" | "fees" | "expires_at">;
+export type MakerEstimate = Pick<
+  RampPreview,
+  "pay" | "receive" | "fees" | "expires_at" | "capability_revision"
+>;
 export class MakerWithdrawalBlocked extends Error {
   constructor() {
     super("active_intent_blocks_withdrawal");
@@ -257,10 +260,12 @@ export interface PeerOfframpProvider extends RampProvider {
   /** Use only when the wallet confirms that no transaction was broadcast. */
   recordWalletRejection(operationId: string): Promise<void>;
   /**
-   * The user confirmed the changed estimate shown from `orderStatus().estimate`.
-   * Its terms replace the approved ones; the next wallet step is prepared anew.
+   * The user confirmed the changed estimate shown from `orderStatus().estimate`,
+   * named by its `capability_revision`: a different pending estimate (changed
+   * again, or in another tab) is refused with `quote_changed`. Its terms replace
+   * the approved ones; the next wallet step is prepared anew.
    */
-  acceptEstimate(operationId: string): Promise<void>;
+  acceptEstimate(operationId: string, capabilityRevision: string): Promise<void>;
   prepareWithdrawal(
     operationId: string,
     amount: string,
@@ -465,13 +470,15 @@ export function createPeerOfframpProvider(options: {
   }
   async function fresh(e: Entry, signal?: AbortSignal) {
     if (e.replacement) throw new MakerEstimateChanged();
-    const lapsed = Date.parse(e.preview.expires_at) <= now();
     // Before approval a lapsed estimate is the review's to redo.
-    if (lapsed && !e.approved) fail("quote_expired");
+    if (!e.approved && Date.parse(e.preview.expires_at) <= now()) fail("quote_expired");
     const ready = await readReady(e.intent, e.offer.rail.id, signal);
     const code = refusedRails.has(e.offer.rail.id) ? "setup_required" : readinessCode(ready);
     if (code) fail(code);
-    if (lapsed) return renew(e, signal);
+    // Approved: every step re-reads the estimate, lapsed or not (a lapse can also
+    // land during the readiness read above). Unchanged terms continue; changed
+    // terms wait for one confirmation. Never a dead end into a new cash-out.
+    if (e.approved) return renew(e, signal);
     // Re-read authoritative maker bounds/rate/fees, and require another review if changed.
     const preview = await previewPeerOffer(e.offer, e.intent, e.preview.operation_id, {
       ...options.discovery,
@@ -1007,10 +1014,12 @@ export function createPeerOfframpProvider(options: {
         );
       });
     },
-    async acceptEstimate(id) {
+    async acceptEstimate(id, capabilityRevision) {
       await access(store, async (entries) => {
         const e = entry(entries, id);
         if (!e.replacement || !e.approved || e.depositId || e.claimed) fail();
+        if (e.replacement.preview.capability_revision !== capabilityRevision)
+          fail("quote_changed");
         // The user saw and confirmed these figures. If they lapse too, the next
         // step re-reads them against this confirmed revision.
         e.preview = e.replacement.preview;
@@ -1078,6 +1087,7 @@ export function createPeerOfframpProvider(options: {
                   receive: current.replacement.preview.receive,
                   fees: current.replacement.preview.fees,
                   expires_at: current.replacement.preview.expires_at,
+                  capability_revision: current.replacement.preview.capability_revision,
                 }),
               }
             : {}),

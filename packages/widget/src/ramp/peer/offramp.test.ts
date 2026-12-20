@@ -507,7 +507,11 @@ describe("Peer maker unsigned lifecycle", () => {
     await expect(s.provider.takeUnsignedPlan(s.preview.operation_id)).rejects.toBeInstanceOf(
       MakerEstimateChanged,
     );
-    await s.provider.acceptEstimate(s.preview.operation_id);
+    // The click names the figures it showed; another pending estimate is refused.
+    await expect(
+      s.provider.acceptEstimate(s.preview.operation_id, s.preview.capability_revision),
+    ).rejects.toThrow("quote_changed");
+    await s.provider.acceptEstimate(s.preview.operation_id, estimate!.capability_revision);
     expect((await s.provider.orderStatus(s.preview.operation_id)).estimate).toBeUndefined();
     s.snapshot = await s.provider.interact(s.preview.operation_id, context(s.snapshot, "again"));
     expect((await s.provider.takeUnsignedPlan(s.preview.operation_id)).action).toBe(
@@ -526,7 +530,47 @@ describe("Peer maker unsigned lifecycle", () => {
     expect((await s.provider.status(s.preview.operation_id)).peer.state).toBe("action_required");
     // Accepting a changed estimate is only for an order that is holding one.
     const t = await previewed();
-    await expect(t.provider.acceptEstimate(t.preview.operation_id)).rejects.toThrow();
+    await expect(
+      t.provider.acceptEstimate(t.preview.operation_id, t.preview.capability_revision),
+    ).rejects.toThrow();
+  });
+  it("holds terms that change inside the window too, never failing the cash-out", async () => {
+    const s = await previewed();
+    // No lapse: the seller's rate moves while the estimate is still valid.
+    s.io.rate = { numerator: "99", denominator: "100" };
+    s.snapshot = await s.provider.interact(s.preview.operation_id, context(s.snapshot, "prepare"));
+    expect(s.snapshot.peer.state).toBe("action_required");
+    expect(s.snapshot.peer.failure_code).toBeUndefined();
+    expect((await s.provider.orderStatus(s.preview.operation_id)).estimate).toBeDefined();
+    expect(s.io.depositPlans).toBe(0);
+  });
+  it("re-reads when the window lapses during the readiness read", async () => {
+    const s = await previewed();
+    const readiness = s.io.readiness.bind(s.io);
+    s.io.readiness = async () => {
+      // The read itself outlasts the estimate's window.
+      s.io.time += 25_000;
+      return readiness();
+    };
+    s.snapshot = await s.provider.interact(s.preview.operation_id, context(s.snapshot, "prepare"));
+    expect(s.snapshot.peer.state).toBe("action_required");
+    expect(s.snapshot.peer.failure_code).toBeUndefined();
+    expect((await s.provider.takeUnsignedPlan(s.preview.operation_id)).action).toBe(
+      "create_deposit",
+    );
+  });
+  it("holds a second change after an accepted one", async () => {
+    const s = await previewed();
+    s.io.rate = { numerator: "99", denominator: "100" };
+    s.snapshot = await s.provider.interact(s.preview.operation_id, context(s.snapshot, "one"));
+    const first = (await s.provider.orderStatus(s.preview.operation_id)).estimate!;
+    await s.provider.acceptEstimate(s.preview.operation_id, first.capability_revision);
+    s.io.rate = { numerator: "98", denominator: "100" };
+    s.snapshot = await s.provider.interact(s.preview.operation_id, context(s.snapshot, "two"));
+    const second = (await s.provider.orderStatus(s.preview.operation_id)).estimate;
+    expect(second?.capability_revision).not.toBe(first.capability_revision);
+    expect(second?.receive.atomic).toBe("24500000");
+    expect(s.io.depositPlans).toBe(0);
   });
   it("times an estimate from its own read, not from the rail list's older offer", async () => {
     const s = setup();

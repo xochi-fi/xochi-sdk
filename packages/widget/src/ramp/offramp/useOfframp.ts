@@ -612,7 +612,7 @@ export function useOfframp(
     setBusy("wallet");
     setNotice(undefined);
     try {
-      await runtime.provider.acceptEstimate(current.ref);
+      await runtime.provider.acceptEstimate(current.ref, current.estimate.capability_revision);
     } catch {
       setNotice("Peer error. Check status.");
       showOrder(await readOrder(current));

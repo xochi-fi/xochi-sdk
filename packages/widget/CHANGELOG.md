@@ -9,7 +9,7 @@
 
 ### Changed
 
-- A cash-out whose estimate lapses between wallet steps no longer fails into "New cash-out". The next step reads the estimate again. Unchanged rate, fees and bounds continue with no extra prompt. Changed terms show once on the order card ("Estimate changed. Now about 24.25 USD. Nothing sent."), and one **Confirm new estimate** click adopts them and goes on to the wallet step they were holding. Nothing is signed meanwhile. Peer provider: `MakerEstimateChanged`, `orderStatus().estimate`, `acceptEstimate`.
+- A cash-out whose estimate lapses or changes between wallet steps no longer fails into "New cash-out". Every step after Confirm reads the estimate again, including a lapse that lands during Peer's readiness read and a change inside the window. Unchanged rate, fees and bounds continue with no extra prompt. Changed terms show once on the order card ("Estimate changed. Now about 24.25 USD. Nothing sent."), and one **Confirm new estimate** click adopts them and goes on to the wallet step they were holding. Nothing is signed meanwhile. Peer provider: `MakerEstimateChanged`, `orderStatus().estimate`, `acceptEstimate(id, capabilityRevision)`, which refuses (`quote_changed`) any estimate other than the one shown.
 
 ### Fixed
 
