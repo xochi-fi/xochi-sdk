@@ -34,6 +34,7 @@ import { paymentSummary } from "../lib/paymentSummary.js";
 import { confirmSend, type SendRecipientDisplay } from "../pages/send/sendCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
+import { SHIELDED_DESCRIPTION, SHIELDED_ENTRY_NOTE } from "../pages/trade/settlementCopy.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { LongTailTerms } from "./LongTailTerms.js";
 import type { VerifiedLongTailQuote } from "@xochi/signer";
@@ -335,12 +336,16 @@ export function TransactionPreview({
           {(destination.recipientTag !== undefined ||
             (destination.type === "aztec" && destination.shielded)) && (
             <p className="tx-preview-claim-note">
-              <ShieldedDisclosure />
-              {destination.recipientTag !== undefined && (
+              {destination.recipientTag !== undefined ? (
                 <>
+                  <span>{SHIELDED_DESCRIPTION}</span>
+                  <br />
+                  <span>{SHIELDED_ENTRY_NOTE}</span>
                   <br />
                   {ZKMONEY_ARRIVAL_NOTE}
                 </>
+              ) : (
+                <ShieldedDisclosure />
               )}
             </p>
           )}

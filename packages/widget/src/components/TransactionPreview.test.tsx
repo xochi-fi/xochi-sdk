@@ -58,6 +58,38 @@ describe("zk.money route labeling", () => {
   });
 });
 
+it("states zk.money's public entry as a fact on the review (item 545)", async () => {
+  await renderTrade(
+    <TransactionPreview
+      quote={quote}
+      fromAmount="1000000000000000000"
+      fromSymbol="USDC"
+      fromDecimals={18}
+      toSymbol="DAI"
+      toDecimals={18}
+      fromChainId={8453}
+      toChainId={1}
+      destination={{ type: "chain", shielded: false, recipientTag: "alice" }}
+      onConfirm={() => {}}
+      onCancel={() => {}}
+      isLoading={false}
+      permitType="none"
+      approval="none"
+      approvalMayNeedReset={false}
+      unlimitedApproval={false}
+      setUnlimitedApproval={() => {}}
+      quoteExpiresIn={null}
+    />,
+  );
+
+  const note = document.querySelector(".tx-preview-claim-note")?.textContent ?? "";
+  expect(note).toContain("Amounts and participants hidden inside zk.money.");
+  expect(note).toContain("Entry visible on Ethereum.");
+  expect(note).toContain("zk.money charges about $0.40 on arrival");
+  expect(note).not.toContain("Deposit is public on Ethereum.");
+  expect(note).not.toMatch(/Public/);
+});
+
 it("keeps the own-wallet claim disclosure for a Stealth swap", async () => {
   await renderTrade(
     <TransactionPreview
