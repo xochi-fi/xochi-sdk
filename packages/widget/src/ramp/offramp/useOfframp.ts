@@ -53,7 +53,7 @@ import {
   type OfframpStage,
   type OfframpStatus,
 } from "./localOfframps.js";
-import { approveFailureNotice, canaryCapError, disclosureCodes, maskPayee } from "./model.js";
+import { approveFailureReport, canaryCapError, disclosureCodes, maskPayee } from "./model.js";
 import { BASE_CHAIN_ID, type OfframpPort, type OfframpRuntime } from "./port.js";
 
 export interface OfframpQuote {
@@ -117,10 +117,6 @@ const NOTICE_REPORTS: ReadonlyMap<string, DiagReport> = new Map<string, DiagRepo
   ["Account rejected by Peer", { flow: "cashout", stage: "rails", code: "provider_declined" }],
   ["Estimate expired", { flow: "cashout", stage: "review", code: "estimate_expired" }],
   [
-    "Estimate changed. Get a new one.",
-    { flow: "cashout", stage: "review", code: "estimate_changed" },
-  ],
-  [
     "USDC not confirmed. Check balance.",
     { flow: "cashout", stage: "pay", code: "funds_unconfirmed" },
   ],
@@ -173,8 +169,12 @@ export function useOfframp(
   const [busy, setBusy] = useState<OfframpBusy>(false);
   const [notice, setNotice] = useState<string | undefined>();
   const [setupNotice, setSetupNotice] = useState<string>();
+  /** A refused approval, which the order card words and no notice repeats. */
+  const [failureReport, setFailureReport] = useState<DiagReport | undefined>();
   const diagnosticNotice = setupNotice ?? notice;
-  useDiagOnce((diagnosticNotice && NOTICE_REPORTS.get(diagnosticNotice)) || null);
+  useDiagOnce(
+    failureReport ?? ((diagnosticNotice && NOTICE_REPORTS.get(diagnosticNotice)) || null),
+  );
   const registered = useRef(new Map<string, string>());
   /** Lowest expected revision S5's command order still accepts. */
   const nextRevision = useRef(0n);
@@ -193,6 +193,7 @@ export function useOfframp(
     setRuntimeFailed(false);
     setView({ kind: "edit" });
     setNotice(undefined);
+    setFailureReport(undefined);
     registered.current = new Map();
     s4.current = undefined;
     emitter.current = null;
@@ -406,6 +407,7 @@ export function useOfframp(
   const edit = useCallback(() => {
     if (busy) return;
     setNotice(undefined);
+    setFailureReport(undefined);
     setView({ kind: "edit" });
   }, [busy]);
 
@@ -425,6 +427,7 @@ export function useOfframp(
       }
       setBusy("confirming");
       setNotice(undefined);
+      setFailureReport(undefined);
       const id = quote.preview.operation_id;
       try {
         if (!quote.registeredPayee) {
@@ -455,8 +458,14 @@ export function useOfframp(
           payeeMask: quote.registeredPayee ?? (payee ? maskPayee(payee) : undefined),
         };
         if (snapshot.peer.state === "failed") {
-          setNotice(approveFailureNotice(snapshot.peer.failure_code));
-          showOrder(next);
+          // The order card states the cause; the provider's reason (a plain
+          // read, no network before a deposit) tells setup from other refusals.
+          const reason = await runtime.provider.orderStatus(id).then(
+            (status) => status.reason,
+            () => undefined,
+          );
+          setFailureReport(approveFailureReport(snapshot.peer.failure_code, reason));
+          showOrder({ ...next, ...(reason ? { reason } : {}) });
           return;
         }
         showOrder(next);

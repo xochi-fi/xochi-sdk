@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import {
-  approveFailureNotice,
+  approveFailureReport,
   canaryCapError,
   estimateSecondsLeft,
   formatEstimate,
@@ -63,11 +63,19 @@ describe("amounts and estimates", () => {
 });
 
 describe("refused approval", () => {
-  it("names the same cause as the order card", () => {
-    expect(approveFailureNotice("quote_expired")).toBe("Estimate expired");
-    expect(approveFailureNotice("quote_changed")).toBe("Estimate changed. Get a new one.");
-    expect(approveFailureNotice("oracle_paused")).toBeUndefined();
-    expect(approveFailureNotice(undefined)).toBeUndefined();
+  it("reports each cause under its own code, at review", () => {
+    const code = (c: string | undefined, r?: Parameters<typeof approveFailureReport>[1]) =>
+      approveFailureReport(c, r).code;
+    expect(approveFailureReport("quote_expired", undefined)).toEqual({
+      flow: "cashout",
+      stage: "review",
+      code: "estimate_expired",
+    });
+    expect(code("quote_changed")).toBe("estimate_changed");
+    expect(code("capability_unavailable", "setup_required")).toBe("setup_required");
+    expect(code("capability_unavailable")).toBe("capability_unavailable");
+    expect(code("provider_declined")).toBe("provider_declined");
+    expect(code("not_a_ramp_code")).toBe("other");
   });
 });
 

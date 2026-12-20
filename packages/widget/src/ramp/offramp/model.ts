@@ -10,6 +10,8 @@
 import type { RampPreview, RampSnapshot } from "@xochi/client";
 import type { MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
 import { formatTokenAmount } from "../../utils/format.js";
+import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
+import type { DiagCode } from "@xochi/widget-lib";
 
 /** Peer's maker deposits settle Base USDC only (six decimals). */
 export const USDC_DECIMALS = 6;
@@ -179,13 +181,18 @@ export function orderHeadline(
 }
 
 /**
- * The notice under a refused approval. The order card already states the cause
- * (`failureText`); this only names it the same way, and stays silent otherwise.
+ * The coded report for a refused approval. The order card words the cause
+ * (`failureText`) and no notice repeats it, so this is its only diagnostic.
  */
-export function approveFailureNotice(code: string | undefined): string | undefined {
-  if (code === "quote_expired") return "Estimate expired";
-  if (code === "quote_changed") return "Estimate changed. Get a new one.";
-  return undefined;
+export function approveFailureReport(
+  code: string | undefined,
+  reason: MakerReason | undefined,
+): DiagReport {
+  const report = (c: DiagCode): DiagReport => ({ flow: "cashout", stage: "review", code: c });
+  if (reason === "setup_required") return report("setup_required");
+  if (reason === "quote_expired" || code === "quote_expired") return report("estimate_expired");
+  if (reason === "quote_changed" || code === "quote_changed") return report("estimate_changed");
+  return report(diagCode(code));
 }
 
 function failureText(code: string | undefined, reason: MakerReason | undefined): string {

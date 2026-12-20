@@ -5,7 +5,7 @@
 ### Fixed
 
 - Cash out no longer fails "Estimate expired. Nothing deposited." while the estimate on screen is still valid. The Peer provider timed every later check (approve, prepare, each wallet step) from the payout-app list's offer, read before the estimate, so the review lost the time discovery and the user's pick had already used: about 15 s of a 30 s window on staging. It now keeps the offer the estimate itself read, so the window is the one the review shows.
-- A refused cash-out approval names the same cause as its order card: "Estimate expired" under "Estimate expired. Nothing deposited.", where it said "Estimate changed. Get a new one." for every refusal. Causes the card already explains add no second line.
+- A refused cash-out approval reads once, on the order card ("Estimate expired. Nothing deposited.", "Terms changed. Nothing deposited.", "Finish account setup in Peer. Nothing deposited."). The red "Estimate changed. Get a new one." line under every refusal, which contradicted the card, is gone. Each refusal still reports one coded failure at review: `estimate_expired`, `estimate_changed`, `setup_required`, `capability_unavailable` or `provider_declined`.
 
 ## [0.19.0] - 2026-12-20
 
