@@ -213,10 +213,6 @@ it("ends an unsubmitted Buy for the host: checkout could not start, then a retry
 it("ends a Buy whose approval returns unsubmitted (quoted) for the host", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
-  // Peer's checkout refuses before anything is signaled: the leg comes back quoted.
-  vi.spyOn(h.runtime.provider, "approve").mockImplementation((preview) =>
-    h.runtime.provider.status(preview.operation_id),
-  );
   const events: XochiWidgetEvent[] = [];
   const makeEmitter = (direction: RampDirection) =>
     createRampEmitter(direction, { emit: (event) => void events.push(event) });
@@ -231,6 +227,9 @@ it("ends a Buy whose approval returns unsubmitted (quoted) for the host", async 
   );
   fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   fireEvent.click(await screen.findByRole("checkbox"));
+  // S4 re-reads Peer's offers before approving; that read fails, so the leg
+  // comes back quoted and nothing is signaled.
+  vi.spyOn(h.runtime.provider, "capabilities").mockRejectedValue(new Error("offline"));
   fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
   await screen.findByText("Checkout could not start. Nothing sent. Try again.");
   await waitFor(() =>
