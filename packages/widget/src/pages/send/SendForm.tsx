@@ -27,7 +27,7 @@ import { parseStealthMetaAddress } from "./stealthRecipient.js";
 import { MODE_META, SHIELDED_DEPOSIT_NOTE } from "../trade/settlementCopy.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SHIELDED_DESCRIPTION } from "./sendCopy.js";
-import { PrivacyBars } from "../../components/PrivacyBars.js";
+import { modeIcon } from "../../components/SettlementIcons.js";
 import { WIDGET_LOOK } from "../../config.js";
 import { stealthSendDestinations } from "./stealthSend.js";
 import { AssetPicker, PayFromPicker } from "./SendPickers.js";
@@ -403,10 +403,7 @@ function WalletSendForm({
           {(recipient || retry) && (
             <div className="send-mode">
               <strong>
-                <PrivacyBars
-                  count={displayedMode === "Stealth" ? 2 : displayedMode === "Shielded" ? 3 : 1}
-                  active
-                />
+                {modeIcon(displayedMode)}
                 {displayedMode}
               </strong>
               <p className="send-note">

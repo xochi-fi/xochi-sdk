@@ -65,7 +65,7 @@ import { RecipientChip } from "../send/RecipientChip.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { MetaAddressValue } from "../send/MetaAddressValue.js";
 import { TokenSelector } from "./Selectors.js";
-import { PrivacyBars } from "../../components/PrivacyBars.js";
+import { modeIcon } from "../../components/SettlementIcons.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
 import { ErrorDisplay } from "../../components/ErrorDisplay.js";
 import { BugReport } from "../../components/BugReport.js";
@@ -805,7 +805,7 @@ export function SwapPanel({
             <section className="stealth-payee-note" aria-label={`${sendMode} recipient`}>
               <RecipientChip recipient={sendRecipient} />
               <strong>
-                <PrivacyBars count={sendMode === "Shielded" ? 3 : 2} active /> {sendMode}
+                {modeIcon(sendMode)} {sendMode}
               </strong>
               {sendQuoteMatches && (
                 <p>

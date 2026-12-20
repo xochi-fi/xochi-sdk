@@ -11,7 +11,7 @@
 - Shielded's To card names the destination first (item 545): zk.money with its mark, then its tag field, then the token alone (DAI, no network badge or line). zk.money is no longer a network in the To picker; the Shielded segment is the one way to it.
 - zk.money's arrival note reads "zk.money charges about $0.40 on arrival" (was $0.35), matching zk.money's docs.
 - The quote card and the review state zk.money's public leg as "Entry visible on Ethereum." (was "Deposit is public on Ethereum."). Activity and Send keep their wording.
-- Classic's Public, Stealth and Shielded segment shows the mode icons Candidate D uses (eye, mask, shield) in place of the three privacy bars. The mode captions are unchanged; the bars stay where Activity, Send and the account overview use them.
+- The mode icons Candidate D uses (eye, mask, shield) replace the three privacy bars everywhere a mode is marked: classic's Public, Stealth and Shielded segment, the Swap payee note, Send, Activity, the account overview and the configurator's What users see (the current mode inked, the others ghosted). The mode captions and names are unchanged; `PrivacyBars` is removed.
 - The Shielded mode caption under the segment is its one sentence, "Amounts and participants hidden inside zk.money."; "Deposit is public on Ethereum." is no longer under it.
 - The zk.money tag field: placeholder "@tag" (was "@tag or zk.money/@tag"); the hint "Use @tag or a profile link like zk.money/@tag." is removed; the label "zk.money @tag or link" is for assistive tech only; "Create account" sits on the zk.money row.
 

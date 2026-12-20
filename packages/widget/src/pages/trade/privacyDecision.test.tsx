@@ -215,7 +215,6 @@ describe("peer options with non-color cues", () => {
       renderToStaticMarkup(<>{SETTLEMENT_ICONS[id]()}</>),
     );
     expect(options.map((button) => button.querySelector("svg")?.outerHTML)).toEqual(icons);
-    expect(document.querySelector(".order-type-toggle--privacy .privacy-bars")).toBeNull();
     for (const button of options) expect(button.querySelectorAll("svg")).toHaveLength(1);
   });
 
