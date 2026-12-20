@@ -161,10 +161,14 @@ export const connectCta = (): HTMLButtonElement => {
 };
 
 /** A leg's token and network as "USDC on Base": classic's symbol and badge, or Candidate D's token button. */
-export const legFace = (leg: Element): string =>
-  candidateD()
-    ? `${leg.querySelector(".cd-token__symbol")?.textContent} on ${leg.querySelector(".cd-token__chain")?.textContent}`
-    : `${leg.querySelector(".token-symbol")?.textContent} on ${leg.querySelector(".chain-badge__name")?.textContent}`;
+export const legFace = (leg: Element): string => {
+  const symbol = leg.querySelector(
+    candidateD() ? ".cd-token__symbol" : ".token-symbol",
+  )?.textContent;
+  const chain = leg.querySelector(candidateD() ? ".cd-token__chain" : ".chain-badge__name");
+  // zk.money's face names no network (item 545): the token alone.
+  return chain ? `${symbol} on ${chain.textContent}` : `${symbol}`;
+};
 
 /** Whether a settlement option element is the chosen one, in either look. */
 export const isChosen = (option: Element): string | null =>

@@ -418,11 +418,11 @@ describe("live Stealth receive choices", () => {
       expect(unit(receiveRow())).toBe("USDC on Ethereum");
 
       for (const [mode, destination] of [
-        [shielded, "DAI on zk.money"],
+        [shielded, "DAI"],
         [stealth, "USDC on Ethereum"],
         [publicMode, "USDC on Ethereum"],
         [stealth, "USDC on Ethereum"],
-        [shielded, "DAI on zk.money"],
+        [shielded, "DAI"],
         [publicMode, "USDC on Ethereum"],
       ] as const) {
         fireEvent.click(mode);
