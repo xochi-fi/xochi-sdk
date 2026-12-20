@@ -164,7 +164,8 @@
   min-height: 44px;
 }
 
-.zkmoney-recipient__row a {
+.zkmoney-recipient__row a,
+.zkmoney-destination a {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -176,6 +177,7 @@
 }
 
 .zkmoney-recipient__row a:focus-visible,
+.zkmoney-destination a:focus-visible,
 .type-btn--privacy:focus-visible {
   outline: 2px solid var(--muted-gold);
   outline-offset: 2px;
@@ -1579,6 +1581,11 @@
   color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: 600;
+}
+
+.zkmoney-destination a {
+  margin-inline-start: auto;
+  font-weight: 400;
 }
 
 .zkmoney-destination__mark {

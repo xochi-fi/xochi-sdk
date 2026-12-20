@@ -666,7 +666,7 @@ describe("zk.money destination", () => {
     fireEvent.click(await offeredZkMoneyShortcut());
 
     const destination = document.querySelector(".zkmoney-destination");
-    expect(destination?.textContent).toBe("zk.money");
+    expect(destination?.querySelector(":scope > span")?.textContent).toBe("zk.money");
     // The destination comes before its recipient field.
     expect(destination?.compareDocumentPosition(tagField())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     const leg = zkMoneyReceiveLeg();
@@ -675,6 +675,19 @@ describe("zk.money destination", () => {
 
     fireEvent.click(settlementOption(/^Public/));
     expect(document.querySelector(".zkmoney-destination")).toBeNull();
+  });
+
+  it("hints the tag with its placeholder alone, Create account beside zk.money (item 545)", async () => {
+    vi.stubGlobal("fetch", apiStub({ "/api/capabilities": CAPABILITIES }));
+    await renderTrade(<SwapPanel />);
+    fireEvent.click(await offeredZkMoneyShortcut());
+
+    const field = tagField();
+    expect(field.placeholder).toBe("@tag");
+    expect(field.labels?.[0]?.className).toBe("sr-only");
+    expect(document.body.textContent).not.toContain("profile link like");
+    const account = screen.getByRole("link", { name: /Create account/ });
+    expect(account.closest(".zkmoney-destination")).toBeTruthy();
   });
 
   it("keeps Shielded: the receive leg opens no picker (item 545)", async () => {

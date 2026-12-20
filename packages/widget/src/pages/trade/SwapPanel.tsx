@@ -432,11 +432,15 @@ export function SwapPanel({
       <p className="zkmoney-destination">
         <img src={AZTEC_ICON} alt="" className="zkmoney-destination__mark" />
         <span>zk.money</span>
+        {/* zk.money's own sign-up, beside its name: the recipient's account. */}
+        <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
+          Create account <span aria-hidden="true">↗</span>
+          <span className="sr-only"> (opens in new tab)</span>
+        </a>
       </p>
-      <label
-        className="recipient-field__label recipient-field__label--tag"
-        htmlFor={zkMoneyFieldId}
-      >
+      {/* The placeholder is the field's whole hint; the name stays for
+          assistive tech (item 545). */}
+      <label className="sr-only" htmlFor={zkMoneyFieldId}>
         zk.money @tag or link
       </label>
       <div className="zkmoney-recipient__row">
@@ -444,23 +448,16 @@ export function SwapPanel({
           id={zkMoneyFieldId}
           className="recipient-field__input"
           value={zkMoneyInput}
-          placeholder="@tag or zk.money/@tag"
+          placeholder="@tag"
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           aria-invalid={Boolean(zkMoneyInputError) && !zkMoneyLookupUnavailable}
-          aria-describedby={`${zkMoneyFieldId}-hint ${zkMoneyFieldId}-status`}
+          aria-describedby={`${zkMoneyFieldId}-status`}
           readOnly={flowOpen || flowReopenable}
           onChange={(event) => setZkMoneyInput(event.target.value)}
         />
         {candidateD && !flowOpen && !flowReopenable && <ScanRecipient onScan={setZkMoneyInput} />}
-        <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
-          Create account <span aria-hidden="true">↗</span>
-          <span className="sr-only"> (opens in new tab)</span>
-        </a>
-      </div>
-      <div id={`${zkMoneyFieldId}-hint`} className="send-note">
-        Use @tag or a profile link like zk.money/@tag.
       </div>
       <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
         {zkMoneyLookupPending ? "Looking up tag…" : zkMoneyInputError}
