@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import { createWalletClient, custom, decodeFunctionData, erc20Abi } from "viem";
-import { Zkp2pClient, type PreparedTransaction } from "@zkp2p/sdk";
+import { NetworkError, Zkp2pClient, type PreparedTransaction } from "@zkp2p/sdk";
 import { createLiveMakerSDK } from "../offramp/port.js";
 import vectors from "./fixtures/peer-maker-calldata.json";
 import { peerConfiguration } from "./discovery.js";
@@ -198,6 +198,15 @@ describe("SDK maker preparation port", () => {
     sdk.refusal = code;
     await expect(io.registerOwnPayee("revolut", "[synthetic-own-account]")).rejects.toBeInstanceOf(
       MakerSetupRequired,
+    );
+  });
+  it("tells an unreachable Peer apart from a refusal", async () => {
+    const { io, sdk } = setup(new MemorySDK());
+    sdk.registerPayeeDetails = async () => {
+      throw new NetworkError("Failed to connect to API server", {});
+    };
+    await expect(io.registerOwnPayee("revolut", "[synthetic-own-account]")).rejects.toThrow(
+      "provider_timeout",
     );
   });
   it("sanitizes withdrawal refusal and rejects stale execution prices", async () => {

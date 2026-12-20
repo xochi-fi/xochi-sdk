@@ -8,7 +8,7 @@ import {
   peerVersionSupported,
   type PeerBuyerDriver,
 } from "./onramp.js";
-import { buyerHarness as buildHarness } from "../../test/buyerPort.js";
+import { buyerHarness as buildHarness, SIGNAL_TX } from "../../test/buyerPort.js";
 import type { PeerMetadataMessage } from "@zkp2p/sdk";
 const identity = (platform: string): PeerMetadataMessage => ({
   platform,
@@ -57,6 +57,20 @@ describe("Peer buyer provider", () => {
     });
     expect(await mobile.checkReadiness("wise")).toBe("peer_desktop_extension_or_app");
     expect(h.counts().signals).toBe(0);
+  });
+  it("reports each checkout stage and the intent's transaction, then clears the stage", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    const seen: (string | undefined)[] = [];
+    const stop = h.runtime.onCheckout((changed) => {
+      if (changed === id) seen.push(h.runtime.checkoutStage(id));
+    });
+    const snap = await h.runtime.provider.approve(h.preview, context());
+    stop();
+    expect(snap.peer.state).toBe("action_required");
+    expect(seen).toEqual(["sign", "send", "confirm", undefined]);
+    expect(h.runtime.signalTransaction(id)).toBe(SIGNAL_TX);
   });
   it("quotes without extension setup; approve still requires it and never signals", async () => {
     for (const state of ["needs_install", "needs_connection"] as const) {

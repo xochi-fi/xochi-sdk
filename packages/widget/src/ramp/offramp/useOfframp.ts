@@ -449,27 +449,22 @@ export function useOfframp(
       if (recoveryOnly || !runtime || busy) return Promise.resolve(false);
       setSetupNotice(undefined);
       // Opened synchronously, inside the click: nothing is awaited before it.
-      const connecting = runtime.provider.connectSeller(rail);
-      setBusy("setup");
-      return connecting
-        .then(
-          () => true,
-          (error: unknown) => {
-            const code =
-              error &&
-              typeof error === "object" &&
-              "code" in error &&
-              typeof error.code === "string"
-                ? error.code
-                : error instanceof Error
-                  ? error.message
-                  : "unknown";
-            console.warn("[xochi-widget] Peer seller connect did not finish", rail, code);
-            setSetupNotice(code === "popup_blocked" ? CONNECT_BLOCKED : CONNECT_UNFINISHED);
-            return false;
-          },
-        )
-        .finally(() => setBusy(false));
+      // Not `busy`: the user may come back without closing Peer's page, and the
+      // recheck on return (and the estimate after it) must not wait on it.
+      return runtime.provider.connectSeller(rail).then(
+        () => true,
+        (error: unknown) => {
+          const code =
+            error && typeof error === "object" && "code" in error && typeof error.code === "string"
+              ? error.code
+              : error instanceof Error
+                ? error.message
+                : "unknown";
+          console.warn("[xochi-widget] Peer seller connect did not finish", rail, code);
+          setSetupNotice(code === "popup_blocked" ? CONNECT_BLOCKED : CONNECT_UNFINISHED);
+          return false;
+        },
+      );
     },
     [recoveryOnly, runtime, busy],
   );

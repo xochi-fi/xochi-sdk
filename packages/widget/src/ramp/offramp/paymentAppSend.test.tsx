@@ -540,6 +540,51 @@ describe("payment app setup", () => {
     expect(port.maker.connects).toEqual(["revolut", "revolut"]);
     expect(port.signed).toEqual([]);
   });
+
+  it("rechecks on any return to the tab, and a wrong account can be replaced", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    const setup = await chooseSetupRail(port);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: "wrongtag" },
+    });
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    await readyAction("link", "Open Peer app");
+
+    // A typo: back to the form, the registration is replaced, not stuck.
+    fireEvent.click(screen.getByRole("button", { name: "Use a different account" }));
+    const again = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+    fireEvent.change(again.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    fireEvent.click(again.getByRole("button", { name: "Register with Peer" }));
+    await readyAction("link", "Open Peer app");
+    expect(port.maker.registeredAccounts).toEqual(["wrongtag", PAYEE]);
+
+    // Finished in the Peer app on another device: coming back is enough.
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent(window, new Event("focus"));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+  });
+
+  it("words a connect page that cannot open, and keeps Connect as the way forward", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.connectableRails = ["revolut"];
+    // The SDK validates its input synchronously, before any popup.
+    port.maker.connectSeller = () => {
+      throw Object.assign(new Error("X username must match"), { code: "invalid_input" });
+    };
+    const setup = await chooseSetupRail(port);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    fireEvent.click(await readyAction("button", "Connect Revolut"));
+    const alert = await screen.findByRole("alert", {}, WAIT);
+    expect(alert.textContent).toBe("Not connected yet. Connect again to finish.");
+    expect(await readyAction("button", "Connect Revolut")).toBeTruthy();
+  });
 });
 
 describe("canary cap", () => {

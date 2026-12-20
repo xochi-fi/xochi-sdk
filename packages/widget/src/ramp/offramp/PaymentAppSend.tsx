@@ -605,6 +605,15 @@ function EditStep({
           name={registration.name}
           step={sellerStep}
           checking={state.status === "loading"}
+          onChangeAccount={() => {
+            setRegistrations((map) => {
+              const next = new Map(map);
+              next.delete(selected);
+              return next;
+            });
+            setAutoEstimate(undefined);
+            flow.clearSetupNotice();
+          }}
           onRecheck={() => {
             setAutoEstimate(selected);
             // A refused registration is retried: the Peer app may have finished it.
@@ -843,8 +852,9 @@ const PEER_APP_URL = "https://app.peer.xyz";
 
 /**
  * The step left after registration on a rail Peer still gates (Seller
- * Autopilot): one primary action, and an automatic recheck when it ends or
- * the user comes back to this tab. Never a "check again" dead end.
+ * Autopilot): one primary action, and an automatic recheck when Peer's page
+ * reports back or whenever the user returns to this tab. Never a "check
+ * again" dead end; a wrong account can be replaced.
  */
 function SellerSetup({
   flow,
@@ -854,6 +864,7 @@ function SellerSetup({
   step,
   checking,
   onRecheck,
+  onChangeAccount,
 }: {
   flow: Flow;
   headingRef: RefObject<HTMLHeadingElement | null>;
@@ -862,16 +873,25 @@ function SellerSetup({
   step: "connect" | "peer_app";
   checking: boolean;
   onRecheck: () => void;
+  onChangeAccount: () => void;
 }) {
-  const away = useRef(false);
+  const [connecting, setConnecting] = useState(false);
   const recheck = useRef(onRecheck);
   recheck.current = onRecheck;
+  const busy = flow.busy !== false || checking;
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
   useEffect(() => {
-    if (step !== "peer_app") return;
-    // Back from the Peer app: read Peer again on its own.
+    // Back on this tab (from Peer's page, the Peer app, or anywhere): read Peer
+    // again on its own. One read per return (focus and visibility fire
+    // together), none while a read or registration is already running.
+    let queued = false;
     const back = () => {
-      if (!away.current || document.visibilityState !== "visible") return;
-      away.current = false;
+      if (document.visibilityState !== "visible" || queued || busyNow.current) return;
+      queued = true;
+      setTimeout(() => {
+        queued = false;
+      }, 0);
       recheck.current();
     };
     document.addEventListener("visibilitychange", back);
@@ -880,8 +900,7 @@ function SellerSetup({
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };
-  }, [step]);
-  const busy = flow.busy !== false || checking;
+  }, []);
   return (
     <div className="send-form ramp-account-setup">
       <div className="ramp-account-setup__intro">
@@ -891,9 +910,11 @@ function SellerSetup({
         <p className="send-note" role="status">
           {checking
             ? "Checking Peer…"
-            : step === "connect"
-              ? `Registered. Peer confirms buyer payments from your ${name} receipts.`
-              : `Registered. Finish ${name} setup in the Peer app; this updates when you return.`}
+            : connecting
+              ? "Finish in Peer’s window. This updates when you’re back."
+              : step === "connect"
+                ? `Registered. Peer confirms buyer payments from your ${name} receipts.`
+                : `Registered. Finish ${name} setup in the Peer app. This updates when you’re back.`}
         </p>
       </div>
       {flow.setupNotice && (
@@ -908,11 +929,16 @@ function SellerSetup({
           aria-disabled={busy}
           onClick={() => {
             if (busy) return;
-            // Opens Peer's page inside this click; rechecks however it ends.
-            void flow.connectSeller(rail).then(() => recheck.current());
+            // Opens Peer's page inside this click (again, if the first one got
+            // lost behind this window); rechecks however it ends.
+            setConnecting(true);
+            void flow.connectSeller(rail).then(() => {
+              setConnecting(false);
+              recheck.current();
+            });
           }}
         >
-          {flow.busy === "setup" ? `Connecting ${name}…` : `Connect ${name}`}
+          {`Connect ${name}`}
         </button>
       ) : (
         <a
@@ -921,13 +947,18 @@ function SellerSetup({
           target="_blank"
           rel="noopener noreferrer"
           aria-disabled={busy}
-          onClick={() => {
-            away.current = true;
-          }}
         >
           Open Peer app
         </a>
       )}
+      <button
+        type="button"
+        className="ramp-account-setup__change"
+        disabled={busy}
+        onClick={onChangeAccount}
+      >
+        Use a different account
+      </button>
     </div>
   );
 }

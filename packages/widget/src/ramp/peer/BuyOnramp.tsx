@@ -170,6 +170,7 @@ export function BuyOnramp({
     setPreview(undefined);
     setSnapshot(undefined);
     setAccepted(false);
+    setVerified(false);
     setSetup(undefined);
     setNote("");
     setPending(undefined);
@@ -234,7 +235,12 @@ export function BuyOnramp({
         console.warn(
           "[xochi-widget] Peer buy step failed",
           stage,
-          error instanceof Error ? error.message : "unknown",
+          // A bounded code only, never a library's raw message.
+          error instanceof Error && /^[a-z][a-z0-9_]{0,63}$/.test(error.message)
+            ? error.message
+            : error instanceof Error
+              ? error.name
+              : "unknown",
         );
         if (error instanceof Error && error.message === "quote_expired")
           setNote("Quote expired. Nothing sent.");
@@ -271,52 +277,53 @@ export function BuyOnramp({
   const expired =
     preview !== undefined && Date.parse(preview.expires_at) <= Math.max(clock, Date.now());
   // The quote needs no setup; extension or app readiness is checked at checkout.
-  const review = () =>
-    void run("quote", async (isCurrent) => {
-      if (!client) return;
-      setAccepted(false);
-      setSetup(undefined);
-      setPreview(undefined);
-      setSnapshot(undefined);
-      endUnsubmitted();
-      const previous = summary.current;
-      if (previous && !previous.submitted) {
-        abandonRampSummary(previous.operation_id);
-        markRampOperationLive(previous.operation_id, false);
-        summary.current = undefined;
-      }
-      if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
-      const quote = await client.preview(
-        intent,
-        offer.offer_id,
-        offer.capability_revision,
-        quoteRead.current?.signal,
-      );
-      if (!isCurrent()) return;
-      const next = await client.get(quote.operation_id);
-      if (!isCurrent()) return;
-      if (Math.min(selectionExpiry, Date.parse(quote.expires_at)) <= Date.now())
-        throw new Error("quote_expired");
-      const now = new Date().toISOString();
-      markRampOperationLive(quote.operation_id);
-      remember({
-        operation_id: quote.operation_id,
-        direction: "onramp",
-        wallet: intent.recipient.toLowerCase(),
-        rail: { id: offer.rail.id, label: offer.rail.label },
-        pay: quote.pay,
-        receive: quote.receive,
-        quote_expires_at: quote.expires_at,
-        submitted: false,
-        state: "quoted",
-        terminal: false,
-        created_at: now,
-        updated_at: now,
-      });
-      setPreview(quote);
-      setSnapshot(next);
-      setClock(Date.now());
+  const review = () => void run("quote", requote);
+  /** A fresh quote, awaited by whichever step asked for it (its `run` owns `pending`). */
+  async function requote(isCurrent: () => boolean) {
+    if (!client) return;
+    setAccepted(false);
+    setSetup(undefined);
+    setPreview(undefined);
+    setSnapshot(undefined);
+    endUnsubmitted();
+    const previous = summary.current;
+    if (previous && !previous.submitted) {
+      abandonRampSummary(previous.operation_id);
+      markRampOperationLive(previous.operation_id, false);
+      summary.current = undefined;
+    }
+    if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
+    const quote = await client.preview(
+      intent,
+      offer.offer_id,
+      offer.capability_revision,
+      quoteRead.current?.signal,
+    );
+    if (!isCurrent()) return;
+    const next = await client.get(quote.operation_id);
+    if (!isCurrent()) return;
+    if (Math.min(selectionExpiry, Date.parse(quote.expires_at)) <= Date.now())
+      throw new Error("quote_expired");
+    const now = new Date().toISOString();
+    markRampOperationLive(quote.operation_id);
+    remember({
+      operation_id: quote.operation_id,
+      direction: "onramp",
+      wallet: intent.recipient.toLowerCase(),
+      rail: { id: offer.rail.id, label: offer.rail.label },
+      pay: quote.pay,
+      receive: quote.receive,
+      quote_expires_at: quote.expires_at,
+      submitted: false,
+      state: "quoted",
+      terminal: false,
+      created_at: now,
+      updated_at: now,
     });
+    setPreview(quote);
+    setSnapshot(next);
+    setClock(Date.now());
+  }
   return (
     <section className="onramp-review" aria-label="Peer purchase">
       {!runtime || !client ? (
@@ -425,6 +432,7 @@ export function BuyOnramp({
                         void run("setup", async (isCurrent) => {
                           // Checkout: setup (install, connect, or desktop) is asked for here.
                           setSetup(undefined);
+                          setVerified(false);
                           const requirement = await runtime.checkReadiness(offer.rail.id);
                           if (!isCurrent()) return;
                           setSetup(requirement);
@@ -542,7 +550,10 @@ export function BuyOnramp({
                       // The refused checkout is terminal; the purchase is not: a
                       // fresh quote for the same amount and app, right here.
                       setVerified(true);
-                      review();
+                      // Awaited inside this step, so "Getting Peer quote…" shows and
+                      // nothing else can start a second quote meanwhile.
+                      setPending("quote");
+                      await requote(isCurrent);
                     })
                   }
                 >
@@ -622,7 +633,7 @@ export function BuyOnramp({
                         : "Not started. Nothing sent."}
             </p>
           )}
-          {snapshot?.terminal && onReset && (
+          {snapshot?.terminal && onReset && !unsubmittedFailure && (
             <button type="button" onClick={onReset}>
               New purchase
             </button>

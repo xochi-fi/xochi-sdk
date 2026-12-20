@@ -654,8 +654,9 @@ describe("default public maker reads", () => {
     ]);
     status = "active";
     expect((await reads.readiness(intent, "venmo")).sellerSetup).toBe("ready");
+    // Unreadable is unknown (temporarily unavailable), never a setup step to redo.
     status = "fail";
-    expect((await reads.readiness(intent, "venmo")).sellerSetup).toBe("required");
+    expect((await reads.readiness(intent, "venmo")).sellerSetup).toBe("unknown");
     // Revolut needs no Autopilot: registration readies it without a status read.
     expect((await reads.readiness(intent, "revolut")).sellerSetup).toBe("ready");
     expect(statuses).toHaveLength(3);
@@ -666,9 +667,12 @@ describe("default public maker reads", () => {
       templateDeposit("123", undefined, "venmo"),
       templateDeposit("124", undefined, "paypal"),
     ];
-    expect((await s.defaults.reads.readiness(intent, "venmo")).sellerSetup).toBe("required");
-    expect((await s.defaults.reads.readiness(intent, "paypal")).requiresIdentityAttestation).toBe(
-      true,
-    );
+    expect((await s.defaults.reads.readiness(intent, "venmo")).sellerSetup).not.toBe("ready");
+    // An identity rail this transport cannot attest is unavailable, not a setup step.
+    expect(await s.defaults.reads.readiness(intent, "paypal")).toMatchObject({
+      requiresIdentityAttestation: true,
+      identityAttested: false,
+      identitySetupAvailable: false,
+    });
   });
 });

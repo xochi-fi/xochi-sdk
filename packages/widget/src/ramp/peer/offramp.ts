@@ -61,6 +61,11 @@ export interface MakerReadiness {
   readonly oracleFresh: boolean;
   readonly requiresIdentityAttestation: boolean;
   readonly identityAttested: boolean;
+  /**
+   * False when this transport cannot attest identity at all: an unattested rail
+   * is then unavailable here, never a setup step the user could not finish.
+   */
+  readonly identitySetupAvailable?: boolean;
   /** A refusal is authoritative; unknown never implies Autopilot is unnecessary. */
   readonly sellerSetup: "ready" | "required" | "unknown";
 }
@@ -231,6 +236,12 @@ function readinessCode(
   value: MakerReadiness,
 ): "oracle_paused" | "setup_required" | "capability_unavailable" | undefined {
   if (value.oracleFresh !== true) return "oracle_paused";
+  if (
+    value.requiresIdentityAttestation &&
+    value.identityAttested !== true &&
+    value.identitySetupAvailable === false
+  )
+    return "capability_unavailable";
   if (
     (value.requiresIdentityAttestation && value.identityAttested !== true) ||
     value.sellerSetup === "required"
@@ -750,8 +761,15 @@ export function createPeerOfframpProvider(options: {
       const registration = registrations.get(rail);
       if (!registration || !io.connectSeller || !io.connectableRails?.includes(rail))
         return Promise.reject(new Error("invalid_request"));
-      // No await before this call: the popup must open inside the user's click.
-      return io.connectSeller(rail, registration.account, registration.hash).then(() => {
+      let connecting: Promise<void>;
+      try {
+        // No await before this call: the popup must open inside the user's click.
+        connecting = io.connectSeller(rail, registration.account, registration.hash);
+      } catch (error) {
+        // A synchronous refusal (the SDK validates its input) is a rejection too.
+        return Promise.reject(error);
+      }
+      return connecting.then(() => {
         refusedRails.delete(rail);
       });
     },

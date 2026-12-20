@@ -554,6 +554,10 @@ describe("Peer request auth in the driver", () => {
     peer?: { status: number; errorCode?: string };
     chainId?: number;
     code?: Hex;
+    /** The wallet's answer to Peer's request signature; resolves by default. */
+    sign?: () => Promise<Hex>;
+    /** A transport failure instead of Peer's answer. */
+    transport?: Error;
   }) {
     const config = peerConfiguration();
     const intent = buildRampIntent({
@@ -597,13 +601,14 @@ describe("Peer request auth in the driver", () => {
       }),
     };
     const { offers } = await fetchPeerCapabilities(intent, { reads });
-    const signMessage = vi.fn(async () => "0xsig" as Hex);
-    const fetch = vi.fn(async () =>
-      Response.json(
+    const signMessage = vi.fn(options.sign ?? (async () => "0xsig" as Hex));
+    const fetch = vi.fn(async () => {
+      if (options.transport) throw options.transport;
+      return Response.json(
         { success: false, errorCode: options.peer?.errorCode },
         { status: options.peer?.status ?? 500 },
-      ),
-    );
+      );
+    });
     vi.stubGlobal("fetch", fetch);
     const driver = createPeerBuyerDriver({
       wallet: {
@@ -620,11 +625,14 @@ describe("Peer request auth in the driver", () => {
       resumeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });
     const quote = await driver.quote(intent, offers[0]!);
-    const error = await quote.signal().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    return { error, signMessage, fetch };
+    const stages: string[] = [];
+    const error = await quote
+      .signal((stage) => stages.push(stage))
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    return { error, signMessage, fetch, stages };
   }
 
   it("asks for enrollment on 403 intent_identity_required, after one Peer signature", async () => {
@@ -647,6 +655,34 @@ describe("Peer request auth in the driver", () => {
   ])("declines on %s", async (_name, peer) => {
     const { error } = await signal({ peer });
     expect(error).toMatchObject({ code: "provider_declined" });
+  });
+
+  it("reads the user's own no to Peer's signature as a decline, before any request", async () => {
+    const { error, fetch, stages } = await signal({
+      sign: async () => {
+        throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+      },
+    });
+    expect(error).toMatchObject({ code: "approval_rejected" });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(stages).toEqual(["sign"]);
+  });
+
+  it("reads an unreachable Peer as a timeout, not a refusal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { error } = await signal({ transport: new TypeError("Failed to fetch") });
+    expect(error).toMatchObject({ code: "provider_timeout" });
+    expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer /v3/sign failed", { kind: "timeout" });
+  });
+
+  it("logs Peer's refusal by status and code only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { error } = await signal({ peer: { status: 401, errorCode: "wallet_auth_invalid" } });
+    expect(error).toMatchObject({ code: "provider_declined" });
+    expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer /v3/sign failed", {
+      status: 401,
+      code: "wallet_auth_invalid",
+    });
   });
 
   it("declines, not enrolls, a rail without a standalone identity action", async () => {

@@ -481,6 +481,24 @@ button.ramp-tile {
   gap: 0.25rem;
 }
 
+/* The setup step's one secondary action, as a text link: one primary per step. */
+.ramp-account-setup__change {
+  justify-self: center;
+  background: none;
+  border: 0;
+  padding: 0.25rem;
+  font: inherit;
+  font-size: 0.875em;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ramp-account-setup__change:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .ramp-unavailable details {
   border-bottom: 1px solid var(--panel-border);
   padding-block: 6px;

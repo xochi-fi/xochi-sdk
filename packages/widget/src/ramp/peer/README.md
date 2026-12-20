@@ -166,9 +166,11 @@ keeps the account/hash in provider-private memory. Successful registration is
 required; an explicit Autopilot refusal stays `setup_required`. Venmo, Cash App,
 PayPal and X Money also need Seller Autopilot: the default transport reads Peer's
 public status for the registered payee hash (`GET
-/v2/makers/{rail}/{hash}/seller-credential/status`) and is ready only on `active`;
-any failure stays `setup_required`, so registration alone never enables those
-deposits. `sellerSetup(rail)` then names the step left: `connect` (Venmo and X
+/v2/makers/{rail}/{hash}/seller-credential/status`) and is ready only on `active`
+(`inactive`/`missing` stay `setup_required`; an unreadable answer is `unknown`, i.e.
+temporarily unavailable), so registration alone never enables those deposits.
+Identity-attestation rails (Wise, PayPal, Alipay) report `identitySetupAvailable:
+false` in the default transport and read as unavailable, not as setup. `sellerSetup(rail)` then names the step left: `connect` (Venmo and X
 Money on production: `connectSeller` opens Peer's hosted mailbox connect page from
 the user's click) or `peer_app` (finish in app.peer.xyz; the UI rechecks on
 return). Identity-attestation

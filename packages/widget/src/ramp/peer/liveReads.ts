@@ -137,6 +137,8 @@ const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, 
  * makes them ready.
  */
 export const SELLER_AUTOPILOT_RAILS: readonly string[] = ["venmo", "cashapp", "paypal", "xmoney"];
+/** Rails Peer gates on an identity attestation this transport cannot produce. */
+const IDENTITY_RAILS: readonly string[] = ["wise", "paypal", "alipay"];
 
 const sellerCredentialBody = z.object({
   responseObject: z.object({ status: z.enum(["active", "inactive", "missing"]) }),
@@ -145,15 +147,15 @@ const sellerCredentialBody = z.object({
 /**
  * Peer's public, unauthenticated Seller Autopilot status for a registered maker
  * (`GET /v2/makers/{rail}/{payeeHash}/seller-credential/status`, the SDK's
- * `apiGetSellerCredentialStatus`). Any failure reads as `missing`: the rail stays
- * in setup, never ready on a guess.
+ * `apiGetSellerCredentialStatus`). An unreadable answer (transport, HTTP or
+ * shape) is `unknown`: never ready on a guess, and never a setup step either.
  */
 export async function sellerCredentialStatus(
   options: { environment?: PeerDiscoveryOptions["environment"]; fetch?: typeof fetch },
   rail: string,
   payeeHash: string,
   signal?: AbortSignal,
-): Promise<"active" | "inactive" | "missing"> {
+): Promise<"active" | "inactive" | "missing" | "unknown"> {
   if (!/^0x[0-9a-fA-F]{64}$/.test(payeeHash) || !/^[a-z][a-z0-9_]{0,31}$/.test(rail))
     return "missing";
   const origin = peerCuratorOrigin(options.environment ?? PEER_ENVIRONMENT);
@@ -170,7 +172,12 @@ export async function sellerCredentialStatus(
       },
     );
     checkPeerAbort(signal);
-    if (!response.ok) return "missing";
+    // Peer's own "no such maker" is an answer; any other refusal is not.
+    if (response.status === 404) return "missing";
+    if (!response.ok) {
+      console.warn("[xochi-widget] Peer seller status unavailable", rail, response.status);
+      return "unknown";
+    }
     return sellerCredentialBody.parse(await response.json()).responseObject.status;
   } catch (error) {
     checkPeerAbort(signal);
@@ -180,7 +187,7 @@ export async function sellerCredentialStatus(
       rail,
       error instanceof Error ? error.name : "unknown",
     );
-    return "missing";
+    return "unknown";
   }
 }
 const indexerDepositId = (escrow: string, id: string) => `${escrow.toLowerCase()}_${id}`;
@@ -464,24 +471,29 @@ export function createDefaultMakerReads(options: {
   }
   async function sellerReadiness(rail: string): Promise<MakerReadiness> {
     const payeeHash = options.registered(rail);
-    return {
+    const identity = IDENTITY_RAILS.includes(rail);
+    const base = {
       oracleFresh: true,
-      requiresIdentityAttestation: ["wise", "paypal", "alipay"].includes(rail),
+      requiresIdentityAttestation: identity,
       identityAttested: false,
-      // Registration alone does not prove Seller Autopilot eligibility: those
-      // rails are ready only once Peer's public status reads `active`.
-      sellerSetup: !payeeHash
-        ? "required"
-        : !SELLER_AUTOPILOT_RAILS.includes(rail)
-          ? "ready"
-          : (await sellerCredentialStatus(
-                { environment: options.environment, fetch: options.fetch },
-                rail,
-                payeeHash,
-                options.signal,
-              )) === "active"
-            ? "ready"
-            : "required",
+      // This transport cannot attest identity: those rails are unavailable here.
+      identitySetupAvailable: false,
+    };
+    if (!payeeHash) return { ...base, sellerSetup: "required" };
+    if (identity) return { ...base, sellerSetup: "unknown" };
+    if (!SELLER_AUTOPILOT_RAILS.includes(rail)) return { ...base, sellerSetup: "ready" };
+    // Registration alone does not prove Seller Autopilot eligibility: ready only
+    // once Peer's public status reads `active`. An unreadable status is unknown
+    // (temporarily unavailable), never a setup step the user must redo.
+    const status = await sellerCredentialStatus(
+      { environment: options.environment, fetch: options.fetch },
+      rail,
+      payeeHash,
+      options.signal,
+    );
+    return {
+      ...base,
+      sellerSetup: status === "active" ? "ready" : status === "unknown" ? "unknown" : "required",
     };
   }
   const reads: Pick<PeerMakerIO, "readiness" | "allowance" | "deposit" | "reconcile"> = {
