@@ -17,6 +17,7 @@ import { useRampDiscovery } from "./useRampDiscovery.js";
 import { diagCode, useDiagOnce } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
 import { formatUsdc } from "../offramp/model.js";
+import { WIDGET_LOOK } from "../../config.js";
 
 const COPY: Record<
   RampDirection,
@@ -145,6 +146,9 @@ export function RampRails({
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
   let status: string | undefined;
+  // Candidate D's picker row shows the status when it has no apps to count.
+  const rowCarriesStatus =
+    WIDGET_LOOK === "candidate-d" && active && !locked && cards.length === 0 && !chosen;
   // A purchase in progress owns the screen: no discovery state around its quote.
   if (locked) status = undefined;
   else if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
@@ -216,7 +220,12 @@ export function RampRails({
       <RampDisclosure direction={direction} />
 
       {status && (
-        <p className="send-note" id={`${id}-buy-status`} role="status">
+        <p
+          // The picker row already shows this line: keep it for screen readers only.
+          className={rowCarriesStatus ? "sr-only" : "send-note"}
+          id={`${id}-buy-status`}
+          role="status"
+        >
           {status}
         </p>
       )}

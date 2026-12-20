@@ -7,6 +7,10 @@
 - `WidgetSettings.deployment` (`"production"` or `"staging"`) says which deployment a build is. A staging build keeps its staging-only surfaces (the deployment `look`, World ID in `credentialProof`) whatever Peer environment it trades on, so staging can run Ramp on Peer production, the only environment with offers and the only one whose API signatures Peer documents. Unset keeps today's rule: staging only when `peerEnvironment` is `"staging"`. Any other value fails configuration.
 - `widgetLook()` returns the deployment look this document's settings resolved to, so a host can check its own configuration (for example, that its staging build on Peer production still gets Candidate D).
 
+### Changed
+
+- Candidate D Ramp (Buy and Cash out) says each thing once and keeps the payment-app sheet from scrolling. The status line under the amount ("Enter an amount", "Checking…", "Peer unavailable. Try later.") stays for screen readers only when the payment-app row already shows the same words. The row drops its "+N" logo badge when it already states counts ("13 unavailable"). The sheet's unavailable apps start collapsed with their count ("Unavailable apps (13)"). Classic is unchanged.
+
 ### Fixed
 
 - Cash out no longer fails "Estimate expired. Nothing deposited." while the estimate on screen is still valid. The Peer provider timed every later check (approve, prepare, each wallet step) from the payout-app list's offer, read before the estimate, so the review lost the time discovery and the user's pick had already used: about 15 s of a 30 s window on staging. It now keeps the offer the estimate itself read, so the window is the one the review shows.

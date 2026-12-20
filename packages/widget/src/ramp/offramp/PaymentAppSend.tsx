@@ -33,7 +33,7 @@ import {
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
-import { TIMEOUTS } from "../../config.js";
+import { TIMEOUTS, WIDGET_LOOK } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import {
   RampConsent,
@@ -492,7 +492,16 @@ function EditStep({
       <RampDisclosure direction="offramp" />
 
       {status && (
-        <p className="send-note" id={`${id}-cash-out-status`} role="status">
+        <p
+          // The picker row already shows this line: keep it for screen readers only.
+          className={
+            WIDGET_LOOK === "candidate-d" && active && cards.length === 0 && !chosen && !setupChoice
+              ? "sr-only"
+              : "send-note"
+          }
+          id={`${id}-cash-out-status`}
+          role="status"
+        >
           {status}
         </p>
       )}
