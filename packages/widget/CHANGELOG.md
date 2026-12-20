@@ -7,6 +7,13 @@
 - Buy no longer shows "Check again" once an app is chosen (its quote renews on its own, and "Try again" after a failed quote reads the offers again); it comes back when no app can be chosen. The hold's line says where the USDC goes ("Holding accepts the quote and terms. To 0x1234…5678."), the full wallet is behind the quote's (i), now named "Quote details", the steps line is shorter ("Approve in wallet, pay from your own app, capture in Peer, confirm in wallet."), and the rate leaves a purchase under way. Buy's quote now fits a 390 x 844 phone on staging.xochi.fi/trade even while the host's first-visit consent sheet keeps 147 px, where the page had scrolled 67 px.
 - Cash out's review shows the rate beside the app, so each amount keeps one line, and its hold says "Holding deposits to Peer escrow, confirms your own account and accepts the terms." (the escrow address stays behind (i)). Every Ramp state checked fits the 1280 x 800 desktop frame (800 x 692) as measured on staging.
 
+## [0.19.7] - 2026-12-20
+
+### Fixed
+
+- Candidate D's recipient sub-page (Public, Stealth and Shielded) draws one focus outline, as the token picker's search does: the field's outline alone, no second ring on the input inside it. When the zk.money QR scan button has focus, its own ring shows and the field's outline does not; under forced colours that button takes a Highlight outline.
+- Transfer's To and Amount fields, in both looks, draw no inner box inside their border and one focus outline: the field's outline alone, with no second ring on the input inside it. The Canton public receipt's fields, which share that markup, do the same.
+
 ## [0.19.6] - 2026-12-20
 
 ### Changed
@@ -47,6 +54,8 @@ Pins the `@xochi/client` 0.13.1 release (item 546). No other widget change since
 - Buy names each checkout step under Confirm: "Sign the Peer request in your wallet (1 of 2)", "Confirm the purchase in your wallet (2 of 2)", "Confirming on Base…". A declined signature or transaction reads "You declined in your wallet. Nothing was sent." (a declined transaction was shown as "Status unknown" and blocked Buy); an unanswered Peer reads "Peer didn’t answer. Nothing sent. Try again."; Peer's refusal code is logged. A checkout that did not start shows one action, "Try again" (a new quote), instead of a Confirm that repeated the refusal silently.
 - After "Verify in Peer", Buy stays on the purchase with a fresh quote for the same amount and app ("Verified with Peer. Confirm to buy."). It had returned to an empty app picker with no message.
 - Under Shielded no picker leaves the mode. Choosing a network or token from the To picker had cleared zk.money and dropped classic to Public (Candidate D to Stealth); the receive leg is now fixed and only the settlement segment leaves Shielded.
+
+||||||| parent of 1de11af1 (widget: one focus outline on CD recipient field)
 
 ## [0.19.3] - 2026-12-20
 

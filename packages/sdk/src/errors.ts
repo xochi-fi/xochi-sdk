@@ -14,7 +14,7 @@
  *   }
  */
 
-import type { Abi, Hex } from "viem";
+import type { Abi, Address, Hex } from "viem";
 import { BaseError, ContractFunctionRevertedError, decodeErrorResult } from "viem";
 import { MIN_MULTI_PROVIDER_THRESHOLDS } from "./constants.js";
 
@@ -461,6 +461,21 @@ export class VersionRevokedError extends ERC8262ContractError {
   }
 }
 
+/** `verifyProofAtVersion`: the version's verifier address was revoked under some version. */
+export class VerifierAddressRevokedError extends ERC8262ContractError {
+  readonly proofType: number;
+  readonly verifier: Address;
+  constructor(proofType: number, verifier: Address) {
+    super(
+      "VerifierAddressRevoked",
+      [proofType, verifier],
+      `Verifier ${verifier} for proofType ${String(proofType)} has been revoked`,
+    );
+    this.proofType = proofType;
+    this.verifier = verifier;
+  }
+}
+
 export class TimelockNotElapsedError extends ERC8262ContractError {
   readonly proofType: number;
   readonly readyAt: bigint;
@@ -737,6 +752,8 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
       return new SettlementRootMismatchError(args[0] as string, args[1] as string);
     case "VersionRevoked":
       return new VersionRevokedError(Number(args[0]), args[1] as bigint);
+    case "VerifierAddressRevoked":
+      return new VerifierAddressRevokedError(Number(args[0]), args[1] as Address);
     case "TimelockNotElapsed":
       return new TimelockNotElapsedError(Number(args[0]), args[1] as bigint);
     case "TradeAlreadyExists":

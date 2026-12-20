@@ -21,6 +21,7 @@ import {
   BatchTooLargeError,
   EmptyBatchError,
   VersionRevokedError,
+  VerifierAddressRevokedError,
   TradeNotFoundError,
   SignedSignalsRequiredError,
   InvalidSignerPubkeyHashError,
@@ -127,6 +128,19 @@ describe("decodeContractError", () => {
     );
     expect(decodeContractError(makeRevert("EmptyBatch", []), ORACLE_ABI)).toBeInstanceOf(
       EmptyBatchError,
+    );
+  });
+
+  it("decodes verifier VerifierAddressRevoked", () => {
+    const verifier = "0x00000000000000000000000000000000000000aA";
+    const err = decodeContractError(
+      makeRevert("VerifierAddressRevoked", [1, verifier]),
+      VERIFIER_ABI,
+    );
+    expect(err).toBeInstanceOf(VerifierAddressRevokedError);
+    expect((err as VerifierAddressRevokedError).proofType).toBe(1);
+    expect((err as VerifierAddressRevokedError).verifier.toLowerCase()).toBe(
+      verifier.toLowerCase(),
     );
   });
 

@@ -338,4 +338,66 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
     expect(result.found).toBe(true);
     expect(result.diff).toEqual([]);
   });
+
+  // One focus outline per Send field (To and Amount), in both looks, as on the
+  // recipient sub-page and the picker search: the field's outline alone, no
+  // ring on the input inside it, and no inset box at rest. Counts every
+  // outline or box-shadow the field, its input and its buttons paint.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      THEMES.flatMap((theme) =>
+        (["to", "amount"] as const).map((field) => ({ look, theme, field })),
+      ),
+    ),
+  )(
+    "draws one focus outline on Transfer's $field field ($look, $theme)",
+    async ({ look, theme, field }) => {
+      const context = await browser.newContext({ viewport: { width: 440, height: 900 } });
+      const tab = await context.newPage();
+      const attrs =
+        (look === "candidate-d" ? ' data-look="candidate-d"' : "") +
+        (theme === "dim" ? "" : ` data-theme="${theme}"`);
+      await tab.setContent(
+        `<!doctype html><html${attrs}><head><style>${css}</style></head>` +
+          `<body style="margin:0"><main class="launch-screen launch-screen--full">${OTHER.transfer}</main></body></html>`,
+      );
+      const input = tab.locator(`input[id$="-${field}"]`);
+      const wrapper = input.locator("xpath=..");
+      const rings = () =>
+        wrapper.evaluate((element) => {
+          const ring = (node: Element) => {
+            const style = getComputedStyle(node);
+            const painted: string[] = [];
+            if (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) {
+              painted.push(`outline ${style.outlineWidth} ${style.outlineColor}`);
+            }
+            if (style.boxShadow !== "none") painted.push("shadow");
+            return painted;
+          };
+          return [element, ...element.querySelectorAll("input, button")].flatMap((node) =>
+            ring(node).map((painted) => `${node.tagName.toLowerCase()} ${painted}`),
+          );
+        });
+
+      // At rest: no inset box on the input, no ring anywhere.
+      expect(await rings()).toEqual([]);
+      await input.click();
+      expect(await rings()).toEqual([expect.stringMatching(/^div outline 2px /)]);
+      await tab.keyboard.press("Shift+Tab");
+      expect(await rings()).toEqual([]);
+
+      await tab.emulateMedia({ forcedColors: "active" });
+      const highlight = await tab.evaluate(() => {
+        const sample = document.createElement("span");
+        sample.style.color = "Highlight";
+        document.body.append(sample);
+        const color = getComputedStyle(sample).color;
+        sample.remove();
+        return color;
+      });
+      await input.focus();
+      expect(await rings()).toEqual([`div outline 2px ${highlight}`]);
+      await context.close();
+    },
+  );
 });
