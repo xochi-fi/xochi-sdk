@@ -1205,7 +1205,7 @@ function ReviewStep({
         direction="offramp"
         id={termsId}
         acceptsId={acceptsId}
-        accepts="Holding confirms this is your own account and accepts the terms."
+        accepts="Holding deposits to Peer escrow, confirms your own account and accepts the terms."
       />
 
       {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}

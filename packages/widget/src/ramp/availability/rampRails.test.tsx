@@ -347,6 +347,12 @@ describe("Buy rails", () => {
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText(/^Quote via /)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+
+    // The chosen offer lapses with nothing locked: no choice left, so it is back.
+    clock.t += 21_000;
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    expect(screen.queryByText(/^Quote via /)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
   });
 
   it("unlocks a lapsed, unsent purchase for a fresh read of the same app", async () => {

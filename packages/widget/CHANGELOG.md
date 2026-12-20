@@ -4,8 +4,8 @@
 
 ### Changed
 
-- Buy no longer shows "Check again" once an app is chosen (its quote renews on its own); it stays while no app can be chosen. The receiving wallet moved behind the quote's (i), the steps line is shorter ("Approve in wallet, pay from your own app, capture in Peer, confirm."), and the rate leaves a purchase under way. Buy's quote now fits a 390 x 844 phone on staging.xochi.fi/trade even while the host's first-visit consent sheet keeps 147 px, where the page had scrolled 67 px.
-- Cash out's review shows the rate beside the app, so each amount keeps one line, and "Deposit to Peer escrow" sits behind (i) with the escrow address. Every Ramp state checked fits the 1280 x 800 desktop frame (800 x 692) as measured on staging.
+- Buy no longer shows "Check again" once an app is chosen (its quote renews on its own, and "Try again" after a failed quote reads the offers again); it comes back when no app can be chosen. The hold's line says where the USDC goes ("Holding accepts the terms. Not charged yet. To 0x1234…5678."), the full wallet is behind the quote's (i), now named "Quote details", the steps line is shorter ("Approve in wallet, pay from your own app, capture in Peer, confirm in wallet."), and the rate leaves a purchase under way. Buy's quote now fits a 390 x 844 phone on staging.xochi.fi/trade even while the host's first-visit consent sheet keeps 147 px, where the page had scrolled 67 px.
+- Cash out's review shows the rate beside the app, so each amount keeps one line, and its hold says "Holding deposits to Peer escrow, confirms your own account and accepts the terms." (the escrow address stays behind (i)). Every Ramp state checked fits the 1280 x 800 desktop frame (800 x 692) as measured on staging.
 
 ## [0.19.6] - 2026-12-20
 

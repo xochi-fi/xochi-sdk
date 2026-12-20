@@ -2,9 +2,9 @@
 
 /**
  * Buy's states for the frame-height check (rampFit.browser.test.tsx), kept in
- * `test/fixtures/ramp-fit-buy-dom.json`: BuyOnramp's own section (the browser
- * check places it in the Candidate D Buy page under the amount and app row,
- * as BuyPanel renders it) with the quote and its hold, a checkout stage, and
+ * `test/fixtures/ramp-fit-buy-dom.json`: Buy's rails for a connected wallet
+ * with the purchase under them, as BuyPanel renders them (the browser check
+ * puts them in place of the Candidate D Buy page's rails) with the quote and its hold, a checkout stage, and
  * the payment step. Ramp's markup is the same in both looks.
  *
  * Fails when the fixture is stale;
@@ -15,10 +15,13 @@ process.env.TZ = "UTC";
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, expect, it } from "vitest";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BuyOnramp } from "./peer/BuyOnramp.js";
 import { buyerHarness } from "../test/buyerPort.js";
+import { RampRails } from "./availability/RampRails.js";
+import { RampDiscoveryContext } from "./availability/useRampDiscovery.js";
+import { RECORDED_AT, recordedPort } from "../test/rampPort.js";
 
 type State = "buyReview" | "buyCheckout" | "buyPay";
 
@@ -53,17 +56,44 @@ function check(state: State, root: Element): void {
 }
 
 it("captures Buy's quote, a checkout stage and the payment step", async () => {
+  // The rails over the recorded Peer response, at its own time, with the
+  // purchase a connected wallet sees under them (no Connect wallet, no Check
+  // again once an app is chosen).
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(RECORDED_AT);
   const h = await buyerHarness(Date.now());
   const release = h.holdSignal();
-  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  const port = recordedPort({ account: h.intent.recipient, clock: { t: RECORDED_AT } });
+  render(
+    <RampDiscoveryContext value={port}>
+      <RampRails
+        direction="onramp"
+        account={h.intent.recipient}
+        active
+        // The harness's own quote (the same amount and app) under the rails.
+        renderSelected={(_intent, _offer, lock, renew) => (
+          <BuyOnramp
+            intent={h.intent}
+            offer={h.offer}
+            runtime={h.runtime}
+            onSubmit={() => lock()}
+            onStale={renew}
+          />
+        )}
+      />
+    </RampDiscoveryContext>,
+  );
+  fireEvent.change(screen.getByLabelText(/USDC to/), { target: { value: "25" } });
   await screen.findByRole("button", { name: "Hold to buy" });
-  const section = () => screen.getByRole("region", { name: "Peer purchase" });
-  check("buyReview", section());
+  const rails = () => document.querySelector("section.ramp-rails")!;
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  check("buyReview", rails());
   fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   await screen.findByText("Confirming on Base…");
-  check("buyCheckout", section());
+  check("buyCheckout", rails());
   await act(async () => release());
   await screen.findByRole("button", { name: "Capture payment in Peer" });
-  check("buyPay", section());
+  check("buyPay", rails());
   h.runtime.dispose();
+  vi.useRealTimers();
 });

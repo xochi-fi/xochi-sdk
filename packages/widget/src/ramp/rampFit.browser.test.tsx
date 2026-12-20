@@ -11,9 +11,9 @@
  * for its consent sheet on a phone (390x636): Buy's quote, where Ramp
  * opens, fits that too.
  *
- * Buy's states are BuyOnramp's own section placed in the Buy page (from the
- * Candidate D sweep fixture) under the amount and app row, as BuyPanel
- * renders it; Cash out's are whole pages.
+ * Buy's states are a connected wallet's rails with the purchase under them,
+ * in place of the Candidate D Buy page's rails (sweep fixture); Cash out's
+ * are whole pages.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -102,9 +102,8 @@ describe.skipIf(!available)("Ramp fits its frame", () => {
       if (section !== undefined) {
         const rails = document.querySelector("section.ramp-rails");
         if (rails === null) throw new Error("no Buy rails");
-        // A connected wallet: the page's Connect wallet action is not there.
-        rails.querySelector(".ramp-bottom-action")?.remove();
-        rails.insertAdjacentHTML("beforeend", section);
+        // A connected wallet's rails, with the purchase under them, in place of the page's.
+        rails.outerHTML = section;
       }
       const root = document.scrollingElement ?? document.documentElement;
       return {
