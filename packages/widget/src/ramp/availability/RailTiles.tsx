@@ -163,14 +163,23 @@ function ClassicRailPicker({
   );
 }
 
-function ProviderStack({ ids, total }: { ids: string[]; total: number }) {
+/** `counted`: the row already states its counts, so no "+N" badge competes with them. */
+function ProviderStack({
+  ids,
+  total,
+  counted,
+}: {
+  ids: string[];
+  total: number;
+  counted: boolean;
+}) {
   const logos = ids.filter((id) => railLogo(id)).slice(0, 6);
   return (
     <span className="ramp-provider-stack" aria-hidden="true">
       {logos.map((id) => (
         <RailLogo key={id} id={id} />
       ))}
-      {total > logos.length && (
+      {!counted && total > logos.length && (
         <span className="ramp-provider-stack__more">+{total - logos.length}</span>
       )}
     </span>
@@ -303,7 +312,7 @@ function CandidateDRailPicker({
         }}
       >
         <span className="sr-only">{title}</span>
-        <ProviderStack ids={ids} total={shown.length} />
+        <ProviderStack ids={ids} total={shown.length} counted={!selected && cards.length > 0} />
         <span className="ramp-picker__provider-summary">{summary}</span>
         <svg className="prefs-chevron" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M6 3l5 5-5 5" />
@@ -442,8 +451,17 @@ function RailPickerSheet({
             </div>
           )}
           {unavailable.length > 0 && (
-            <details className="ramp-picker__unavailable" open={(!choices && !setup) || undefined}>
-              <summary>Unavailable apps</summary>
+            // Candidate D keeps it collapsed: a long list must not make the
+            // frame-sized sheet scroll. Classic is unchanged.
+            <details
+              className="ramp-picker__unavailable"
+              open={(WIDGET_LOOK !== "candidate-d" && !choices && !setup) || undefined}
+            >
+              <summary>
+                {WIDGET_LOOK === "candidate-d"
+                  ? `Unavailable apps (${String(unavailable.length)})`
+                  : "Unavailable apps"}
+              </summary>
               <UnavailableRails cards={unavailable} />
             </details>
           )}

@@ -7,6 +7,7 @@ import { applyLook } from "../../look.js";
 import { frameExtent } from "../../lib/frameExtent.js";
 import { RailPicker } from "./RailTiles.js";
 import type { RailCard } from "./model.js";
+import { expandUnavailableApps } from "../../test/openRampPicker.js";
 
 configureWidget({
   apiUrl: "https://api.xochi.fi",
@@ -127,6 +128,13 @@ describe("Candidate D payment-provider stack", () => {
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "Payment app" });
     expect(within(dialog).queryByRole("region", { name: "Supported apps" })).toBeNull();
+    // Collapsed with its count, so a long list never makes the sheet scroll.
+    const group = dialog.querySelector<HTMLDetailsElement>(".ramp-picker__unavailable")!;
+    expect(group.open).toBe(false);
+    expect(group.querySelector("summary")?.textContent).toBe("Unavailable apps (2)");
+    // The row states its counts; no "+N" logo badge competes with them.
+    expect(trigger.querySelector(".ramp-provider-stack__more")).toBeNull();
+    expandUnavailableApps(dialog);
     const unavailable = within(dialog).getByRole("region", { name: "Unavailable apps" });
     expect(within(unavailable).getByText("Venmo", { exact: true })).toBeTruthy();
     expect(within(unavailable).getByText("Chime", { exact: true })).toBeTruthy();
