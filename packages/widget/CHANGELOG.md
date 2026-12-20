@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Candidate D's recipient sub-page (Public, Stealth and Shielded) draws one focus outline, as the token picker's search does: the field's outline alone, no second ring on the input inside it. When the zk.money QR scan button has focus, its own ring shows and the field's outline does not; under forced colours that button takes a Highlight outline.
+
 ## [0.19.6] - 2026-12-20
 
 ### Changed
@@ -42,6 +46,8 @@ Pins the `@xochi/client` 0.13.1 release (item 546). No other widget change since
 - Buy names each checkout step under Confirm: "Sign the Peer request in your wallet (1 of 2)", "Confirm the purchase in your wallet (2 of 2)", "Confirming on Base…". A declined signature or transaction reads "You declined in your wallet. Nothing was sent." (a declined transaction was shown as "Status unknown" and blocked Buy); an unanswered Peer reads "Peer didn’t answer. Nothing sent. Try again."; Peer's refusal code is logged. A checkout that did not start shows one action, "Try again" (a new quote), instead of a Confirm that repeated the refusal silently.
 - After "Verify in Peer", Buy stays on the purchase with a fresh quote for the same amount and app ("Verified with Peer. Confirm to buy."). It had returned to an empty app picker with no message.
 - Under Shielded no picker leaves the mode. Choosing a network or token from the To picker had cleared zk.money and dropped classic to Public (Candidate D to Stealth); the receive leg is now fixed and only the settlement segment leaves Shielded.
+
+||||||| parent of 1de11af1 (widget: one focus outline on CD recipient field)
 
 ## [0.19.3] - 2026-12-20
 
