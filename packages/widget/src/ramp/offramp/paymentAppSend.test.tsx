@@ -459,7 +459,7 @@ describe("payment app setup", () => {
     const link = await readyAction("link", "Open Peer app");
     expect(link.getAttribute("href")).toBe("https://app.peer.xyz");
     fireEvent.click(link);
-    fireEvent(window, new Event("focus"));
+    fireEvent(document, new Event("visibilitychange"));
   }
 
   it("registers without an ownership checkbox, then finishes in the Peer app and estimates on return", async () => {
@@ -553,7 +553,9 @@ describe("payment app setup", () => {
 
     // A typo: back to the form, the registration is replaced, not stuck.
     fireEvent.click(screen.getByRole("button", { name: "Use a different account" }));
-    const again = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+    const again = within(
+      await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT),
+    );
     fireEvent.change(again.getByRole("textbox", { name: "Revolut tag" }), {
       target: { value: PAYEE },
     });
@@ -563,7 +565,7 @@ describe("payment app setup", () => {
 
     // Finished in the Peer app on another device: coming back is enough.
     port.maker.ready.sellerSetup = "ready";
-    fireEvent(window, new Event("focus"));
+    fireEvent(document, new Event("visibilitychange"));
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
   });
 

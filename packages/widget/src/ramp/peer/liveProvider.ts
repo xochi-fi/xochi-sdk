@@ -54,6 +54,9 @@ export function createLivePeerOfframpProvider(options: {
         throw new Error("provider_declined");
       }
     },
+    forgetPayee(rail) {
+      registered.delete(rail);
+    },
     // Peer hosts the mailbox connect page on production only (app.peer.xyz).
     connectableRails:
       (options.environment ?? PEER_ENVIRONMENT) === "production" ? ["venmo", "xmoney"] : [],

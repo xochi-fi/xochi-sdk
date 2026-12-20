@@ -438,6 +438,14 @@ export function useOfframp(
     },
     [recoveryOnly, runtime, busy],
   );
+  /** The user replaces the account registered for `rail`: nothing may use the old one. */
+  const forgetRegistration = useCallback(
+    (rail: string) => {
+      runtime?.provider.forgetRegistration(rail);
+      registered.current.delete(rail);
+    },
+    [runtime],
+  );
   /** What is left after registration for a rail Peer still gates (see the provider). */
   const sellerSetup = useCallback((rail: string) => runtime?.provider.sellerSetup(rail), [runtime]);
   /**
@@ -791,6 +799,7 @@ export function useOfframp(
     setupAccount,
     sellerSetup,
     connectSeller,
+    forgetRegistration,
     edit,
     confirm,
     switchNetwork,

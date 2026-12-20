@@ -105,6 +105,8 @@ export interface PeerMakerIO {
   connectSeller?(rail: string, ownAccount: string, payeeHash: string): Promise<void>;
   /** Rails `connectSeller` can connect from the widget. */
   connectableRails?: readonly string[];
+  /** Drop this runtime's registration for `rail` (the user is replacing the account). */
+  forgetPayee?(rail: string): void;
   allowance(owner: string, amount: string, signal?: AbortSignal): Promise<boolean>;
   prepareApproval(amount: string): Promise<MakerPreparedTransaction>;
   prepareDeposit(
@@ -277,6 +279,8 @@ export interface PeerOfframpProvider extends RampProvider {
   sellerSetup(rail: string): "connect" | "peer_app" | undefined;
   /** Call inside the user's click: opens Peer's connect page for `sellerSetup` `connect`. */
   connectSeller(rail: string): Promise<void>;
+  /** Forget this runtime's own-account registration for `rail`, before another is set up. */
+  forgetRegistration(rail: string): void;
   /** Trusted local UI input. This confirms the handle belongs to the connected user. */
   setOwnAccount(operationId: string, account: string, ownership: "own_account"): Promise<void>;
   /** Single-use handoff to the caller's wallet. Claiming creates uncertainty until reconciled. */
@@ -756,6 +760,10 @@ export function createPeerOfframpProvider(options: {
     sellerSetup(rail) {
       if (!registrations.has(rail)) return undefined;
       return io.connectSeller && io.connectableRails?.includes(rail) ? "connect" : "peer_app";
+    },
+    forgetRegistration(rail) {
+      registrations.delete(rail);
+      io.forgetPayee?.(rail);
     },
     connectSeller(rail) {
       const registration = registrations.get(rail);

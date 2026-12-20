@@ -553,7 +553,22 @@ export function BuyOnramp({
                       // Awaited inside this step, so "Getting Peer quote…" shows and
                       // nothing else can start a second quote meanwhile.
                       setPending("quote");
-                      await requote(isCurrent);
+                      try {
+                        await requote(isCurrent);
+                      } catch (error) {
+                        if (!isCurrent()) return;
+                        // Verified; only the new quote failed: word it as a quote.
+                        console.warn(
+                          "[xochi-widget] Peer requote after verification failed",
+                          error instanceof Error ? error.name : "unknown",
+                        );
+                        setVerified(false);
+                        setNote(
+                          error instanceof Error && error.message === "quote_expired"
+                            ? "Quote expired. Nothing sent."
+                            : "Peer quote unavailable. Try getting a new quote.",
+                        );
+                      }
                     })
                   }
                 >

@@ -372,8 +372,17 @@ function EditStep({
     setAutoEstimate(undefined);
     void flow.estimate(chosen.offer, state.intent, () => currentEstimate.current === chosen.offer);
   }, [autoEstimate, chosen, state, flow]);
+  /** One registration at a time, whatever triggered it (a submit or a return). */
+  const registering = useRef(false);
   async function register(rail: string, name: string, account: string) {
-    const outcome = await flow.setupAccount(rail, account);
+    if (registering.current) return;
+    registering.current = true;
+    let outcome: Awaited<ReturnType<typeof flow.setupAccount>>;
+    try {
+      outcome = await flow.setupAccount(rail, account);
+    } finally {
+      registering.current = false;
+    }
     if (outcome === "failed") return;
     setRegistrations((map) =>
       new Map(map).set(rail, { account, name, refused: outcome === "refused" }),
@@ -605,7 +614,9 @@ function EditStep({
           name={registration.name}
           step={sellerStep}
           checking={state.status === "loading"}
+          accountKey={registration.account}
           onChangeAccount={() => {
+            flow.forgetRegistration(selected);
             setRegistrations((map) => {
               const next = new Map(map);
               next.delete(selected);
@@ -865,6 +876,7 @@ function SellerSetup({
   checking,
   onRecheck,
   onChangeAccount,
+  accountKey,
 }: {
   flow: Flow;
   headingRef: RefObject<HTMLHeadingElement | null>;
@@ -874,32 +886,26 @@ function SellerSetup({
   checking: boolean;
   onRecheck: () => void;
   onChangeAccount: () => void;
+  /** The registered account this step is for; a change makes older connects stale. */
+  accountKey: string;
 }) {
   const [connecting, setConnecting] = useState(false);
+  const currentAccount = useRef(accountKey);
+  currentAccount.current = accountKey;
   const recheck = useRef(onRecheck);
   recheck.current = onRecheck;
-  const busy = flow.busy !== false || checking;
-  const busyNow = useRef(busy);
-  busyNow.current = busy;
+  // Only a registration or connect in flight blocks the actions; a status read
+  // never swallows a click (the read reruns after any action anyway).
+  const busy = flow.busy !== false;
   useEffect(() => {
-    // Back on this tab (from Peer's page, the Peer app, or anywhere): read Peer
-    // again on its own. One read per return (focus and visibility fire
-    // together), none while a read or registration is already running.
-    let queued = false;
+    // Back on this tab (from the Peer app, a phone, or anywhere): read Peer again
+    // on its own. Visibility only: an in-page refocus (a click) is not a return,
+    // and Peer's connect page reports back through its own promise.
     const back = () => {
-      if (document.visibilityState !== "visible" || queued || busyNow.current) return;
-      queued = true;
-      setTimeout(() => {
-        queued = false;
-      }, 0);
-      recheck.current();
+      if (document.visibilityState === "visible") recheck.current();
     };
     document.addEventListener("visibilitychange", back);
-    window.addEventListener("focus", back);
-    return () => {
-      document.removeEventListener("visibilitychange", back);
-      window.removeEventListener("focus", back);
-    };
+    return () => document.removeEventListener("visibilitychange", back);
   }, []);
   return (
     <div className="send-form ramp-account-setup">
@@ -932,9 +938,11 @@ function SellerSetup({
             // Opens Peer's page inside this click (again, if the first one got
             // lost behind this window); rechecks however it ends.
             setConnecting(true);
+            const account = accountKey;
             void flow.connectSeller(rail).then(() => {
               setConnecting(false);
-              recheck.current();
+              // A page opened for an account the user has since replaced reads nothing.
+              if (currentAccount.current === account) recheck.current();
             });
           }}
         >
