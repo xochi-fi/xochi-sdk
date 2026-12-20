@@ -40,6 +40,7 @@ import {
   changeNetwork,
   connectCta,
   legNetworkButton,
+  zkMoneyReceiveLeg,
   settlementChosen,
   settlementGroup,
   settlementOption,
@@ -229,7 +230,7 @@ describe("zk.money privacy shortcut", () => {
     expect(selected()).toEqual(["Stealth"]);
 
     fireEvent.click(mode("Shielded"));
-    expect(legNetworkButton("zk.money")).toBeTruthy();
+    expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
     expect(screen.getByLabelText("zk.money @tag or link")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^To:/ })).toBeNull();
     expect(selected()).toEqual(["Shielded"]);

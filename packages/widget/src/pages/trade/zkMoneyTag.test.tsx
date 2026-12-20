@@ -42,9 +42,9 @@ import { DEPOSIT_ATTESTATION_PIN, TIMEOUTS } from "../../config.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import {
   candidateD,
-  changeNetwork,
   legFace,
   legNetworkButton,
+  zkMoneyReceiveLeg,
   payLabel,
   settlementChosen,
   settlementGroup,
@@ -177,10 +177,7 @@ function recordingStub(
   };
 }
 
-// Classic's recipient button, or Candidate D's recipient menu trigger (its
-// name joins the hidden "To: " to the label).
-const walletRecipient = () =>
-  screen.getByRole("button", { name: candidateD() ? /^To: ?Your wallet$/ : "To: Your wallet" });
+// Candidate D's recipient menu trigger joins the hidden "To: " to the label.
 const namedRecipient = () =>
   screen.getByRole("button", {
     name: candidateD() ? new RegExp(`^To: ?${TAG}\\.zk\\.money$`) : `To: ${TAG}.zk.money`,
@@ -254,25 +251,6 @@ async function offeredZkMoneyShortcut(): Promise<HTMLButtonElement> {
   }, WAIT);
 }
 
-/** Pick zk.money as a user does: classic's destination picker, Candidate D's Shielded. */
-async function pickZkMoney(): Promise<void> {
-  // Candidate D's route to zk.money is its Shielded option (CandidateDSwap.tsx);
-  // its picker offers no zk.money network row from a Public pair.
-  if (candidateD()) {
-    fireEvent.click(await offeredZkMoneyShortcut());
-    return;
-  }
-  fireEvent.click(legNetworkButton("Arbitrum"));
-  const option = await waitFor(() => {
-    const found = Array.from(
-      document.querySelectorAll<HTMLElement>(".token-search-chain-item"),
-    ).find((el) => (el.textContent ?? "").includes("zk.money"));
-    if (!found) throw new Error("zk.money not offered");
-    return found;
-  }, WAIT);
-  fireEvent.click(option);
-}
-
 async function quoteToTag(
   quote: unknown,
   connected = false,
@@ -320,7 +298,7 @@ describe("zk.money destination", () => {
   it("pins DAI on Ethereum through the privacy shortcut and quotes with the tag only", async () => {
     const bodies = await quoteToTag(taggedQuote);
 
-    expect(legNetworkButton("zk.money")).toBeTruthy();
+    expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
     expect(settlementChosen(/^Shielded/)).toBe("true");
 
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
@@ -501,7 +479,7 @@ describe("zk.money destination", () => {
         {},
         WAIT,
       );
-      expect(legNetworkButton("zk.money")).toBeTruthy();
+      expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
       expect(tagField().value).toBe(`@${TAG}`);
       expect(document.querySelector<HTMLInputElement>("#swap-refund")?.value).toBe(refund);
       expect(
@@ -632,7 +610,7 @@ describe("zk.money destination", () => {
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
     expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
-    expect(legNetworkButton("zk.money")).toBeTruthy();
+    expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
     expect(bodies).toHaveLength(1);
     const errorText = document.querySelector(".error-display")?.textContent ?? "";
     expect(errorText).not.toMatch(/HTTP|RPC|provider|stack|network|busy|quote_id/i);
@@ -681,31 +659,18 @@ describe("zk.money destination", () => {
     }
   });
 
-  it("unpins the pair when the destination moves and lets the user reset the recipient", async () => {
-    await quoteToTag(taggedQuote);
+  it("keeps Shielded: the receive leg opens no picker (item 545)", async () => {
+    const bodies = await quoteToTag(taggedQuote);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
+    const tagQuoteCount = bodies.length;
 
-    if (candidateD()) await changeNetwork("zk\\.money", "Arbitrum");
-    else {
-      fireEvent.click(legNetworkButton("zk.money"));
-      const option = await waitFor(() => {
-        const found = Array.from(
-          document.querySelectorAll<HTMLElement>(".token-search-chain-item"),
-        ).find((el) => (el.textContent ?? "").includes("Arbitrum"));
-        if (!found) throw new Error("Arbitrum not offered");
-        return found;
-      }, WAIT);
-      fireEvent.click(option);
-    }
-
-    expect(namedRecipient()).toBeTruthy();
-    resetRecipient();
-    expect(walletRecipient()).toBeTruthy();
-    expect(legNetworkButton("Arbitrum")).toBeTruthy();
-    expect(document.querySelector('[aria-label="Settlement privacy"]')).toBeTruthy();
-    expect(settlementChosen(/^Public/)).toBe("true");
-    await pickZkMoney();
-    expect(tagField().value).toBe("");
+    const leg = zkMoneyReceiveLeg();
+    fireEvent.click(leg);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(settlementChosen(/^Shielded/)).toBe("true");
+    expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
+    expect(document.querySelector(".quote-details")).toBeTruthy();
+    expect(bodies).toHaveLength(tagQuoteCount);
   });
 
   it("shows zk.money information only for the selected destination and keeps navigation visible", async () => {
@@ -930,30 +895,18 @@ describe("zk.money destination", () => {
     expect(tagField().value).toBe(`@${TAG}`);
   });
 
-  it("uses the route default and requires a reset after leaving zk.money", async () => {
+  it("uses the route default and requires a reset after leaving zk.money for Public", async () => {
     const bodies = await quoteToTag(taggedQuote);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
     const tagQuoteCount = bodies.length;
 
-    if (candidateD()) await changeNetwork("zk\\.money", "Ethereum");
-    else {
-      fireEvent.click(legNetworkButton("zk.money"));
-      const dialog = await screen.findByRole(
-        "dialog",
-        { name: /^Select network for (Pay|Receive)$/ },
-        WAIT,
-      );
-      fireEvent.click(within(dialog).getByRole("button", { name: /^Ethereum/ }));
-    }
+    // Only the settlement segment leaves Shielded.
+    fireEvent.click(settlementOption(/^Public/));
 
-    expect(settlementChosen(candidateD() ? /^Stealth/ : /^Public/)).toBe("true");
+    expect(settlementChosen(/^Public/)).toBe("true");
     expect(recipientField()).toBeNull();
     expect(namedRecipient()).toBeTruthy();
     expect(bodies).toHaveLength(tagQuoteCount);
-    // Candidate D honestly defaults this newly eligible Ethereum route to
-    // Stealth. Choose Public explicitly so resetting the disconnected wallet
-    // recipient can quote without requiring Stealth key setup.
-    if (candidateD()) fireEvent.click(settlementOption(/^Public/));
     resetRecipient();
     await waitFor(() => expect(bodies.length).toBeGreaterThan(tagQuoteCount), WAIT);
     for (const body of bodies.slice(tagQuoteCount)) {

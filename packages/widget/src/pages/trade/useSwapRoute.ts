@@ -292,7 +292,9 @@ export interface UseSwapRouteResult {
   };
   /**
    * The destination is zk.money: DAI on Ethereum to a tag (zkMoney.ts). Set by
-   * `selectZkMoneyDestination`; changing the receive leg or flipping clears it.
+   * `selectZkMoneyDestination`; only `leaveZkMoneyDestination` (the settlement
+   * segment) clears it. The receive-leg handlers do nothing while it is set, so
+   * no picker leaves Shielded, and the flip is blocked.
    */
   zkMoneyDestination: boolean;
   /** Whether the exact typed zk.money route is advertised and allowed by host policy. */
@@ -743,7 +745,10 @@ export function useSwapRoute({
     destinationChainIds.includes(chainId) &&
     legChainAllowed(policy, "buy", chainId, { chainId: toChainId, symbol: toToken.symbol });
 
+  // Under Shielded the receive leg is zk.money's and only the settlement
+  // segment leaves it: a picker never turns the mode down (item 545).
   const handleToChainChange = (chainId: ExtendedChainId): void => {
+    if (zkMoneyDestination) return;
     if (!isSelectableChainId(chainId) || !destinationChainAllowed(chainId)) return;
     const tokens = destinationTokensByChain.get(chainId);
     if (!tokens || tokens.length === 0) return;
@@ -827,6 +832,7 @@ export function useSwapRoute({
   };
 
   const handleToTokenChange = (token: Token): void => {
+    if (zkMoneyDestination) return;
     if (!isSelectableToken(token) || classifyDestinationToken(token).state === "unsupported")
       return;
     const sourceRepair = findRouteRepair(token, "buy");

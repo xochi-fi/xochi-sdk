@@ -140,8 +140,10 @@ export function TokenSelector({
     setPickerChainId(null);
     setModalMode(mode);
   };
-  const cdTarget: TokenSearchMode | null =
-    !tokenLocked && !zkMoneySelected
+  // zk.money fixes both halves: under Shielded no picker opens (item 545).
+  const cdTarget: TokenSearchMode | null = zkMoneySelected
+    ? null
+    : !tokenLocked
       ? "token"
       : !chainLocked && onChainChange !== undefined
         ? "chain"
@@ -244,13 +246,19 @@ export function TokenSelector({
               </button>
             )}
             {showChain &&
-              (chainLocked ? (
+              (chainLocked || zkMoneySelected ? (
                 <span className="chain-badge chain-badge--locked">
                   <span className="chain-badge__on" aria-hidden="true">
                     on
                   </span>
-                  <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
-                  <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
+                  <img
+                    src={zkMoneySelected ? AZTEC_ICON : CHAIN_ICONS[chainId]}
+                    alt=""
+                    className="chain-icon"
+                  />
+                  <span className="chain-badge__name">
+                    {zkMoneySelected ? "zk.money" : EXTENDED_CHAIN_NAMES[chainId]}
+                  </span>
                 </span>
               ) : (
                 <button
@@ -269,27 +277,16 @@ export function TokenSelector({
                   }
                   aria-haspopup="dialog"
                   aria-label={
-                    zkMoneySelected
+                    isShieldedChain
                       ? "On zk.money - Change network"
-                      : isShieldedChain
-                        ? "On zk.money - Change network"
-                        : `On ${EXTENDED_CHAIN_NAMES[chainId]} - Change network`
+                      : `On ${EXTENDED_CHAIN_NAMES[chainId]} - Change network`
                   }
                 >
                   <span className="chain-badge__on" aria-hidden="true">
                     on
                   </span>
-                  {zkMoneySelected ? (
-                    <>
-                      <img src={AZTEC_ICON} alt="" className="chain-icon" />
-                      <span className="chain-badge__name">zk.money</span>
-                    </>
-                  ) : (
-                    <>
-                      <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
-                      <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
-                    </>
-                  )}
+                  <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
+                  <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
                 </button>
               ))}
           </span>
