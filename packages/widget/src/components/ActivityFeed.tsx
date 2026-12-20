@@ -758,6 +758,8 @@ interface ActivityFeedProps {
   onClaimNudge?: () => void;
   /** What is waiting, e.g. "4.98 DAI waiting on Base"; null when amounts are unknown. */
   claimWaiting?: string | null;
+  /** The claimable count to show, when the caller knows better than the server (a scan). */
+  claimableCount?: number;
   /** Render as the History panel inside Candidate D's wallet overview. */
   embedded?: boolean;
 }
@@ -804,12 +806,14 @@ export function ActivityFeed({
   onRetrySwap,
   onClaimNudge,
   claimWaiting = null,
+  claimableCount: claimableOverride,
   embedded = false,
 }: ActivityFeedProps) {
   const [open, setOpen] = useState(false);
   const historyId = useId();
   const [expandedIds, setExpandedIds] = useState(new Set<string>());
-  const { claimableCount } = useSettlements();
+  const { claimableCount: serverClaimableCount } = useSettlements();
+  const claimableCount = claimableOverride ?? serverClaimableCount;
   const { prices } = usePrices();
   const linksSignInAction = useMemo<LinksSignInAction>(
     () => ({ kind: "sign_in", onSignIn, isSigningIn }),

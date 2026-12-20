@@ -19,8 +19,10 @@ import { formatTokenAmount } from "../utils/format.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
   CLAIM_ALREADY_CLAIMED,
+  actionableClaims,
   type ClaimAllOptions,
   type ClaimAllProgress,
+  type ClaimBlock,
   type ClaimDestination,
   type ClaimResult,
 } from "../hooks/useStealthClaim.js";
@@ -57,7 +59,7 @@ export const CLAIM_COPY = {
   claimAllNowWarning: "Claims sent together can be linked.",
   claimingPrivately: "Claiming privately…",
   claimingNow: "Claiming…",
-  left: (n: number) => `${n} left`,
+  left: (n: number | string) => `${n} left`,
   stop: "Stop",
   held: "Held privately",
   heldHowTo: "How to move them",
@@ -66,7 +68,32 @@ export const CLAIM_COPY = {
   belowAnnounced:
     "Less than this payment's amount is here, so it can't be claimed with sponsorship. Use the standalone Stealth claim CLI.",
   leftover: "What is left here is not part of the payment.",
+  // DRAFT (item 533), pending owner approval.
+  leftovers: "Leftovers",
+  cantClaim: "Can't be claimed here.",
+  recordMissing: "Payment record missing.",
+  notIndexed: "Not indexed yet.",
+  reverted: "Claim reverted. Nothing moved.",
 } as const;
+
+/** The existing retry label, reused for a row that a fresh scan can fix. */
+const RETRY_SCAN = "Retry scan";
+
+/** A row's last claim result as one short line, and whether a rescan is its next step. */
+function resultLine(result: ClaimResult): { text: string; rescan: boolean } | null {
+  if (result.errorCategory === "claim_not_indexed")
+    return { text: CLAIM_COPY.notIndexed, rescan: true };
+  if (result.errorCategory === "claim_reverted") return { text: CLAIM_COPY.reverted, rescan: true };
+  return result.error ? { text: result.error, rescan: false } : null;
+}
+
+/** The standalone-claim line for a row the sponsored claim cannot move. */
+function cliLine(payment: ChainStealthPayment, block: ClaimBlock | null): string {
+  if (belowAnnouncedPayout(payment)) return CLAIM_COPY.belowAnnounced;
+  if (block === "record_missing") return CLAIM_COPY.recordMissing;
+  if (block === "cant_claim") return CLAIM_COPY.cantClaim;
+  return STEALTH_IDENTITY_ACTION_COPY.cliFallback;
+}
 
 /**
  * What stands between the user and a scan. Every action is one click: signing
@@ -168,19 +195,41 @@ interface StealthClaimsProps {
   arriving?: readonly ArrivingPayment[];
   claimAllProgress?: ClaimAllProgress | null;
   requiresClaimCli?: (payment: ChainStealthPayment) => boolean;
+  /** Why the service refused this payment for good this session (`useStealthClaim`). */
+  claimBlock?: (payment: ChainStealthPayment) => ClaimBlock | null;
   isAlreadyClaimed?: (payment: ChainStealthPayment) => boolean;
   onStopClaimAll?: () => void;
 }
 
-function amountLine(amount: bigint, token: string, chainId: number) {
+function tokenAmount(amount: bigint, token: string, chainId: number): string | null {
   const lower = token.toLowerCase();
   const info =
     lower === ERC5564_NATIVE_TOKEN
       ? { symbol: "ETH", decimals: 18 }
       : getTokenInfoForChain(lower, chainId);
-  const network = CHAIN_NAMES[chainId as ChainId] ?? `Network ${chainId}`;
-  if (!info) return network;
-  return `${formatTokenAmount(amount, info.decimals, info.decimals)} ${info.symbol} · ${network}`;
+  return info ? `${formatTokenAmount(amount, info.decimals, info.decimals)} ${info.symbol}` : null;
+}
+
+function networkName(chainId: number): string {
+  return CHAIN_NAMES[chainId as ChainId] ?? `Network ${chainId}`;
+}
+
+function amountLine(amount: bigint, token: string, chainId: number) {
+  const formatted = tokenAmount(amount, token, chainId);
+  return formatted ? `${formatted} · ${networkName(chainId)}` : networkName(chainId);
+}
+
+/** "Already claimed · 0.01 USDC left · Base" (the amount is dropped when unknown). */
+function leftoverLine(payment: ChainStealthPayment): string {
+  const token = payment.tokenAddress ?? announcedPayout(payment)?.token;
+  const formatted = token
+    ? tokenAmount(BigInt(payment.amount ?? "0"), token, payment.chainId)
+    : null;
+  return [
+    CLAIM_COPY.alreadyClaimed,
+    ...(formatted ? [CLAIM_COPY.left(formatted)] : []),
+    networkName(payment.chainId),
+  ].join(" · ");
 }
 
 function PaymentAddress({ address }: { address: string }) {
@@ -258,6 +307,7 @@ export function StealthClaims({
   arriving = [],
   claimAllProgress = null,
   requiresClaimCli,
+  claimBlock,
   isAlreadyClaimed,
   onStopClaimAll,
 }: StealthClaimsProps) {
@@ -305,13 +355,17 @@ export function StealthClaims({
   const isTerminal = (payment: ChainStealthPayment) =>
     isAlreadyClaimed?.(payment) === true ||
     claimResults.get(payment)?.errorCategory === CLAIM_ALREADY_CLAIMED;
-  const actionableCount = payments.filter(
-    (payment) =>
-      hasStealthSponsorPath(payment) &&
-      !requiresClaimCli?.(payment) &&
-      claimResults.get(payment)?.errorCategory !== "claim_cli_required" &&
-      !isTerminal(payment),
-  ).length;
+  const actionableCount = actionableClaims(payments, {
+    requiresClaimCli: (payment) =>
+      requiresClaimCli?.(payment) === true ||
+      claimResults.get(payment)?.errorCategory === "claim_cli_required",
+    isAlreadyClaimed: isTerminal,
+  }).length;
+  // Already claimed, with something left at the address: not a payment row.
+  const isLeftover = (payment: ChainStealthPayment) =>
+    isTerminal(payment) && payment.amount !== undefined && BigInt(payment.amount) > 0n;
+  const listed = payments.filter((payment) => !isLeftover(payment));
+  const leftovers = payments.filter(isLeftover);
   const waitingCount = payments.length > 0 ? actionableCount : hasScanned ? 0 : waiting.length;
   const hasWaiting = waitingCount > 0;
   const copy = ACTION_COPY[action];
@@ -431,7 +485,7 @@ export function StealthClaims({
             </div>
           )}
           <div className="stealth-claims-list">
-            {[...groupPayments(payments)].map(([groupId, group]) => {
+            {[...groupPayments(listed)].map(([groupId, group]) => {
               const chainId = group.chainId as ChainId;
               const network = CHAIN_NAMES[chainId] ?? `Network ${chainId}`;
               const icon = CHAIN_ICONS[chainId];
@@ -458,42 +512,47 @@ export function StealthClaims({
                       !hasStealthSponsorPath(payment) ||
                       requiresClaimCli?.(payment) ||
                       result?.errorCategory === "claim_cli_required";
+                    // The balance read failed: a scan can read it, a claim cannot.
+                    const balanceUnknown = payment.amount === undefined;
                     const amount =
                       payment.amount !== undefined && group.decimals !== undefined
                         ? `${formatTokenAmount(BigInt(payment.amount), group.decimals, group.decimals)} ${group.symbol}`
                         : "Balance unavailable";
+                    const line =
+                      result && !result.success && !result.pending && !cliRequired && !terminal
+                        ? resultLine(result)
+                        : null;
 
                     return (
                       <div key={id} className="stealth-claim-item">
                         <span className="assets-strip__amt stealth-claim-amount">{amount}</span>
                         <div className="stealth-claim-action">
                           {terminal ? (
-                            <>
-                              <span className="stealth-claim-terminal" role="status">
-                                {CLAIM_COPY.alreadyClaimed}
-                              </span>
-                              {payment.amount !== undefined && BigInt(payment.amount) > 0n && (
-                                <span className="stealth-claim-leftover">
-                                  {CLAIM_COPY.leftover}{" "}
-                                  <a href={CLAIM_GUIDE} target="_blank" rel="noreferrer">
-                                    {STEALTH_IDENTITY_ACTION_COPY.cliGuide}
-                                  </a>
-                                </span>
-                              )}
-                            </>
+                            <span className="stealth-claim-terminal" role="status">
+                              {CLAIM_COPY.alreadyClaimed}
+                            </span>
                           ) : result?.success ? (
                             <span className="stealth-claim-done" title={result.txHash}>
                               Claimed
                             </span>
                           ) : cliRequired ? (
                             <span role="status">
-                              {belowAnnouncedPayout(payment)
-                                ? CLAIM_COPY.belowAnnounced
-                                : STEALTH_IDENTITY_ACTION_COPY.cliFallback}{" "}
+                              {cliLine(payment, claimBlock?.(payment) ?? null)}{" "}
                               <a href={CLAIM_GUIDE} target="_blank" rel="noreferrer">
                                 {STEALTH_IDENTITY_ACTION_COPY.cliGuide}
                               </a>
                             </span>
+                          ) : balanceUnknown ? (
+                            action === "scan" && (
+                              <button
+                                type="button"
+                                className="btn btn--secondary btn--sm"
+                                onClick={onAction}
+                                disabled={busy !== null || isClaiming}
+                              >
+                                {RETRY_SCAN}
+                              </button>
+                            )
                           ) : (
                             <button
                               type="button"
@@ -524,9 +583,22 @@ export function StealthClaims({
                               again.
                             </span>
                           )}
-                          {result?.error && !cliRequired && !terminal && (
-                            <span className="stealth-claim-err" title={result.error}>
-                              !
+                          {line && (
+                            <span className="stealth-claim-reason" role="status">
+                              {line.text}
+                              {line.rescan && action === "scan" && (
+                                <>
+                                  {" "}
+                                  <button
+                                    type="button"
+                                    className="btn btn--secondary btn--sm"
+                                    onClick={onAction}
+                                    disabled={busy !== null || isClaiming}
+                                  >
+                                    {RETRY_SCAN}
+                                  </button>
+                                </>
+                              )}
                             </span>
                           )}
                           {/* The payout amount is the one field the claim's
@@ -552,6 +624,31 @@ export function StealthClaims({
               );
             })}
           </div>
+
+          {leftovers.length > 0 && (
+            <details className="stealth-claim-group stealth-claim-leftovers">
+              <summary className="assets-strip__sym stealth-claim-group-heading">
+                {CLAIM_COPY.leftovers} ({leftovers.length})
+              </summary>
+              {leftovers.map((payment) => (
+                <div
+                  key={`${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`}
+                  className="stealth-claim-item"
+                >
+                  <span className="assets-strip__amt stealth-claim-amount" role="status">
+                    {leftoverLine(payment)}
+                  </span>
+                  <PaymentAddress address={payment.announcement.stealthAddress} />
+                </div>
+              ))}
+              <span className="stealth-claim-leftover">
+                {CLAIM_COPY.leftover}{" "}
+                <a href={CLAIM_GUIDE} target="_blank" rel="noreferrer">
+                  {STEALTH_IDENTITY_ACTION_COPY.cliGuide}
+                </a>
+              </span>
+            </details>
+          )}
 
           {(actionableCount > 1 || claimAllProgress !== null) &&
             (claimAllProgress ? (

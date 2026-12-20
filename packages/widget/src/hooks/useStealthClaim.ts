@@ -27,6 +27,7 @@
 
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import {
+  announcedPayout,
   decodeAnnouncementMetadata,
   decodeStandardAnnouncementMetadata,
   signEip7702Authorization,
@@ -37,7 +38,11 @@ import {
   type StealthKeys,
   type UserOperationV08,
 } from "@xochi/signer";
-import { getTokenInfoForChain, TRUSTED_7702_DELEGATES } from "@xochi/client";
+import {
+  getTokenInfoForChain,
+  TRUSTED_7702_DELEGATES,
+  type ClaimErrorCategory,
+} from "@xochi/client";
 import { bytesToHex, erc20Abi, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
@@ -209,6 +214,12 @@ export interface UseStealthClaimReturn {
   /** The claim-all in progress, or null. */
   claimAllProgress: ClaimAllProgress | null;
   requiresClaimCli: (payment: ChainStealthPayment) => boolean;
+  /**
+   * Why the service refused to prepare this source, for this scanner authority:
+   * `record_missing` (no record, 404) or `cant_claim` (a permanent refusal). Null
+   * when it has not refused. Either way the payment needs the standalone claim.
+   */
+  claimBlock: (payment: ChainStealthPayment) => ClaimBlock | null;
   /** The service confirmed this source was claimed already; retrying cannot move its balance. */
   isAlreadyClaimed: (payment: ChainStealthPayment) => boolean;
   /** Increments when a terminal source is reconciled, so settlement summaries can refresh. */
@@ -251,9 +262,47 @@ function sourceId(payment: ChainStealthPayment): string {
   return `${payment.chainId}:${payment.announcement.stealthAddress.toLowerCase()}`;
 }
 
-function sponsorRefused(result: { errorCategory?: string }): boolean {
-  return result.errorCategory === "no_claimable_settlement";
+/** A prepare refusal no retry of this source can clear in this session (see `claimBlock`). */
+export type ClaimBlock = "record_missing" | "cant_claim";
+
+const CLAIM_BLOCKS: Partial<Record<ClaimErrorCategory, ClaimBlock>> = {
+  no_claimable_settlement: "record_missing",
+  // Defensive: Riddler answers a not-yet-claimable intent 404, not 400.
+  not_claimable: "cant_claim",
+  claim_unsupported: "cant_claim",
+  claim_record_invalid: "cant_claim",
+  claim_chain_unsupported: "cant_claim",
+};
+
+function claimBlockOf(result: { errorCategory?: string }): ClaimBlock | null {
+  const category = result.errorCategory;
+  return category && Object.hasOwn(CLAIM_BLOCKS, category)
+    ? (CLAIM_BLOCKS[category as ClaimErrorCategory] ?? null)
+    : null;
 }
+
+/**
+ * The scanned payments a sponsored claim can still be tried for: not CLI-only
+ * (no sponsor path, dust below the announced amount, a permanent refusal), not
+ * already claimed, and with a live balance read. What "N claimable" counts once
+ * a scan has run (item 533).
+ */
+export function actionableClaims(
+  payments: readonly ChainStealthPayment[],
+  claim: Pick<UseStealthClaimReturn, "requiresClaimCli" | "isAlreadyClaimed">,
+): ChainStealthPayment[] {
+  return payments.filter(
+    (payment) =>
+      hasStealthSponsorPath(payment) &&
+      !claim.requiresClaimCli(payment) &&
+      !claim.isAlreadyClaimed(payment) &&
+      payment.amount !== undefined,
+  );
+}
+
+/** Existing copy, used by both the review and the plain claim paths. */
+const SOURCE_NOT_UNIQUE = "The service cannot distinguish payments at this Stealth account.";
+const BALANCE_SHORT = "The live balance cannot cover the verified payout.";
 
 export const CLAIM_ALREADY_CLAIMED = "claim_already_claimed";
 
@@ -450,21 +499,25 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
   // Prepare identifies the settlement by chain and account. Keep its explicit
   // refusal through rescans of that source, within this scanner authority only.
-  const cliRequiredSources = useMemo(() => new Set<string>(), [authority]);
+  const blockedSources = useMemo(() => new Map<string, ClaimBlock>(), [authority]);
+  const claimBlock = useCallback(
+    (payment: ChainStealthPayment) => blockedSources.get(sourceId(payment)) ?? null,
+    [blockedSources],
+  );
   const requiresClaimCli = useCallback(
     (payment: ChainStealthPayment) =>
       !hasStealthSponsorPath(payment) ||
       belowAnnouncedPayout(payment) ||
-      cliRequiredSources.has(sourceId(payment)),
-    [cliRequiredSources],
+      blockedSources.has(sourceId(payment)),
+    [blockedSources],
   );
-  const markClaimCliRequired = useCallback(
-    (source: string) => {
-      if (cliRequiredSources.has(source)) return;
-      cliRequiredSources.add(source);
+  const markClaimBlocked = useCallback(
+    (source: string, block: ClaimBlock) => {
+      if (blockedSources.get(source) === block) return;
+      blockedSources.set(source, block);
       setClaimState((prev) => (prev.authority === authority ? { ...prev } : prev));
     },
-    [authority, cliRequiredSources],
+    [authority, blockedSources],
   );
   const alreadyClaimedSources = useMemo(() => new Set<string>(), [authority]);
   const isAlreadyClaimed = useCallback(
@@ -589,8 +642,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         destination.toLowerCase() === payment.announcement.stealthAddress.toLowerCase()
       )
         return err("Enter a different, valid destination address.");
-      if (!sourceIsUnique(payment))
-        return err("The service cannot distinguish payments at this Stealth account.");
+      if (!sourceIsUnique(payment)) return err(SOURCE_NOT_UNIQUE);
       if (isClaimingSource(source) || usedSources.current.has(source))
         return err("This payment has already been sent or is being submitted.");
       if (alreadyClaimedSources.has(source))
@@ -615,8 +667,9 @@ export function useStealthClaim(): UseStealthClaimReturn {
             markAddressClaimed(payment);
             return err("Already claimed", { errorCategory: CLAIM_ALREADY_CLAIMED });
           }
-          if (sponsorRefused(prepared)) {
-            markClaimCliRequired(source);
+          const block = claimBlockOf(prepared);
+          if (block) {
+            markClaimBlocked(source, block);
             return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
           }
           return err("Unable to prepare a live Stealth funds transfer.");
@@ -647,8 +700,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
         const balance = await readPayoutBalance(payment, verified.decoded.token);
         if (!isCurrent()) return err(REVIEW_AGAIN);
-        if (balance === undefined || balance < verified.decoded.amount)
-          return err("The live balance cannot cover the verified payout.");
+        if (balance === undefined || balance < verified.decoded.amount) return err(BALANCE_SHORT);
 
         const view = Object.freeze({
           destination,
@@ -672,7 +724,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       readPayoutBalance,
       scanner.isPaymentAuthorized,
       requiresClaimCli,
-      markClaimCliRequired,
+      markClaimBlocked,
       alreadyClaimedSources,
       markAlreadyClaimed,
       markAddressClaimed,
@@ -749,6 +801,25 @@ export function useStealthClaim(): UseStealthClaimReturn {
       let preparedAt = Date.now();
 
       try {
+        // The plain path runs the review's checks before spending a prepare (and a
+        // sponsorship): prepare names only the chain and account, so another payment
+        // at the same account is indistinguishable, and a balance below the
+        // announced amount makes the op revert.
+        if (!review) {
+          if (!sourceIsUnique(payment)) {
+            setClaimError(SOURCE_NOT_UNIQUE);
+            return { success: false, error: SOURCE_NOT_UNIQUE };
+          }
+          const announced = announcedPayout(payment);
+          const balance = announced
+            ? await readPayoutBalance(payment, announced.token).catch(() => undefined)
+            : undefined;
+          if (!scanner.isPaymentAuthorized(payment)) return revoked();
+          if (!announced || balance === undefined || balance < announced.amount) {
+            setClaimError(BALANCE_SHORT);
+            return { success: false, error: BALANCE_SHORT };
+          }
+        }
         let prepared = review ? ok(review.data) : await requestClaim(payment, recipientAddress);
         for (let attempt = 0; ; attempt++) {
           // Preparing is not authorization: the wallet/key/session may have changed
@@ -764,17 +835,19 @@ export function useStealthClaim(): UseStealthClaimReturn {
                 errorCategory: CLAIM_ALREADY_CLAIMED,
               };
             }
-            const fallback = sponsorRefused(prepared);
-            if (fallback) markClaimCliRequired(source);
-            const errorMsg = fallback
-              ? STEALTH_IDENTITY_ACTION_COPY.cliFallback
-              : prepared.error || "Claim prepare failed";
+            // A permanent refusal is the row's to show (`claimBlock`), not the banner's.
+            const block = claimBlockOf(prepared);
+            if (block) {
+              markClaimBlocked(source, block);
+              return {
+                success: false,
+                error: STEALTH_IDENTITY_ACTION_COPY.cliFallback,
+                errorCategory: "claim_cli_required",
+              };
+            }
+            const errorMsg = prepared.error || "Claim prepare failed";
             setClaimError(errorMsg);
-            return {
-              success: false,
-              error: errorMsg,
-              errorCategory: fallback ? "claim_cli_required" : prepared.errorCategory,
-            };
+            return { success: false, error: errorMsg, errorCategory: prepared.errorCategory };
           }
 
           const { userOpHash } = prepared.data;
@@ -949,11 +1022,13 @@ export function useStealthClaim(): UseStealthClaimReturn {
       isClaimingSource,
       scanner.isPaymentAuthorized,
       requiresClaimCli,
-      markClaimCliRequired,
+      markClaimBlocked,
       alreadyClaimedSources,
       markAlreadyClaimed,
       markAddressClaimed,
       markClaimedWhenFinal,
+      readPayoutBalance,
+      sourceIsUnique,
     ],
   );
 
@@ -1050,6 +1125,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         (payment) =>
           !requiresClaimCli(payment) &&
           !isAlreadyClaimed(payment) &&
+          payment.amount !== undefined &&
           !claimState.settled.has(payment) &&
           !reviewedSources.current.has(sourceId(payment)),
       );
@@ -1147,6 +1223,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     claimAll,
     claimAllProgress,
     requiresClaimCli,
+    claimBlock,
     isAlreadyClaimed,
     reconciliationRevision:
       claimState.authority === authority ? claimState.reconciliationRevision : 0,

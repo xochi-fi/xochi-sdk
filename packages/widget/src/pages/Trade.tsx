@@ -48,7 +48,7 @@ import { useWalletSession } from "../hooks/useWalletSession.js";
 import { useLocalActivity } from "../hooks/useLocalActivity.js";
 import { useAgentRegistry } from "../hooks/useAgentRegistry.js";
 import { useAgentStream } from "../hooks/useAgentStream.js";
-import { useStealthClaim } from "../hooks/useStealthClaim.js";
+import { actionableClaims, useStealthClaim } from "../hooks/useStealthClaim.js";
 import { useTrustScore } from "../hooks/useTrustScore.js";
 import { useSettlements } from "../hooks/useSettlements.js";
 import { useCapabilities } from "../hooks/useCapabilities.js";
@@ -274,7 +274,11 @@ export function Trade({
   // Claimable settlements, shared by the assets strip chip and the stealth panel
   // badge. Lifted here (rather than a second useSettlements inside each) so a
   // settle can refresh it once and every surface updates together.
-  const { claimableCount, claimable, refresh: refreshSettlements } = useSettlements();
+  const {
+    claimableCount: serverClaimableCount,
+    claimable,
+    refresh: refreshSettlements,
+  } = useSettlements();
   useEffect(() => {
     if (stealthClaim.reconciliationRevision > 0) refreshSettlements();
   }, [stealthClaim.reconciliationRevision, refreshSettlements]);
@@ -381,9 +385,19 @@ export function Trade({
       waitingPayouts(claimable, new Map(activities.map((item) => [item.id, item.data.toChainId]))),
     [claimable, activities],
   );
-  const waitingAmounts = waiting.every((payout) => payout.kind === "known")
-    ? describeWaiting(waiting)
+  // Once this session has scanned, the scan is what is claimable (item 533): the
+  // server's rows cannot see dust, already-claimed or refused payments.
+  const heldPayments = stealthClaim.payments.filter(
+    (payment) => !stealthClaim.settledPayments.has(payment),
+  );
+  const scannedClaimable = stealthClaim.hasScanned
+    ? actionableClaims(heldPayments, stealthClaim).length
     : null;
+  const claimableCount = scannedClaimable ?? serverClaimableCount;
+  const waitingAmounts =
+    scannedClaimable === null && waiting.every((payout) => payout.kind === "known")
+      ? describeWaiting(waiting)
+      : null;
 
   // Drive the refresh-button spinner from the action itself, not from the
   // server hook's incidental loading flag: that flag never turns on for the
@@ -846,9 +860,6 @@ export function Trade({
       : firstSetup
         ? "set-up"
         : "unlock";
-  const heldPayments = stealthClaim.payments.filter(
-    (payment) => !stealthClaim.settledPayments.has(payment),
-  );
   const stealthFunds =
     STEALTH_CLAIM_LIVE && isConnected && !claimInXochiApp ? (
       <>
@@ -878,6 +889,7 @@ export function Trade({
           arriving={stealthClaim.arriving}
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}
+          claimBlock={stealthClaim.claimBlock}
           isAlreadyClaimed={stealthClaim.isAlreadyClaimed}
           onStopClaimAll={stealthClaim.stopClaimAll}
         />
@@ -1322,7 +1334,7 @@ export function Trade({
                     {/* Holdings breakdown. Disconnected visitors already see balance context
               inline in the pay field ("--"), so the strip's old connect prompt
               would be a second wallet ask; render nothing instead. */}
-                    {isConnected && !candidateD && <AssetsStrip />}
+                    {isConnected && !candidateD && <AssetsStrip claimableCount={claimableCount} />}
 
                     {/* ERC-8262 credential proof (0x04), only while the deploy turns it on;
                   in the Candidate D look it is the Swap panel's Trust row instead. */}
@@ -1395,6 +1407,7 @@ export function Trade({
                                 onRetrySwap={swapShown ? handleRetrySwap : undefined}
                                 onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
                                 claimWaiting={waitingAmounts}
+                                claimableCount={claimableCount}
                                 embedded
                               />
                             }
@@ -1424,6 +1437,7 @@ export function Trade({
                           onRetrySwap={swapShown ? handleRetrySwap : undefined}
                           onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
                           claimWaiting={waitingAmounts}
+                          claimableCount={claimableCount}
                         />
                       )}
                     </section>

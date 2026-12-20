@@ -38,6 +38,7 @@ import {
   apiStub,
   harnessChain,
   harnessReceipts,
+  harnessTokenBalance,
   makeTestConfig,
   signAsTestAccount,
   TEST_ACCOUNT,
@@ -220,12 +221,158 @@ afterEach(() => {
   cleanup();
   harnessReceipts.clear();
   harnessChain.head = 1n;
+  harnessTokenBalance.override = undefined;
   localStorage.clear();
   clearWalletSession();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+describe("plain claim pre-checks and permanent refusals (item 533)", () => {
+  /** Announcements and a prepare that counts its calls and answers `prepare`. */
+  function routes(
+    announcements: StealthAnnouncement[],
+    prepareRequests: unknown[],
+    prepare?: { status: number; body: unknown },
+  ) {
+    return apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements, count: announcements.length },
+      },
+      "/api/stealth/claim/prepare": {
+        ...(prepare ? { status: prepare.status } : {}),
+        answer: (request) => {
+          prepareRequests.push(request);
+          if (prepare) return prepare.body;
+          return preparedClaim(TEST_ACCOUNT, 1n, 1);
+        },
+      },
+      "/api/stealth/claim/submit": {
+        answer: () => ({ txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` }),
+      },
+    });
+  }
+
+  it("refuses before prepare when the live balance no longer covers the announced amount", async () => {
+    const prepareRequests: unknown[] = [];
+    const { result } = await renderClaims(routes([announcement], prepareRequests));
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment).toBeDefined();
+
+    harnessTokenBalance.override = 0n;
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "The live balance cannot cover the verified payout.",
+    });
+    expect(prepareRequests).toEqual([]);
+
+    // Back to the announced amount: the same row claims.
+    harnessTokenBalance.override = undefined;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true });
+    expect(prepareRequests).toHaveLength(1);
+  });
+
+  it("refuses before prepare when two payments share the account", async () => {
+    const second = payoutFor(TEST_ACCOUNT, `0x${"03".repeat(32)}`, `0x${"14".repeat(32)}`);
+    const prepareRequests: unknown[] = [];
+    const { result } = await renderClaims(
+      routes([announcement, second.announcement], prepareRequests),
+    );
+    await act(() => result.current.claim.scan());
+    const onMainnet = result.current.claim.payments.filter((row) => row.chainId === 1);
+    expect(onMainnet).toHaveLength(2);
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(onMainnet[0], TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "The service cannot distinguish payments at this Stealth account.",
+    });
+    expect(prepareRequests).toEqual([]);
+  });
+
+  it.each([
+    { category: "no_claimable_settlement", status: 404, block: "record_missing" },
+    { category: "claim_unsupported", status: 422, block: "cant_claim" },
+    { category: "claim_record_invalid", status: 409, block: "cant_claim" },
+    { category: "not_claimable", status: 409, block: "cant_claim" },
+  ])(
+    "keeps $category as the row's reason, off the banner, and never prepares it again",
+    async ({ category, status, block }) => {
+      const prepareRequests: unknown[] = [];
+      const { result } = await renderClaims(
+        routes([announcement], prepareRequests, {
+          status,
+          body: { success: false, error: "Server prose.", error_category: category },
+        }),
+      );
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      expect(result.current.claim.claimBlock(payment)).toBeNull();
+
+      let outcome!: ClaimResult;
+      await act(async () => {
+        outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+      });
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_cli_required" });
+      expect(result.current.claim.error).toBeNull();
+      expect(result.current.claim.claimBlock(payment)).toBe(block);
+      expect(result.current.claim.requiresClaimCli(payment)).toBe(true);
+
+      // A rescan keeps it for the source; claim-all skips it (the same
+      // announcement on other chains is another source, and is tried).
+      await act(() => result.current.claim.scan());
+      const again = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      expect(result.current.claim.claimBlock(again)).toBe(block);
+      await act(async () => {
+        await result.current.claim.claimAll("private", { now: true });
+      });
+      const onMainnet = prepareRequests.filter(
+        (request) =>
+          typeof request === "object" &&
+          request !== null &&
+          "chainId" in request &&
+          request.chainId === 1,
+      );
+      expect(onMainnet).toHaveLength(1);
+    },
+  );
+
+  it("keeps a retryable refusal on the banner and claimable", async () => {
+    const prepareRequests: unknown[] = [];
+    const { result } = await renderClaims(
+      routes([announcement], prepareRequests, {
+        status: 503,
+        body: {
+          success: false,
+          error: "Claims are temporarily unavailable. Please try again shortly.",
+          error_category: "claim_service_unavailable",
+        },
+      }),
+    );
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    await act(async () => {
+      await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(result.current.claim.claimBlock(payment)).toBeNull();
+    expect(result.current.claim.requiresClaimCli(payment)).toBe(false);
+    expect(result.current.claim.error).toBe(
+      "Claims are temporarily unavailable. Please try again shortly.",
+    );
+  });
 });
 
 describe("stealth claim authority", () => {
