@@ -814,6 +814,10 @@ export function useStealthClaim(): UseStealthClaimReturn {
           ? await readPayoutBalance(payment, announced.token).catch(() => undefined)
           : undefined;
         if (!isCurrent()) return err(REVIEW_AGAIN);
+        // A balance read here that cannot cover the payment would only be
+        // refused after the prepare spent a sponsorship, as the plain path knows.
+        if (announced && liveBalance !== undefined && liveBalance < announced.amount)
+          return err(BALANCE_SHORT);
         const full = fullBalanceFor(announced, liveBalance);
         const prepared = await requestClaim(payment, destination, full !== null);
         if (!isCurrent()) return err(REVIEW_AGAIN);

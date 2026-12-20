@@ -49,6 +49,7 @@ import {
 } from "../pages/trade/harness.js";
 import { StealthProvider, useStealth } from "./useStealth.js";
 import {
+  CLAIM_BALANCE_SHORT,
   CLAIM_BALANCE_UNREAD,
   SWEEP_TRY_AGAIN,
   useStealthClaim,
@@ -393,6 +394,21 @@ describe("full-balance claims (item 533)", () => {
     });
     expect(outcome).toMatchObject({ success: true, payout: { amount: 5n, fullBalance: true } });
     expect(submitted).toHaveLength(1);
+  });
+
+  // Review C finding 4: the review refuses before prepare, as the plain path does.
+  it("refuses a review whose balance read cannot cover the payment, before prepare", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(prepareRequests, () => preparedClaim(TEST_ACCOUNT, 1n));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 0n;
+
+    let review!: Awaited<ReturnType<typeof result.current.claim.preparePayout>>;
+    await act(async () => {
+      review = await result.current.claim.preparePayout(payment, TEST_ACCOUNT);
+    });
+    expect(review).toMatchObject({ success: false, error: CLAIM_BALANCE_SHORT });
+    expect(prepareRequests).toHaveLength(0);
   });
 
   it("passes claim_payout_balance_short through to the row", async () => {
