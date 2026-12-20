@@ -4,6 +4,8 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-20
+
 ### Added
 
 - `TRUSTED_LONG_TAIL_SELLERS` pins Riddler production's Arbitrum AtomicSeller (item 546): `https://riddler.axol.io`, origin chain 42161, seller `0x8Cb3C058Ba992e0A0E1e3Ea2AeE821aE1979206D`, `valid_from` 1797751773 (its deploy block timestamp, tx `0x3012fab3…c4ff`), `valid_until` `Number.MAX_SAFE_INTEGER` (no rotation planned; the largest bound the window shape admits, so it covers every quote's `expires_at + pull_deadline_buffer_seconds`). Every other deployment and chain still trusts no seller.
