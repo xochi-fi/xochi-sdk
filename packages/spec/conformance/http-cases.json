@@ -603,6 +603,62 @@
       }
     },
     {
+      "id": "H8",
+      "runner": "riddler_e2e",
+      "title": "long-tail execute: a Permit2 nonce another sale spent (SPEC §3.5)",
+      "cases": [
+        {
+          "name": "pull-nonce-spent",
+          "execution_order": "atomic_sale",
+          "other_sale": {
+            "same": [
+              "origin_chain",
+              "owner",
+              "permit2_nonce"
+            ],
+            "state": "landed"
+          },
+          "request": {
+            "path": "/xochi/execute"
+          },
+          "expect": {
+            "status": 422,
+            "error": "validation_failed",
+            "details": {
+              "reason": "pull_nonce_spent",
+              "funds_moved": false
+            },
+            "remedy": "request a new quote and sign it with a fresh Permit2 nonce",
+            "claimed": false,
+            "pull_calls": 0,
+            "origin_token_moved": false
+          },
+          "client": {
+            "resend_same_request": false,
+            "next": "requote_with_fresh_permit2_nonce"
+          }
+        },
+        {
+          "name": "other-sale-reverted-nonce-not-spent",
+          "execution_order": "atomic_sale",
+          "other_sale": {
+            "same": [
+              "origin_chain",
+              "owner",
+              "permit2_nonce"
+            ],
+            "state": "reverted"
+          },
+          "request": {
+            "path": "/xochi/execute"
+          },
+          "expect": {
+            "reason_never": "pull_nonce_spent"
+          }
+        }
+      ]
+    },
+    {
       "id": "H3",
       "runner": "both",
       "title": "a preview is never signable or executable",

@@ -1,5 +1,5 @@
 // Runner for the SPEC 0.15.0 route-contract sets: every case in V1-V5, the long-tail seller set
-// and the consumer side of H1-H7, graded by the reference evaluator in ./route-contract.ts.
+// and the consumer side of H1-H8, graded by the reference evaluator in ./route-contract.ts.
 
 import { describe, it, expect } from "vitest";
 import fs from "fs";
@@ -471,20 +471,21 @@ describe("long-tail-seller.json", () => {
   });
 });
 
-// --- H1-H7, H1b, H1c (consumer side) --------------------------------------------------------------------
+// --- H1-H8, H1b, H1c (consumer side) --------------------------------------------------------------------
 
 type HttpCase = Json & { id: string; runner: string };
 const http = load<{ cases: HttpCase[] }>("http-cases.json");
 const httpCase = (id: string): HttpCase => http.cases.find((c) => c.id === id)!;
 
 describe("http-cases.json", () => {
-  it("lists H1-H7, H1b and H1c once each", () => {
+  it("lists H1-H8, H1b and H1c once each", () => {
     expect(http.cases.map((c) => c.id)).toEqual([
       "H1",
       "H1b",
       "H1c",
       "H2",
       "H7",
+      "H8",
       "H3",
       "H4",
       "H5",
@@ -649,6 +650,46 @@ describe("http-cases.json", () => {
       origin_token_moved: false,
       pull_calls: 0,
     });
+  });
+
+  it("H8: a Permit2 nonce another sale spent is a permanent, not-executed refusal", () => {
+    type H8Case = {
+      name: string;
+      other_sale: { same: string[]; state: string };
+      request: { path: string };
+      expect: Json & { details?: Json };
+      client?: Json;
+    };
+    const h8 = httpCase("H8") as HttpCase & { cases: H8Case[] };
+    const byName = new Map(h8.cases.map((c) => [c.name, c] as const));
+    expect([...byName.keys()]).toEqual(["pull-nonce-spent", "other-sale-reverted-nonce-not-spent"]);
+    for (const c of h8.cases) {
+      expect(c.request.path).toBe("/xochi/execute");
+      expect(c.other_sale.same).toEqual(["origin_chain", "owner", "permit2_nonce"]);
+    }
+    // SPEC §3.5: 422 validation_failed, refused before the claim and the pull, so it carries
+    // the not-executed marker; the client re-quotes with a fresh nonce and never resends.
+    const spent = byName.get("pull-nonce-spent")!;
+    expect(spent.other_sale.state).toBe("landed");
+    expect(spent.expect).toEqual({
+      status: 422,
+      error: "validation_failed",
+      details: { reason: "pull_nonce_spent", funds_moved: false },
+      remedy: "request a new quote and sign it with a fresh Permit2 nonce",
+      claimed: false,
+      pull_calls: 0,
+      origin_token_moved: false,
+    });
+    expect(spent.client).toEqual({
+      resend_same_request: false,
+      next: "requote_with_fresh_permit2_nonce",
+    });
+    // A reverted sale never consumed its Permit2 nonce.
+    const reverted = byName.get("other-sale-reverted-nonce-not-spent")!;
+    expect(reverted.other_sale.state).toBe("reverted");
+    expect(reverted.expect).toEqual({ reason_never: "pull_nonce_spent" });
+    // The venue's reason is never the client-side one.
+    expect(JSON.stringify(h8)).not.toContain("pull_nonce_reused");
   });
 
   it("H1 is provider_route only; H1b pins the SPEC 0.18 §3.3 precedence per deploy state", () => {

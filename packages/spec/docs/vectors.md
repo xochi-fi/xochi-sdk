@@ -29,11 +29,12 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   `/capabilities` documents of one deploy, the frozen legacy route classes and route-parsing cases;
   V2: firm and preview acceptance; V3: RouteMandate v2 binding; V4: signed asset-id spelling,
   XochiIntent struct hashes and BTC/SOL recipient equality; V5: `route_cost` / `market_impact`; the
-  long-tail Permit2 seller binding; H1-H7 plus H1b and H1c: the public HTTP cases (SPEC 0.18 adds
+  long-tail Permit2 seller binding; H1-H8 plus H1b and H1c: the public HTTP cases (SPEC 0.18 adds
   H1b, the long-tail private-mode refusal precedence with one pinned deploy state per case, and
   H1c, the accepted long-tail stealth preview, and H7, no pull without a fill; H1 is now provider
   routes only; the `long-tail-*` quote cases pin `execution_order` and `min_sale_proceeds`; SPEC 0.19
-  adds the `long-tail-shielded-*` quote cases and the H7 `atomic-sale-shielded-*` scenarios). Public test key
+  adds the `long-tail-shielded-*` quote cases and the H7 `atomic-sale-shielded-*` scenarios; H8
+  is the venue's `pull_nonce_spent` execute refusal, §3.5). Public test key
   #0; seller and solver addresses are fixtures.
 - **`conformance/atomic-sale-order-id.json`** + `.schema.json`: the SPEC 0.19 §2.3 `atomic_sale`
   Permit2 witness `orderId` and the firm long-tail client checks around it (`order_id_mismatch`,

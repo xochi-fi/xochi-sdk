@@ -11,7 +11,7 @@
 //   - `route-cost.json` (V5): `route_cost` / `market_impact` (§4.7).
 //   - `long-tail-seller.json`: the long-tail Permit2 seller binding (§2.3), with Permit2 digests
 //     and a substituted-spender signature.
-//   - `http-cases.json` (H1-H7, H1b, H1c): the public HTTP cases Riddler runs end to end, and the
+//   - `http-cases.json` (H1-H8, H1b, H1c): the public HTTP cases Riddler runs end to end, and the
 //     consumer-side checks this package runs over the same bodies.
 //
 // Every expected verdict and number below is written as DATA from SPEC 0.15.0, never computed
@@ -3378,7 +3378,7 @@ const longTailSellerSchema = {
   }),
 };
 
-// --- H1-H7: public HTTP cases --------------------------------------------------------------------
+// --- H1-H8: public HTTP cases --------------------------------------------------------------------
 
 // SPEC 0.18 (§3.3): the long-tail pair H1b and H1c quote, MAGIC on Arbitrum into Base USDC.
 const LONG_TAIL_PAIR = {
@@ -3824,6 +3824,39 @@ const HTTP_CASES = [
     },
   },
   {
+    id: "H8",
+    runner: "riddler_e2e",
+    title: "long-tail execute: a Permit2 nonce another sale spent (SPEC §3.5)",
+    // Riddler's `LongTail.ExecuteRefusal` (item 516): a nonce another of the owner's sales
+    // landed on is permanent for the quote (422 `validation_failed`, `pull_nonce_spent`), and
+    // answered before the claim and the pull. A reverted sale never spends its nonce.
+    cases: [
+      {
+        name: "pull-nonce-spent",
+        execution_order: "atomic_sale",
+        other_sale: { same: ["origin_chain", "owner", "permit2_nonce"], state: "landed" },
+        request: { path: "/xochi/execute" },
+        expect: {
+          status: 422,
+          error: "validation_failed",
+          details: { reason: "pull_nonce_spent", funds_moved: false },
+          remedy: "request a new quote and sign it with a fresh Permit2 nonce",
+          claimed: false,
+          pull_calls: 0,
+          origin_token_moved: false,
+        },
+        client: { resend_same_request: false, next: "requote_with_fresh_permit2_nonce" },
+      },
+      {
+        name: "other-sale-reverted-nonce-not-spent",
+        execution_order: "atomic_sale",
+        other_sale: { same: ["origin_chain", "owner", "permit2_nonce"], state: "reverted" },
+        request: { path: "/xochi/execute" },
+        expect: { reason_never: "pull_nonce_spent" },
+      },
+    ],
+  },
+  {
     id: "H3",
     runner: "both",
     title: "a preview is never signable or executable",
@@ -3951,14 +3984,14 @@ const httpCases = {
   cases: HTTP_CASES,
 };
 const httpCasesSchema = {
-  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15-0.18 (H1-H7, H1b, H1c)"),
+  ...header("http-cases", "Xochi public HTTP conformance cases, SPEC 0.15-0.19 (H1-H8, H1b, H1c)"),
   ...closed({
     ...fileHeader("http-cases"),
     cases: list({
       type: "object",
       required: ["id", "runner", "title"],
       properties: {
-        id: { enum: ["H1", "H1b", "H1c", "H2", "H7", "H3", "H4", "H5", "H6"] },
+        id: { enum: ["H1", "H1b", "H1c", "H2", "H7", "H8", "H3", "H4", "H5", "H6"] },
         runner: { enum: ["riddler_e2e", "both"] },
         title: STRING,
       },
