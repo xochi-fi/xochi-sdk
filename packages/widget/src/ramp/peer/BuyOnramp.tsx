@@ -68,7 +68,7 @@ export interface BuyOnrampProps {
   makeEmitter?: typeof createRampEmitter;
 }
 /** Flow steps, shown above consent. */
-const STEPS = "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.";
+const STEPS = "Approve in wallet, pay from your own app, capture in Peer, confirm.";
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 /** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
 export function setupMessage(code: PeerSetupCode): string {
@@ -371,6 +371,14 @@ export function BuyOnramp({
                 <InfoPopover label="Buy disclosures">
                   <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
                   <dl className="ramp-quote__meta">
+                    {/* The connected wallet: behind (i), out of the fold. */}
+                    <div>
+                      <dt>To wallet</dt>
+                      <dd title={intent.recipient}>
+                        <span aria-hidden="true">{short(intent.recipient)}</span>
+                        <span className="sr-only">{intent.recipient}</span>
+                      </dd>
+                    </div>
                     <div>
                       <dt>Fees</dt>
                       <dd>
@@ -391,7 +399,8 @@ export function BuyOnramp({
                     <dt>You get</dt>
                     <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
                   </div>
-                  {rate && (
+                  {/* Under way, the two amounts are what matter. */}
+                  {rate && !submitted && (
                     <div>
                       <dt>Rate</dt>
                       <dd className="ramp-quote__amount">{rate}</dd>
@@ -412,13 +421,6 @@ export function BuyOnramp({
                           <time dateTime={preview.expires_at}>
                             {formatRampTime(preview.expires_at)}
                           </time>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>To wallet</dt>
-                        <dd title={intent.recipient}>
-                          <span aria-hidden="true">{short(intent.recipient)}</span>
-                          <span className="sr-only">{intent.recipient}</span>
                         </dd>
                       </div>
                     </dl>

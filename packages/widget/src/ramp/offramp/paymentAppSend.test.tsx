@@ -391,10 +391,13 @@ describe("estimate and review", () => {
     const text = review.textContent ?? "";
     expect(text).toMatch(/AppWise/);
     expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
-      /^You send25(\.0+)? USDCYou getabout 24\.75 USDRate1:0\.99$/,
+      /^You send25(\.0+)? USDCYou getabout 24\.75 USD$/,
     );
+    expect(text).toMatch(/AppWiseRate1:0\.99/);
     expect(text).toMatch(/about 24\.75 USD/);
-    expect(text).toMatch(/Deposit to/);
+    // Where the USDC goes is behind (i), beside the escrow address.
+    fireEvent.click(within(review).getByRole("button", { name: "Cash out disclosures" }));
+    expect(review.textContent).toMatch(/Deposit to Peer escrow/);
     fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
     const facts = within(review).getByRole("list");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(5);

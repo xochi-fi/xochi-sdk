@@ -564,11 +564,12 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   expect(lead).toBe("You pay25.996971 USDYou get25 USDCRate1:1.04");
   expect(lead).not.toMatch(/fee/i);
   fireEvent.click(screen.getByRole("button", { name: "Buy disclosures" }));
-  // The fee, in USDC, is under (i), so the lead never mixes units.
-  expect(screen.getByRole("dialog", { name: "Buy disclosures" }).textContent).toBe(
-    "Your name is tied to this walletFeesPeer fee: 0.239777 USDC",
+  // The fee, in USDC, and the receiving wallet are under (i), so the lead never mixes units.
+  const about = screen.getByRole("dialog", { name: "Buy disclosures" });
+  expect(about.textContent).toBe(
+    `Your name is tied to this walletTo wallet0x1111…1111${h.intent.recipient}FeesPeer fee: 0.239777 USDC`,
   );
-  expect(screen.getByText(h.intent.recipient)).toBeTruthy();
+  expect(within(about).getByText(h.intent.recipient)).toBeTruthy();
   // Terms collapse into one toggle; the hold still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
   const describedBy = screen
@@ -579,7 +580,7 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
   // Steps stay visible above consent, outside the collapsed terms.
   const steps = screen.getByText(
-    "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.",
+    "Approve in wallet, pay from your own app, capture in Peer, confirm.",
   );
   expect(steps.closest("[hidden]")).toBeNull();
   expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);

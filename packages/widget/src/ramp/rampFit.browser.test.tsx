@@ -3,11 +3,13 @@
  * stylesheet, Candidate D). Every Buy and Cash out state captured in
  * `test/fixtures/ramp-fit-dom.json` and `ramp-fit-buy-dom.json`
  * (rampFitDom.test.tsx, rampFitBuyDom.test.tsx) must fit the frame
- * a host gives the widget: staging.xochi.fi/trade's column at a 390x844
- * phone (a 44 px header and 8 px padding: 390x784) and a 1280x800 desktop
- * (an 800 px column under a 60 px header: 800x724), the widths Ramp is
- * smoked at. At each, the frame's document neither scrolls down nor
- * sideways.
+ * a host gives the widget, measured on staging.xochi.fi/trade: a 390x844
+ * phone (the frame starts 53 px down with 8 px under it: 390x783) and a
+ * 1280x800 desktop (an 800 px column 100 px down, 8 px under it: 800x692),
+ * the widths Ramp is smoked at. At each, the frame's document neither
+ * scrolls down nor sideways. On a first visit the host also keeps 147 px
+ * for its consent sheet on a phone (390x636): Buy's quote, where Ramp
+ * opens, fits that too.
  *
  * Buy's states are BuyOnramp's own section placed in the Buy page (from the
  * Candidate D sweep fixture) under the amount and app row, as BuyPanel
@@ -57,8 +59,10 @@ function body(name: string): { html: string; inject?: string } {
 }
 
 const FRAMES = [
-  { name: "390x844 phone", width: 390, height: 784 },
-  { name: "1280x800 desktop", width: 800, height: 724 },
+  // staging.xochi.fi/trade measured: the frame starts 53 px down on a phone with
+  // 8 px under it; on a desktop it starts 100 px down with 8 px under it.
+  { name: "390x844 phone", width: 390, height: 844 - 53 - 8 },
+  { name: "1280x800 desktop", width: 800, height: 800 - 100 - 8 },
 ] as const;
 
 describe.skipIf(!available)("Ramp fits its frame", () => {
@@ -86,35 +90,45 @@ describe.skipIf(!available)("Ramp fits its frame", () => {
     );
   });
 
+  async function measure(state: string, width: number, height: number) {
+    const { html, inject } = body(state);
+    const context = await browser.newContext({ viewport: { width, height } });
+    const page = await context.newPage();
+    await page.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${html}</body></html>`,
+    );
+    const size = await page.evaluate((section) => {
+      if (section !== undefined) {
+        const rails = document.querySelector("section.ramp-rails");
+        if (rails === null) throw new Error("no Buy rails");
+        // A connected wallet: the page's Connect wallet action is not there.
+        rails.querySelector(".ramp-bottom-action")?.remove();
+        rails.insertAdjacentHTML("beforeend", section);
+      }
+      const root = document.scrollingElement ?? document.documentElement;
+      return {
+        scrollHeight: root.scrollHeight,
+        scrollWidth: root.scrollWidth,
+        height: window.innerHeight,
+        width: window.innerWidth,
+      };
+    }, inject);
+    await context.close();
+    return size;
+  }
+
   it.each(Object.keys(STATES).flatMap((state) => FRAMES.map((frame) => ({ state, ...frame }))))(
     "$state fits a $name frame with no scroll",
     async ({ state, width, height }) => {
-      const { html, inject } = body(state);
-      const context = await browser.newContext({ viewport: { width, height } });
-      const page = await context.newPage();
-      await page.setContent(
-        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
-          `</head><body style="margin:0">${html}</body></html>`,
-      );
-      const size = await page.evaluate((section) => {
-        if (section !== undefined) {
-          const rails = document.querySelector("section.ramp-rails");
-          if (rails === null) throw new Error("no Buy rails");
-          // A connected wallet: the page's Connect wallet action is not there.
-          rails.querySelector(".ramp-bottom-action")?.remove();
-          rails.insertAdjacentHTML("beforeend", section);
-        }
-        const root = document.scrollingElement ?? document.documentElement;
-        return {
-          scrollHeight: root.scrollHeight,
-          scrollWidth: root.scrollWidth,
-          height: window.innerHeight,
-          width: window.innerWidth,
-        };
-      }, inject);
-      await context.close();
+      const size = await measure(state, width, height);
       expect(size.scrollWidth, "scrolls sideways").toBeLessThanOrEqual(size.width);
       expect(size.scrollHeight, "scrolls down").toBeLessThanOrEqual(size.height);
     },
   );
+
+  it("Buy's quote fits a 390x844 phone under the first-visit consent sheet", async () => {
+    const size = await measure("buyReview", 390, 844 - 53 - 8 - 147);
+    expect(size.scrollHeight, "scrolls down").toBeLessThanOrEqual(size.height);
+  });
 });

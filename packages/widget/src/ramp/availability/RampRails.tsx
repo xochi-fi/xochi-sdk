@@ -311,19 +311,22 @@ export function RampRails({
             </button>
           )}
 
-          {(checked || state.status === "loading") && !unsupportedCurrency && (
-            <button
-              type="button"
-              className="send-secondary"
-              aria-disabled={!checked}
-              aria-busy={state.status === "loading"}
-              onClick={() => {
-                if (checked) refresh();
-              }}
-            >
-              Check again
-            </button>
-          )}
+          {/* A chosen app's quote renews on its own: "Check again" is only for no choice. */}
+          {(checked || state.status === "loading") &&
+            !unsupportedCurrency &&
+            !(renderSelected && chosen) && (
+              <button
+                type="button"
+                className="send-secondary"
+                aria-disabled={!checked}
+                aria-busy={state.status === "loading"}
+                onClick={() => {
+                  if (checked) refresh();
+                }}
+              >
+                Check again
+              </button>
+            )}
         </>
       )}
 
