@@ -744,7 +744,9 @@ export function createPeerOfframpProvider(options: {
         };
         entries.set(id, {
           intent: copy(intent),
-          offer: copy(offer),
+          // The estimate's own read, not the rail list's older offer: every later
+          // freshness check then runs on the window the user was shown.
+          offer: copy(result.offer),
           preview: copy(preview),
           snapshot,
           approved: false,

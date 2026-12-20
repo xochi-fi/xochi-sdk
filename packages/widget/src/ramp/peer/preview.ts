@@ -1,9 +1,16 @@
-import { checkRampOffer, parseRamp, type RampErrorCode, type RampPreview } from "@xochi/client";
+import {
+  checkRampOffer,
+  parseRamp,
+  type RampErrorCode,
+  type RampOffer,
+  type RampPreview,
+} from "@xochi/client";
 import { digest, PEER_FRESHNESS_MS } from "./normalization.js";
 import { checkPeerAbort, PeerReadAborted, peerConfiguration, readPeerQuotes } from "./discovery.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 export type PeerPreviewResult =
-  | { ok: true; preview: RampPreview; estimate: boolean }
+  /** `offer` is the observation this preview was read from; its window is the preview's. */
+  | { ok: true; preview: RampPreview; offer: RampOffer; estimate: boolean }
   | { ok: false; code: RampErrorCode; replacement?: RampPreview; estimate?: boolean };
 /** Always re-read. A replacement quote must be reviewed before it is accepted. */
 export async function previewPeerOffer(
@@ -55,7 +62,12 @@ export async function previewPeerOffer(
         replacement: preview,
         estimate: check.intent.direction === "offramp",
       };
-    return { ok: true, preview, estimate: check.intent.direction === "offramp" };
+    return {
+      ok: true,
+      preview,
+      offer: quote.offer,
+      estimate: check.intent.direction === "offramp",
+    };
   } catch (error) {
     checkPeerAbort(options.signal);
     if (error instanceof PeerReadAborted) throw error;
