@@ -5,6 +5,7 @@
 ### Fixed
 
 - Candidate D's recipient sub-page (Public, Stealth and Shielded) draws one focus outline, as the token picker's search does: the field's outline alone, no second ring on the input inside it. When the zk.money QR scan button has focus, its own ring shows and the field's outline does not; under forced colours that button takes a Highlight outline.
+- Transfer's To and Amount fields, in both looks, draw no inner box inside their border and one focus outline: the field's outline alone, with no second ring on the input inside it. The Canton public receipt's fields, which share that markup, do the same.
 
 ## [0.19.6] - 2026-12-20
 
