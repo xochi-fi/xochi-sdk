@@ -105,6 +105,11 @@ them in deployment configuration and out of embed URLs and snippet defaults.
 - `peerEnvironment`: `production` (default), `preproduction` or `staging`.
   These select Peer endpoints. Peer has no testnet, so staging still uses Base
   mainnet funds. Live transaction checks require explicit approval.
+- `deployment`: `"production"` or `"staging"`. A staging build admits the
+  staging-only surfaces (the deployment `look`, World ID in `credentialProof`)
+  whatever `peerEnvironment` it trades on. Unset, a build counts as staging
+  only when `peerEnvironment` is `"staging"`.
+  `widgetLook()` returns the look the settings resolved to.
 
 - `peerReferralCode`: six ASCII alphanumeric characters. Unset sends no referral code. Set it only after legal
   sign-off on Peer referral income and a check against Peer's referral terms.
@@ -130,21 +135,21 @@ v2.1 look. A reviewed host can instead pass
 that closed value in its deployment settings. The choice is document-local:
 
 ```ts
-// In a staging deploy, whose settings already carry peerEnvironment: "staging".
+// In a staging deploy, whose settings already carry deployment: "staging".
 configureWidget({ ...settings, look: "candidate-d" });
 
 // The /embed URL still must ask for presentation=candidate-d.
 configureWidget({ ...settings, embedPresentations: ["candidate-d"] });
 ```
 
-- **Two narrow gates.** The deployment `look` is honoured only when
-  `peerEnvironment` is `"staging"`. A typed `presentation: "candidate-d"`
+- **Two narrow gates.** The deployment `look` is honoured only in a staging
+  build (`deployment: "staging"`, or `peerEnvironment: "staging"` when
+  `deployment` is unset). A typed `presentation: "candidate-d"`
   selects it only for that frame document and only when `embedPresentations`
-  admits it. Do not switch a production build to staging:
-  `peerEnvironment` also points Ramp (Buy and Cash out) at Peer's staging
-  endpoints, which still move Base mainnet funds. A production or
-  preproduction build with only the deployment look renders
-  classic. The look's rules ship in its stylesheet but are scoped to
+  admits it. Do not mark a production build as staging. A staging build may
+  trade on Peer production (`peerEnvironment: "production"`); Peer has no
+  testnet, so either environment moves Base mainnet funds. A production
+  build with only the deployment look renders classic. The look's rules ship in its stylesheet but are scoped to
   `data-look` and stay inert. Any value other than `"classic"` or
   `"candidate-d"` fails configuration (`src/look.ts`). An unknown frame
   presentation is dropped by `parseEmbedParams`, so it renders classic in

@@ -239,7 +239,7 @@ export interface CredentialProofConfig {
 
 /**
  * Validate live credential-proof settings; throws on anything invalid (fail
- * closed). `staging`: a staging build (`peerEnvironment: "staging"`), the only
+ * closed). `staging`: a staging build (`WidgetSettings.deployment`), the only
  * one that keeps `worldId`.
  */
 export function parseCredentialProofSettings(

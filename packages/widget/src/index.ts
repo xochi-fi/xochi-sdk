@@ -6,6 +6,7 @@ export { applyInitialWidgetTheme } from "./frameStart.js";
 export {
   configureWidget,
   readWidgetEmbedConfig,
+  widgetLook,
   type WidgetEmbedConfig,
   type WidgetSettings,
 } from "./config.js";
