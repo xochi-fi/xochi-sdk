@@ -11,6 +11,10 @@
 - A failed live-balance read on the plain Claim path says "Balance unavailable" with "Retry scan" (was "The live balance cannot cover the verified payout."). Claim all stops at `claim_unavailable`, as it does at a rate limit.
 - The reviewed Send refuses before prepare when the balance it reads cannot cover the payment ("The live balance cannot cover the verified payout."), as the plain Claim does, so no sponsorship is spent on a prepare it would refuse.
 
+### Fixed
+
+- The Shielded To amount shows 0 before a quote, as Public and Stealth do, instead of a dash. A loaded quote that omits its payout still shows "—".
+
 ## [0.19.9] - 2026-12-21
 
 The first published release since 0.19.6. 0.19.7 and 0.19.8 were tagged (`widget-v0.19.7`, `widget-v0.19.8`) but never published: release.yml's prerequisites guard refused both while the pinned `@xochi/sdk` 0.11.0 lagged `packages/sdk/src`. 0.19.9 ships their entries below plus this pin.

@@ -581,10 +581,16 @@ export function SwapPanel({
   const reviewedPayout = highFeeCardOpen && anchor !== "receive" ? reviewedTerms : null;
   const shownPayout = reviewedPayout ? reviewedPayout.receiveField : payoutField;
   const shownOutput = reviewedPayout ? reviewedPayout.receive : `${outputAmount} ${toToken.symbol}`;
+  // Shielded shows only the payout of the quote in hand. A quote that omits it
+  // reads "—" (unknown, not zero); with no quote the field is empty and reads
+  // the same "0" placeholder as Public and Stealth.
+  const shieldedQuoteInHand = !quoteStale && sendQuoteMatches;
   const receiveValue = zkMoneyDestination
-    ? !quoteStale && shownPayout && sendQuoteMatches
+    ? shieldedQuoteInHand && shownPayout
       ? shownPayout
-      : "—"
+      : shieldedQuoteInHand && intent.quote
+        ? "—"
+        : ""
     : shownPayout;
   const receiveFit = useAmountFit(receiveValue);
 
@@ -1349,7 +1355,7 @@ export function SwapPanel({
                       id="swap-receive-amount"
                       type="text"
                       className="amount-input output"
-                      placeholder={guestStealth || zkMoneyDestination ? "" : "0"}
+                      placeholder={guestStealth ? "" : "0"}
                       value={guestStealth && anchor !== "receive" ? "" : receiveValue}
                       aria-describedby={
                         stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
@@ -1578,7 +1584,7 @@ export function SwapPanel({
                     id="swap-receive-amount"
                     type="text"
                     className="amount-input output"
-                    placeholder={guestStealth || zkMoneyDestination ? "" : "0"}
+                    placeholder={guestStealth ? "" : "0"}
                     value={guestStealth && anchor !== "receive" ? "" : receiveValue}
                     aria-describedby={
                       stealthDestinationGuidance ? "stealth-destination-guidance" : undefined
