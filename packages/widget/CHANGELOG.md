@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-20
+
 ### Added
 
 - `WidgetSettings.deployment` (`"production"` or `"staging"`) says which deployment a build is. A staging build keeps its staging-only surfaces (the deployment `look`, World ID in `credentialProof`) whatever Peer environment it trades on, so staging can run Ramp on Peer production, the only environment with offers and the only one whose API signatures Peer documents. Unset keeps today's rule: staging only when `peerEnvironment` is `"staging"`. Any other value fails configuration.
