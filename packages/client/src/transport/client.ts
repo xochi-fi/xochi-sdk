@@ -448,7 +448,8 @@ export interface PreparedStealthClaim extends PreparedClaim {
   success: boolean;
   /**
    * `action: "sweep"` only (Riddler item 535): what the `executeBatch` moves, one entry per
-   * token, native ETH as the zero address. Verify with `checkPreparedSweep` against balances
+   * token, native ETH as `0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` (never the zero address,
+   * which is refused). The server chooses the tokens. Verify with `checkPreparedSweep` against balances
    * the client read itself; never treat these amounts as balances.
    */
   sweep?: PreparedSweep;

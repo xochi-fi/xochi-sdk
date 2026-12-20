@@ -11,8 +11,9 @@
 //   - `route-cost.json` (V5): `route_cost` / `market_impact` (§4.7).
 //   - `long-tail-seller.json`: the long-tail Permit2 seller binding (§2.3), with Permit2 digests
 //     and a substituted-spender signature.
-//   - `http-cases.json` (H1-H8, H1b, H1c): the public HTTP cases Riddler runs end to end, and the
-//     consumer-side checks this package runs over the same bodies.
+//   - `http-cases.json` (H1-H8, H1b, H1c): the public HTTP cases, and the consumer-side checks
+//     this package runs over the same bodies. Riddler runs H1-H7, H1b and H1c end to end; H8
+//     only in its unit tests until it re-vendors the file.
 //
 // Every expected verdict and number below is written as DATA from SPEC 0.15.0, never computed
 // by the evaluator that grades it (`test/route-contract.ts`). The only computed values are

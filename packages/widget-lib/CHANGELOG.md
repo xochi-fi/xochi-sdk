@@ -7,6 +7,7 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 ### Added
 
 - `DIAG_CODES` gains the Worker's item 533 stealth-claim refusals: `claim_unsupported`, `claim_record_invalid`, `claim_reverted`, `claim_not_indexed`, `claim_chain_unsupported` and `claim_unavailable`. Hosts that mirror `DIAG_CODES` (xochi `src/lib/analytics/failures.ts`) add them with this release.
+- `DIAG_CODES` gains the item 535 full-balance and sweep refusals: `claim_payout_balance_short`, `claim_sweep_requires_claim`, `claim_sweep_below_minimum`, `claim_sweep_nothing_to_move` and `claim_sweep_unavailable`; hosts mirroring `DIAG_CODES` add them too.
 
 ## [0.17.1] - 2026-12-17
 

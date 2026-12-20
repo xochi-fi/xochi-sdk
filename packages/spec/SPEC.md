@@ -1304,8 +1304,10 @@ starting from item 314's own signed vector (raxol_payments
 - `GET /xochi/routes` stays at its 0.14 shape permanently: it has no asset ids
   and cannot express the new settlement kinds. Use `routes[]`.
 
-Public HTTP cases H1-H8, H1b and H1c (`conformance/http-cases.json`) are run end to end by
-the producer; this package runs their consumer side.
+Public HTTP cases H1-H7, H1b and H1c (`conformance/http-cases.json`) are run end to end by
+the producer. H8 (`pull_nonce_spent`) is not yet in the producer's end-to-end runner: Riddler
+covers it with unit tests until it re-vendors the file. This package runs the consumer side
+of every case.
 
 ### 3.9 Gasless StealthSweeper claims
 

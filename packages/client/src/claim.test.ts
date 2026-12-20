@@ -10,7 +10,8 @@ import { describe, it, expect } from "vitest";
 import { encodeFunctionData, parseAbi } from "viem";
 import { ENTRYPOINT_V08_ADDRESS, computeUserOpHash, type PreparedClaim } from "@xochi/signer";
 import { checkPreparedClaim, checkPreparedSweep, type PreparedClaimExpectation } from "./claim.js";
-import { CLAIM_ERROR_CATEGORIES, classifyClaimError } from "./claimErrors.js";
+import { classifyClaimError } from "./claimErrors.js";
+import { CLAIM_ERROR_CATEGORIES } from "./shared/claimErrors.js";
 
 const COUNTERFACTUAL = "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
 const RECIPIENT = "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
@@ -202,83 +203,68 @@ describe("checkPreparedSweep", () => {
   });
 });
 
-describe("classifyClaimError", () => {
-  it.each([
-    ["payout_balance_short", 422, { balance: "999999", to_amount: "1000000" }],
-    ["sweep_below_minimum", 422, { value_usd: "0.40", min_usd: "1.00" }],
-    ["sweep_nothing_to_move", 422, {}],
-    ["sweep_requires_claim", 409, {}],
-  ] as const)("%s (%d) by its code, with details", (category, status, details) => {
-    const result = {
-      ok: false as const,
-      error: "x",
-      status,
-      errorCategory: category,
-      body: { details },
-    };
-    expect(classifyClaimError(result)).toEqual({ category, status, retryable: false, details });
+describe("classifyClaimError (the Worker's item 535 categories)", () => {
+  const fail = (errorCategory: string, status: number, body?: unknown) =>
+    ({ ok: false, error: "x", status, errorCategory, body }) as const;
+
+  it("reads balance and to_amount on claim_payout_balance_short", () => {
+    const details = { balance: "999999", to_amount: "1000000" };
+    expect(
+      classifyClaimError(fail("claim_payout_balance_short", 422, { error: "x", details })),
+    ).toEqual({ category: "claim_payout_balance_short", retryable: false, details });
   });
 
-  it("reads the body's code when the call named no errorCategory", () => {
-    const r = classifyClaimError({
-      ok: false,
-      error: "x",
-      status: 409,
-      body: { code: "sweep_requires_claim" },
+  it("reads value_usd and min_usd on claim_sweep_below_minimum", () => {
+    const details = { value_usd: "0.40", min_usd: "1.00" };
+    expect(
+      classifyClaimError(fail("claim_sweep_below_minimum", 422, { error: "x", details })),
+    ).toEqual({ category: "claim_sweep_below_minimum", retryable: false, details });
+  });
+
+  it.each([
+    ["claim_sweep_requires_claim", 409, false],
+    ["claim_sweep_nothing_to_move", 422, false],
+    ["claim_sweep_unavailable", 503, true],
+  ] as const)("%s carries no details", (category, status, retryable) => {
+    expect(classifyClaimError(fail(category, status, { error: "x" }))).toEqual({
+      category,
+      retryable,
+      details: null,
     });
-    expect(r).toMatchObject({ category: "sweep_requires_claim", details: null });
   });
 
-  it.each([
-    "payout_balance_unavailable",
-    "sweep_balances_unavailable",
-    "sweep_gas_unpriced",
-  ] as const)("service_unavailable with reason %s is retryable", (reason) => {
-    const details = { reason, retry_after: 5 };
-    expect(
-      classifyClaimError({
-        ok: false,
-        error: "x",
-        status: 503,
-        errorCategory: "service_unavailable",
-        body: { details },
-      }),
-    ).toEqual({ category: reason, status: 503, retryable: true, details });
+  it("drops details that are absent, malformed or another category's", () => {
+    const wrong = { details: { value_usd: "0.40", min_usd: "1.00" } };
+    expect(classifyClaimError(fail("claim_payout_balance_short", 422, wrong))?.details).toBeNull();
+    const hex = { details: { balance: "0x10", to_amount: "16" } };
+    expect(classifyClaimError(fail("claim_payout_balance_short", 422, hex))?.details).toBeNull();
+    const extra = { details: { balance: "1", to_amount: "2", note: "x" } };
+    expect(classifyClaimError(fail("claim_payout_balance_short", 422, extra))?.details).toBeNull();
+    expect(classifyClaimError(fail("claim_sweep_below_minimum", 422))?.details).toBeNull();
   });
 
-  it("is null for success, an unknown code or reason, none, or an inherited key", () => {
+  it("is null for success, Riddler's raw codes, other Worker categories and inherited keys", () => {
     expect(classifyClaimError({ ok: true, data: {} })).toBeNull();
-    expect(
-      classifyClaimError({ ok: false, error: "x", errorCategory: "claim_pending" }),
-    ).toBeNull();
     expect(classifyClaimError({ ok: false, error: "x" })).toBeNull();
-    expect(classifyClaimError({ ok: false, error: "x", errorCategory: "constructor" })).toBeNull();
-    expect(
-      classifyClaimError({ ok: false, error: "x", errorCategory: "service_unavailable" }),
-    ).toBeNull();
-    expect(
-      classifyClaimError({
-        ok: false,
-        error: "x",
-        errorCategory: "service_unavailable",
-        body: { details: { reason: "account_probe_unavailable" } },
-      }),
-    ).toBeNull();
-    // A transient reason is never read as a permanent code, nor the reverse.
-    expect(
-      classifyClaimError({ ok: false, error: "x", errorCategory: "sweep_gas_unpriced" }),
-    ).toBeNull();
+    for (const c of [
+      "payout_balance_short",
+      "sweep_requires_claim",
+      "service_unavailable",
+      "claim_pending",
+      "claim_service_unavailable",
+      "constructor",
+    ])
+      expect(classifyClaimError(fail(c, 422))).toBeNull();
   });
 
-  it("lists exactly the item-535 categories", () => {
-    expect([...CLAIM_ERROR_CATEGORIES].sort()).toEqual([
-      "payout_balance_short",
-      "payout_balance_unavailable",
-      "sweep_balances_unavailable",
-      "sweep_below_minimum",
-      "sweep_gas_unpriced",
-      "sweep_nothing_to_move",
-      "sweep_requires_claim",
-    ]);
+  it("every item 535 category is in the Worker vocabulary", () => {
+    for (const c of [
+      "claim_payout_balance_short",
+      "claim_sweep_requires_claim",
+      "claim_sweep_below_minimum",
+      "claim_sweep_nothing_to_move",
+      "claim_sweep_unavailable",
+    ])
+      expect(CLAIM_ERROR_CATEGORIES.options).toContain(c);
   });
 });

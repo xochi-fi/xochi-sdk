@@ -809,7 +809,11 @@ export interface VerifySweepUserOpParams {
   recipientAddress: string;
   /** The response's `sweep` object, as served (validated here). */
   sweep: unknown;
-  /** Every balance the client read itself; one entry per swept token. Never served values. */
+  /**
+   * Every balance the client read itself on `expectedChainId`, one entry per token in
+   * `sweep.calls` (the server's choice of tokens). Never served values: each verified amount
+   * must equal the entry for its token here.
+   */
   liveBalances: readonly SweepLiveBalance[];
 }
 
@@ -842,6 +846,13 @@ const DECIMAL_RE = /^(0|[1-9][0-9]*)$/;
  * `sweep.calls` order, the call pays the recipient exactly that entry's token and amount, and
  * the amount is the client's own live balance of the token. No other call, no value except
  * the single native entry.
+ *
+ * The SERVER chooses which tokens to sweep (Riddler counts entries worth over $0.10, at most
+ * {@link MAX_SWEEP_CALLS}). So `ok` means every listed token moves its whole live balance to
+ * the recipient and nothing else moves; it does not mean the account is left empty. A token
+ * the server left out stays in the account, and a listed "token" is only ever called with
+ * `transfer(recipient, balance)`. Read each listed token's balance yourself (`balanceOf`, or
+ * `eth_getBalance` for `0xeeee...eeee`) on `expectedChainId`; an entry with no read refuses.
  *
  * Every input is required. Returns a stable `code` beside the prose `reason`.
  */
@@ -880,7 +891,8 @@ export function verifySweepUserOp(params: VerifySweepUserOpParams): VerifySweepU
     return refuse("account_code", REASON.wrongAccountCode);
   }
 
-  if (op.paymaster === undefined || op.paymaster === null || op.paymaster === "0x") {
+  // A non-address paymaster ("0x") already failed the hash recompute above.
+  if (op.paymaster === undefined || op.paymaster === null) {
     return refuse(
       "no_paymaster",
       "The operation is not sponsored, so the account would pay its own gas from the balance being swept.",
