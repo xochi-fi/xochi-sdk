@@ -47,6 +47,8 @@ import {
   settlementOptions,
 } from "../../test/look.js";
 import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { SETTLEMENT_ICONS } from "./CandidateDSwap.js";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // Longest test: "keeps Stealth selected when the destination leaves Ethereum,
 // showing its fix" -- 1 render, 4 waits (the solver's stealth chains landing,
@@ -204,6 +206,17 @@ describe("peer options with non-color cues", () => {
     }
     expect(group.querySelector(".type-btn__meta")).toBeNull();
     expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
+  });
+
+  it("marks each mode with its icon (eye, mask, shield) in both looks, never bars", async () => {
+    await renderTrade(<SwapPanel />);
+    const options = settlementOptions(settlementGroup());
+    const icons = (["public", "stealth", "shielded"] as const).map((id) =>
+      renderToStaticMarkup(<>{SETTLEMENT_ICONS[id]()}</>),
+    );
+    expect(options.map((button) => button.querySelector("svg")?.outerHTML)).toEqual(icons);
+    expect(document.querySelector(".order-type-toggle--privacy .privacy-bars")).toBeNull();
+    for (const button of options) expect(button.querySelectorAll("svg")).toHaveLength(1);
   });
 
   it("reads the settled mode when capabilities answer a few ticks late", async () => {

@@ -839,10 +839,7 @@ export function SwapPanel({
                       aria-pressed={!zkMoneyDestination && settlement === "public"}
                     >
                       <span className="type-btn__head">
-                        <PrivacyBars
-                          count={1}
-                          active={!zkMoneyDestination && settlement === "public"}
-                        />
+                        {SETTLEMENT_ICONS.public()}
                         Public
                       </span>
                     </button>
@@ -870,10 +867,7 @@ export function SwapPanel({
                       }
                     >
                       <span className="type-btn__head">
-                        <PrivacyBars
-                          count={2}
-                          active={!zkMoneyDestination && settlement === "stealth"}
-                        />
+                        {SETTLEMENT_ICONS.stealth()}
                         Stealth
                       </span>
                     </button>
@@ -886,7 +880,7 @@ export function SwapPanel({
                       aria-describedby={!zkMoneyOffered ? shieldedBlockedId : undefined}
                     >
                       <span className="type-btn__head">
-                        <PrivacyBars count={3} active={zkMoneyDestination} />
+                        {SETTLEMENT_ICONS.shielded()}
                         <span>Shielded</span>
                       </span>
                     </button>

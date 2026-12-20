@@ -1150,7 +1150,8 @@
   color: #6b5e4a;
 }
 
-.type-btn--privacy .privacy-bars {
+/* The segment's mode icons (eye, mask, shield), as Candidate D draws them. */
+.type-btn--privacy .type-btn__head > svg {
   flex-shrink: 0;
 }
 
