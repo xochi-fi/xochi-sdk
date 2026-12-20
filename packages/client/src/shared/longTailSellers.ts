@@ -20,9 +20,9 @@
  * cover the quote expiry plus the venue's `pull_deadline_buffer_seconds`
  * (Riddler default 300): the Permit2 deadline must fall inside the window.
  *
- * EMPTY BY DEFAULT, so no firm long-tail quote is trusted and firm long-tail
- * stays off. An entry is added only from values the venue's operator provided
- * out of band and the owner reviewed, never copied from a discovery response.
+ * An unlisted deployment or chain trusts no seller, so firm long-tail stays off
+ * there. An entry is added only from values the venue's operator provided out
+ * of band and the owner reviewed, never copied from a discovery response.
  *
  * ROTATION: ship a build listing the next window beside the current one (they
  * may overlap), let the venue rotate, then drop the expired window. A window
@@ -49,8 +49,25 @@ export type LongTailDeploymentPins = Readonly<Record<string, LongTailSellerPinMa
 
 export const TRUSTED_LONG_TAIL_SELLERS: Readonly<Record<LongTailVenue, LongTailDeploymentPins>> =
   Object.freeze({
-    // No seller window exists on any Riddler deployment yet (2026-12-11).
-    riddler: Object.freeze({}),
+    riddler: Object.freeze({
+      "https://riddler.axol.io": Object.freeze({
+        // Arbitrum AtomicSeller (item 546). Deploy tx
+        // 0x3012fab3eac7af7b5233764f319504dfb8e7d6070832b2c258c34af30ffac4ff,
+        // block 535003286 (timestamp 1797751773 = valid_from); runtime codehash
+        // 0xcf2c8ee22f733316af2452d677aa470361b83f020be7c076b69d36ed97221f9b.
+        // No rotation is planned, so valid_until is the largest bound the window
+        // shape admits (Number.MAX_SAFE_INTEGER): every Permit2 deadline
+        // (expires_at + pull_deadline_buffer_seconds) a validator accepts, and
+        // every window the venue may advertise, ends at or before it.
+        42161: Object.freeze([
+          Object.freeze({
+            seller: "0x8Cb3C058Ba992e0A0E1e3Ea2AeE821aE1979206D",
+            valid_from: 1797751773,
+            valid_until: Number.MAX_SAFE_INTEGER,
+          }),
+        ]),
+      }),
+    }),
   });
 
 const NO_PINS: LongTailSellerPinMap = Object.freeze({});

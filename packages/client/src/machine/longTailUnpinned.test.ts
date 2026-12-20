@@ -1,7 +1,7 @@
 /**
  * A host's own seller pins never make a firm long-tail quote signable: the
- * shipped allowlist is empty, and a seller pinned for one venue deployment is
- * no authorization on another.
+ * shipped allowlist pins no seller on Base (8453), and a seller pinned for one
+ * venue deployment is no authorization on another.
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { TRUSTED_LONG_TAIL_SELLERS } from "../shared/longTailSellers.js";
@@ -9,7 +9,7 @@ import { TRUSTED_LONG_TAIL_SELLERS } from "../shared/longTailSellers.js";
 const PROD = "https://riddler.axol.io";
 const STAGING = "https://riddler-staging.axol.io";
 // Only the staging deployment pins SOLVER; prod pins nobody. The shipped list
-// (empty) is restored after each test.
+// (prod's Arbitrum seller only) is restored after each test.
 const { stagingOnly } = vi.hoisted(() => ({ stagingOnly: { on: false } }));
 vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../shared/longTailSellers.js")>();
@@ -72,7 +72,9 @@ function quoteFirmLongTail(longTailDeployment: string | undefined) {
 }
 
 it("refuses a firm long-tail quote whose seller only the host pins", () => {
-  expect(TRUSTED_LONG_TAIL_SELLERS).toEqual({ riddler: {} });
+  for (const deployment of Object.values(TRUSTED_LONG_TAIL_SELLERS.riddler)) {
+    expect(deployment[8453]).toBeUndefined();
+  }
   for (const deployment of [PROD, STAGING, undefined]) {
     expect(quoteFirmLongTail(deployment)).not.toBe("quoted");
   }

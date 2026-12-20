@@ -420,8 +420,9 @@ it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
             refusal.mock.calls.some(
               (args) =>
                 args.includes("pull_mismatch") &&
-                // The shipped allowlist (`TRUSTED_LONG_TAIL_SELLERS`) is empty and a
-                // host's pins only narrow it, so every case leaves no trusted seller.
+                // The shipped allowlist (`TRUSTED_LONG_TAIL_SELLERS`) pins no seller
+                // on Base and a host's pins only narrow it, so every case leaves no
+                // trusted seller.
                 args.some((arg) => String(arg).includes("No trusted long-tail seller")),
             ),
           ).toBe(true),
