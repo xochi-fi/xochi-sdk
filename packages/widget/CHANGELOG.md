@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Pins `@xochi/sdk` 0.11.1 (was 0.11.0), whose `decodeContractError` names ERC-8262's `VerifierAddressRevoked`. No widget code changes.
+
 ## [0.19.8] - 2026-12-20
 
 ### Changed
