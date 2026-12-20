@@ -21,6 +21,13 @@ export interface WidgetSettings {
   /** Non-production Peer deployments require explicit host configuration. */
   peerEnvironment?: "production" | "preproduction" | "staging";
   /**
+   * Which deployment this build is. `"staging"` admits the staging-only
+   * surfaces (`look`, World ID in `credentialProof`) whatever Peer environment
+   * it trades on. Unset: a build is staging only when `peerEnvironment` is
+   * `"staging"`, as before this setting existed.
+   */
+  deployment?: "production" | "staging";
+  /**
    * Peer referral code (six alphanumeric characters) attached to payment-app
    * cash-out deposits. Unset by default, and then no code is sent. Enable only
    * after legal sign-off on Peer referral income; never hard-coded.
@@ -45,8 +52,8 @@ export interface WidgetSettings {
   hostOrigin?: string;
   /**
    * `"candidate-d"` renders the Candidate D v2.1 look for staging review
-   * (`look.ts`); default `"classic"`. Ignored unless `peerEnvironment` is
-   * `"staging"`; any other value fails configuration.
+   * (`look.ts`); default `"classic"`. Ignored unless this is a staging build
+   * (`deployment`); any other value fails configuration.
    */
   look?: WidgetLook;
   /** Alternate presentations that a typed frame parameter may select for this deployment. */
@@ -258,6 +265,12 @@ export function configureWidget(settings: WidgetSettings): void {
     !["production", "preproduction", "staging"].includes(settings.peerEnvironment)
   )
     throw new Error("Invalid Peer environment");
+  if (settings.deployment !== undefined && !["production", "staging"].includes(settings.deployment))
+    throw new Error("Invalid deployment");
+  const staging =
+    settings.deployment !== undefined
+      ? settings.deployment === "staging"
+      : settings.peerEnvironment === "staging";
   if (
     settings.peerReferralCode !== undefined &&
     !/^[A-Za-z0-9]{6}$/.test(settings.peerReferralCode)
@@ -276,13 +289,13 @@ export function configureWidget(settings: WidgetSettings): void {
   if (settings.worldIdLauncher !== undefined && typeof settings.worldIdLauncher !== "function")
     throw new Error("Invalid World ID launcher");
   const look = resolveWidgetLook(settings.look, {
-    staging: settings.peerEnvironment === "staging",
+    staging,
   });
   const embedPresentations = resolveEmbedPresentations(settings.embedPresentations);
   const credentialProof =
     settings.credentialProof?.live === true
       ? parseCredentialProofSettings(settings.credentialProof, {
-          staging: settings.peerEnvironment === "staging",
+          staging,
         })
       : undefined;
   const escrows =

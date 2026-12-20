@@ -228,3 +228,41 @@ describe("Canton destination is a per-deploy setting", () => {
     },
   );
 });
+
+describe("staging surfaces follow the deployment, not the Peer environment", () => {
+  const base = {
+    apiUrl: "https://api.example.test",
+    look: "candidate-d" as const,
+    solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: true },
+    depositAttestationSigner: "",
+  };
+  it.each([
+    // A staging build trading on Peer production keeps its staging look.
+    { deployment: "staging", peerEnvironment: "production", look: "candidate-d" },
+    { deployment: "staging", peerEnvironment: undefined, look: "candidate-d" },
+    { deployment: "production", peerEnvironment: "staging", look: "classic" },
+    // Unset: hosts from before the setting keep the Peer-environment rule.
+    { deployment: undefined, peerEnvironment: "staging", look: "candidate-d" },
+    { deployment: undefined, peerEnvironment: "production", look: "classic" },
+    { deployment: undefined, peerEnvironment: undefined, look: "classic" },
+  ] as const)(
+    "deployment $deployment, Peer $peerEnvironment: $look",
+    async ({ deployment, peerEnvironment, look }) => {
+      vi.resetModules();
+      const config = await import("./config.js");
+      config.configureWidget({ ...base, deployment, peerEnvironment });
+      expect(config.WIDGET_LOOK).toBe(look);
+      expect(config.PEER_ENVIRONMENT).toBe(peerEnvironment ?? "production");
+    },
+  );
+  it("refuses an unknown deployment", async () => {
+    vi.resetModules();
+    const config = await import("./config.js");
+    expect(() =>
+      config.configureWidget({
+        ...base,
+        deployment: "preview" as unknown as WidgetSettings["deployment"],
+      }),
+    ).toThrow("Invalid deployment");
+  });
+});
