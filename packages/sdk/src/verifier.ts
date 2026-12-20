@@ -102,8 +102,10 @@ export class ERC8262Verifier {
   }
 
   /**
-   * Check whether a specific verifier version has been emergency-revoked.
-   * Revoked versions reject all `verifyProofAtVersion` calls.
+   * Whether `verifyProofAtVersion` rejects this version. On ERC-8262 main that covers a
+   * revoked version and a version whose verifier address was revoked under another version
+   * (`VersionRevoked` / `VerifierAddressRevoked`); routers before it report the version only,
+   * so also check `isVerifierRevoked(proofType, getVerifierAtVersion(proofType, version))`.
    */
   async isVersionRevoked(proofType: ProofType, version: bigint): Promise<boolean> {
     return (await this.publicClient.readContract({

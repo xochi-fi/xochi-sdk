@@ -122,6 +122,7 @@ export {
   BatchTooLargeError,
   BatchLengthMismatchError,
   VersionRevokedError,
+  VerifierAddressRevokedError,
   TimelockNotElapsedError,
   TradeAlreadyExistsError,
   TradeNotFoundError,
