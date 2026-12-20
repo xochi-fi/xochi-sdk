@@ -78,13 +78,13 @@ export const CLAIM_COPY = {
   belowAnnounced:
     "Less than this payment's amount is here, so it can't be claimed with sponsorship. Use the standalone Stealth claim CLI.",
   leftover: "What is left here is not part of the payment.",
-  // DRAFT (item 533), pending owner approval.
+  // Item 533, owner-approved.
   leftovers: "Leftovers",
   cantClaim: "Can't be claimed here.",
   recordMissing: "Payment record missing.",
   notIndexed: "Not indexed yet.",
   reverted: "Claim reverted. Nothing moved.",
-  // DRAFT (item 533, full sweep), pending owner approval.
+  // Item 533 (full sweep), owner-approved.
   sweepLeftovers: "Sweep leftovers",
   swept: "Swept",
   tooLittleToSweep: "Too little to sweep.",
