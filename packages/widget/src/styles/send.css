@@ -475,7 +475,7 @@
   :is(button, input, select, textarea, summary):not(
     .amount-input,
     .input-row input,
-    .send-input--recipient > input
+    .send-input > input
   ):focus-visible,
 .send-destination:has(:focus-visible),
 .ramp-tile:has(:focus-visible) {
@@ -488,7 +488,7 @@
     :is(button, input, select, textarea, summary):not(
       .amount-input,
       .input-row input,
-      .send-input--recipient > input
+      .send-input > input
     ):focus-visible,
   .send-destination:has(:focus-visible),
   .ramp-tile:has(:focus-visible) {
@@ -527,9 +527,13 @@
   padding: 0.25rem;
 }
 
+/* The field's border and outline (trade-layout.css) mark the field, so the
+   input inside it paints no box of its own: no inset shadow at rest and no
+   focus ring on focus. */
 .send-input > input.send-field__control {
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
   flex: 1;
   width: 0;
   min-width: 0;
@@ -802,10 +806,6 @@
   .swap-flow-modal--send .modal-actions {
     flex-direction: column-reverse;
   }
-}
-
-.send-input--recipient > input.send-field__control:focus-visible {
-  box-shadow: none;
 }
 
 .send-stealth-help {
