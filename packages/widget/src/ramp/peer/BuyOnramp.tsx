@@ -451,7 +451,7 @@ export function BuyOnramp({
                     direction="onramp"
                     id={termsId}
                     acceptsId={acceptsId}
-                    accepts={`Holding accepts the terms. Not charged yet. To ${short(intent.recipient)}.`}
+                    accepts={`Holding accepts the quote and terms. To ${short(intent.recipient)}.`}
                   />
                   <div className="send-review__actions ramp-actions">
                     <HoldButton

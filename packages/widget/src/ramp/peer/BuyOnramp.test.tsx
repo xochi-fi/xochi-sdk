@@ -187,7 +187,8 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
-  expect(screen.getByText(/Not charged yet/)).toBeTruthy();
+  // Paying comes later, from the buyer's own app: the steps say so before the hold.
+  expect(screen.getByText(/pay from your own app/)).toBeTruthy();
   expect(screen.queryByText(/Buy on desktop/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(state).not.toHaveBeenCalled();
@@ -571,9 +572,7 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   );
   expect(within(about).getByText(h.intent.recipient)).toBeTruthy();
   // Where the USDC goes is also read with the hold, before any wallet prompt.
-  expect(
-    screen.getByText(/Holding accepts the terms\. Not charged yet\. To 0x1111…1111\./),
-  ).toBeTruthy();
+  expect(screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./)).toBeTruthy();
   // Terms collapse into one toggle; the hold still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
   const describedBy = screen
@@ -662,6 +661,19 @@ it.each(["recipient", "currency", "amount", "rail", "revision"])(
     expect(h.extension.opens).toBe(0);
   },
 );
+
+it("reads the offers again on Try again when the rails can, not the same offer", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const preview = vi
+    .spyOn(h.runtime.provider, "preview")
+    .mockRejectedValueOnce(new Error("provider_declined"));
+  const onStale = vi.fn();
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} onStale={onStale} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(onStale).toHaveBeenCalledOnce();
+  expect(preview).toHaveBeenCalledOnce();
+});
 
 it("replaces a lapsed quote in place while its offer is valid and someone is here", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
