@@ -1109,7 +1109,9 @@ export function createPeerOfframpProvider(options: {
         const snapshot = await readStatus(entries, id, signal);
         checkPeerAbort(signal);
         const current = entries.get(id);
-        const depositTransaction = current?.depositId ? current.creationHash : undefined;
+        // The public deposit transaction from the moment the wallet returned it:
+        // the user's receipt, confirmed or not.
+        const depositTransaction = current?.creationHash;
         return {
           snapshot,
           ...(depositTransaction && /^0x[0-9a-fA-F]{64}$/.test(depositTransaction)

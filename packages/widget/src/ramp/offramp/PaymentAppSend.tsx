@@ -68,6 +68,7 @@ import {
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
 import { useOfframpRails } from "./useOfframpRails.js";
+import { TxReceipt } from "../peer/TxReceipt.js";
 
 type Flow = ReturnType<typeof useOfframp>;
 
@@ -1200,6 +1201,12 @@ function OrderStep({
         <strong>{headline.title}</strong>
         <span>{headline.detail}</span>
       </div>
+      {order.approveTransaction && !transaction && (
+        <TxReceipt hash={order.approveTransaction} label="Approval transaction" />
+      )}
+      {transaction && !receivedPayment && (
+        <TxReceipt hash={transaction} label="Deposit transaction" />
+      )}
 
       {receivedPayment && (
         <section className="send-review ramp-receipt" aria-label="Payment receipt">

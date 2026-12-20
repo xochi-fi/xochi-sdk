@@ -96,6 +96,8 @@ export interface OfframpOrder {
   payeeMask?: string;
   /** Changed terms after a lapsed estimate, waiting for "Confirm new estimate". */
   estimate?: MakerEstimate;
+  /** The public USDC approval transaction this session sent. Memory only. */
+  approveTransaction?: string;
 }
 
 export type OfframpView =
@@ -629,6 +631,10 @@ export function useOfframp(
         return;
       }
       await provider.recordSubmission(order.ref, plan.action, hash);
+      if (plan.action === "approve_usdc") order = { ...order, approveTransaction: hash };
+      else if (plan.action === "create_deposit") order = { ...order, depositTransaction: hash };
+      // The receipt shows while Base confirms (a view update; nothing new to emit).
+      setView({ kind: "order", order });
       try {
         await port.wallet.wait(hash);
       } catch {

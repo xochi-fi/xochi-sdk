@@ -574,6 +574,11 @@ describe("wallet approvals and order progress", () => {
     await approveInWallet(port, 2);
     expect(port.signed[1]).toMatchObject({ action: "create_deposit", to: port.escrow() });
     await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    // The deposit is shareable while it waits for a buyer, not only after payout.
+    const depositReceipt = screen.getByText(/Deposit transaction:/);
+    expect(within(depositReceipt).getByRole("link").getAttribute("href")).toMatch(
+      /^https:\/\/basescan\.org\/tx\/0x[0-9a-f]{64}$/,
+    );
     expect(port.maker.registeredAccounts).toEqual([PAYEE]);
 
     port.maker.facts.activeIntents = 1;
