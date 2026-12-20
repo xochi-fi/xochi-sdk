@@ -1176,6 +1176,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
