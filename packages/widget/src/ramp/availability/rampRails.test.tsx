@@ -330,6 +330,42 @@ describe("Buy rails", () => {
     expect(port.calls).toHaveLength(1);
   });
 
+  it("unlocks a lapsed, unsent purchase for a fresh read of the same app", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = recordedPort({ account: ACCOUNT, clock });
+    renderRails(
+      port,
+      <RampRails
+        direction="onramp"
+        account={ACCOUNT}
+        active
+        renderSelected={(_intent, offer, lock, renew) => (
+          <>
+            <button type="button" onClick={() => lock()}>
+              {`Quote via ${offer.rail.id}`}
+            </button>
+            <button type="button" onClick={renew}>
+              Renew
+            </button>
+          </>
+        )}
+      />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByRole("button", { name: /^Quote via / }));
+    expect(amountInput().disabled).toBe(true);
+    const app = screen.getByRole("button", { name: /^Quote via / }).textContent;
+
+    // The view says its offer lapsed with nothing sent: the rails read again.
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(amountInput().disabled).toBe(false);
+    expect(port.calls).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /^Quote via / }).textContent).toBe(app);
+  });
+
   it("refetches on an amount change and ignores the superseded response", async () => {
     const pending: ((r: PeerDiscoveryResult) => void)[] = [];
     const calls: string[] = [];

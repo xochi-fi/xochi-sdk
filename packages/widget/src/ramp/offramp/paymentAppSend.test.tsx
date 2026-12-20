@@ -420,6 +420,39 @@ describe("estimate and review", () => {
   });
 });
 
+describe("a lapsed estimate", () => {
+  it("is read again in place, keeping the typed account, and never loops", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const preview = vi.spyOn(runtime.client, "preview");
+    // Estimates lapse within a second or so; someone is at the page.
+    port.maker.ttlMs = 1_500;
+    fireEvent.pointerDown(document.body);
+    await mount(port);
+    await chooseRail();
+    enterPayee();
+    const input = within(screen.getByRole("group", { name: "Payout account" })).getByLabelText(
+      /Your own .* account/,
+    );
+    // The first lapse renews on its own; the renewed one lapses again at once,
+    // so the second waits for one click instead of looping.
+    await screen.findByRole("button", { name: "New estimate" }, WAIT);
+    // One automatic renewal at most, then it waits: nothing reads again by itself.
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    const renewed = preview.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(preview.mock.calls.length).toBe(renewed);
+    const renew = screen.getByRole("button", { name: "New estimate" });
+    const review = screen.getByRole("region", { name: "Review cash-out" });
+    // The same review, the same input and its text: nothing was unmounted.
+    expect(within(review).getByLabelText(/Your own .* account/)).toBe(input);
+    expect(input).toHaveProperty("value", PAYEE);
+    fireEvent.click(renew);
+    await waitFor(() => expect(preview.mock.calls.length).toBe(renewed + 1), WAIT);
+    expect(port.signed).toEqual([]);
+  });
+});
+
 describe("payment app setup", () => {
   async function chooseSetupRail(port: ReturnType<typeof memoryOfframpPort>) {
     await mount(port);

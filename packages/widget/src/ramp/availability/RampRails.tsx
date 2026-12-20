@@ -10,7 +10,7 @@
 
 import { RampDisclosure } from "./RampDisclosure.js";
 import { RailChoice, RailPicker } from "./RailTiles.js";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { RampDirection, RampIntent, RampOffer } from "@xochi/client";
 import {
   formatRampTime,
@@ -152,8 +152,9 @@ export function RampRails({
     deadEnd === undefined ? null : { kind: "stuck", flow, stage: "rails", code: deadEnd },
   );
   // Nothing chosen: preselect the app used last, else the best estimate. A
-  // quote is a read; nothing starts until the user holds. Only the user's own
-  // pick pauses the list's refresh: a preselection follows fresh offers.
+  // quote is a read; nothing starts until the user holds. The preselection is
+  // committed (like a pick) once there is a review to show, so a refresh never
+  // moves the app under the user; until then the list keeps itself fresh.
   const preferred =
     selected === undefined && !locked && checked && !expired && state.status === "done"
       ? preferredRail({
@@ -166,6 +167,9 @@ export function RampRails({
         })
       : undefined;
   const chosen = selectable.find((c) => c.id === (selected ?? preferred));
+  useEffect(() => {
+    if (renderSelected && selected === undefined && preferred !== undefined) setSelected(preferred);
+  }, [renderSelected, selected, preferred]);
   const canChooseAnother = selected !== undefined && chosen === undefined && selectable.length > 0;
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
@@ -335,7 +339,12 @@ export function RampRails({
                   refresh();
                 }
               },
-              refresh,
+              // A locked view keeps its offer: a lapsed one unlocks for a fresh
+              // read (the view asks only while nothing was sent), same app kept.
+              () => {
+                setLocked(undefined);
+                refresh();
+              },
             )
           : chosen && state.status === "done"
             ? renderSelected(

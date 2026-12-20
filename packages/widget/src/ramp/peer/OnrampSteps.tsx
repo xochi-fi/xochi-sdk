@@ -200,7 +200,14 @@ export function OnrampSteps({
                   return;
                 }
                 autoFinalize.current = true;
-                void run(async () => onSnapshot(await client.interact(id, {}, context())));
+                void run(async () => {
+                  try {
+                    onSnapshot(await client.interact(id, {}, context()));
+                  } finally {
+                    // Armed only by a capture Peer accepted: anything else disarms it.
+                    if (runtime.phase(id) !== "finalize") autoFinalize.current = false;
+                  }
+                });
               }}
             >
               Capture payment in Peer

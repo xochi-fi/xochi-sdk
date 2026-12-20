@@ -578,7 +578,9 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
     .at(-1)!;
   expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
   // Steps stay visible above consent, outside the collapsed terms.
-  const steps = screen.getByText("Approve in wallet. Pay from your own account. Capture in Peer.");
+  const steps = screen.getByText(
+    "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.",
+  );
   expect(steps.closest("[hidden]")).toBeNull();
   expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);
   expect(terms.getAttribute("aria-controls")).toBe(describedBy);
@@ -655,6 +657,36 @@ it.each(["recipient", "currency", "amount", "rail", "revision"])(
     expect(h.extension.opens).toBe(0);
   },
 );
+
+it("replaces a lapsed quote in place while its offer is valid and someone is here", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(new Date("2026-11-16T12:00:00.000Z"));
+  const h = await buyerHarness(Date.now(), undefined, 30_000);
+  runtimes.push(h.runtime);
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(h.quotes()).toBe(1);
+  // Someone is at the page: the lapsed quote is read again, silently.
+  fireEvent.pointerDown(document.body);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_001);
+  });
+  expect(h.quotes()).toBe(2);
+  expect(screen.getByRole("button", { name: "Hold to buy" }).getAttribute("aria-disabled")).toBe(
+    "false",
+  );
+  expect(screen.queryByText(/Quote expired/)).toBeNull();
+  expect(screen.queryByText("Getting Peer quote…")).toBeNull();
+  // The offer itself lapses next: with no rails here to renew it, one "Try again".
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+  });
+  expect(h.quotes()).toBe(2);
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(h.counts().signals).toBe(0);
+});
 
 it("expires a reviewed quote in place: the hold goes inert and one Try again follows", async () => {
   vi.useFakeTimers();

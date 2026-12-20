@@ -11,6 +11,7 @@ import type { PublicClient, WalletClient } from "viem";
 import { createRampEmitter, emitSnapshot } from "../../lib/rampLifecycle.js";
 import { RampTerms, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { HoldButton } from "../../components/HoldButton.js";
+import { userPresent } from "../../lib/userPresence.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { isPeerEmbedded, isPeerMobileWeb } from "./environment.js";
 import { peerBuyHandoffUrl } from "./buyHandoff.js";
@@ -67,7 +68,7 @@ export interface BuyOnrampProps {
   makeEmitter?: typeof createRampEmitter;
 }
 /** Flow steps, shown above consent. */
-const STEPS = "Approve in wallet. Pay from your own account. Capture in Peer.";
+const STEPS = "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.";
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 /** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
 export function setupMessage(code: PeerSetupCode): string {
@@ -100,6 +101,7 @@ export function BuyOnramp({
   const [snapshot, setSnapshot] = useState<RampSnapshot>();
   const [setup, setSetup] = useState<PeerSetupCode>();
   const termsId = useId();
+  const acceptsId = useId();
   /** Peer accepted this wallet's payment account during this purchase. */
   const [verified, setVerified] = useState(false);
   const [pending, setPending] = useState<"quote" | "setup" | "checkout">();
@@ -214,13 +216,17 @@ export function BuyOnramp({
     });
   }, [runtime, operationId]);
   useEffect(() => {
-    if (!preview || submitted || checkoutStarted || stopped) return;
+    // A checkout that crossed the wallet boundary (even one left in doubt) is
+    // never replaced on its own: the in-doubt and resume paths own it.
+    if (!preview || submitted || checkoutStarted || stopped || summary.current?.submitted) return;
     const timer = setTimeout(
       () => {
         setClock(Date.now());
         // A lapsed quote is replaced in place; a lapsed offer is the rails'
         // to refresh (a new offer remounts this view with a fresh quote).
-        if (selectionExpiry > Date.now())
+        // Only while someone is here: a forgotten tab waits for "Try again".
+        if (!userPresent()) setNote("Quote expired. Nothing sent.");
+        else if (selectionExpiry > Date.now())
           void run("quote", (isCurrent) => requote(isCurrent, true));
         else if (onStale) onStale();
         else setNote("Quote expired. Nothing sent.");
@@ -434,6 +440,7 @@ export function BuyOnramp({
                   <RampTerms
                     direction="onramp"
                     id={termsId}
+                    acceptsId={acceptsId}
                     accepts="Holding accepts the quote and terms. Not charged yet."
                   />
                   <div className="send-review__actions ramp-actions">
@@ -442,7 +449,7 @@ export function BuyOnramp({
                       busy={pending === "setup" || pending === "checkout"}
                       busyLabel="Buying…"
                       disabled={busy || expired || !snapshot}
-                      describedBy={termsId}
+                      describedBy={`${acceptsId} ${termsId}`}
                       onConfirm={() =>
                         void run("setup", async (isCurrent) => {
                           // Checkout: setup (install, connect, or desktop) is asked for here.

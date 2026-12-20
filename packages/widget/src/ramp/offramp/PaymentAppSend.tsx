@@ -38,6 +38,7 @@ import { TIMEOUTS, WIDGET_LOOK } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { RAMP_PRIVACY_SUMMARY, RampDisclosure, RampTerms } from "../availability/RampDisclosure.js";
 import { HoldButton } from "../../components/HoldButton.js";
+import { userPresent } from "../../lib/userPresence.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { RailChoice, RailPicker } from "../availability/RailTiles.js";
 import { getExplorerTxUrl, type RampOffer } from "@xochi/client";
@@ -140,6 +141,13 @@ function WalletPaymentAppSend({
   const [reviewDraft, setReviewDraft] = useState<ReviewDraft>();
   /** Bumped when a shown estimate lapses: the rails are read again and re-estimated. */
   const [lapses, setLapses] = useState(0);
+  const lastLapse = useRef(0);
+  /** An automatic renewal ran and no estimate has landed since. */
+  const autoRenewed = useRef(false);
+  const shownQuote = flow.view.kind === "review" ? flow.view.quote : undefined;
+  useEffect(() => {
+    autoRenewed.current = false;
+  }, [shownQuote]);
   useEffect(() => {
     if (flow.view.kind === "order") setReviewDraft(undefined);
   }, [flow.view.kind]);
@@ -187,9 +195,23 @@ function WalletPaymentAppSend({
           }
           setDraft={setReviewDraft}
           stealthLinked={stealthLinked}
-          onLapsed={() => {
-            flow.edit();
+          onLapsed={(asked) => {
+            // Renewed in place: the review stays (and what is typed in it)
+            // while the rails are read again and the app re-estimated. On its
+            // own only while someone is here, and never twice in a row at once
+            // (an estimate stale on arrival would otherwise loop).
+            // One automatic renewal per estimate that landed: a renewal that
+            // brings none (or another lapse at once) waits for the user.
+            const now = Date.now();
+            if (
+              !asked &&
+              (!userPresent(now) || autoRenewed.current || now - lastLapse.current < 5_000)
+            )
+              return false;
+            autoRenewed.current = !asked;
+            lastLapse.current = now;
             setLapses((n) => n + 1);
+            return true;
           }}
         />
       )}
@@ -290,6 +312,8 @@ function EditStep({
   >(new Map());
   const setupStatus = useRef<HTMLHeadingElement>(null);
   const settingUp = flow.busy === "setup";
+  /** The hold is confirming the shown estimate: its amount and app cannot change under it. */
+  const frozen = settingUp || flow.busy === "confirming";
   function selectApp(rail?: string) {
     // The same app again keeps its estimate.
     if (rail !== undefined && rail === selected) return;
@@ -388,7 +412,12 @@ function EditStep({
     if (pick) setSelected(pick);
   });
   /** The offer an estimate was last asked for: one automatic try per offer. */
-  const estimatedFor = useRef<string | undefined>(undefined);
+  /**
+   * The offer an estimate was last asked for, as read (a fresh read is a new
+   * object even when its id, a digest of amount and app, is the same): one
+   * automatic try per read, so a dropped estimate is retried by the next read.
+   */
+  const estimatedFor = useRef<RampOffer | undefined>(undefined);
   // A lapsed estimate: read the rails again; the fresh offer is estimated anew.
   useEffect(() => {
     if (lapses === 0) return;
@@ -403,10 +432,10 @@ function EditStep({
       state.status !== "done" ||
       flow.busy !== false ||
       overCap !== undefined ||
-      estimatedFor.current === chosen.offer.offer_id
+      estimatedFor.current === chosen.offer
     )
       return;
-    estimatedFor.current = chosen.offer.offer_id;
+    estimatedFor.current = chosen.offer;
     void flow.estimate(chosen.offer, state.intent, () => currentEstimate.current === chosen.offer);
   });
   /** One registration at a time, whatever triggered it (a submit or a return). */
@@ -470,7 +499,7 @@ function EditStep({
           card={card}
           name={card.name}
           selected={selected === card.id}
-          disabled={settingUp}
+          disabled={frozen}
           status={
             est && est.receive.asset.kind === "fiat"
               ? formatEstimate(
@@ -510,7 +539,7 @@ function EditStep({
             autoComplete="off"
             placeholder="0.00"
             value={amountText}
-            disabled={settingUp}
+            disabled={frozen}
             aria-invalid={amountInvalid || (!!balanceNote && !overCap)}
             aria-describedby={
               amountInvalid
@@ -534,7 +563,7 @@ function EditStep({
           <button
             type="button"
             className="send-secondary"
-            disabled={!max || settingUp}
+            disabled={!max || frozen}
             onClick={() => {
               if (!max) return;
               setAmountText(usdcDecimal(max.toString()));
@@ -550,7 +579,7 @@ function EditStep({
             <select
               className="send-field__control"
               value={currency}
-              disabled={settingUp}
+              disabled={frozen}
               onChange={(e) => {
                 setCurrency(e.target.value);
                 selectApp();
@@ -618,7 +647,7 @@ function EditStep({
         <RailPicker
           title="Payout app"
           guest={!account}
-          disabled={settingUp}
+          disabled={frozen}
           selected={chosen?.card ?? setupChoice?.card}
           cards={cards.map(({ card }) => card)}
           availability={status}
@@ -671,7 +700,7 @@ function EditStep({
         />
       )}
       {checked && !reviewing && !setupChoice && !sellerStep && (
-        <button type="button" className="send-secondary" disabled={settingUp} onClick={refresh}>
+        <button type="button" className="send-secondary" disabled={frozen} onClick={refresh}>
           Check again
         </button>
       )}
@@ -688,15 +717,16 @@ function EditStep({
                 Getting estimate…
               </p>
             ) : (
-              // Only when the automatic estimate is not coming: after a failure.
-              flow.notice && (
+              // Only when the automatic estimate is not coming: after a failure,
+              // or once this read's estimate was asked for and never landed.
+              (flow.notice || estimatedFor.current === chosen.offer) && (
                 <button
                   type="button"
                   className="submit-btn send-cta"
                   disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
                   onClick={() => {
                     if (state.status !== "done") return;
-                    estimatedFor.current = chosen.offer.offer_id;
+                    estimatedFor.current = chosen.offer;
                     void flow.estimate(
                       chosen.offer,
                       state.intent,
@@ -704,7 +734,7 @@ function EditStep({
                     );
                   }}
                 >
-                  Try again
+                  {flow.notice ? "Try again" : "Get estimate"}
                 </button>
               )
             ))
@@ -1037,10 +1067,14 @@ function ReviewStep({
   setDraft: (draft: ReviewDraft) => void;
   /** This wallet received a Xochi Stealth claim this session. */
   stealthLinked?: boolean;
-  /** The estimate lapsed: it is read again in place. */
-  onLapsed: () => void;
+  /**
+   * The estimate lapsed: read it again in place. `asked`: the user's click.
+   * False when it was not renewed on its own (the review then offers a click).
+   */
+  onLapsed: (asked: boolean) => boolean;
 }) {
   const termsId = useId();
+  const acceptsId = useId();
   const port = useOfframpPort();
   const { preview } = quote;
   const [now, setNow] = useState(() => port.now());
@@ -1054,7 +1088,7 @@ function ReviewStep({
   // A lapsed estimate is read again on its own (back through the rails, which
   // re-estimate the same app); nothing the user typed is lost.
   useEffect(() => {
-    if (stale && flow.busy === false) onLapsed();
+    if (stale && flow.busy === false) onLapsed(false);
   }, [stale, flow.busy]);
   // Flip to stale exactly at expiry: one timer, no ticking.
   useEffect(() => {
@@ -1172,21 +1206,35 @@ function ReviewStep({
       <RampTerms
         direction="offramp"
         id={termsId}
+        acceptsId={acceptsId}
         accepts="Holding confirms this is your own account and accepts the terms."
       />
 
       {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
       <div className="send-review__actions ramp-actions">
-        <HoldButton
-          label="Hold to cash out"
-          busy={flow.busy === "confirming"}
-          busyLabel="Confirming…"
-          disabled={!ready}
-          describedBy={termsId}
-          onConfirm={() => {
-            void flow.confirm(quote.registeredPayee ? undefined : payee);
-          }}
-        />
+        {stale ? (
+          // A lapsed estimate is never a dead end: the renewal under way, or
+          // one click for a new one when it did not come (or was not tried).
+          <button
+            type="button"
+            className="submit-btn send-cta"
+            disabled={flow.busy !== false}
+            onClick={() => onLapsed(true)}
+          >
+            {flow.busy === "estimating" ? "Getting estimate…" : "New estimate"}
+          </button>
+        ) : (
+          <HoldButton
+            label="Hold to cash out"
+            busy={flow.busy === "confirming"}
+            busyLabel="Confirming…"
+            disabled={!ready}
+            describedBy={`${acceptsId} ${termsId}`}
+            onConfirm={() => {
+              void flow.confirm(quote.registeredPayee ? undefined : payee);
+            }}
+          />
+        )}
       </div>
     </section>
   );

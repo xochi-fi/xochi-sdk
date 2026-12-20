@@ -575,9 +575,20 @@ export function useOfframp(
   }, [busy, port]);
 
   /** One explicit wallet approval: the plan already prepared for this order. */
+  /** One wallet step at a time, whoever asks (the hold's chain, a click, Confirm new estimate). */
+  const stepping = useRef(false);
   const walletStep = useCallback(async () => {
     const current = orderRef.current;
-    if (!runtime || busy || !current || !account) return;
+    if (!runtime || busy || !current || !account || stepping.current) return;
+    stepping.current = true;
+    try {
+      await walletStepOnce(current);
+    } finally {
+      stepping.current = false;
+    }
+  }, [recoveryOnly, runtime, busy, account, port, save, showOrder, readOrder]);
+  async function walletStepOnce(current: OfframpOrder) {
+    if (!runtime || !account) return;
     if (recoveryOnly && current.nextAction !== "withdraw_unmatched") return;
     if (port.wallet.chainId() !== BASE_CHAIN_ID) {
       setNotice("Switch to Base");
@@ -678,7 +689,7 @@ export function useOfframp(
     } finally {
       setBusy(false);
     }
-  }, [recoveryOnly, runtime, busy, account, port, save, showOrder, readOrder]);
+  }
 
   const [pendingStep, setPendingStep] = useState(false);
   /**

@@ -81,6 +81,8 @@ export class MemoryMaker implements PeerMakerIO {
   /** Seller rate in the maker evidence; changing it changes the terms. */
   rate = { numerator: "99", denominator: "100" };
   refuseRegistration = false;
+  /** How long an offer and its estimate stay valid. */
+  ttlMs = 20_000;
   credential: "verified" | "missing" = "verified";
   registeredAccounts: string[] = [];
   depositPlans = 0;
@@ -171,7 +173,7 @@ export class MemoryMaker implements PeerMakerIO {
   evidence(intent: RampIntent, rail: string, wallet: string) {
     return {
       observed_at: new Date(this.clock.t).toISOString(),
-      valid_until: new Date(this.clock.t + 20_000).toISOString(),
+      valid_until: new Date(Math.max(Date.now(), this.clock.t) + this.ttlMs).toISOString(),
       rail,
       currency: intent.fiat.currency,
       chain_id: "eip155:8453",
@@ -238,7 +240,7 @@ export function memoryOfframpPort(options: {
         reads: {
           bestByPlatform: async () => {
             const raw = served();
-            raw.responseObject.quoteExpiresAt = new Date(now() + 20_000).toISOString();
+            raw.responseObject.quoteExpiresAt = new Date(now() + maker.ttlMs).toISOString();
             for (const p of raw.responseObject.platformQuotes)
               if (p.bestQuote) p.bestQuote.intent.toAddress = account;
             return raw;

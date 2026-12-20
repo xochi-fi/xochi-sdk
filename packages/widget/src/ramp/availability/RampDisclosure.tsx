@@ -101,11 +101,14 @@ export function RampConsent({
 export function RampTerms({
   direction,
   id,
+  acceptsId,
   accepts,
 }: {
   direction: RampDirection;
   /** The list's id, named by the hold button's aria-describedby. */
   id: string;
+  /** The `accepts` line's id, named by the hold button's aria-describedby too. */
+  acceptsId?: string;
   /** What holding accepts, e.g. "Holding accepts the quote and terms." */
   accepts: string;
 }) {
@@ -113,7 +116,9 @@ export function RampTerms({
   return (
     <div className="ramp-consent">
       <div className="ramp-consent__row">
-        <p className="send-note ramp-consent__accepts">{accepts}</p>
+        <p id={acceptsId} className="send-note ramp-consent__accepts">
+          {accepts}
+        </p>
         <button
           type="button"
           className="ramp-consent__terms"
