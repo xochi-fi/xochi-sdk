@@ -38,7 +38,7 @@ afterEach(() => {
 
 // A host-owned value has no `save`: the host's own control changes it.
 const hostOwned = {
-  preferences: { country: "ES", locale: "es-ES", currency: "EUR" },
+  preferences: { country: "ES", locale: "es", currency: "EUR" },
   lang: "es-ES",
 } as const;
 
