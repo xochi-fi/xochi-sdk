@@ -659,6 +659,24 @@ describe("zk.money destination", () => {
     }
   });
 
+  it("names zk.money as the destination and the token without a network (item 545)", async () => {
+    vi.stubGlobal("fetch", apiStub({ "/api/capabilities": CAPABILITIES }));
+    await renderTrade(<SwapPanel />);
+    expect(document.querySelector(".zkmoney-destination")).toBeNull();
+    fireEvent.click(await offeredZkMoneyShortcut());
+
+    const destination = document.querySelector(".zkmoney-destination");
+    expect(destination?.textContent).toBe("zk.money");
+    // The destination comes before its recipient field.
+    expect(destination?.compareDocumentPosition(tagField())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const leg = zkMoneyReceiveLeg();
+    expect(leg.textContent?.trim()).toBe("DAI");
+    expect(leg.querySelector(candidateD() ? ".cd-token__badge" : ".chain-badge")).toBeNull();
+
+    fireEvent.click(settlementOption(/^Public/));
+    expect(document.querySelector(".zkmoney-destination")).toBeNull();
+  });
+
   it("keeps Shielded: the receive leg opens no picker (item 545)", async () => {
     const bodies = await quoteToTag(taggedQuote);
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);

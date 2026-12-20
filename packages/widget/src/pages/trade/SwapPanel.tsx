@@ -93,6 +93,7 @@ import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
+import { AZTEC_ICON } from "../../assets/chains/index.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
@@ -426,6 +427,12 @@ export function SwapPanel({
   const zkMoneyFieldId = useId();
   const zkMoneyRecipientField = zkMoneyDestination && !sendRecipient && (
     <div className="zkmoney-recipient">
+      {/* The destination first, then its recipient; the token below follows
+          from it, so no network is named (item 545). */}
+      <p className="zkmoney-destination">
+        <img src={AZTEC_ICON} alt="" className="zkmoney-destination__mark" />
+        <span>zk.money</span>
+      </p>
       <label
         className="recipient-field__label recipient-field__label--tag"
         htmlFor={zkMoneyFieldId}

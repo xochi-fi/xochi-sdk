@@ -1569,3 +1569,20 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
+
+/* zk.money as the destination, above its recipient field (item 545). */
+.zkmoney-destination {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.375rem;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.zkmoney-destination__mark {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}

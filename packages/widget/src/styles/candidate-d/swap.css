@@ -785,6 +785,16 @@
   font-size: 11px;
 }
 
+:root[data-look="candidate-d"] .zkmoney-destination {
+  font-size: 13px;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .zkmoney-destination__mark {
+  width: 20px;
+  height: 20px;
+}
+
 :root[data-look="candidate-d"] .zkmoney-recipient label {
   font-size: 11px;
   color: var(--cd-t2);

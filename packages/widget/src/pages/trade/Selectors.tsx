@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { AZTEC_ICON, CHAIN_ICONS } from "../../assets/chains/index.js";
+import { CHAIN_ICONS } from "../../assets/chains/index.js";
 import { Chevron } from "../../components/Chevron.js";
 import {
   TokenSearchModal,
@@ -142,21 +142,18 @@ export function TokenSelector({
       : !chainLocked && onChainChange !== undefined
         ? "chain"
         : null;
-  const cdChainName =
-    zkMoneySelected || isShieldedChain ? "zk.money" : EXTENDED_CHAIN_NAMES[chainId];
+  const cdChainName = isShieldedChain ? "zk.money" : EXTENDED_CHAIN_NAMES[chainId];
+  // zk.money's face is its token alone: the destination row above it names
+  // zk.money, and the user acts on no network (item 545).
   const cdFace = (
     <>
       <span className="cd-token__icon" aria-hidden="true">
         <TokenIcon symbol={value.symbol} className="token-icon" />
-        <img
-          src={zkMoneySelected ? AZTEC_ICON : CHAIN_ICONS[chainId]}
-          alt=""
-          className="cd-token__badge"
-        />
+        {!zkMoneySelected && <img src={CHAIN_ICONS[chainId]} alt="" className="cd-token__badge" />}
       </span>
       <span className="cd-token__text">
         <span className="cd-token__symbol">{value.symbol}</span>
-        <span className="cd-token__chain">{cdChainName}</span>
+        {!zkMoneySelected && <span className="cd-token__chain">{cdChainName}</span>}
       </span>
     </>
   );
@@ -168,7 +165,7 @@ export function TokenSelector({
         <span className="cd-token__icon" aria-hidden="true" />
         <span className="cd-token__text cd-token__ghost" aria-hidden="true">
           <span className="cd-token__symbol">{value.symbol}</span>
-          <span className="cd-token__chain">{cdChainName}</span>
+          {!zkMoneySelected && <span className="cd-token__chain">{cdChainName}</span>}
         </span>
         <Chevron open={false} className="dropdown-arrow cd-token__ghost" />
         <span className="sr-only">{`Loading the ${isSource ? "pay" : "receive"} token`}</span>
@@ -240,19 +237,14 @@ export function TokenSelector({
               </button>
             )}
             {showChain &&
-              (chainLocked || zkMoneySelected ? (
+              !zkMoneySelected &&
+              (chainLocked ? (
                 <span className="chain-badge chain-badge--locked">
                   <span className="chain-badge__on" aria-hidden="true">
                     on
                   </span>
-                  <img
-                    src={zkMoneySelected ? AZTEC_ICON : CHAIN_ICONS[chainId]}
-                    alt=""
-                    className="chain-icon"
-                  />
-                  <span className="chain-badge__name">
-                    {zkMoneySelected ? "zk.money" : EXTENDED_CHAIN_NAMES[chainId]}
-                  </span>
+                  <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
+                  <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
                 </span>
               ) : (
                 <button
