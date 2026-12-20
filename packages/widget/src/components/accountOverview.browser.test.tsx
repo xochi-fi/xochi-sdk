@@ -12,6 +12,7 @@ import { chromium, type Browser } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AddressMark } from "./AddressMark.js";
+import { SETTLEMENT_ICONS } from "./SettlementIcons.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -32,22 +33,11 @@ if (!available && process.env.CI) {
   throw new Error("Playwright's Chromium is missing; CI must run the wallet overview suite");
 }
 
-// Markup as AccountOverview, PrivacyBars and WidgetTabs render it, inside the
+// Markup as AccountOverview, its mode icons and WidgetTabs render it, inside the
 // Activity tabpanel: a simplified copy hid the 44 px tap floor that panel puts
 // on every .type-btn and the privacy cells' inherited line height.
-const bars = (filled: number) =>
-  `<svg viewBox="0 0 20 14" width="18" height="13" class="privacy-bars" aria-hidden="true">` +
-  [
-    [1, 9, 5],
-    [8, 5, 9],
-    [15, 1, 13],
-  ]
-    .map(
-      ([x, y, height], index) =>
-        `<rect x="${x}" y="${y}" width="4" height="${height}" rx="1" fill="currentColor" opacity="${filled > index ? 1 : 0.2}"></rect>`,
-    )
-    .join("") +
-  `</svg>`;
+const icon = (mode: "public" | "stealth" | "shielded") =>
+  renderToStaticMarkup(<>{SETTLEMENT_ICONS[mode]()}</>);
 
 const tab = (label: string, count: number, selected: boolean) =>
   `<button type="button" role="tab" aria-selected="${selected}" tabindex="${selected ? 0 : -1}"
@@ -86,9 +76,9 @@ const overviewOf = (symbols: string[]) => `
       <svg class="overview-graph" viewBox="0 0 400 56" role="img"
         aria-label="Value over 1 day: up 0.21%"><path class="overview-graph__line" d="M0 50 L400 4" /></svg>
       <div class="wallet-overview__privacy">
-        <span class="wallet-overview__privacy-cell">${bars(1)}<span>Public</span><strong>$1,425.74</strong></span>
-        <span class="wallet-overview__privacy-cell">${bars(2)}<span>Stealth</span><button type="button">Show</button></span>
-        <span class="wallet-overview__privacy-cell">${bars(3)}<span>Shielded</span><a href="https://zk.money">zk.money<span class="sr-only"> (opens in new tab)</span></a></span>
+        <span class="wallet-overview__privacy-cell">${icon("public")}<span>Public</span><strong>$1,425.74</strong></span>
+        <span class="wallet-overview__privacy-cell">${icon("stealth")}<span>Stealth</span><button type="button">Show</button></span>
+        <span class="wallet-overview__privacy-cell">${icon("shielded")}<span>Shielded</span><a href="https://zk.money">zk.money<span class="sr-only"> (opens in new tab)</span></a></span>
       </div>
     </header>
     <div class="wallet-overview__section-bar">
@@ -178,7 +168,7 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
           return [...document.querySelectorAll<HTMLElement>(".wallet-overview__privacy-cell")].map(
             (cell) => {
               const label = box(cell.querySelector(":scope > span")!);
-              const icon = cell.querySelector<SVGElement>(".privacy-bars")!;
+              const icon = cell.querySelector<SVGElement>(":scope > svg")!;
               const shown = getComputedStyle(icon).display !== "none";
               const cellBox = box(cell);
               const value = box(cell.querySelector(":scope > :is(strong, button, a)")!);

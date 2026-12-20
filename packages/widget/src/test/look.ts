@@ -137,6 +137,20 @@ export const legNetworkButton = (chain: string): HTMLElement =>
       })
     : screen.getByRole("button", { name: `On ${chain} - Change network` });
 
+/**
+ * zk.money's receive leg under Shielded: the token face, fixed in both looks
+ * (no picker opens from it, item 545). Throws when a picker trigger is there.
+ */
+export const zkMoneyReceiveLeg = (): HTMLElement => {
+  if (screen.queryByRole("button", { name: /zk\.money - Change (token|network)$/ }))
+    throw new Error("zk.money's receive leg opens a picker");
+  const face = document.querySelector<HTMLElement>(
+    candidateD() ? "#swap-receive-row .cd-token--locked" : "#swap-receive-row .token-btn--locked",
+  );
+  if (!face) throw new Error("no fixed zk.money receive leg");
+  return face;
+};
+
 /** The swap card's own Connect wallet action (Candidate D's From card has another). */
 export const connectCta = (): HTMLButtonElement => {
   const cta = screen
@@ -147,10 +161,14 @@ export const connectCta = (): HTMLButtonElement => {
 };
 
 /** A leg's token and network as "USDC on Base": classic's symbol and badge, or Candidate D's token button. */
-export const legFace = (leg: Element): string =>
-  candidateD()
-    ? `${leg.querySelector(".cd-token__symbol")?.textContent} on ${leg.querySelector(".cd-token__chain")?.textContent}`
-    : `${leg.querySelector(".token-symbol")?.textContent} on ${leg.querySelector(".chain-badge__name")?.textContent}`;
+export const legFace = (leg: Element): string => {
+  const symbol = leg.querySelector(
+    candidateD() ? ".cd-token__symbol" : ".token-symbol",
+  )?.textContent;
+  const chain = leg.querySelector(candidateD() ? ".cd-token__chain" : ".chain-badge__name");
+  // zk.money's face names no network (item 545): the token alone.
+  return chain ? `${symbol} on ${chain.textContent}` : `${symbol}`;
+};
 
 /** Whether a settlement option element is the chosen one, in either look. */
 export const isChosen = (option: Element): string | null =>

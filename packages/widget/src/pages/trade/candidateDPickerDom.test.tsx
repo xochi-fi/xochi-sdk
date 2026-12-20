@@ -118,7 +118,6 @@ describe("Candidate D picker fixture", () => {
         chainBlockedReason={(chainId) =>
           chainId === 10 ? "Optimism is not available as a receive network." : null
         }
-        zkMoney={{ selected: false }}
         selectedToken={findTokenBySymbol(42161, "USDC")}
       />,
     );

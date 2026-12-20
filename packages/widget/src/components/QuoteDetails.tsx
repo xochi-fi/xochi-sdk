@@ -51,7 +51,7 @@ import { MarketImpact, SeverityMark } from "./QuoteSeverity.js";
 import {
   payoutHeadline,
   SHIELDED_DESCRIPTION,
-  SHIELDED_DEPOSIT_NOTE,
+  SHIELDED_ENTRY_NOTE,
 } from "../pages/trade/settlementCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
 import { Fragment, useState } from "react";
@@ -484,7 +484,7 @@ export function QuoteDetails({
         {recipientTag !== undefined && (
           <>
             <p className="cd-quote__note">
-              {SHIELDED_DESCRIPTION} {SHIELDED_DEPOSIT_NOTE}
+              {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE}
             </p>
             <p className="cd-quote__note">{ZKMONEY_ARRIVAL_NOTE}</p>
           </>
@@ -654,7 +654,7 @@ export function QuoteDetails({
         <>
           <p className="quote-meta">
             {SHIELDED_DESCRIPTION}
-            <span className="shielded-deposit-note">{SHIELDED_DEPOSIT_NOTE}</span>
+            <span className="shielded-deposit-note">{SHIELDED_ENTRY_NOTE}</span>
           </p>
           <p className="quote-meta">{ZKMONEY_ARRIVAL_NOTE}</p>
         </>

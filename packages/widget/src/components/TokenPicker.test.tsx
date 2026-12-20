@@ -295,7 +295,7 @@ describe("TokenPicker", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("changes only the network when opened for it, zk.money included", () => {
+  it("changes only the network when opened for it, never offering zk.money (item 545)", () => {
     const onChainSelect = vi.fn();
     render(
       <TokenPicker
@@ -303,7 +303,6 @@ describe("TokenPicker", () => {
           mode: "chain",
           side: "To",
           onChainSelect,
-          zkMoney: { selected: false },
           chainBlockedReason: (chainId) => (chainId === ETHEREUM ? "Not from here." : null),
         })}
       />,
@@ -311,15 +310,14 @@ describe("TokenPicker", () => {
     expect(screen.getByRole("dialog", { name: "Select Network, To" })).toBeTruthy();
     expect(
       options().map((option) => option.querySelector(".cd-picker__symbol")?.textContent),
-    ).toEqual(["zk.money", "Ethereum", "Base", "Arbitrum"]);
-    const ethereum = options()[1]!;
+    ).toEqual(["Ethereum", "Base", "Arbitrum"]);
+    expect(screen.queryByText(/zk\.money|Aztec/)).toBeNull();
+    const ethereum = options()[0]!;
     expect(ethereum.getAttribute("aria-disabled")).toBe("true");
     expect(ethereum.textContent).toContain("Not from here.");
     fireEvent.click(ethereum);
     expect(onChainSelect).not.toHaveBeenCalled();
-    fireEvent.click(options()[0]!);
-    expect(onChainSelect).toHaveBeenCalledWith({ kind: "zk.money" });
-    fireEvent.click(options()[3]!);
+    fireEvent.click(options()[2]!);
     expect(onChainSelect).toHaveBeenLastCalledWith({ kind: "chain", chainId: ARBITRUM });
     // Back closes: there is no token step to return to.
     expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
