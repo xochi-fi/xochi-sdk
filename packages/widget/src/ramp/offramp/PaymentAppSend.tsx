@@ -890,8 +890,15 @@ function SellerSetup({
   accountKey: string;
 }) {
   const [connecting, setConnecting] = useState(false);
-  const currentAccount = useRef(accountKey);
+  const currentAccount = useRef<string | undefined>(accountKey);
   currentAccount.current = accountKey;
+  useEffect(() => {
+    currentAccount.current = accountKey;
+    return () => {
+      // Unmounted (the account was replaced, or setup ended): older pages read nothing.
+      currentAccount.current = undefined;
+    };
+  }, [accountKey]);
   const recheck = useRef(onRecheck);
   recheck.current = onRecheck;
   // Only a registration or connect in flight blocks the actions; a status read
