@@ -25,7 +25,7 @@
 - Candidate D at 375 x 667 in xochi.fi/trade fits without a page scroll on Swap (idle, quoted, confirm), the token picker, Buy, Cash out and Activity: no padding follows the last "Report a bug" row, Activity holds the Swap card's height without counting Swap's in-card report row twice, and its list shortens (to 120 px at least) when the widget would otherwise end past the visible fold.
 - The confirm sheet's transfer rows wrap their detail between words: a phone-width sheet no longer split "Ethereum" across two lines.
 - The confirm sheet shows its values in the display currency (Preferences, or the host's): with EUR chosen and a live EURe print, "You pay" / "You get" read "€0.80" and the fee "~€0.08 (…)", where they were always in USD beside a host header in euros. USD, or a currency with no live rate, keeps the USD wording. The quote panel's drawer is still in USD.
-- The confirm sheet's "You pay" and "You get" rows lay out the same way at every width: the amount on its own line, then the network with the USD value at the right. At 1280 x 800 "You get" had wrapped onto three lines, its network split and its USD value under the amount, while "You pay" kept its USD value on the right. "You get at least" may wrap between words on a narrow sheet; the amount and symbol never split.
+- The confirm sheet's "You pay" and "You get" rows lay out the same way at every width: the amount on its own line, then the network with the value in the display currency at the right. At 1280 x 800 "You get" had wrapped onto three lines, its network split and its USD value under the amount, while "You pay" kept its USD value on the right. "You get at least" may wrap between words on a narrow sheet; the amount and symbol never split.
 
 ### Changed
 
