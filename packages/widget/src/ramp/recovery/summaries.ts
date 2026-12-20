@@ -7,6 +7,9 @@
  * plus the public wallet the operation is bound to. The `operation_id` is a
  * widget-minted UUID; it cannot retrieve anything from Peer.
  *
+ * Stored as a receipt: the public Base transaction hash of the intent
+ * (`signal_tx`), which anyone can already read on-chain.
+ *
  * Never stored here: provider session or order ids, intent hashes, payment
  * recipients or handles, proof material, bearer URLs, raw provider data. Every
  * write and every read is an explicit projection through a strict schema, so a
@@ -53,6 +56,10 @@ const SummarySchema = z
     submitted: z.boolean(),
     approved_at: iso.optional(),
     ramp_ref: z.string().regex(RAMP_REF_PATTERN).optional(),
+    signal_tx: z
+      .string()
+      .regex(/^0x[0-9a-f]{64}$/)
+      .optional(),
     state: RampLegStateSchema,
     terminal: z.boolean(),
     payout_state: z.enum(["held", "released"]).optional(),
@@ -83,6 +90,8 @@ export interface RampOperationSummary {
    * announcing another operation.
    */
   readonly ramp_ref?: string;
+  /** The public Base transaction that put the intent on-chain: the buyer's receipt. */
+  readonly signal_tx?: string;
   readonly state: RampLegState;
   /** The S4 snapshot's derived `terminal`; nothing further can happen. */
   readonly terminal: boolean;
@@ -126,6 +135,7 @@ export function parseRampSummary(value: unknown): RampOperationSummary | null {
     submitted: v.submitted,
     ...(v.approved_at ? { approved_at: v.approved_at } : {}),
     ...(v.ramp_ref ? { ramp_ref: v.ramp_ref } : {}),
+    ...(v.signal_tx ? { signal_tx: v.signal_tx } : {}),
     state: v.state,
     terminal: v.terminal,
     ...(v.payout_state ? { payout_state: v.payout_state } : {}),

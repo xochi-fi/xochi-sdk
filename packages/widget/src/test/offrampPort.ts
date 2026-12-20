@@ -130,6 +130,17 @@ export class MemoryMaker implements PeerMakerIO {
   async readiness() {
     return { ...this.ready };
   }
+  /** Rails Seller Autopilot connects from the widget; empty means the Peer app only. */
+  connectableRails: string[] = [];
+  /** Each connect attempt; the next outcome resolves or rejects it. */
+  connects: string[] = [];
+  connectOutcome: "connected" | "closed" = "connected";
+  async connectSeller(rail: string) {
+    this.connects.push(rail);
+    if (this.connectOutcome === "closed")
+      throw Object.assign(new Error("connection_closed"), { code: "connection_closed" });
+    this.ready.sellerSetup = "ready";
+  }
   async registerOwnPayee(_rail: string, account: string) {
     if (this.refuseRegistration) throw new MakerSetupRequired();
     this.registeredAccounts.push(account);

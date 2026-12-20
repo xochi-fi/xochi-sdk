@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Cash out setup no longer ends at "Finish setup in the Peer app, then check again." Venmo, Cash App and X Money need Peer's Seller Autopilot after registration: the widget reads Peer's public status for the registered account, offers one primary action ("Connect Venmo" / "Connect X Money", which opens Peer's connect page, or "Open Peer app" for Cash App) and rechecks on its own when the connect page closes or whenever the user returns to the tab. "Use a different account" replaces a mistyped account. Once the rail is ready the estimate follows without another click. An unreadable Peer status leaves the app temporarily unavailable rather than asking for setup again. The setup form has no "This … account is mine" checkbox (its copy says "Your own account"), one line of explanation, and no second "Check again" button. An unreachable Peer reads "Peer unreachable. Nothing registered. Try again." rather than "Account rejected by Peer".
+- PayPal, Wise and Alipay cash-outs need a Peer identity attestation the widget cannot produce; they now read as unavailable instead of offering a setup that could never finish.
+- Buy names each checkout step under Confirm: "Sign the Peer request in your wallet (1 of 2)", "Confirm the purchase in your wallet (2 of 2)", "Confirming on Base…". A declined signature or transaction reads "You declined in your wallet. Nothing was sent." (a declined transaction was shown as "Status unknown" and blocked Buy); an unanswered Peer reads "Peer didn’t answer. Nothing sent. Try again."; Peer's refusal code is logged. A checkout that did not start shows one action, "Try again" (a new quote), instead of a Confirm that repeated the refusal silently.
+- After "Verify in Peer", Buy stays on the purchase with a fresh quote for the same amount and app ("Verified with Peer. Confirm to buy."). It had returned to an empty app picker with no message.
+
+### Added
+
+- Ramp receipts: Buy shows the intent's Base transaction ("Purchase transaction", a Basescan link) as soon as the wallet returns it, and keeps it after a reload. Only that public transaction hash is stored; it is on-chain already and leads to the intent, which the widget itself never stores. Cash out shows the approval and deposit transactions as soon as they are sent, not only after the payout.
+
 ## [0.19.3] - 2026-12-20
 
 ### Fixed

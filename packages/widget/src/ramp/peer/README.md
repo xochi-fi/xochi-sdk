@@ -163,9 +163,17 @@ rate blocks execution, and a changed pricing config changes the capability revis
 Call `setupOwnAccount(rail, account, "own_account")` as an explicit trusted setup
 interaction before the first executable preview. It registers with the curator and
 keeps the account/hash in provider-private memory. Successful registration is
-required; an explicit Autopilot refusal stays `setup_required`. The default
-transport also keeps unresolved Venmo/Cash App/PayPal/X Money Autopilot eligibility
-closed at `setup_required`; registration alone never enables those deposits. Identity-attestation
+required; an explicit Autopilot refusal stays `setup_required`. Venmo, Cash App,
+PayPal and X Money also need Seller Autopilot: the default transport reads Peer's
+public status for the registered payee hash (`GET
+/v2/makers/{rail}/{hash}/seller-credential/status`) and is ready only on `active`
+(`inactive`/`missing` stay `setup_required`; an unreadable answer is `unknown`, i.e.
+temporarily unavailable), so registration alone never enables those deposits.
+Identity-attestation rails (Wise, PayPal, Alipay) report `identitySetupAvailable:
+false` in the default transport and read as unavailable, not as setup. `sellerSetup(rail)` then names the step left: `connect` (Venmo and X
+Money on production: `connectSeller` opens Peer's hosted mailbox connect page from
+the user's click) or `peer_app` (finish in app.peer.xyz; the UI rechecks on
+return). Identity-attestation
 rails remain `setup_required` in the default transport rather than fabricating an
 attestation. Re-enter account setup for a new cash-out after a runtime reload;
 existing deposits resume entirely from their chain mapping without any payee input.

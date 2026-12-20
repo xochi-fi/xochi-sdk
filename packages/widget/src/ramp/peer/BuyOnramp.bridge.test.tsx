@@ -136,7 +136,7 @@ it("completes Buy in the frame through the host's extension, with no handoff", a
   expect(screen.queryByRole("link", { name: "Open Buy" })).toBeNull();
 });
 
-it("enrolls through the host and resets for a fresh quote without repeating checkout", async () => {
+it("enrolls through the host and requotes in place without repeating checkout", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
   h.setSignalError(new PeerIdentityRequired());
@@ -169,7 +169,10 @@ it("enrolls through the host and resets for a fresh quote without repeating chec
       buyerTeeCapture: { encryptedSessionMaterial: "sealed" },
     });
   });
-  await vi.waitFor(() => expect(reset).toHaveBeenCalledOnce());
+  // The purchase stays: a fresh quote for the same amount and app, ready to confirm.
+  await screen.findByText("Verified with Peer. Confirm to buy.");
+  expect(screen.getByRole("button", { name: "Confirm purchase" })).toBeTruthy();
+  expect(reset).not.toHaveBeenCalled();
   expect(authenticate).toHaveBeenCalledOnce();
   expect(h.enrollments).toHaveLength(1);
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
