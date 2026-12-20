@@ -10,7 +10,7 @@
 
 - Shielded's To card names the destination first (item 545): zk.money with its mark, then its tag field, then the token alone (DAI, no network badge or line). zk.money is no longer a network in the To picker; the Shielded segment is the one way to it.
 - zk.money's arrival note reads "zk.money charges about $0.40 on arrival" (was $0.35), matching zk.money's docs.
-- The review states zk.money's public leg as "Entry visible on Ethereum." (was "Deposit is public on Ethereum.").
+- The quote card and the review state zk.money's public leg as "Entry visible on Ethereum." (was "Deposit is public on Ethereum."). The mode caption, Activity and Send keep their wording.
 - The zk.money tag field: placeholder "@tag" (was "@tag or zk.money/@tag"); the hint "Use @tag or a profile link like zk.money/@tag." is removed; the label "zk.money @tag or link" is for assistive tech only; "Create account" sits on the zk.money row.
 
 ### Fixed
