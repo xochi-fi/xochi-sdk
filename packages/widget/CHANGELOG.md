@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-20
+
 ### Fixed
 
 - Candidate D shows each settlement mode's caption under the segments again, as in 0.18.9: "Recipient and amount visible", "Recipient hidden, amount visible", and the Shielded line. 0.19.2 had cut the Public and Stealth captions.
