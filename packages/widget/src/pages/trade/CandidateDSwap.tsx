@@ -21,6 +21,9 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { WalletSheet, type WalletSheetStep } from "./WalletSheet.js";
+import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
+
+export { SETTLEMENT_ICONS };
 
 export type SettlementOption = "public" | "stealth" | "shielded";
 
@@ -37,65 +40,6 @@ interface SegmentOption {
   describedBy?: string;
   title?: string;
 }
-
-const EyeIcon = () => (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 12 12"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M1 6s1.8-3.5 5-3.5S11 6 11 6s-1.8 3.5-5 3.5S1 6 1 6Z" />
-    <circle cx="6" cy="6" r="1.5" />
-  </svg>
-);
-
-const StealthIcon = () => (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.4"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M2 11h20" />
-    <path d="M5 11l1.6-6.2a1 1 0 0 1 1.2-.7L12 5l4.2-.9a1 1 0 0 1 1.2.7L19 11" />
-    <circle cx="7" cy="17" r="3" />
-    <circle cx="17" cy="17" r="3" />
-    <path d="M10 17h4" />
-  </svg>
-);
-
-const ShieldIcon = () => (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 12 12"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M6 1.1 2.1 2.6v3c0 2.5 1.6 4.3 3.9 5.3 2.3-1 3.9-2.8 3.9-5.3v-3Z" />
-  </svg>
-);
-
-export const SETTLEMENT_ICONS: Record<SettlementOption, () => ReactNode> = {
-  public: EyeIcon,
-  stealth: StealthIcon,
-  shielded: ShieldIcon,
-};
 
 export function SettlementSegments({
   options,

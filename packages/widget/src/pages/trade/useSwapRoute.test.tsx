@@ -132,6 +132,7 @@ function routeHook(
     client.setQueryDefaults(["capabilities"], { enabled: false });
   }
   let originChanges = 0;
+  let destinationChanges = 0;
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -143,13 +144,22 @@ function routeHook(
         onOriginChange: () => {
           originChanges += 1;
         },
-        onDestinationChainChange: () => {},
-        onDestinationTokenChange: () => {},
+        onDestinationChainChange: () => {
+          destinationChanges += 1;
+        },
+        onDestinationTokenChange: () => {
+          destinationChanges += 1;
+        },
         onFlip: () => {},
       }),
     { wrapper, initialProps: { policy } },
   );
-  return { ...rendered, client, originChanges: () => originChanges };
+  return {
+    ...rendered,
+    client,
+    originChanges: () => originChanges,
+    destinationChanges: () => destinationChanges,
+  };
 }
 
 afterEach(cleanup);
@@ -732,6 +742,18 @@ describe("live route discovery", () => {
     expect(result.current.fromToken).toEqual(token(1, "USDC"));
     expect(result.current.toToken).toEqual(token(1, "DAI"));
     expect(result.current.routeCheck).toEqual({ status: "supported" });
+  });
+
+  it("keeps Shielded when a receive-leg picker calls back (item 545)", () => {
+    const { result, destinationChanges } = routeHook();
+    act(() => result.current.selectZkMoneyDestination());
+    const before = destinationChanges();
+    act(() => result.current.handleToChainChange(42161));
+    act(() => result.current.handleToTokenChange(token(42161, "USDC")));
+    expect(result.current.zkMoneyDestination).toBe(true);
+    expect(result.current.toChainId).toBe(1);
+    expect(result.current.toToken).toEqual(token(1, "DAI"));
+    expect(destinationChanges()).toBe(before);
   });
 
   it("does not advertise unallowlisted source conversions to the tag rail", () => {

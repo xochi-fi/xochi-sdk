@@ -43,7 +43,7 @@ import { usePrices } from "../hooks/usePrices.js";
 import { swapUsd, estimatedFeeUsd } from "../lib/activityValue.js";
 import { phaseFromStatus } from "@xochi/client";
 import { isTerminalIntentStatus } from "@xochi/client";
-import { PrivacyBars } from "./PrivacyBars.js";
+import { modeIcon } from "./SettlementIcons.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { Chevron } from "./Chevron.js";
 import { AuthorizedAgents } from "./AuthorizedAgents.js";
@@ -702,7 +702,7 @@ function localRows(history: LocalHistory, wallet?: string): LocalRow[] {
 function ActivityMode({ mode }: { mode: "Public" | "Stealth" | "Shielded" }) {
   return (
     <span className="activity-mode">
-      <PrivacyBars count={mode === "Shielded" ? 3 : mode === "Stealth" ? 2 : 1} active /> {mode}
+      {modeIcon(mode)} {mode}
     </span>
   );
 }

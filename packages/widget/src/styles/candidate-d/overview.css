@@ -223,7 +223,7 @@
   border-left: 1px solid var(--cd-hairline);
 }
 
-:root[data-look="candidate-d"] .wallet-overview__privacy-cell .privacy-bars {
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell > svg {
   grid-row: 1 / 3;
   align-self: center;
 }
@@ -486,14 +486,14 @@
     padding-inline: 3px;
   }
 
-  /* Three cells leave no room for the bars beside "Shielded"; the labels
+  /* Three cells leave no room for the icons beside "Shielded"; the labels
      carry the meaning alone. */
   :root[data-look="candidate-d"] .wallet-overview__privacy-cell {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 4px;
   }
 
-  :root[data-look="candidate-d"] .wallet-overview__privacy-cell .privacy-bars {
+  :root[data-look="candidate-d"] .wallet-overview__privacy-cell > svg {
     display: none;
   }
 }

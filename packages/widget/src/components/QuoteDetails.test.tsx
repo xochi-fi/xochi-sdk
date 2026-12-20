@@ -11,6 +11,7 @@ function receipt(
   sendMode?: "Stealth" | "Shielded",
   stealthAvailability: "available" | "pending" | "unavailable" = "available",
   market?: { preview?: boolean; bps?: number; routeCostBps?: number },
+  look: "classic" | "candidate-d" = "classic",
 ) {
   const shielded = sendMode === "Shielded";
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
@@ -58,6 +59,7 @@ function receipt(
         quoteExpiresIn={45}
         recipientTag={shielded ? "mira" : undefined}
         sendMode={sendMode}
+        look={look}
       />
     </QueryClientProvider>,
   );
@@ -96,6 +98,17 @@ it("explains what a Shielded send hides inside zk.money", () => {
   expect(screen.queryByText(/Public/)).toBeNull();
   expect(screen.queryByText("Stealth · One-time destination")).toBeNull();
 });
+
+it.each(["classic", "candidate-d"] as const)(
+  "states zk.money's public leg as a fact on the %s quote card (item 545)",
+  (look) => {
+    const { container } = receipt("Shielded", "available", undefined, look);
+    expect(container.textContent).toContain("Entry visible on Ethereum.");
+    expect(container.textContent).not.toContain("Deposit is public on Ethereum.");
+    expect(container.textContent).toContain("zk.money charges about $0.40 on arrival");
+    expect(screen.queryByText(/Public/)).toBeNull();
+  },
+);
 
 it.each([
   [99, false, "normal"],

@@ -13,7 +13,8 @@
  *     network is picked at once; on several, the next step asks which.
  *   - Network ("Select Network · From/To", search "Name or chain ID"): one row
  *     per network the chosen symbol is on, with its balance there. Opened
- *     directly to change only the network (a fixed token, or zk.money).
+ *     directly to change only the network (a fixed token). zk.money is no
+ *     network: Shielded's segment chooses it (item 545).
  * Rows are a WAI-ARIA listbox: arrows, Home and End move, Enter or Space
  * picks, and ArrowDown in the search goes to the first row. Back (or Escape)
  * leaves the network step for the token step, or closes; closing returns
@@ -28,7 +29,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { AZTEC_ICON, CHAIN_ICONS } from "../assets/chains/index.js";
+import { CHAIN_ICONS } from "../assets/chains/index.js";
 import { useFocusTrap } from "../hooks/useFocusTrap.js";
 import { useFocusKeeper } from "../hooks/useFocusKeeper.js";
 import { formatHolding } from "../lib/balances.js";
@@ -41,7 +42,7 @@ import {
 import { shortAddress, tokenContractAddress } from "../lib/tokenAddress.js";
 import type { Token } from "../types/intent.js";
 import { TokenIcon } from "./TokenIcon.js";
-import { type ChainSelection, type TokenSearchModalProps } from "./TokenSearchModal.js";
+import { type TokenSearchModalProps } from "./TokenSearchModal.js";
 import {
   CHAIN_SHORT_NAMES,
   EXTENDED_CHAIN_NAMES,
@@ -305,8 +306,7 @@ type NetworkRow =
       availability: PairAvailability;
       transfer: boolean;
     }
-  | { kind: "chain"; chainId: SelectableChainId; blocked: string | null }
-  | { kind: "zk.money" };
+  | { kind: "chain"; chainId: SelectableChainId; blocked: string | null };
 
 function revealOption(list: HTMLElement, option: Element): void {
   const { top, bottom } = option.getBoundingClientRect();
@@ -327,7 +327,6 @@ export function TokenPicker({
   mode = "token",
   onChainSelect,
   chainBlockedReason,
-  zkMoney,
   portalTarget,
   wallet,
   side,
@@ -392,18 +391,13 @@ export function TokenPicker({
   );
   const networks = useMemo<NetworkRow[]>(() => {
     if (mode === "chain") {
-      return [
-        ...(zkMoney && "zk.money".includes(query.trim().toLowerCase())
-          ? [{ kind: "zk.money" as const }]
-          : []),
-        ...cantonFirst(chainIds, side)
-          .filter((chainId) => networkMatches(chainId, query))
-          .map((chainId) => ({
-            kind: "chain" as const,
-            chainId,
-            blocked: chainBlockedReason?.(chainId) ?? null,
-          })),
-      ];
+      return cantonFirst(chainIds, side)
+        .filter((chainId) => networkMatches(chainId, query))
+        .map((chainId) => ({
+          kind: "chain" as const,
+          chainId,
+          blocked: chainBlockedReason?.(chainId) ?? null,
+        }));
     }
     const row = rankByHoldings(symbolRows(visibleChains, tokensByChain, classify, ""), wallet).find(
       (candidate) => candidate.symbol === symbol,
@@ -428,7 +422,6 @@ export function TokenPicker({
       }));
   }, [
     mode,
-    zkMoney,
     chainIds,
     visibleChains,
     query,
@@ -453,9 +446,7 @@ export function TokenPicker({
       : networks.findIndex((row) =>
           row.kind === "deployment"
             ? selectedToken !== undefined && sameDeployment(row.token, selectedToken)
-            : row.kind === "chain"
-              ? chosenChainId === row.chainId && zkMoney?.selected !== true
-              : zkMoney?.selected === true,
+            : chosenChainId === row.chainId,
         );
   useEffect(() => {
     setActive(Math.max(0, selectedIndex));
@@ -510,10 +501,6 @@ export function TokenPicker({
   };
 
   const pickNetwork = (row: NetworkRow): void => {
-    if (row.kind === "zk.money") {
-      onChainSelect?.({ kind: "zk.money" } satisfies ChainSelection);
-      return;
-    }
     if (row.kind === "chain") {
       if (row.blocked === null) onChainSelect?.({ kind: "chain", chainId: row.chainId });
       return;
@@ -786,30 +773,6 @@ export function TokenPicker({
 
           {step === "network" &&
             networks.map((row, index) => {
-              if (row.kind === "zk.money") {
-                return (
-                  <button
-                    key="zk.money"
-                    type="button"
-                    className="cd-picker__row"
-                    onClick={() => pickNetwork(row)}
-                    {...optionProps(
-                      index,
-                      zkMoney?.selected === true,
-                      false,
-                      "zk.money, Shielded, on Aztec",
-                    )}
-                  >
-                    <span className="cd-picker__icon" aria-hidden="true">
-                      <img src={AZTEC_ICON} alt="" className="cd-picker__logo" />
-                    </span>
-                    <span className="cd-picker__text">
-                      <span className="cd-picker__symbol">zk.money</span>
-                      <span className="cd-picker__muted">Shielded, on Aztec</span>
-                    </span>
-                  </button>
-                );
-              }
               if (row.kind === "chain") {
                 return (
                   <button
@@ -819,7 +782,7 @@ export function TokenPicker({
                     onClick={() => pickNetwork(row)}
                     {...optionProps(
                       index,
-                      chosenChainId === row.chainId && zkMoney?.selected !== true,
+                      chosenChainId === row.chainId,
                       row.blocked !== null,
                       `${chainName(row.chainId)}, ${row.blocked ?? networkLine(row.chainId)}`,
                     )}

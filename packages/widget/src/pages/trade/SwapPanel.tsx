@@ -65,7 +65,7 @@ import { RecipientChip } from "../send/RecipientChip.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { MetaAddressValue } from "../send/MetaAddressValue.js";
 import { TokenSelector } from "./Selectors.js";
-import { PrivacyBars } from "../../components/PrivacyBars.js";
+import { modeIcon } from "../../components/SettlementIcons.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
 import { ErrorDisplay } from "../../components/ErrorDisplay.js";
 import { BugReport } from "../../components/BugReport.js";
@@ -93,6 +93,7 @@ import { AmountRevealToggle } from "./AmountRevealToggle.js";
 import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
+import { AZTEC_ICON } from "../../assets/chains/index.js";
 import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
@@ -426,10 +427,20 @@ export function SwapPanel({
   const zkMoneyFieldId = useId();
   const zkMoneyRecipientField = zkMoneyDestination && !sendRecipient && (
     <div className="zkmoney-recipient">
-      <label
-        className="recipient-field__label recipient-field__label--tag"
-        htmlFor={zkMoneyFieldId}
-      >
+      {/* The destination first, then its recipient; the token below follows
+          from it, so no network is named (item 545). */}
+      <p className="zkmoney-destination">
+        <img src={AZTEC_ICON} alt="" className="zkmoney-destination__mark" />
+        <span>zk.money</span>
+        {/* zk.money's own sign-up, beside its name: the recipient's account. */}
+        <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
+          Create account <span aria-hidden="true">↗</span>
+          <span className="sr-only"> (opens in new tab)</span>
+        </a>
+      </p>
+      {/* The placeholder is the field's whole hint; the name stays for
+          assistive tech (item 545). */}
+      <label className="sr-only" htmlFor={zkMoneyFieldId}>
         zk.money @tag or link
       </label>
       <div className="zkmoney-recipient__row">
@@ -437,23 +448,16 @@ export function SwapPanel({
           id={zkMoneyFieldId}
           className="recipient-field__input"
           value={zkMoneyInput}
-          placeholder="@tag or zk.money/@tag"
+          placeholder="@tag"
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           aria-invalid={Boolean(zkMoneyInputError) && !zkMoneyLookupUnavailable}
-          aria-describedby={`${zkMoneyFieldId}-hint ${zkMoneyFieldId}-status`}
+          aria-describedby={`${zkMoneyFieldId}-status`}
           readOnly={flowOpen || flowReopenable}
           onChange={(event) => setZkMoneyInput(event.target.value)}
         />
         {candidateD && !flowOpen && !flowReopenable && <ScanRecipient onScan={setZkMoneyInput} />}
-        <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
-          Create account <span aria-hidden="true">↗</span>
-          <span className="sr-only"> (opens in new tab)</span>
-        </a>
-      </div>
-      <div id={`${zkMoneyFieldId}-hint`} className="send-note">
-        Use @tag or a profile link like zk.money/@tag.
       </div>
       <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
         {zkMoneyLookupPending ? "Looking up tag…" : zkMoneyInputError}
@@ -801,7 +805,7 @@ export function SwapPanel({
             <section className="stealth-payee-note" aria-label={`${sendMode} recipient`}>
               <RecipientChip recipient={sendRecipient} />
               <strong>
-                <PrivacyBars count={sendMode === "Shielded" ? 3 : 2} active /> {sendMode}
+                {modeIcon(sendMode)} {sendMode}
               </strong>
               {sendQuoteMatches && (
                 <p>
@@ -835,10 +839,7 @@ export function SwapPanel({
                       aria-pressed={!zkMoneyDestination && settlement === "public"}
                     >
                       <span className="type-btn__head">
-                        <PrivacyBars
-                          count={1}
-                          active={!zkMoneyDestination && settlement === "public"}
-                        />
+                        {SETTLEMENT_ICONS.public()}
                         Public
                       </span>
                     </button>
@@ -866,10 +867,7 @@ export function SwapPanel({
                       }
                     >
                       <span className="type-btn__head">
-                        <PrivacyBars
-                          count={2}
-                          active={!zkMoneyDestination && settlement === "stealth"}
-                        />
+                        {SETTLEMENT_ICONS.stealth()}
                         Stealth
                       </span>
                     </button>
@@ -882,7 +880,7 @@ export function SwapPanel({
                       aria-describedby={!zkMoneyOffered ? shieldedBlockedId : undefined}
                     >
                       <span className="type-btn__head">
-                        <PrivacyBars count={3} active={zkMoneyDestination} />
+                        {SETTLEMENT_ICONS.shielded()}
                         <span>Shielded</span>
                       </span>
                     </button>
@@ -963,9 +961,8 @@ export function SwapPanel({
               >
                 {selectedModeFix ??
                   (signsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
-                {selectedMode === "shielded" && (
-                  <span className="shielded-deposit-note">{SHIELDED_DEPOSIT_NOTE}</span>
-                )}
+                {/* Shielded's caption is its one sentence; the public entry is
+                    stated on the quote card and review (item 545). */}
               </p>
               {!zkMoneyOffered && (
                 <span id={shieldedBlockedId} className="sr-only">
@@ -1400,11 +1397,7 @@ export function SwapPanel({
                       liveStealthDestination={destinationPickerMode === "stealth"}
                       wallet={pickerWallet ?? undefined}
                       amountInputId="swap-pay-amount"
-                      zkMoney={
-                        zkMoneyOffered
-                          ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }
-                          : undefined
-                      }
+                      zkMoneySelected={zkMoneyDestination}
                     />
                   )}
                 </div>
@@ -1621,11 +1614,7 @@ export function SwapPanel({
                     liveStealthDestination={destinationPickerMode === "stealth"}
                     wallet={pickerWallet ?? undefined}
                     amountInputId="swap-pay-amount"
-                    zkMoney={
-                      zkMoneyOffered
-                        ? { selected: zkMoneyDestination, onSelect: handleZkMoneySelect }
-                        : undefined
-                    }
+                    zkMoneySelected={zkMoneyDestination}
                   />
                 )}
               </div>

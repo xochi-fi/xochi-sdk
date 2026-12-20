@@ -40,12 +40,15 @@ import {
   changeNetwork,
   connectCta,
   legNetworkButton,
+  zkMoneyReceiveLeg,
   settlementChosen,
   settlementGroup,
   settlementOption,
   settlementOptions,
 } from "../../test/look.js";
 import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { SETTLEMENT_ICONS } from "./CandidateDSwap.js";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // Longest test: "keeps Stealth selected when the destination leaves Ethereum,
 // showing its fix" -- 1 render, 4 waits (the solver's stealth chains landing,
@@ -205,6 +208,16 @@ describe("peer options with non-color cues", () => {
     expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
   });
 
+  it("marks each mode with its icon (eye, mask, shield) in both looks, never bars", async () => {
+    await renderTrade(<SwapPanel />);
+    const options = settlementOptions(settlementGroup());
+    const icons = (["public", "stealth", "shielded"] as const).map((id) =>
+      renderToStaticMarkup(<>{SETTLEMENT_ICONS[id]()}</>),
+    );
+    expect(options.map((button) => button.querySelector("svg")?.outerHTML)).toEqual(icons);
+    for (const button of options) expect(button.querySelectorAll("svg")).toHaveLength(1);
+  });
+
   it("reads the settled mode when capabilities answer a few ticks late", async () => {
     // CI flake: one macrotask after render did not always cover the capability
     // read, so Candidate D's provisional Stealth frame was asserted as the
@@ -229,14 +242,16 @@ describe("zk.money privacy shortcut", () => {
     expect(selected()).toEqual(["Stealth"]);
 
     fireEvent.click(mode("Shielded"));
-    expect(legNetworkButton("zk.money")).toBeTruthy();
+    expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
     expect(screen.getByLabelText("zk.money @tag or link")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^To:/ })).toBeNull();
     expect(selected()).toEqual(["Shielded"]);
     expect(modeCaption()?.textContent).toContain(
       "Amounts and participants hidden inside zk.money.",
     );
-    expect(screen.getByText("Deposit is public on Ethereum.")).toBeTruthy();
+    // The caption is that one sentence (item 545): no deposit line under the segment.
+    expect(modeCaption()?.textContent).toBe("Amounts and participants hidden inside zk.money.");
+    expect(document.body.textContent).not.toContain("Deposit is public on Ethereum.");
     // The tag rail stays Public internally; Stealth is still navigation out.
     expect((mode("Stealth") as HTMLButtonElement).disabled).toBe(false);
     expect(settlementChosen(/^Stealth/)).toBe("false");

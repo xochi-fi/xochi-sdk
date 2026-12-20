@@ -77,3 +77,9 @@ export const payoutHeadline = (payout: string): string =>
 export const PAYOUT_GUARANTEE = "Receive exactly the quoted amount, or a full refund.";
 
 export const SHIELDED_DEPOSIT_NOTE = "Deposit is public on Ethereum.";
+
+/**
+ * The review's line for zk.money's public leg (item 545, owner-chosen): a
+ * fact about the entry, never an offer of Public.
+ */
+export const SHIELDED_ENTRY_NOTE = "Entry visible on Ethereum.";

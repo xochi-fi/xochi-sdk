@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AZTEC_ICON, CHAIN_ICONS } from "../assets/chains/index.js";
+import { CHAIN_ICONS } from "../assets/chains/index.js";
 import { useFocusTrap } from "../hooks/useFocusTrap.js";
 import { PAIR_GLYPH } from "../lib/glyphs.js";
 import {
@@ -45,9 +45,7 @@ export type TokenSearchMode = "token" | "chain";
  */
 export type TokenPickSource = "held" | "max";
 
-export type ChainSelection =
-  | { readonly kind: "chain"; readonly chainId: SelectableChainId }
-  | { readonly kind: "zk.money" };
+export type ChainSelection = { readonly kind: "chain"; readonly chainId: SelectableChainId };
 
 export interface TokenSearchModalProps {
   open: boolean;
@@ -62,7 +60,6 @@ export interface TokenSearchModalProps {
   networkLeg?: "Pay" | "Receive";
   onChainSelect?: (selection: ChainSelection) => void;
   chainBlockedReason?: (chainId: SelectableChainId) => string | null;
-  zkMoney?: { readonly selected: boolean };
   portalTarget?: HTMLElement | null;
   /**
    * The connected wallet's existing reads. Present only while connected; absent,
@@ -195,7 +192,6 @@ export function TokenSearchModal({
   networkLeg,
   onChainSelect,
   chainBlockedReason,
-  zkMoney,
   portalTarget,
   wallet,
   offerMax = false,
@@ -278,12 +274,7 @@ export function TokenSearchModal({
   }, [chainIds, mode, networkLeg, normalizedChainSearch]);
   const showAllNetwork =
     mode === "token" && (normalizedChainSearch === "" || "all".includes(normalizedChainSearch));
-  const showZkMoneyNetwork =
-    mode === "chain" &&
-    zkMoney &&
-    (normalizedChainSearch === "" || "zk.money".includes(normalizedChainSearch));
-  const hasVisibleNetwork =
-    showAllNetwork || Boolean(showZkMoneyNetwork) || filteredChains.length > 0;
+  const hasVisibleNetwork = showAllNetwork || filteredChains.length > 0;
 
   const tokens = useMemo(() => {
     const rows = buildTokenList(chainIds, tokensByChain, selectedChainId, tokenSearch, classify);
@@ -456,24 +447,11 @@ export function TokenSearchModal({
               </button>
             )}
 
-            {showZkMoneyNetwork && (
-              <button
-                type="button"
-                className={`token-search-chain-item${zkMoney.selected ? " active" : ""}`}
-                aria-current={zkMoney.selected ? "true" : undefined}
-                onClick={() => onChainSelect?.({ kind: "zk.money" })}
-              >
-                <img src={AZTEC_ICON} alt="" className="token-search-chain-icon" />
-                <span>zk.money</span>
-              </button>
-            )}
-
             {!hasVisibleNetwork && <div className="token-search-empty">No networks found</div>}
 
             {filteredChains.map((chainId) => {
               const blocked = mode === "chain" ? (chainBlockedReason?.(chainId) ?? null) : null;
-              const selected =
-                selectedChainId === chainId && (mode !== "chain" || zkMoney?.selected !== true);
+              const selected = selectedChainId === chainId;
               return (
                 <div key={chainId} className="token-search-chain">
                   <button

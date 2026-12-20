@@ -15,7 +15,7 @@ import { truncateAddress } from "../utils/format.js";
 import { AddressMark } from "./AddressMark.js";
 import { BalanceGraph } from "./BalanceGraph.js";
 import { InfoPopover } from "./InfoPopover.js";
-import { PrivacyBars } from "./PrivacyBars.js";
+import { SETTLEMENT_ICONS } from "./SettlementIcons.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { WrapModal } from "./WrapModal.js";
 import { useOverviewListFit } from "./useOverviewListFit.js";
@@ -222,12 +222,12 @@ export function AccountOverview({
 
         <div className="wallet-overview__privacy" aria-label="Balance privacy split">
           <span className="wallet-overview__privacy-cell">
-            <PrivacyBars count={1} active />
+            {SETTLEMENT_ICONS.public()}
             <span>Public</span>
             <strong>{formatUsd(totalUsd)}</strong>
           </span>
           <span className="wallet-overview__privacy-cell">
-            <PrivacyBars count={2} active />
+            {SETTLEMENT_ICONS.stealth()}
             <span>Stealth</span>
             {stealthScanned ? (
               <strong>Scanned</strong>
@@ -238,7 +238,7 @@ export function AccountOverview({
             )}
           </span>
           <span className="wallet-overview__privacy-cell">
-            <PrivacyBars count={3} active />
+            {SETTLEMENT_ICONS.shielded()}
             <span>Shielded</span>
             <a href="https://zk.money" target="_blank" rel="noopener noreferrer">
               zk.money<span className="sr-only"> (opens in new tab)</span>

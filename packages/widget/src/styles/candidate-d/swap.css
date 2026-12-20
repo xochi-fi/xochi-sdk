@@ -785,6 +785,16 @@
   font-size: 11px;
 }
 
+:root[data-look="candidate-d"] .zkmoney-destination {
+  font-size: 13px;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .zkmoney-destination__mark {
+  width: 20px;
+  height: 20px;
+}
+
 :root[data-look="candidate-d"] .zkmoney-recipient label {
   font-size: 11px;
   color: var(--cd-t2);
@@ -807,11 +817,12 @@
   color: var(--cd-t1);
 }
 
-:root[data-look="candidate-d"] .zkmoney-recipient__row a {
+:root[data-look="candidate-d"] :is(.zkmoney-recipient__row, .zkmoney-destination) a {
   color: var(--cd-t3);
 }
 
-:root[data-look="candidate-d"] .zkmoney-recipient__row :is(input, a):focus-visible {
+:root[data-look="candidate-d"]
+  :is(.zkmoney-recipient__row input, .zkmoney-recipient a):focus-visible {
   outline: 2px solid var(--cd-ring);
   outline-offset: 1px;
 }
