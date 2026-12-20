@@ -13,6 +13,15 @@
 
 - Ramp receipts: Buy shows the intent's Base transaction ("Purchase transaction", a Basescan link) as soon as the wallet returns it, and keeps it after a reload. Only that public transaction hash is stored; it is on-chain already and leads to the intent, which the widget itself never stores. Cash out shows the approval and deposit transactions as soon as they are sent, not only after the payout.
 
+||||||| ae248b38
+
+## [0.19.3] - 2026-12-20
+
+### Fixed
+
+- Candidate D shows each settlement mode's caption under the segments again, as in 0.18.9: "Recipient and amount visible", "Recipient hidden, amount visible", and the Shielded line. 0.19.2 had cut the Public and Stealth captions.
+- Candidate D's caption line: the caption fills the line and the Trust row (Prove) sits at the card's right edge, where it had floated mid-card. The Trust column takes its content's width, so on the 440 px card Public and Stealth hold one line beside "Trust: Prove"; with no Trust row the caption has the whole line. A caption that does not fit breaks into even lines between words. Under a 300 px line the caption goes under the Trust row. Inside this line the signers' marks stay hidden and the testnet tag stays tight at every size, as they did before. On a phone-width line (300 to 336 px), the rate and testnet tag give way.
+
 ## [0.19.2] - 2026-12-20
 
 ### Changed

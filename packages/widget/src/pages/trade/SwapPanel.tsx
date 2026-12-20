@@ -961,14 +961,8 @@ export function SwapPanel({
                 }`}
                 role="status"
               >
-                {/* Candidate D's segments already say what Public and Stealth
-                    show, so only the Shielded caption repeats here. */}
                 {selectedModeFix ??
-                  (signsStealthKey
-                    ? STEALTH_SIGN_WARNING
-                    : candidateD && selectedMode !== "shielded"
-                      ? null
-                      : MODE_META[selectedMode])}
+                  (signsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
                 {selectedMode === "shielded" && (
                   <span className="shielded-deposit-note">{SHIELDED_DEPOSIT_NOTE}</span>
                 )}

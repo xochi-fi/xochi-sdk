@@ -1,10 +1,11 @@
 /**
- * The Trust row in the real Candidate D swap-card grid, inside a host frame
- * (Playwright Chromium, the shipped stylesheet). A valid EU proof keeps the
- * visible `Trust:` key at the owner's desktop and phone review sizes, without
- * clipping the row. This deliberately measures the production
- * `.trade-settlement` layout: its second grid column is narrower than a
- * standalone order row.
+ * The Trust row and the mode caption in the real Candidate D swap-card grid,
+ * inside a host frame (Playwright Chromium, the shipped stylesheet). A valid
+ * EU proof keeps the visible `Trust:` key at the owner's desktop and phone
+ * review sizes, without clipping the row. Beside "Trust: Prove", each mode's
+ * caption holds one line on the 440 px card where it fits (Public and
+ * Stealth), and otherwise breaks into even lines; Trust ends at the card's
+ * right edge (audit P2-7: it floated mid-card).
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -19,8 +20,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { parseCredentialProofSettings } from "./settings.js";
+import { MODE_META } from "../pages/trade/settlementCopy.js";
+import type { SettlementType } from "../types/index.js";
 import { TrustRowButton } from "./TrustRow.js";
-import { pickTrust, trustRowView, type UnlocksScope } from "./trustRowState.js";
+import { pickTrust, trustRowView, type TrustRowView, type UnlocksScope } from "./trustRowState.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -92,45 +95,57 @@ const view = trustRowView({
   saving: null,
 });
 
+/** No proof held: the row offers Prove. */
+const prove = trustRowView({
+  pick: { kind: "none" },
+  record: null,
+  providers: settings.providers,
+  tier: { tier: null, fee: null },
+  scope: null,
+  offer: null,
+  saving: null,
+});
+
 /** The production settlement children and their order inside SwapPanel. */
-const card = renderToStaticMarkup(
-  <main className="launch-screen launch-screen--full">
-    <div className="widget-panel" role="tabpanel">
-      <div className="trade-card">
-        <div className="trade-card__body">
-          <div className="trade-card__form">
-            <div className="trade-settlement">
-              <div className="trade-header">
-                <div className="cd-segments" role="radiogroup" aria-label="Settlement privacy">
-                  {(["Public", "Stealth", "Shielded"] as const).map((label, index) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className="cd-segment"
-                      role="radio"
-                      aria-checked={index === 0}
-                    >
-                      <span>{label}</span>
-                    </button>
-                  ))}
+const card = (trust: TrustRowView, caption: string) =>
+  renderToStaticMarkup(
+    <main className="launch-screen launch-screen--full">
+      <div className="widget-panel" role="tabpanel">
+        <div className="trade-card">
+          <div className="trade-card__body">
+            <div className="trade-card__form">
+              <div className="trade-settlement">
+                <div className="trade-header">
+                  <div className="cd-segments" role="radiogroup" aria-label="Settlement privacy">
+                    {(["Public", "Stealth", "Shielded"] as const).map((label, index) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="cd-segment"
+                        role="radio"
+                        aria-checked={index === 0}
+                      >
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                <div className="trust-order-row" role="group" aria-label="Order">
+                  <span className="trust-order-row__type">Market</span>
+                  <span className="trust-row-wrap" data-marks={trust.badges.length}>
+                    <TrustRowButton view={trust} onOpen={() => undefined} />
+                  </span>
+                </div>
+                <p className="type-btn__meta" role="status">
+                  {caption}
+                </p>
               </div>
-              <div className="trust-order-row" role="group" aria-label="Order">
-                <span className="trust-order-row__type">Market</span>
-                <span className="trust-row-wrap" data-marks={view.badges.length}>
-                  <TrustRowButton view={view} onOpen={() => undefined} />
-                </span>
-              </div>
-              <p className="type-btn__meta" role="status">
-                Recipient and amount visible
-              </p>
             </div>
           </div>
         </div>
       </div>
-    </div>
-  </main>,
-);
+    </main>,
+  );
 
 const SIZES = [
   { name: "1440x760", width: 1440, height: 760, frame: 800 },
@@ -149,7 +164,11 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     await browser?.close();
   });
 
-  const open = async (size: (typeof SIZES)[number]): Promise<Frame> => {
+  const open = async (
+    size: (typeof SIZES)[number],
+    trust: TrustRowView = view,
+    caption: string = MODE_META.public,
+  ): Promise<Frame> => {
     const page = await browser.newPage({
       viewport: { width: size.width, height: size.height },
       reducedMotion: "reduce",
@@ -163,7 +182,7 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     if (frame === undefined) throw new Error("no widget frame");
     await frame.setContent(
       `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
-        `<body style="margin:0">${card}</body></html>`,
+        `<body style="margin:0">${card(trust, caption)}</body></html>`,
     );
     await frame.evaluate(() => document.fonts.ready.then(() => undefined));
     return frame;
@@ -189,6 +208,7 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
         card: rect(".trade-card"),
         settlement: rect(".trade-settlement"),
         order: rect(".trust-order-row"),
+        caption: rect(".type-btn__meta"),
         row: rect(".trust-row-wrap"),
         key: rect(".trust-row__key"),
         word: rect(".trust-row__word"),
@@ -196,7 +216,10 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
       };
     });
     expect(box.card.width).toBeLessThanOrEqual(440);
-    expect(box.order.width).toBeLessThanOrEqual(box.settlement.width * 0.78);
+    // Trust ends at the card's edge, and the caption keeps a share of the
+    // line beside it (or, under 300 px, the line under it).
+    expect(Math.abs(box.order.right - box.settlement.right)).toBeLessThanOrEqual(0.5);
+    expect(box.caption.width).toBeGreaterThanOrEqual(128);
     expect(box.key.display).not.toBe("none");
     expect(box.word.display).not.toBe("none");
     expect(box.text.replace(/\s+/g, " ")).toContain("Trust: Institutional");
@@ -204,4 +227,49 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     expect(box.row.right).toBeLessThanOrEqual(box.order.right + 0.5);
     await frame.page().close();
   });
+
+  const MODES = Object.keys(MODE_META) as SettlementType[];
+
+  it.each(SIZES.flatMap((size) => MODES.map((mode) => ({ ...size, mode }))))(
+    "shows the $mode caption beside Prove at $name",
+    async ({ mode, ...size }) => {
+      const frame = await open(size, prove, MODE_META[mode]);
+      const box = await frame.evaluate(() => {
+        const caption = document.querySelector<HTMLElement>(".type-btn__meta");
+        const trust = document.querySelector<HTMLElement>(".trust-row");
+        const settlement = document.querySelector<HTMLElement>(".trade-settlement");
+        if (!caption || !trust || !settlement) throw new Error("no settlement line");
+        // One rect per line box of the caption's text.
+        const range = document.createRange();
+        range.selectNodeContents(caption);
+        const lines = new Map<number, number>();
+        for (const rect of Array.from(range.getClientRects())) {
+          const top = Math.round(rect.top);
+          lines.set(top, (lines.get(top) ?? 0) + rect.width);
+        }
+        const c = caption.getBoundingClientRect();
+        const t = trust.getBoundingClientRect();
+        return {
+          text: caption.textContent,
+          widths: [...lines.entries()].sort(([a], [b]) => a - b).map(([, width]) => width),
+          caption: { left: c.left, right: c.right, top: c.top, bottom: c.bottom },
+          trust: { left: t.left, right: t.right, top: t.top, bottom: t.bottom },
+          edge: settlement.getBoundingClientRect().right,
+          trustText: trust.innerText.replace(/\s+/g, " "),
+        };
+      });
+      expect(box.text).toBe(MODE_META[mode]);
+      expect(box.trustText).toBe("Trust: Prove");
+      // Prove sits at the card's right edge, clear of the caption.
+      expect(Math.abs(box.trust.right - box.edge)).toBeLessThanOrEqual(4.5);
+      const beside = box.caption.top < box.trust.bottom && box.trust.top < box.caption.bottom;
+      if (beside) expect(box.caption.right).toBeLessThanOrEqual(box.trust.left);
+      // One line where it fits beside Prove on the 440 px card.
+      if (size.frame === 800 && mode !== "shielded") expect(box.widths).toHaveLength(1);
+      // A caption that wraps breaks into even lines: no short orphan.
+      const [first = 0, ...rest] = box.widths;
+      for (const width of rest) expect(width).toBeGreaterThanOrEqual(first * 0.5);
+      await frame.page().close();
+    },
+  );
 });
