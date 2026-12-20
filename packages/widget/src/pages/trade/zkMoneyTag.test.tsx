@@ -316,7 +316,7 @@ describe("zk.money destination", () => {
     const receipt = document.querySelector(".quote-details")?.textContent ?? "";
     expect(receipt).toContain(`@${TAG} receives 998`);
     expect(receipt).toContain("DAI");
-    expect(receipt).toContain("zk.money charges about $0.35 on arrival");
+    expect(receipt).toContain("zk.money charges about $0.40 on arrival");
   });
 
   it.each([

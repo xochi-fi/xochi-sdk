@@ -15,8 +15,8 @@ export const ZKMONEY_ACCOUNT_URL = "https://wallet.zk.money/";
 
 export const ZKMONEY_PRIVACY_COPY = "Amounts and participants hidden inside zk.money.";
 
-/** zk.money's fixed deposit fee, stated once beside the quote. */
-export const ZKMONEY_ARRIVAL_NOTE = "zk.money charges about $0.35 on arrival";
+/** zk.money's fixed deposit fee (docs.zk.money/docs/fees: $0.40), stated once beside the quote. */
+export const ZKMONEY_ARRIVAL_NOTE = "zk.money charges about $0.40 on arrival";
 
 /** Delivered DAI the Worker accepts per send, inclusive. */
 export const ZKMONEY_FLOOR_DAI = 1;
