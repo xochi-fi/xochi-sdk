@@ -59,6 +59,12 @@ const accountMark = renderToStaticMarkup(
   <AddressMark value={ACCOUNT} className="wallet-overview__account-mark" shape="square" />,
 );
 
+const CHAIN_MARK =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#0052ff"/></svg>`,
+  );
+
 const overviewOf = (symbols: string[]) => `
   <section class="wallet-overview" aria-label="Wallet overview"
     data-tap-target-exemption="compact-wallet-overview">
@@ -97,7 +103,7 @@ const overviewOf = (symbols: string[]) => `
         ${symbols
           .map(
             (symbol, index) => `<button class="wallet-overview__token-row">
-              <span class="wallet-overview__token-art"></span>
+              <span class="wallet-overview__token-art"><img class="wallet-overview__chain-icon" alt="" src="${CHAIN_MARK}"></span>
               <span class="wallet-overview__token-name"><strong>${symbol}</strong><span>Base</span></span>
               <span class="wallet-overview__token-amount"><strong>${index + 1}.00</strong><span>$${index + 1}.00</span></span>
             </button>`,
@@ -349,6 +355,38 @@ describe.skipIf(!available)("Candidate D wallet overview", () => {
       };
       const covered = await colours();
       expect(covered.every(red), covered.join(" ")).toBe(true);
+      await context.close();
+    },
+  );
+
+  // Owner item 538: a token row's network logo sits on the token icon with no
+  // tile behind it, as the swap and picker badges do (.cd-token__badge).
+  it.each(["dim", "light", "dark"] as const)(
+    "draws the chain logo without a tile in %s",
+    async (theme) => {
+      const { page, context } = await open(390, theme);
+      const style = await page
+        .locator(".wallet-overview__chain-icon")
+        .first()
+        .evaluate((element) => {
+          const computed = getComputedStyle(element);
+          return {
+            background: computed.backgroundColor,
+            backgroundImage: computed.backgroundImage,
+            border: computed.borderTopWidth,
+            padding: computed.paddingTop,
+            shadow: computed.boxShadow,
+            radius: computed.borderRadius,
+          };
+        });
+      expect(style).toEqual({
+        background: "rgba(0, 0, 0, 0)",
+        backgroundImage: "none",
+        border: "0px",
+        padding: "0px",
+        shadow: "none",
+        radius: "50%",
+      });
       await context.close();
     },
   );

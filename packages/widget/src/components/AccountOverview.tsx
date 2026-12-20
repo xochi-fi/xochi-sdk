@@ -183,7 +183,6 @@ export function AccountOverview({
 
         <div className="wallet-overview__value-row">
           <span className="wallet-overview__value">
-            {incomplete && tokenRows.length > 0 ? "At least " : ""}
             {incomplete && tokenRows.length === 0 ? "--" : formatUsd(totalUsd)}
           </span>
           <span

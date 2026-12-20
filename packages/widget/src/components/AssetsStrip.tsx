@@ -99,11 +99,7 @@ export function AssetsStrip() {
             Transferable
           </span>
           <span className="value-amount">
-            {incomplete
-              ? nonZero.length > 0
-                ? `At least ${formatUsd(totalUsd)}`
-                : "--"
-              : formatUsd(totalUsd)}
+            {incomplete && nonZero.length === 0 ? "--" : formatUsd(totalUsd)}
           </span>
         </span>
         <span className="assets-strip__chips">

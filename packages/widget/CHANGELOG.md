@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The Activity wallet total and the Transferable strip show the amount without an "At least" prefix when some balances are unread. The number is unchanged, and "Some balances unavailable." still marks the partial read. Quote minimums on the confirm sheet (an `at_least` payout, a long-tail sale floor) keep their wording.
+- A token row's network logo in the Activity overview no longer sits on a bordered tile. It is drawn bare and round, like the swap and picker badges, in every theme.
+
 ## [0.19.1] - 2026-12-20
 
 ### Added

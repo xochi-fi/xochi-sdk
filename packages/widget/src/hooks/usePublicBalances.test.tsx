@@ -8,6 +8,7 @@ import { getBalanceQueryKey, readContractsQueryOptions } from "@wagmi/core/query
 import { WagmiProvider } from "wagmi";
 import { mainnet } from "wagmi/chains";
 import { erc20Abi, type Chain } from "viem";
+import { AccountOverview } from "../components/AccountOverview.js";
 import { AssetsStrip } from "../components/AssetsStrip.js";
 import { ToastProvider } from "../components/Toast.js";
 import { FALLBACK_CAPABILITIES } from "../lib/capabilities.js";
@@ -66,11 +67,13 @@ async function renderBalances({
   failedChain,
   failAll = false,
   chains,
+  overview = false,
 }: {
   amount?: bigint;
   failedChain?: number;
   failAll?: boolean;
   chains?: readonly [Chain, ...Chain[]];
+  overview?: boolean;
 } = {}) {
   const config = makeTestConfig(0n, false, chains);
   await connect(config, { connector: config.connectors[0] });
@@ -117,7 +120,19 @@ async function renderBalances({
       <QueryClientProvider client={client}>
         <ToastProvider>
           <WalletBalanceReadout />
-          <AssetsStrip />
+          {overview ? (
+            <AccountOverview
+              history={null}
+              historyCount={0}
+              historyLoading={false}
+              onRefreshHistory={() => undefined}
+              onSelectToken={() => undefined}
+              onShowStealth={() => undefined}
+              stealthScanned={false}
+            />
+          ) : (
+            <AssetsStrip />
+          )}
         </ToastProvider>
       </QueryClientProvider>
     </WagmiProvider>,
@@ -159,12 +174,22 @@ describe("public wallet balance consumers", () => {
         "25000000000000000000",
       );
       expect(document.querySelector(".assets-strip__total .value-amount")?.textContent).toBe(
-        "At least $25.00",
+        "$25.00",
       );
     }, WAIT);
     fireEvent.click(screen.getByRole("button", { name: "Toggle holdings detail" }));
     expect(screen.getByRole("alert").textContent).toContain("Some balances unavailable.");
     expect(document.querySelector(".assets-strip__detail")?.textContent).toContain("DAIEthereum");
+  });
+
+  it("shows a partial wallet overview total as the plain amount", async () => {
+    await renderBalances({ failedChain: 8453, overview: true });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Ethereum DAI wallet balance").textContent).toBe(
+        "25000000000000000000",
+      );
+      expect(document.querySelector(".wallet-overview__value")?.textContent).toBe("$25.00");
+    }, WAIT);
   });
 
   it("keeps a configured chain's holdings when other known chains are unconfigured", async () => {
@@ -174,7 +199,7 @@ describe("public wallet balance consumers", () => {
         "25000000000000000000",
       );
       expect(document.querySelector(".assets-strip__total .value-amount")?.textContent).toBe(
-        "At least $25.00",
+        "$25.00",
       );
     }, WAIT);
     fireEvent.click(screen.getByRole("button", { name: "Toggle holdings detail" }));

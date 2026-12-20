@@ -383,9 +383,7 @@
   bottom: -1px;
   width: 11px;
   height: 11px;
-  background: var(--panel-bg);
-  border: 1px solid var(--cd-t2);
-  border-radius: 2px;
+  border-radius: 50%;
 }
 
 :root[data-look="candidate-d"] :is(.wallet-overview__token-name, .wallet-overview__token-amount) {
