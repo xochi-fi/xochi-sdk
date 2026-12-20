@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { RAMP_REF_PATTERN, type XochiWidgetEvent } from "@xochi/widget-lib";
-import { createRampEmitter, resumeRampEmitter } from "./rampLifecycle.js";
+import type { RampSnapshot } from "@xochi/client";
+import { createRampEmitter, emitSnapshot, resumeRampEmitter } from "./rampLifecycle.js";
 
 it("mints one reference per Peer lifecycle and emits only public fields", () => {
   const events: XochiWidgetEvent[] = [];
@@ -95,4 +96,52 @@ it("reports a resumed operation's recovery code once per page, across remounts",
   resumeRampEmitter(ref, bridge, "onramp")!.recoveryRequired("peer", "peer_in_doubt");
   expect(events.filter((e) => e.name === "diag:failure")).toHaveLength(1);
   expect(events.filter((e) => e.name === "ramp:recovery-required")).toHaveLength(2);
+});
+
+describe("emitSnapshot: recoverable failures need recovery, refusals end", () => {
+  const snap = (peer: RampSnapshot["peer"], terminal = false): RampSnapshot => ({
+    contract_version: "ramp/1",
+    kind: "snapshot",
+    operation_id: "op",
+    revision: "1",
+    direction: "offramp",
+    leg_order: ["peer"],
+    peer,
+    allowed_actions: [],
+    updated_at: new Date(0).toISOString(),
+    terminal,
+  });
+  const run = (next: RampSnapshot) => {
+    const events: XochiWidgetEvent[] = [];
+    const emitter = createRampEmitter("offramp", { emit: (event) => void events.push(event) });
+    emitSnapshot(emitter, next);
+    return events.filter((e) => e.name.startsWith("ramp:") && e.name !== "ramp:started");
+  };
+
+  it("raises recovery-required for a failed leg with USDC still at stake", () => {
+    // A reverted withdrawal: the deposit still holds USDC and recover_peer is offered.
+    const events = run(
+      snap({ name: "peer", state: "failed", recoverable: true, failure_code: "provider_declined" }),
+    );
+    expect(events.map((e) => e.name)).toEqual(["ramp:status", "ramp:recovery-required"]);
+    expect(events[1]).toMatchObject({ leg: "peer", code: "provider_declined" });
+  });
+
+  it("ends the operation for a refusal before any deposit, even when the snapshot is not terminal", () => {
+    for (const failure_code of [
+      "quote_expired",
+      "quote_changed",
+      "capability_unavailable",
+      "provider_declined",
+    ] as const) {
+      const events = run(snap({ name: "peer", state: "failed", recoverable: false, failure_code }));
+      expect(events.map((e) => e.name)).toEqual(["ramp:status", "ramp:terminal"]);
+      expect(events[1]).toMatchObject({ peer: "failed" });
+    }
+  });
+
+  it("names an unknown failure internal on the bridge", () => {
+    const events = run(snap({ name: "peer", state: "failed", recoverable: true }));
+    expect(events[1]).toMatchObject({ name: "ramp:recovery-required", code: "internal" });
+  });
 });

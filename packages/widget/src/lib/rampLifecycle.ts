@@ -1,5 +1,6 @@
 import {
   mintRampRef,
+  RAMP_RECOVERY_CODES,
   RAMP_REF_PATTERN,
   type HostConnection,
   type RampDirection,
@@ -113,13 +114,34 @@ export function resumeRampEmitter(
   return { rampRef, ...emitterFor(rampRef, bridge, direction) };
 }
 
-/** Tell the host what one S4 snapshot says, through an emitter's deduplication. */
+/** A failure code the bridge carries; anything else is reported as `internal`. */
+function recoveryCode(code: string | undefined): string {
+  return (RAMP_RECOVERY_CODES as readonly string[]).includes(code ?? "") ? code! : "internal";
+}
+
+/**
+ * Whether a snapshot ends the operation for the host: S4's terminal, or a
+ * Peer leg that failed with nothing to recover (a refusal before any funds
+ * moved), which a provider snapshot may not mark terminal itself.
+ */
+export function rampEnded(next: RampSnapshot): boolean {
+  return next.terminal || (next.peer.state === "failed" && !next.peer.recoverable);
+}
+
+/**
+ * Tell the host what one snapshot says, through an emitter's deduplication. A
+ * failed Peer leg that is recoverable (USDC still in a deposit, a reverted
+ * step that offers `recover_peer`, a purchase failed after its intent was
+ * signaled) raises `ramp:recovery-required`; one that is not ends the operation.
+ */
 export function emitSnapshot(emitter: RampEmitter | null | undefined, next: RampSnapshot): void {
   if (!emitter) return;
   emitter.status(next.peer.state, next.xochi?.state);
   if (next.peer.state === "in_doubt") emitter.recoveryRequired("peer", "peer_in_doubt");
+  if (next.peer.state === "failed" && next.peer.recoverable)
+    emitter.recoveryRequired("peer", recoveryCode(next.peer.failure_code));
   if (next.xochi?.state === "in_doubt") emitter.recoveryRequired("xochi", "xochi_in_doubt");
   if (next.xochi?.state === "failed")
     emitter.recoveryRequired("xochi", next.xochi.failure_code ?? "route_failed");
-  if (next.terminal) emitter.terminal(next.peer.state, next.xochi?.state);
+  if (rampEnded(next)) emitter.terminal(next.peer.state, next.xochi?.state);
 }

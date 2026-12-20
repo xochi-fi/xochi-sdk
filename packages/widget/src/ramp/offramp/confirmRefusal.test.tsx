@@ -89,6 +89,9 @@ it("words a refusal once, on the card, and reports it under its own code", async
     stage: "review",
     code: "estimate_changed",
   });
+  // Nothing moved, so the host hears the operation end and clears its progress notice.
+  expect(sent.filter((e) => e.name === "ramp:terminal")).toMatchObject([{ peer: "failed" }]);
+  expect(sent.filter((e) => e.name === "ramp:recovery-required")).toEqual([]);
   // The card is the one message: no notice line restates or contradicts it.
   expect(screen.queryByText(/Estimate changed|Estimate expired|Peer declined/)).toBeNull();
   expect(port.signed).toEqual([]);

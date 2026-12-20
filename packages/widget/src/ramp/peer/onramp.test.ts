@@ -334,6 +334,43 @@ describe("Peer buyer provider", () => {
     await runtime.revealPayment(id);
     expect(revealPayee).not.toHaveBeenCalled();
   });
+  it("keeps a purchase whose signaled intent expired recoverable: fiat may be in flight", async () => {
+    const h = await buyerHarness();
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          throw new Error("unexpected quote");
+        },
+        async fulfill() {},
+        async status() {
+          return "pending";
+        },
+        async resume() {
+          return { kind: "expired" };
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.resume(id, {
+      wallet: h.intent.recipient,
+      rail: h.offer.rail.id,
+      pay: h.preview.pay,
+      receive: h.preview.receive,
+      quoteExpiresAt: h.preview.expires_at,
+      approvedAfter: h.clock.now,
+    });
+    const snapshot = await runtime.provider.status(id);
+    expect(snapshot.peer).toMatchObject({
+      state: "failed",
+      failure_code: "quote_expired",
+      recoverable: true,
+    });
+    expect(snapshot.terminal).toBe(false);
+    expect(snapshot.allowed_actions).toEqual(["check_status"]);
+  });
   it("runs S4 with persisted sanitized records and frame-minted lifecycle events", async () => {
     // S4 uses the real clock for quote validation; keep the fixture comfortably fresh.
     const h = await buyerHarness(Date.now());
