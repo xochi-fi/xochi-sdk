@@ -279,7 +279,7 @@ describe("staging surfaces follow the deployment, not the Peer environment", () 
         appId: "app_3125140908951847c7425cb7635f092e",
         rpId: "rp_a561e2d5635bc8a5",
         action: "xochi-personhood-84532",
-        environment: "staging",
+        environment: "staging" as const,
         issuerUrl: "https://issuer-world.example.test/",
       };
       config.configureWidget({
