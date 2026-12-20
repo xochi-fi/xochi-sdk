@@ -38,7 +38,9 @@ import type { Hex } from "viem";
 import { isUserRejection } from "../../lib/eip712.js";
 import { createRampEmitter, resumeRampEmitter, type RampEmitter } from "../../lib/rampLifecycle.js";
 import {
+  MakerEstimateChanged,
   MakerSetupRequired,
+  type MakerEstimate,
   type MakerPhase,
   type MakerOrderAmounts,
   type MakerReason,
@@ -87,6 +89,8 @@ export interface OfframpOrder {
   resumed: boolean;
   /** The payee shown on review, masked. Memory only. */
   payeeMask?: string;
+  /** Changed terms after a lapsed estimate, waiting for "Confirm new estimate". */
+  estimate?: MakerEstimate;
 }
 
 export type OfframpView =
@@ -266,8 +270,10 @@ export function useOfframp(
       try {
         const status = await runtime.provider.orderStatus(order.ref, signal);
         const settled = status.snapshot.peer.state !== "in_doubt";
+        const { estimate: _previous, ...rest } = order;
         return {
-          ...order,
+          ...rest,
+          ...(status.estimate ? { estimate: status.estimate } : {}),
           snapshot: status.snapshot,
           amounts: status.amounts,
           depositTransaction: status.depositTransaction,
@@ -513,7 +519,8 @@ export function useOfframp(
       let plan;
       try {
         plan = await provider.takeUnsignedPlan(order.ref);
-      } catch {
+      } catch (error) {
+        if (error instanceof MakerEstimateChanged) throw error;
         // No prepared plan (for example after a decline): prepare the next one first.
         if (order.resumed || !s4.current) throw new Error("no_plan");
         const prepared = await client.interact(order.ref, {}, context(s4.current.revision));
@@ -585,13 +592,46 @@ export function useOfframp(
             : undefined,
       };
       showOrder(order);
-    } catch {
-      setNotice("Peer error. Check status.");
+    } catch (error) {
+      // Changed terms are not an error: the order shows them for one confirmation.
+      if (!(error instanceof MakerEstimateChanged)) setNotice("Peer error. Check status.");
       showOrder(await readOrder(order));
     } finally {
       setBusy(false);
     }
   }, [recoveryOnly, runtime, busy, account, port, save, showOrder, readOrder]);
+
+  const [pendingStep, setPendingStep] = useState(false);
+  /**
+   * "Confirm new estimate": the shown figures replace the approved ones, then
+   * the same click goes on to the wallet step they were holding.
+   */
+  const confirmNewEstimate = useCallback(async () => {
+    const current = orderRef.current;
+    if (!runtime || busy || !current?.estimate) return;
+    setBusy("wallet");
+    setNotice(undefined);
+    try {
+      await runtime.provider.acceptEstimate(current.ref);
+    } catch {
+      setNotice("Peer error. Check status.");
+      showOrder(await readOrder(current));
+      setBusy(false);
+      return;
+    }
+    const { estimate, ...accepted } = current;
+    const next: OfframpOrder = { ...accepted, estimatedPayout: estimate.receive };
+    orderRef.current = next;
+    setView({ kind: "order", order: next });
+    setBusy(false);
+    setPendingStep(true);
+  }, [runtime, busy, readOrder, showOrder]);
+  // The wallet step runs once the accepted order is the current one and nothing is busy.
+  useEffect(() => {
+    if (!pendingStep || busy) return;
+    setPendingStep(false);
+    void walletStep();
+  }, [pendingStep, busy, walletStep]);
 
   const check = useCallback(async () => {
     const current = orderRef.current;
@@ -690,6 +730,7 @@ export function useOfframp(
     confirm,
     switchNetwork,
     walletStep,
+    confirmNewEstimate,
     check,
     attachHash,
     prepareWithdrawal,

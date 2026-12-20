@@ -8,7 +8,7 @@
  */
 
 import type { RampPreview, RampSnapshot } from "@xochi/client";
-import type { MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
+import type { MakerEstimate, MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
@@ -113,6 +113,20 @@ export interface OrderHeadline {
   title: string;
   detail: string;
   tone: "progress" | "done" | "attention";
+}
+
+/** The order's headline while changed terms wait for one confirmation. */
+export function estimateChangedHeadline(estimate: MakerEstimate): OrderHeadline {
+  const { receive } = estimate;
+  const figure =
+    receive.asset.kind === "fiat"
+      ? formatEstimate(receive.atomic, receive.asset.currency, receive.asset.decimals)
+      : formatUsdc(receive.atomic);
+  return {
+    title: "Estimate changed",
+    detail: `Now ${figure}. Nothing sent.`,
+    tone: "attention",
+  };
 }
 
 /** One sentence for where the order is, from the phase and the leg state only. */
