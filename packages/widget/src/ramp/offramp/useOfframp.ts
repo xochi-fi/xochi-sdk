@@ -50,6 +50,7 @@ import {
   type MakerOrderAmounts,
   type MakerReason,
   type MakerWalletAction,
+  peerPayeeId,
 } from "../peer/index.js";
 import { railName } from "../availability/model.js";
 import {
@@ -424,7 +425,7 @@ export function useOfframp(
       setSetupNotice(undefined);
       try {
         await runtime.provider.setupOwnAccount(rail, payee.trim(), "own_account");
-        registered.current.set(rail, maskPayee(payee));
+        registered.current.set(rail, maskPayee(peerPayeeId(rail, payee)));
         return "registered";
       } catch (error) {
         if (error instanceof MakerSetupRequired) {
@@ -535,7 +536,9 @@ export function useOfframp(
           stage: "before_deposit",
           resumed: false,
           autoWallet: true,
-          payeeMask: quote.registeredPayee ?? (payee ? maskPayee(payee) : undefined),
+          payeeMask:
+            quote.registeredPayee ??
+            (payee ? maskPayee(peerPayeeId(quote.offer.rail.id, payee)) : undefined),
         };
         if (snapshot.peer.state === "failed") {
           // The order card states the cause; the provider's reason (a plain

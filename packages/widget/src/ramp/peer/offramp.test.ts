@@ -821,8 +821,16 @@ describe("own-account handle as Peer registers it", () => {
     expect(io.registered).toEqual([["revolut", "mfdroo"]]);
   });
 
+  it("sends X Money's username and PayPal's email as Peer hashes them", () => {
+    // Peer's SDK: X Money connect requires keccak(username without @, lowercased);
+    // the PayPal seller credential hashes the lowercased email.
+    expect(peerPayeeId("xmoney", " @ElonMusk ")).toBe("elonmusk");
+    expect(peerPayeeId("paypal", "Name@Example.com")).toBe("name@example.com");
+  });
+
   it("leaves other rails' handles as typed, trimmed", () => {
     expect(peerPayeeId("wise", " Name@Example.com ")).toBe("Name@Example.com");
+    expect(peerPayeeId("venmo", " @Name ")).toBe("@Name");
     expect(peerPayeeId("revolut", "mfdroo")).toBe("mfdroo");
     // Only one leading @ is the app's prefix; anything else is Peer's to judge.
     expect(peerPayeeId("revolut", "@@x")).toBe("@x");

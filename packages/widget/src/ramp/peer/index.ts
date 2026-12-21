@@ -20,6 +20,7 @@ export {
   MakerEstimateChanged,
   MakerSetupRequired,
   MakerWithdrawalBlocked,
+  peerPayeeId,
 } from "./offramp.js";
 export type {
   PeerOfframpProvider,

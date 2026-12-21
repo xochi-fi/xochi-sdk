@@ -49,7 +49,8 @@ export function canaryCapError(
 /** Bounded own-account handle: the same limits S5's `setOwnAccount` enforces. */
 export function payeeError(value: string): string | undefined {
   const v = value.trim();
-  if (v === "") return "Enter your account";
+  // A lone "@" is the app's prefix with no handle (Peer gets the handle without it).
+  if (v === "" || v === "@") return "Enter your account";
   if (v.length > 256) return "Too long";
   if (/[\u0000-\u001f\u007f]/.test(v)) return "Invalid characters";
   return undefined;

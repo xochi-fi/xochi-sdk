@@ -217,15 +217,20 @@ function fail(code: RampErrorCode | "setup_required" | "oracle_paused" = "invali
   if (code === "setup_required") throw new MakerSetupRequired();
   throw new LocalFailure(code === "oracle_paused" ? "capability_unavailable" : code);
 }
+/** Rails whose handle Peer takes bare (no leading `@`) and lowercase. */
+const BARE_HANDLE_RAILS = new Set(["revolut", "xmoney"]);
 /**
- * The payee handle as Peer registers it. Peer's Revolut lookup takes the bare
- * lowercase Revtag: `/v2/makers/create` answers `@name` with "Revolut profile
- * not found" and `/v2/makers/validate` refuses `NAME`, while users type the tag
- * as the Revolut app shows it (`@name`). Other rails pass through trimmed.
+ * The payee handle as Peer registers it (its payee hash is of these bytes).
+ * Revolut: `/v2/makers/create` answers `@name` with "Revolut profile not found"
+ * and `/v2/makers/validate` refuses `NAME`, while the Revolut app shows the tag
+ * as `@name`. X Money: Peer's connect step hashes the username without `@` and
+ * lowercased, so any other form registers a hash it never matches. PayPal: its
+ * seller credential hashes the lowercased email. Other rails pass through trimmed.
  */
 export function peerPayeeId(rail: string, account: string): string {
   const trimmed = account.trim();
-  return rail === "revolut" ? trimmed.replace(/^@/, "").toLowerCase() : trimmed;
+  if (BARE_HANDLE_RAILS.has(rail)) return trimmed.replace(/^@/, "").toLowerCase();
+  return rail === "paypal" ? trimmed.toLowerCase() : trimmed;
 }
 function factsValid(facts: MakerDepositFacts, total: string): boolean {
   try {

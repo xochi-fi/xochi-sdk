@@ -198,9 +198,14 @@ function signedIntentRefused(reason: SignedIntentMismatch): PeerPresubmitFailure
   return new PeerPresubmitFailure("quote_changed");
 }
 
-/** A signed unsigned integer (Peer may send a JSON number) equal to the quoted one; any other spelling never is. */
+/**
+ * A signed unsigned integer equal to the quoted one. Peer may send a JSON number,
+ * trusted only while it is a safe integer (a larger one was already rounded by
+ * `JSON.parse`); any other spelling never matches.
+ */
 function sameUint(a: string | number, b: string): boolean {
-  if (!uint.safeParse(String(a)).success) return false;
+  if (typeof a === "number" ? !Number.isSafeInteger(a) || a < 0 : !uint.safeParse(a).success)
+    return false;
   return BigInt(a) === BigInt(b);
 }
 
@@ -309,7 +314,7 @@ export function createPeerBuyerDriver(
       prepared.to.toLowerCase() !== config.orchestrator.toLowerCase() ||
       prepared.value !== 0n
     )
-      throw signedIntentRefused("transaction");
+      throw new PeerPresubmitFailure("quote_changed");
     try {
       if (
         (await options.wallet.getChainId()) === 8453 &&
@@ -579,7 +584,11 @@ export function createPeerBuyerDriver(
           referralFees,
         });
         requireFreshQuote();
-        await validateWallet(tx);
+        await validateWallet(tx).catch((error: unknown) => {
+          if (error instanceof PeerPresubmitFailure && error.code === "quote_changed")
+            throw signedIntentRefused("transaction");
+          throw error;
+        });
         return { tx, paymentRecipient: response.offchainId };
       }
       return {
