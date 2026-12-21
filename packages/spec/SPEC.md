@@ -915,6 +915,33 @@ execution of this intent already in progress — may have moved funds or claimed
 the intent: the client MUST poll `GET /xochi/status/:intent_id` and MUST NOT
 resend.
 
+**A spent pull nonce (long-tail execute).** `POST /xochi/execute` of a
+`liquidate_then_pay` quote (§2.3) answers `422 validation_failed`,
+`details.reason: pull_nonce_spent` ("request a new quote and sign it with a
+fresh Permit2 nonce"), when another of the same owner's sales has already
+landed on this quote's Permit2 nonce (per origin chain and owner). Permit2
+consumed that nonce, so the quote can never execute and its pull signature can
+never be spent. The venue answers it before the intent's claim and before any
+origin pull, with `details.funds_moved: false`. It is permanent for the quote:
+the client MUST NOT resend the request, and re-quotes, signing the new pull with
+a fresh Permit2 nonce. A sale that reverted never spends its nonce and never
+causes this answer. It is the venue's refusal, distinct from the client-side
+`pull_nonce_reused` (§2.3), which a client applies before signing to a nonce it
+signed itself in a pull that is still live.
+
+The venue checks the nonce again inside the sale's create, after the claim, to
+close the race with a concurrent request. When that re-check refuses
+(`pull_nonce_spent`, `pull_nonce_held`, an unreadable origin-pull record) or the
+sale's send fails in any other way that is definitely not broadcast, the answer
+is `503 pull_failed`, `details.reason: sale_not_sent` ("The origin token's sale
+was not sent -- request a new quote to retry"), with neither marker
+(`funds_moved`, `accepted`). The client reads it as in doubt, like every
+unmarked `503` on execute (below): it MUST NOT resend, and polls
+`GET /xochi/status/:intent_id`. The intent is `failed` and nothing was pulled;
+the quote is spent, so a retry of it answers `409 already_executed`. Once the
+status reads `failed`, the client re-quotes (§3.4). Vectors: H8 of
+`conformance/http-cases.json`.
+
 **Sole caller.** Only the `kid` that requested a quote may execute it; another
 `kid` gets the unknown quote's `404 not_found` ("Quote not found or expired")
 without `details.funds_moved`. `funds_moved: false` covers only claims made up
@@ -1278,7 +1305,9 @@ starting from item 314's own signed vector (raxol_payments
   and cannot express the new settlement kinds. Use `routes[]`.
 
 Public HTTP cases H1-H7, H1b and H1c (`conformance/http-cases.json`) are run end to end by
-the producer; this package runs their consumer side.
+the producer. H8 (`pull_nonce_spent`) is not yet in the producer's end-to-end runner: Riddler
+covers it with unit tests until it re-vendors the file. This package runs the consumer side
+of every case.
 
 ### 3.9 Gasless StealthSweeper claims
 
@@ -2150,8 +2179,8 @@ provider-protocol conformance is separate, with its own vectors (§10.8).
 
 `conformance/capability-routes-v2.json` (§6.1), `quote-guarantee.json` (§3.6),
 `mandate-binding.json` (§3.7), `asset-ids.json` (§3.3), `route-cost.json`
-(§4.7), `long-tail-seller.json` (§2.3) and `http-cases.json` (H1-H7 plus
-H1b and H1c, §3.3 and §3.8), each
+(§4.7), `long-tail-seller.json` (§2.3) and `http-cases.json` (H1-H8 plus
+H1b and H1c, §3.3, §3.5 and §3.8), each
 with its `.schema.json`. Each case carries its input and the expected verdict,
 reason or number; a compliant consumer reproduces every one. The reference
 runner is `packages/spec/test/route-contract.test.ts`.

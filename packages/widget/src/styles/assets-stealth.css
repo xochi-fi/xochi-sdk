@@ -374,6 +374,20 @@
   cursor: help;
 }
 
+/* Item 533: why the last claim of this row failed, as text under the row
+   rather than a tooltip, with its one next step beside it when there is one. */
+.stealth-claim-reason {
+  font-size: 0.6rem;
+  color: var(--color-error);
+  max-width: 14rem;
+  text-align: right;
+}
+
+/* Already-claimed rows with something left at the address, collapsed. */
+.stealth-claim-leftovers > summary {
+  cursor: pointer;
+}
+
 /* A sent claim still waiting to be mined. Deliberately not the error colour:
    the op is in flight and nothing needs doing. */
 .stealth-claim-pending {

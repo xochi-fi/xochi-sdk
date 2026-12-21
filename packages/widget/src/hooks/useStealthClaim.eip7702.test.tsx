@@ -99,6 +99,7 @@ function preparedClaim(recipient: Hex, delegate: string) {
     chainId: 1,
     stealthAddress: P,
     counterfactualAddress: P,
+    payoutAmount: "1",
   };
 }
 
@@ -234,7 +235,7 @@ describe("eip7702 stealth claim", () => {
       expect(outcome).toMatchObject({ success: true, payout: { amount: 1n, announcedAmount: 1n } });
       expect(outcome.payout?.token.toLowerCase()).toBe(TOKEN);
       expect(prepared).toEqual([
-        { counterfactualAddress: P, recipientAddress: TEST_ACCOUNT, chainId: 1 },
+        { counterfactualAddress: P, recipientAddress: TEST_ACCOUNT, chainId: 1, fullBalance: true },
       ]);
       expect(submitted).toHaveLength(1);
       const [body] = submitted;

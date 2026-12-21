@@ -197,6 +197,12 @@ export const harnessReceipts = new Map<string, "success" | "reverted">();
  */
 export const harnessChain = { head: 1n };
 
+/**
+ * When set, what every ERC-20 `balanceOf` answers instead of the config's
+ * `tokenBalance`: a balance that moves after a scan. Put it back to undefined after.
+ */
+export const harnessTokenBalance: { override: bigint | undefined } = { override: undefined };
+
 const receiptFor = (chain: Chain, params: unknown) => {
   const hash: unknown = Array.isArray(params) ? params[0] : undefined;
   const status = typeof hash === "string" ? harnessReceipts.get(hash) : undefined;
@@ -241,12 +247,15 @@ const testTransport = (chain: Chain, tokenBalance: bigint) =>
               if (!call.callData.startsWith(BALANCE_OF_SELECTOR)) {
                 throw new Error(`harness: no multicall RPC for ${call.callData.slice(0, 10)}`);
               }
-              return { success: true, returnData: toHex(tokenBalance, { size: 32 }) };
+              return {
+                success: true,
+                returnData: toHex(harnessTokenBalance.override ?? tokenBalance, { size: 32 }),
+              };
             }),
           });
         }
         return data?.startsWith(BALANCE_OF_SELECTOR)
-          ? toHex(tokenBalance, { size: 32 })
+          ? toHex(harnessTokenBalance.override ?? tokenBalance, { size: 32 })
           : ZERO_WORD;
       }
       if (method === "eth_getBalance") return "0x0";

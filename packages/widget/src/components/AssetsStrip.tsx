@@ -44,7 +44,12 @@ function TokenChip({ symbol, children }: { symbol: string; children: ReactNode }
   );
 }
 
-export function AssetsStrip() {
+export function AssetsStrip({
+  claimableCount: claimableOverride,
+}: {
+  /** The claimable count to show, when the caller knows better than the server (a scan). */
+  claimableCount?: number;
+} = {}) {
   const { isConnected } = useAccount();
   const {
     holdings: rawHoldings,
@@ -56,7 +61,8 @@ export function AssetsStrip() {
   const { estimateUsd, livePrices } = usePrices();
   const { currency } = usePreferences().preferences;
   const formatUsd = (usd: number | null) => formatUsdIn(usd, currency, livePrices);
-  const { claimableCount } = useSettlements();
+  const { claimableCount: serverClaimableCount } = useSettlements();
+  const claimableCount = claimableOverride ?? serverClaimableCount;
   const { originTokens } = useCapabilities();
   const [expanded, setExpanded] = useState(false);
   const [wrapOpen, setWrapOpen] = useState(false);

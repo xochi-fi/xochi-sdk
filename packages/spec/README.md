@@ -16,7 +16,7 @@ RFCs, and the byte-equality vector sets every signer implementation (TypeScript,
 - **`PASSKEY-RECIPIENT.md`**: **APPROVED** passkey recipients; claims stay default-off until every
   CSP and host rollout prerequisite in §6 is satisfied.
 - **`conformance/`**: signing vectors (`conformance.json`), SolverBid v2, escrow, XSP, capability
-  routes, the stealth sets (`stealth.json`, `stealth-7702.json`, `userop-eip7702.json`) and the shielded sets (inert; `shielded-terms.json` is **PROPOSED**, `shielded-terms-v2.json` **APPROVED**), each with a
+  routes, the stealth sets (`stealth.json`, `stealth-7702.json`, `userop-eip7702.json`, `claim-sweep.json`) and the shielded sets (inert; `shielded-terms.json` is **PROPOSED**, `shielded-terms-v2.json` **APPROVED**), each with a
   `.schema.json`. Public test keys only.
 - **`conformance/` route contract** (SPEC 0.15): `capability-routes-v2.json`, `quote-guarantee.json`,
   `mandate-binding.json`, `asset-ids.json`, `route-cost.json`, `long-tail-seller.json` and
@@ -39,6 +39,8 @@ Every file is exported by path, e.g. `@xochi/spec/conformance/conformance.json`.
 - `conformance.json`, `xsp.json`, `shielded*.json`, the route-contract sets, `fee/*`, `erc8262/*`, `sweep/*`: this repo (fees mirror
   Riddler's `FeePolicy` in lockstep).
 - `solver-bid-v2.json` and the escrow sets: parity with Riddler; digests must match on both sides.
+- `claim-sweep.json` (PROVISIONAL): this repo for the ops and verdicts; Riddler for the sweep proof challenge, which
+  must agree with its `/xochi/vectors/claim-prepare-proof.json`.
 - `wire/openapi.json`: the server. Nothing here edits it.
 
 A changed vector is a wire change. Never regenerate one to make a check pass.

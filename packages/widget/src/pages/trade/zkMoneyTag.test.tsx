@@ -340,24 +340,36 @@ describe("zk.money destination", () => {
     }, WAIT);
   });
 
+  it("shows the Shielded To amount as 0 before a quote, as Public does", async () => {
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, []));
+    await renderTrade(<SwapPanel />, { connected: true });
+    const publicField = receiveField();
+    expect(publicField.value).toBe("");
+    expect(publicField.placeholder).toBe("0");
+    fireEvent.click(await offeredZkMoneyShortcut());
+    expect(receiveField().value).toBe("");
+    expect(receiveField().placeholder).toBe("0");
+    expect(receiveField().value).not.toBe("—");
+  });
+
   it("quotes a canonical link and drops held output immediately on edit or clear", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal("fetch", recordingStub(executableTaggedQuote, bodies));
     const { config } = await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453 });
     fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
     fireEvent.click(await offeredZkMoneyShortcut());
-    expect(receiveField().value).toBe("—");
+    expect(receiveField().value).toBe("");
     expect(screen.queryByRole("button", { name: /^To:/ })).toBeNull();
     expect(bodies.every((body) => !("recipient_tag" in body))).toBe(true);
     chooseTag(config, `https://zk.money/@${TAG.toUpperCase()}`);
     await waitFor(() => expect(receiveField().value).toBe("998"), WAIT);
     expect(bodies.at(-1)?.recipient_tag).toBe(TAG);
     fireEvent.change(tagField(), { target: { value: "@replacement" } });
-    expect(receiveField().value).toBe("—");
+    expect(receiveField().value).toBe("");
     expect(document.querySelector(".quote-details")).toBeNull();
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
     fireEvent.change(tagField(), { target: { value: "" } });
-    expect(receiveField().value).toBe("—");
+    expect(receiveField().value).toBe("");
     expect(screen.getByLabelText(payLabel())).toHaveProperty("value", "1000");
   });
 
@@ -648,7 +660,7 @@ describe("zk.money destination", () => {
       await act(() => vi.advanceTimersByTimeAsync(QUOTE_DEBOUNCE_MS * 2));
       expect(screen.getByText("Invalid zk.money tag.")).toBeTruthy();
       expect(field.getAttribute("aria-invalid")).toBe("true");
-      expect(receiveField().value).toBe("—");
+      expect(receiveField().value).toBe("");
       expect(screen.queryByRole("button", { name: "Use recipient" })).toBeNull();
       expect(bodies).toHaveLength(0);
       expect(document.querySelector(".error-display")).toBeNull();

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Stealth claims (item 533). Once this session has scanned, "N claimable" (Claims tab, Activity, assets strip, claims nudge) counts the scan's claimable rows, not the server's settlement rows. A row the service refused for good (no record, or a permanent refusal such as `claim_unsupported`) is kept as such for the session: it says why ("Payment record missing." or "Can't be claimed here.") with the standalone claim guide, is not counted, and claim all skips it. An already-claimed row with a balance left moves under a collapsed "Leftovers" group ("Already claimed · 0.01 USDC left · Base"). A row whose balance could not be read offers "Retry scan" instead of Claim and is not counted. A failed claim's reason shows as text under its row instead of a "!" tooltip; `claim_not_indexed` and `claim_reverted` offer "Retry scan". Owner-approved strings: `CLAIM_COPY.leftovers`, `cantClaim`, `recordMissing`, `notIndexed`, `reverted`.
+- The plain Claim button runs the review's checks before prepare: it refuses a payment that shares its account with another scanned payment, and one whose live balance no longer covers the announced amount, so no sponsorship is spent on an op that would be refused or revert.
+- Full-balance claims (item 533, Riddler item 535). When the live balance this widget reads covers the announced amount, a claim (Claim, Claim all, and the reviewed Send) asks for `fullBalance: true`, so anything else that reached the account leaves with the payment. The op is signed only if it pays exactly that balance and the served `payoutAmount` agrees (`verifyFullBalanceClaimUserOp` / `verifyFullBalanceEip7702ClaimUserOp`); otherwise the exact announced amount, as before. A full-balance payout above the announced amount is no longer flagged "amount differs". Native ETH payouts read the balance with `eth_getBalance`.
+- Sweep leftovers (item 533). Each Leftovers row gets "Sweep leftovers": it signs the v2 sweep proof with the payment's stealth key, prepares `action: "sweep"`, checks every served entry against balances read here (`verifySweepUserOp`), then signs and submits. It pays the destination a claim would (the private address by default, or the wallet). A sweep the service will not do shows one line instead of the button: "Too little to sweep.", "Nothing to sweep." or "Can't be claimed here.". The new categories show short lines under the row (`claim_payout_balance_short` reuses "The live balance cannot cover the verified payout." with "Retry scan"). A failed sweep never shows a server's or an exception's text: a verifier refusal reads "Unable to verify the Stealth funds transfer.", and anything unmapped reads "Something went wrong. Try again.". Owner-approved strings: `CLAIM_COPY.sweepLeftovers`, `swept`, `tooLittleToSweep`, `nothingToSweep`.
+- A failed live-balance read on the plain Claim path says "Balance unavailable" with "Retry scan" (was "The live balance cannot cover the verified payout."). Claim all stops at `claim_unavailable`, as it does at a rate limit.
+- The reviewed Send refuses before prepare when the balance it reads cannot cover the payment ("The live balance cannot cover the verified payout."), as the plain Claim does, so no sponsorship is spent on a prepare it would refuse.
+
+### Fixed
+
+- The Shielded To amount shows 0 before a quote, as Public and Stealth do, instead of a dash. A loaded quote that omits its payout still shows "—".
+
 ## [0.19.9] - 2026-12-21
 
 The first published release since 0.19.6. 0.19.7 and 0.19.8 were tagged (`widget-v0.19.7`, `widget-v0.19.8`) but never published: release.yml's prerequisites guard refused both while the pinned `@xochi/sdk` 0.11.0 lagged `packages/sdk/src`. 0.19.9 ships their entries below plus this pin.

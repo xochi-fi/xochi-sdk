@@ -54,6 +54,11 @@ const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] =
     ],
   },
   {
+    name: "claim-sweep",
+    timeout: 60_000,
+    steps: [{ script: "generate-claim-sweep.ts", files: pair("claim-sweep") }],
+  },
+  {
     name: "stealth-identity",
     timeout: 60_000,
     steps: [{ script: "generate-stealth-identity.ts", files: pair("stealth-identity") }],
