@@ -15,17 +15,22 @@ const wallet = vi.hoisted(() => ({
   receiptAvailable: false,
   oldBlock: false,
   returnedHash: false,
+  chainId: 1,
+  switches: 0,
 }));
 vi.mock("wagmi", () => ({
   useConfig: () => ({ getClient: () => ({}) }),
   useAccount: () => ({
     address: "0x1111111111111111111111111111111111111111",
-    chainId: 1,
+    chainId: wallet.chainId,
     connector: { uid: "test" },
   }),
 }));
 vi.mock("wagmi/actions", () => ({
-  switchChain: async () => {},
+  switchChain: async (_config: unknown, { chainId }: { chainId: number }) => {
+    wallet.switches++;
+    wallet.chainId = chainId;
+  },
   writeContract: async () => {
     wallet.calls++;
     wallet.reserved = readSendAttempt("0x1111111111111111111111111111111111111111") !== null;
@@ -73,6 +78,49 @@ afterEach(() => {
   wallet.receiptAvailable = false;
   wallet.oldBlock = false;
   wallet.returnedHash = false;
+  wallet.chainId = 1;
+  wallet.switches = 0;
+});
+
+it("switches only from the review's tap, then approves on the reviewed chain", async () => {
+  const hook = renderHook(() => useAddressSend());
+  act(() =>
+    hook.result.current.review({
+      chainId: 10,
+      token: sendTokens(10)[0],
+      amount: 100n,
+      recipient: "0x2222222222222222222222222222222222222222",
+    }),
+  );
+  expect(hook.result.current.needsSwitch).toBe(true);
+  expect(wallet.switches).toBe(0);
+  expect(wallet.calls).toBe(0);
+
+  await act(() => hook.result.current.switchNetwork());
+  hook.rerender();
+  await act(async () => {});
+  expect(wallet.switches).toBe(1);
+  expect(wallet.calls).toBe(1);
+  expect(readSendAttempt("0x1111111111111111111111111111111111111111")?.data.chainId).toBe(10);
+});
+
+it("does not approve after a declined switch", async () => {
+  const hook = renderHook(() => useAddressSend());
+  act(() =>
+    hook.result.current.review({
+      chainId: 10,
+      token: sendTokens(10)[0],
+      amount: 100n,
+      recipient: "0x2222222222222222222222222222222222222222",
+    }),
+  );
+  const decline = vi.spyOn(await import("wagmi/actions"), "switchChain");
+  decline.mockRejectedValueOnce({ code: 4001 });
+  await act(() => hook.result.current.switchNetwork());
+  hook.rerender();
+  await act(async () => {});
+  expect(hook.result.current.phase.step).toBe("review");
+  expect(wallet.calls).toBe(0);
 });
 it("blocks another wallet call after a lost broadcast response, including remount", async () => {
   const first = renderHook(() => useAddressSend());

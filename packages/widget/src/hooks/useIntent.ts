@@ -1004,7 +1004,9 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   // wallet prompt or change the terms the user accepted.
   const { quotesSuspended: _suspended, ...walletContext } = ctx;
   const { paused: _paused, wallet: _wallet, ...trade } = walletContext;
-  const quoteKey = JSON.stringify([trade, address, chainId]);
+  // Not the wallet's chain: the request never carries it and the signed domain
+  // binds the origin chain, so switching onto it keeps the held quote.
+  const quoteKey = JSON.stringify([trade, address]);
   const ctxKey = JSON.stringify(walletContext);
 
   const [rt] = useState(() => {

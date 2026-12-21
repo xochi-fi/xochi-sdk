@@ -31,13 +31,15 @@ const quoteBody = QuoteResponseSchema.parse(
 );
 
 let walletMethods: string[] = [];
+let quoteRequests = 0;
 
 beforeEach(() => {
   walletMethods = [];
+  quoteRequests = 0;
   vi.stubGlobal(
     "fetch",
     apiStub(
-      { "/api/intent/quote": { body: quoteBody } },
+      { "/api/intent/quote": { answer: () => (quoteRequests++, quoteBody) } },
       { onWalletRpc: (method) => walletMethods.push(method) },
     ),
   );
@@ -67,11 +69,14 @@ describe("a wallet on an unconfigured chain", () => {
     await waitFor(() => expect(document.querySelector(".quote-details")).not.toBeNull(), WAIT);
 
     const prompt = await screen.findByRole("button", { name: "Switch to Base" }, WAIT);
+    const quotedBeforeSwitch = quoteRequests;
     fireEvent.click(prompt);
 
-    // The prompt moves the wallet onto the origin; only then does the CTA offer
-    // the swap itself.
-    await screen.findByRole("button", { name: "Bridge USDC" }, WAIT);
+    // The prompt moves the wallet onto the origin and the same tap carries on
+    // into the review, on the quote already held: no second quote, no second
+    // tap, and still no signature until the review is confirmed.
+    await screen.findByRole("dialog", {}, WAIT);
+    expect(quoteRequests).toBe(quotedBeforeSwitch);
     expect(walletMethods).not.toContain("eth_signTypedData_v4");
   });
 });

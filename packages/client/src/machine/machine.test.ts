@@ -408,11 +408,11 @@ describe("one signature (no origin pull)", () => {
       refusal: { kind: "wrong_chain", chainId: 8453 },
     });
 
-    // Back on the origin chain the wallet watcher drops the stale quote and the
-    // refusal with it; a fresh quote signs normally.
-    s.send({ type: "ContextChanged", ctx: ctx() });
+    // Back on the origin chain the refusal clears and the held quote signs:
+    // the wallet's chain at quote time never reached the request.
+    expect(apiCalls(s.send({ type: "ContextChanged", ctx: ctx() }), "quote")).toHaveLength(0);
     expect(s.intent.refusal).toBeNull();
-    s.quoteWith(quote());
+    expect(s.intent.status).toBe("quoted");
     expect(only(walletCalls(s.send({ type: "SignRequested" }), "signTypedData")).purpose).toBe(
       "intent",
     );
@@ -2243,6 +2243,36 @@ describe("transitions", () => {
     s.send({ type: "ContextChanged", ctx: ctx({}, { address: ATTACKER }) });
     expect(s.intent.status).toBe("idle");
     expect(s.intent.quote).toBeNull();
+  });
+
+  it("keeps a held quote when the wallet switches chain", () => {
+    // Quoted while the wallet sat on Ethereum; the switch to the Base origin
+    // must not cost a second quote (the request never carried the chain).
+    const s = new Session(ctx({}, { chainId: 1 }));
+    s.quoteWith(quote());
+    const fx = s.send({ type: "ContextChanged", ctx: ctx() });
+    expect(apiCalls(fx, "quote")).toHaveLength(0);
+    expect(s.intent.status).toBe("quoted");
+    expect(s.receipt.signing).toEqual({ kind: "ready", signatures: 1 });
+  });
+
+  it("drops a half-finished signature when the wallet switches chain mid-sign", () => {
+    const s = new Session(ctx({}, { stepwise: true }));
+    s.quoteWith(quote({ pullAuthorization: erc3009Pull() }));
+    const prompt = signIntent(s);
+    s.send({
+      type: "SignReplied",
+      flow: prompt.flow,
+      purpose: "intent",
+      result: { ok: true, signature: "0xintent" },
+    });
+    expect(s.model.awaitingPull).toBe(true);
+
+    s.send({ type: "ContextChanged", ctx: ctx({}, { stepwise: true, chainId: 1 }) });
+    expect(s.model.pendingIntentSig).toBeNull();
+    expect(s.model.awaitingPull).toBe(false);
+    expect(s.intent.quote).toBeNull();
+    expect(s.send({ type: "PullSignRequested" })).toEqual([]);
   });
 });
 

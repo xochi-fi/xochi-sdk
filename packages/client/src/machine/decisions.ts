@@ -534,16 +534,20 @@ const WALLET_CHANGED: SignPreflight = {
  *   2. No EIP-712 payload -> nothing to sign.
  *   3. Wallet account changed since the quote -> re-quote (`quoted`).
  *   4. Wallet not on the origin chain -> refuse (`quoted`); the domain binds it.
- *   5. Wallet chain changed since the quote -> re-quote (`quoted`).
- *   6. Quote already expired -> `expired`.
- *   7. Otherwise proceed.
+ *   5. Quote already expired -> `expired`.
+ *   6. Otherwise proceed.
+ *
+ * The wallet's chain at quote time does not matter: the request never sends
+ * it, and the EIP-712 domain binds the origin chain, checked in step 4. A
+ * quote taken before the wallet switches to the origin chain stays signable.
  */
 export function decideSignPreflight(input: {
   hasDepositAddress: boolean;
   hasEip712: boolean;
   address: string | undefined;
   quotedAddress: string | null;
-  quotedChainId: number | null;
+  /** @deprecated Ignored: a quote is bound to its origin chain, not the wallet's chain at quote time. */
+  quotedChainId?: number | null;
   /**
    * The wallet's actual chain (`useAccount().chainId`), undefined when none is
    * reported. May be a chain the app has no config for (xochi#539).
@@ -574,9 +578,6 @@ export function decideSignPreflight(input: {
       error: `Switch the wallet to ${EXTENDED_CHAIN_NAMES[input.originChainId]} to sign.`,
     };
   }
-  const chainChanged = input.quotedChainId != null && input.chainId !== input.quotedChainId;
-  if (chainChanged) return WALLET_CHANGED;
-
   if (input.expiryMs && input.now >= input.expiryMs) {
     return { kind: "reject", to: "expired", error: "Quote expired" };
   }

@@ -823,6 +823,11 @@ export function useSwapFlow({
   // Deposit origins never switch. Read the connection's own chain, not
   // wagmi's last configured one (xochi#539).
   const wrongChain = isConnected && isChainId(fromChainId) && connectedChainId !== fromChainId;
+  // Origin chain a "Switch to" tap moved the wallet to; that tap submits too.
+  const submitAfterSwitch = useRef<number | null>(null);
+  // Bumped by each successful switch so the submit effect re-runs even when
+  // the wallet reported the chain before the switch promise settled.
+  const [switches, setSwitches] = useState(0);
   const needsChainSwitch =
     wrongChain &&
     (settlementFix === "setup" || (intent.canSign && !insufficientBalance && !excessiveSlippage));
@@ -914,11 +919,14 @@ export function useSwapFlow({
     // The selected privacy mode is unavailable. It stays selected (the user's
     // choice is never switched for them) and the button names its fix.
     if (settlementFix !== null && !(settlementFix === "setup" && needsChainSwitch)) return;
-    // Wrong network: switch to the origin chain, then let the user confirm again
-    // (the CTA becomes the normal Swap action once the wallet is on-chain).
+    // Wrong network: switch to the origin chain inside this tap, then carry on
+    // once the wallet reports it (the effect below). The held quote survives
+    // the switch. Never switched without a tap.
     if (needsChainSwitch && isChainId(fromChainId)) {
       try {
         await switchChainAsync({ chainId: fromChainId });
+        submitAfterSwitch.current = fromChainId;
+        setSwitches((n) => n + 1);
       } catch {
         showToast(`Switch the wallet to ${EXTENDED_CHAIN_NAMES[fromChainId]} to continue`, "error");
       }
@@ -991,6 +999,22 @@ export function useSwapFlow({
     showToast,
     setFlowOpen,
   ]);
+
+  // The tap that switched the network also submits, on the first render that
+  // sees the wallet on the origin chain. Declared after the wallet-context
+  // effect above, so that effect has already run for this chain change and
+  // cannot close the flow this opens. Any other origin drops the pending tap.
+  useEffect(() => {
+    const target = submitAfterSwitch.current;
+    if (target === null) return;
+    if (target !== fromChainId) {
+      submitAfterSwitch.current = null;
+      return;
+    }
+    if (connectedChainId !== target || needsChainSwitch) return;
+    submitAfterSwitch.current = null;
+    void handleMarketSubmit();
+  }, [switches, connectedChainId, fromChainId, needsChainSwitch, handleMarketSubmit]);
 
   // Leaving Send discards a held quote and clears the payee from the shared Swap form.
   // A dispatched order keeps the display data captured with its execution destination.

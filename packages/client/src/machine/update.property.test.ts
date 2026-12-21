@@ -560,7 +560,8 @@ describe("update properties", () => {
 
   it("a quote lands only for the amount and trade still on the form", () => {
     // A reply to a request the user has since corrected (another amount, token,
-    // chain, settlement or wallet) answers a question nobody is asking any more.
+    // chain, settlement or wallet account) answers a question nobody is asking
+    // any more. The wallet's chain is not asked: the request never carries it.
     fc.assert(
       fc.property(fc.oneof(scripts, corrections), (actions) => {
         for (const t of run(actions)) {
@@ -580,7 +581,6 @@ describe("update properties", () => {
             c.settlementPreference,
             c.recipientAddress,
             c.wallet.address,
-            c.wallet.chainId,
           ];
           expect(flight && trade(flight.ctx)).toEqual(trade(t.next.ctx));
         }

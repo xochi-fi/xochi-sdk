@@ -109,7 +109,8 @@ export function zkMoneyLinkTag(input: string): string | null {
 }
 
 // .wei and .gwei live outside the ENS registry; every other dotted name is
-// ENS, including DNS-imported names such as *.fkey.id.
+// ENS, including DNS-imported names such as *.fkey.id. A dotless label with no
+// prefix is a zk.money tag, typed with or without its `@`.
 export function classifyRecipientInput(input: string): RecipientKind | "unknown" {
   const value = (zkMoneyLinkTag(input) ?? input).trim().toLowerCase();
   if (value.startsWith("st:")) return "stealth_meta";
@@ -118,6 +119,8 @@ export function classifyRecipientInput(input: string): RecipientKind | "unknown"
   if (value.endsWith(".gwei")) return "gns";
   if (value.endsWith(".wei")) return "wns";
   if (/^[^\s.]+(?:\.[^\s.]+)+$/u.test(value)) return "ens";
+  // A bare label is a zk.money tag: every other kind needs a dot or a prefix.
+  if (zkMoneyTagValid(value)) return "zkmoney";
   return "unknown";
 }
 

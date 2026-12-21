@@ -272,7 +272,14 @@ describe("recipient resolution", () => {
     ["alice.zk.money", "zkmoney"],
     ["https://zk.money/@alice", "zkmoney"],
     ["wallet.zk.money/@alice/", "zkmoney"],
-    ["alice", "unknown"],
+    ["alice", "zkmoney"],
+    ["memory-rocky", "zkmoney"],
+    ["Memory-Rocky", "zkmoney"],
+    // A bare label is a zk.money tag; ENS still needs a dot, hex still wins.
+    ["vitalik", "zkmoney"],
+    ["0xabc", "address"],
+    ["two words", "unknown"],
+    ["under_score", "unknown"],
     [META, "stealth_meta"],
     ["alice.com", "ens"],
     ["Pay.FKEY.id", "ens"],
@@ -318,20 +325,24 @@ describe("recipient resolution", () => {
     expect(calls).toEqual(["resolve", "stealthMetaAddressOf"]);
   });
 
-  it.each(["@ALICE", "ALICE.zk.money", "https://zk.money/@ALICE", "zk.money/@alice"])(
-    "checks the Shielded alias %s",
-    async (input) => {
-      expect(await resolveRecipient(input, deps())).toEqual({
-        status: "resolved",
-        recipient: {
-          kind: "zkmoney",
-          input: "alice",
-          name: "alice.zk.money",
-          shieldedAlias: "alice",
-        },
-      });
-    },
-  );
+  it.each([
+    "@ALICE",
+    "ALICE",
+    " alice ",
+    "ALICE.zk.money",
+    "https://zk.money/@ALICE",
+    "zk.money/@alice",
+  ])("checks the Shielded alias %s", async (input) => {
+    expect(await resolveRecipient(input, deps())).toEqual({
+      status: "resolved",
+      recipient: {
+        kind: "zkmoney",
+        input: "alice",
+        name: "alice.zk.money",
+        shieldedAlias: "alice",
+      },
+    });
+  });
 
   it("parses a pasted stealth meta-address without RPC", async () => {
     const calls: string[] = [];
@@ -344,14 +355,14 @@ describe("recipient resolution", () => {
     expect(calls).toEqual([]);
   });
 
-  it.each(["missing.eth", "@missing", "missing.gwei", "missing.wei"])(
+  it.each(["missing.eth", "@missing", "missing", "missing.gwei", "missing.wei"])(
     "reports missing %s",
     async (name) => {
       expect(await resolveRecipient(name, deps())).toMatchObject({ status: "not_found" });
     },
   );
 
-  it.each(["", "alice", "0x123", zeroAddress, "a..eth", ".gwei", "st:eth:0xdead", "@!"])(
+  it.each(["", "two words", "0x123", zeroAddress, "a..eth", ".gwei", "st:eth:0xdead", "@!"])(
     "rejects invalid %s",
     async (input) => {
       const calls: string[] = [];

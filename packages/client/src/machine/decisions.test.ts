@@ -198,23 +198,16 @@ describe("decideSignPreflight (fail-closed precedence)", () => {
     });
   });
 
-  it("rejects to quoted when the chain changed since the quote", () => {
-    // Quoted on Ethereum, wallet since moved onto the Base origin: the held
-    // quote was bound to the old context, so it must be re-quoted, not signed.
-    const d = decideSignPreflight({ ...ok, quotedChainId: 1 });
-    expect(d).toEqual({
-      kind: "reject",
-      to: "quoted",
-      refusal: { kind: "wallet_changed" },
-      error: "The wallet or network changed. Get a fresh quote.",
-    });
+  it("signs a quote taken before the wallet moved onto the origin chain", () => {
+    // Quoted while the wallet sat on Ethereum, then switched to the Base origin:
+    // the request never carried the wallet's chain and the domain binds Base.
+    expect(decideSignPreflight({ ...ok, quotedChainId: 1 })).toEqual({ kind: "proceed" });
   });
 
   it("refuses to sign off the origin chain, configured or not", () => {
     // 31337: Metatarz's Canton facade, a chain the app has no wagmi config for.
-    // Quoted there too, so only the origin check can catch it.
     for (const chainId of [1, 31337, undefined]) {
-      const d = decideSignPreflight({ ...ok, chainId, quotedChainId: chainId ?? null });
+      const d = decideSignPreflight({ ...ok, chainId });
       expect(d).toEqual({
         kind: "reject",
         to: "quoted",
