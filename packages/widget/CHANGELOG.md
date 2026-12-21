@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.19.10] - 2026-12-21
+
+Pins `@xochi/client` 0.14.0, `@xochi/signer` 0.17.0 and `@xochi/widget-lib` 0.18.0 (item 533).
+
 ### Changed
 
 - Stealth claims (item 533). Once this session has scanned, "N claimable" (Claims tab, Activity, assets strip, claims nudge) counts the scan's claimable rows, not the server's settlement rows. A row the service refused for good (no record, or a permanent refusal such as `claim_unsupported`) is kept as such for the session: it says why ("Payment record missing." or "Can't be claimed here.") with the standalone claim guide, is not counted, and claim all skips it. An already-claimed row with a balance left moves under a collapsed "Leftovers" group ("Already claimed · 0.01 USDC left · Base"). A row whose balance could not be read offers "Retry scan" instead of Claim and is not counted. A failed claim's reason shows as text under its row instead of a "!" tooltip; `claim_not_indexed` and `claim_reverted` offer "Retry scan". Owner-approved strings: `CLAIM_COPY.leftovers`, `cantClaim`, `recordMissing`, `notIndexed`, `reverted`.

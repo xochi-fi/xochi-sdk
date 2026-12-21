@@ -4,6 +4,8 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
 ### Added
 
 - Full-balance stealth claims (Riddler item 535, draft wire): `verifyFullBalanceClaimUserOp` and `verifyFullBalanceEip7702ClaimUserOp`, and `ClaimExpectation.fullBalance` on `assertPreparedClaimMatchesRequest`. The payout must equal the live balance the client read (`balanceOf`, or `eth_getBalance` for native), be at least the announced amount, and match the served `payoutAmount`; on every path a native-ETH payment (announcement token `0xeeee...eeee`) is the native payout `execute(recipient, amount, "")`, which the SDK previously refused. `PreparedClaim.payoutAmount`: when served on any path, it must equal the decoded amount.

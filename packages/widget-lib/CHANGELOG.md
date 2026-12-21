@@ -4,6 +4,8 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
 ### Added
 
 - `DIAG_CODES` gains the Worker's item 533 stealth-claim refusals: `claim_unsupported`, `claim_record_invalid`, `claim_reverted`, `claim_not_indexed`, `claim_chain_unsupported` and `claim_unavailable`. Hosts that mirror `DIAG_CODES` (xochi `src/lib/analytics/failures.ts`) add them with this release.
