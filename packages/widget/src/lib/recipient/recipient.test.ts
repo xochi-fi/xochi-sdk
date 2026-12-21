@@ -278,6 +278,13 @@ describe("recipient resolution", () => {
     // A bare label is a zk.money tag; ENS still needs a dot, hex still wins.
     ["vitalik", "zkmoney"],
     ["0xabc", "address"],
+    // An address pasted without 0x is not a tag, in either case.
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045", "unknown"],
+    ["D8DA6BF26964AF9D7EED9E03E53415D37AA96045", "unknown"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045ff", "unknown"],
+    // Short hex, or 40+ characters that are not all hex, stays a tag.
+    ["deadbeef", "zkmoney"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa9604g", "zkmoney"],
     ["two words", "unknown"],
     ["under_score", "unknown"],
     [META, "stealth_meta"],
@@ -362,14 +369,21 @@ describe("recipient resolution", () => {
     },
   );
 
-  it.each(["", "two words", "0x123", zeroAddress, "a..eth", ".gwei", "st:eth:0xdead", "@!"])(
-    "rejects invalid %s",
-    async (input) => {
-      const calls: string[] = [];
-      expect(await resolveRecipient(input, deps({ calls }))).toMatchObject({ status: "invalid" });
-      expect(calls).toEqual([]);
-    },
-  );
+  it.each([
+    "",
+    "two words",
+    "d8da6bf26964af9d7eed9e03e53415d37aa96045",
+    "0x123",
+    zeroAddress,
+    "a..eth",
+    ".gwei",
+    "st:eth:0xdead",
+    "@!",
+  ])("rejects invalid %s", async (input) => {
+    const calls: string[] = [];
+    expect(await resolveRecipient(input, deps({ calls }))).toMatchObject({ status: "invalid" });
+    expect(calls).toEqual([]);
+  });
 
   it("sends any dotted name outside .wei and .gwei to ENS", async () => {
     const calls: string[] = [];
