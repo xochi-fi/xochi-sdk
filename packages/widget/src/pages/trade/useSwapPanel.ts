@@ -47,6 +47,7 @@ import { useSettlementGating } from "./useSettlementGating.js";
 import { useSwapAmount } from "./useSwapAmount.js";
 import { useSwapFlow, type SwapPrefill } from "./useSwapFlow.js";
 import { useEmbedDefaults } from "./useEmbedDefaults.js";
+import { TIMEOUTS } from "../../config.js";
 import {
   policyHolds,
   sameEmbedDefaults,
@@ -63,18 +64,21 @@ export function useSwapPanel(
   sendRecipient?: ResolvedRecipient,
   hostCantonRecipient: HostCantonRecipient | null = null,
   preferStealthByDefault = false,
+  enableHighFeeAcknowledgement = false,
+  quotesSuspended = false,
 ) {
   // The wallet's ACTUAL chain, from the connection. Not `useChainId()`: wagmi
   // does not sync a connector chain it has no config for, so on an unlisted
   // network (Metatarz's 31337) that keeps the last configured chain and the
   // wrong-chain gate below would pass (xochi#539). Undefined = no connection.
-  const { isConnected, address, chainId: connectedChainId } = useAccount();
+  const { isConnected, address, chainId: connectedChainId, connector } = useAccount();
   const { openConnectModal } = useConnectModal();
 
   // Effective score (0 while trust economics is off), used for quote fees.
   const { trustScore } = useTrustScore();
 
   const [swapRecipient, setSwapRecipient] = useState<ResolvedRecipient | null>(null);
+  const [stealthSelectionRevision, setStealthSelectionRevision] = useState(0);
   const [recipientRetry, setRecipientRetry] = useState<SwapPrefill["swapRecipientRetry"]>();
   const recipientDeps = useRecipientDeps();
   const [zkMoneyDraft, setZkMoneyDraft] = useState<{ value: string; revision: number } | null>(
@@ -246,7 +250,18 @@ export function useSwapPanel(
 
   // Read by the failure report at the failing step; written after the amount group.
   const [diagnostics] = useState<{ usd: number | null }>(() => ({ usd: null }));
+  // An executable Stealth quote from a deposit origin can itself allocate
+  // a route. After any edit, hold pricing as well as review until a new click.
+  // Observe edits at the writer so even a batched edit and undo revoke consent.
+  const [setup, setSetup] = useState<"idle" | "edited" | { scope: object; ready: boolean }>("idle");
+  // An armed (not yet confirmed) Stealth setup: see `armStealthSetup` below.
+  const [armed, setArmed] = useState<{ scope: object; at: number } | null>(null);
+  const onAmountEdit = useCallback(() => {
+    setArmed(null);
+    setSetup((current) => (typeof current === "object" ? "edited" : current));
+  }, []);
   const gating = useSettlementGating({
+    holdStealthQuote: setup === "edited",
     hostCantonRecipient,
     fromChainId: route.fromChainId,
     toChainId: route.toChainId,
@@ -275,6 +290,8 @@ export function useSwapPanel(
     onStealthSettled,
     initialSettlement: embed.settlementPreference,
     preferStealthByDefault,
+    enableHighFeeAcknowledgement,
+    quotesSuspended,
     openingSettled: pinnedSettled !== null,
     codes: embed.codes,
     diagnostics,
@@ -357,6 +374,8 @@ export function useSwapPanel(
     intent: gating.intent,
     resumed,
     payoutAddress: gating.payoutAddress,
+    stealthSelectionRevision,
+    onAmountEdit,
     recipientInvalid: gating.recipientInvalid || recipientRetry !== undefined,
     isConnected,
     connectedChainId,
@@ -501,6 +520,7 @@ export function useSwapPanel(
     excessiveSlippage: amounts.excessiveSlippage,
     orderOutOfBounds: amounts.orderOutOfBounds,
     setAmount: amounts.setAmount,
+    anchorReceive: amounts.anchorReceive,
     settlement: gating.settlement,
     settlementFix: gating.settlementFix,
     destination: gating.destination,
@@ -523,20 +543,63 @@ export function useSwapPanel(
     setResumed,
   });
 
-  // Stealth key setup is part of the swap action, not a step of its own: one
-  // click derives the keys (the one setup signature), and once the Stealth quote
-  // those keys unlock is signable the review opens as a normal submit would.
+  // Stealth key setup rides the swap action in two clicks: the first only arms
+  // the setup (no wallet request), the second confirms it and derives the keys
+  // (the one setup signature). Once the Stealth quote those keys unlock is
+  // signable the review opens as a normal submit would.
   // Any other outcome (an error, a quote that cannot be signed, leaving
   // Stealth) drops the continuation and leaves the panel showing why.
-  const [submitAfterSetup, setSubmitAfterSetup] = useState(false);
+  // A pending setup belongs only to the selection that requested it, even
+  // when the user changes networks and comes back before the prompt resolves.
+  const setupScope = useMemo(
+    () => ({}),
+    [
+      address,
+      connector?.uid,
+      connectedChainId,
+      fromLegKey,
+      toLegKey,
+      amounts.anchor,
+      swapRecipient,
+      gating.settlement,
+      gating.stealthRecipient?.encoded,
+      gating.stealthSetupBlocked,
+      stealthSelectionRevision,
+    ],
+  );
+  // The armed setup belongs to the selection it was armed for: any amount edit
+  // or change of scope (route, wallet, settlement) disarms it without a prompt.
+  const stealthSetupArmed = armed !== null && armed.scope === setupScope;
+  const armStealthSetup = useCallback(
+    (): void => setArmed({ scope: setupScope, at: Date.now() }),
+    [setupScope],
+  );
+  // A confirm is a separate, deliberate click: not the second click of a
+  // double-click (`detail > 1`), and not one that lands within
+  // `stealthSetupConfirmDelay` of arming (a fast pair, a held Enter's repeat).
+  const stealthSetupConfirmable = useCallback(
+    (clickDetail: number): boolean =>
+      armed !== null &&
+      armed.scope === setupScope &&
+      clickDetail <= 1 &&
+      Date.now() - armed.at >= TIMEOUTS.stealthSetupConfirmDelay,
+    [armed, setupScope],
+  );
   const submitWithStealthSetup = useCallback(async (): Promise<void> => {
-    if (await gating.setupStealth()) setSubmitAfterSetup(true);
-  }, [gating.setupStealth]);
+    setArmed(null);
+    const attempt = { scope: setupScope, ready: false };
+    setSetup(attempt);
+    const ok = await gating.setupStealth();
+    // A late wallet response cannot reinstate a cancelled attempt.
+    setSetup((current) =>
+      current !== attempt ? current : ok ? { ...attempt, ready: true } : "idle",
+    );
+  }, [gating.setupStealth, setupScope]);
   const setupIntent = gating.intent;
   useEffect(() => {
-    if (!submitAfterSetup) return;
-    if (gating.settlement !== "stealth" || !isConnected || flowOpen) {
-      setSubmitAfterSetup(false);
+    if (typeof setup !== "object" || !setup.ready) return;
+    if (setup.scope !== setupScope || gating.settlement !== "stealth" || !isConnected || flowOpen) {
+      setSetup("idle");
       return;
     }
     const waiting =
@@ -546,7 +609,7 @@ export function useSwapPanel(
       flow.quoteStale ||
       (!setupIntent.quote && !setupIntent.error);
     if (waiting) return;
-    setSubmitAfterSetup(false);
+    setSetup("idle");
     if (
       gating.settlementFix === null &&
       !setupIntent.error &&
@@ -555,7 +618,8 @@ export function useSwapPanel(
       void flow.handleMarketSubmit();
     }
   }, [
-    submitAfterSetup,
+    setup,
+    setupScope,
     gating.settlement,
     gating.settlementFix,
     isConnected,
@@ -736,7 +800,15 @@ export function useSwapPanel(
     settlement: gating.settlement,
     handleSettlementChange,
     submitWithStealthSetup,
+    stealthSetupArmed,
+    stealthSetupConfirmable,
+    armStealthSetup,
+    retryStealthQuote:
+      setup === "edited" && gating.settlement === "stealth" && !gating.stealthRecipient
+        ? () => setSetup("idle")
+        : null,
     stealthSetupLoading: gating.stealthSetupLoading,
+    stealthSetupBlocked: gating.stealthSetupBlocked,
     stealthSetupError: gating.stealthSetupError,
     shieldedClickable: gating.shieldedClickable,
     shieldedPreLive: gating.shieldedPreLive,
@@ -788,6 +860,7 @@ export function useSwapPanel(
     selectSwapRecipient: (recipient: ResolvedRecipient | null, mode?: SettlementType) => {
       restoreSwapRecipient(undefined);
       setSwapRecipient(recipient);
+      if (gating.settlement === "stealth") setStealthSelectionRevision((n) => n + 1);
       gating.clearRecipient();
       gating.restoreStealthRecipient(null);
       gating.intent.reset();

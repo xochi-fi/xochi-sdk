@@ -19,7 +19,7 @@ import { render, renderHook, waitFor, act, cleanup } from "@testing-library/reac
 import type { ReactNode } from "react";
 import { WagmiProvider, createConfig, type Config } from "wagmi";
 import { base, mainnet } from "wagmi/chains";
-import { mock } from "wagmi/connectors";
+import { injected, mock } from "wagmi/connectors";
 import { connect, disconnect } from "@wagmi/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { custom, decodeFunctionData, erc20Abi, maxUint256, numberToHex, toHex } from "viem";
@@ -69,6 +69,97 @@ const callData = (params: unknown): `0x${string}` => {
   throw new Error("permit chain: call without data");
 };
 
+const plainWallet = () => mock({ accounts: [WALLET], features: { reconnect: true } });
+
+/** How the EIP-5792 wallet node answers. */
+interface BatchWallet {
+  /** `wallet_getCapabilities`: refused with 4200 (an older bridge), or this `atomic.status`. */
+  capabilities: "refused" | "supported" | "ready";
+  /** `wallet_sendCalls`: runs the batch, or refuses it with this EIP-1193 / EIP-5792 code. */
+  sendCalls: "run" | number;
+  /** How a batch that ran ends: both calls mined, or both reverted (atomic). */
+  outcome: "success" | "failure";
+}
+
+const rpcError = (code: number, message: string) => Object.assign(new Error(message), { code });
+
+/**
+ * A wallet node, not wagmi's mock: an EIP-1193 provider behind wagmi's own
+ * `injected` connector that answers the three EIP-5792 methods itself, as a
+ * batching wallet does, and runs a batch atomically against the chain below
+ * (every call mined, or none). Everything else goes to that chain.
+ */
+function batchWallet(
+  chain: (args: { method: string; params?: unknown }) => Promise<unknown>,
+  chainId: number,
+  behaviour: BatchWallet,
+  record: { batches: number[]; methods: string[] },
+) {
+  const batches = new Map<string, "success" | "failure">();
+  const provider = {
+    async request({ method, params }: { method: string; params?: unknown }): Promise<unknown> {
+      record.methods.push(method);
+      switch (method) {
+        case "wallet_getCapabilities":
+          if (behaviour.capabilities === "refused") {
+            throw rpcError(4200, "Unsupported method: wallet_getCapabilities");
+          }
+          return { [numberToHex(chainId)]: { atomic: { status: behaviour.capabilities } } };
+        case "wallet_sendCalls": {
+          if (behaviour.sendCalls !== "run") throw rpcError(behaviour.sendCalls, "batch refused");
+          const [batch] = params as [{ calls: Array<{ to: string; data: string }>; from: string }];
+          record.batches.push(batch.calls.length);
+          if (behaviour.outcome === "success") {
+            for (const call of batch.calls) {
+              await chain({
+                method: "eth_sendTransaction",
+                params: [{ ...call, from: batch.from }],
+              });
+            }
+          }
+          const id = `0x${String(batches.size + 1).padStart(64, "0")}`;
+          batches.set(id, behaviour.outcome);
+          return { id };
+        }
+        case "wallet_getCallsStatus": {
+          const [id] = params as [string];
+          const outcome = batches.get(id);
+          if (outcome === undefined) throw rpcError(5730, "unknown bundle id");
+          return {
+            version: "2.0.0",
+            id,
+            chainId: numberToHex(chainId),
+            atomic: true,
+            status: outcome === "success" ? 200 : 500,
+            receipts:
+              outcome === "success"
+                ? [
+                    {
+                      logs: [],
+                      status: "0x1",
+                      blockHash: `0x${"cd".repeat(32)}`,
+                      blockNumber: "0x2",
+                      gasUsed: "0xb5d4",
+                      transactionHash: TX_HASH,
+                    },
+                  ]
+                : [],
+          };
+        }
+        case "wallet_switchEthereumChain":
+          return null;
+        default:
+          return chain({ method, params });
+      }
+    },
+    on: () => undefined,
+    removeListener: () => undefined,
+  };
+  return injected({
+    target: () => ({ id: "batch-wallet", name: "Batch wallet", provider: provider as never }),
+  });
+}
+
 /**
  * A Base with one wallet and one token. `allowance` is what the token reports
  * for (wallet, spender); an `approve` moves it, unless the chain is set to
@@ -77,7 +168,13 @@ const callData = (params: unknown): `0x${string}` => {
  */
 function permitChain(
   initial: bigint,
-  { reverts = false, zeroFirst = false, chainId = base.id as number, token = TOKEN } = {},
+  {
+    reverts = false,
+    zeroFirst = false,
+    chainId = base.id as number,
+    token = TOKEN,
+    wallet = undefined as BatchWallet | undefined,
+  } = {},
 ) {
   const state = {
     allowance: initial,
@@ -86,6 +183,10 @@ function permitChain(
     approvals: [] as Array<{ spender: string; value: bigint }>,
     readGate: null as Promise<void> | null,
     receiptGate: null as Promise<void> | null,
+    /** Call counts of the EIP-5792 batches the wallet was asked to send. */
+    batches: [] as number[],
+    /** Every request the wallet node saw. */
+    methods: [] as string[],
   };
   const request = async ({ method, params }: { method: string; params?: unknown }) => {
     switch (method) {
@@ -163,7 +264,7 @@ function permitChain(
       { ...base, rpcUrls: { default: { http: [RPC] } } },
       { ...mainnet, rpcUrls: { default: { http: [RPC] } } },
     ],
-    connectors: [mock({ accounts: [WALLET], features: { reconnect: true } })],
+    connectors: [wallet ? batchWallet(request, chainId, wallet, state) : plainWallet()],
     storage: null,
     transports: { [base.id]: custom({ request }), [mainnet.id]: custom({ request }) },
     batch: { multicall: false },
@@ -222,7 +323,7 @@ describe("usePermit approves only the canonical Permit2", () => {
 
     expect(await approve(result)).toBe(true);
     expect(new Set(state.reads)).toEqual(new Set([PERMIT2_ADDRESS]));
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it("refuses a served domain that names another contract, sending nothing", async () => {
@@ -254,7 +355,7 @@ describe("usePermit approval state", () => {
     await waitFor(() => expect(result.current.approval).toBe("required"));
 
     expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
     await waitFor(() => expect(result.current.approval).toBe("covered"));
   });
 
@@ -280,10 +381,22 @@ describe("usePermit approval state", () => {
   });
 });
 
-describe("Permit2 exact-by-default policy", () => {
-  it("sends the machine's raw integer, not the rounded display or quoted amount", async () => {
+describe("Permit2 approve-once policy", () => {
+  it("approves Permit2 once by default, so the next swap needs no approval", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config);
+    expect(result.current.unlimitedApproval).toBe(true);
+    expect(await approve(result)).toBe(true);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
+    await waitFor(() => expect(result.current.approval).toBe("covered"));
+    expect(await approve(result)).toBe(true);
+    expect(state.approvals).toHaveLength(1);
+  });
+
+  it("sends the machine's raw integer when the user chose exact", async () => {
+    const { state, config } = permitChain(0n);
+    const { result } = await renderPermit(config);
+    act(() => result.current.setUnlimitedApproval(false));
     const machineAmount = AMOUNT + 123n;
     await act(async () => {
       expect(await result.current.ensureApproval(machineAmount)).toBe(true);
@@ -291,31 +404,18 @@ describe("Permit2 exact-by-default policy", () => {
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: machineAmount }]);
   });
 
-  it("sends maxUint256 only after opt-in, then consumes that consent", async () => {
+  it("keeps an exact choice after the approval, so a later swap stays exact", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config);
-    expect(result.current.unlimitedApproval).toBe(false);
-    act(() => result.current.setUnlimitedApproval(true));
-    expect(result.current.unlimitedApproval).toBe(true);
+    act(() => result.current.setUnlimitedApproval(false));
     expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
     expect(result.current.unlimitedApproval).toBe(false);
-    // A later swap has spent the allowance. The same mounted hook must not
-    // reuse a previous ceremony's choice.
     state.allowance = 0n;
     expect(await approve(result)).toBe(true);
-    expect(state.approvals[1]).toEqual({ spender: PERMIT2_ADDRESS, value: AMOUNT });
-  });
-
-  it("does not extend consent to a different machine amount", async () => {
-    const { state, config } = permitChain(0n);
-    const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
-    const machineAmount = AMOUNT + 1n;
-    await act(async () => {
-      expect(await result.current.ensureApproval(machineAmount)).toBe(true);
-    });
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: machineAmount }]);
+    expect(state.approvals).toEqual([
+      { spender: PERMIT2_ADDRESS, value: AMOUNT },
+      { spender: PERMIT2_ADDRESS, value: AMOUNT },
+    ]);
   });
 
   it.each([
@@ -325,11 +425,11 @@ describe("Permit2 exact-by-default policy", () => {
     ["quote", { approvalContext: "quote-2" }],
     ["disabled origin", { enabled: false }],
   ] satisfies Array<[string, Partial<UsePermitParams>]>)(
-    "clears consent on %s changes, including when returning to the old context",
+    "never widens an exact choice back to unlimited on %s changes",
     async (_name, changed) => {
       const { state, config } = permitChain(0n);
       const { result, rerender } = await renderPermit(config);
-      act(() => result.current.setUnlimitedApproval(true));
+      act(() => result.current.setUnlimitedApproval(false));
       rerender(permitParams(changed));
       expect(result.current.unlimitedApproval).toBe(false);
       rerender(permitParams());
@@ -339,14 +439,13 @@ describe("Permit2 exact-by-default policy", () => {
     },
   );
 
-  it("clears consent when the owner disconnects and reconnects", async () => {
+  it("keeps an exact choice when the owner disconnects and reconnects", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
+    act(() => result.current.setUnlimitedApproval(false));
     await act(async () => {
       await disconnect(config);
     });
-    expect(result.current.unlimitedApproval).toBe(false);
     await act(async () => {
       await connect(config, { connector: config.connectors[0], chainId: base.id });
     });
@@ -355,54 +454,42 @@ describe("Permit2 exact-by-default policy", () => {
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
   });
 
-  it("clears consent on reset", async () => {
-    const { state, config } = permitChain(0n);
-    const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
-    act(() => result.current.reset());
-    expect(result.current.unlimitedApproval).toBe(false);
-    expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
-  });
-
-  it("does not reuse consent after a reverted approval", async () => {
+  it("keeps an exact choice across reset and a reverted approval", async () => {
     const { state, config } = permitChain(0n, { reverts: true });
     const { result } = await renderPermit(config);
-    act(() => result.current.setUnlimitedApproval(true));
+    act(() => result.current.setUnlimitedApproval(false));
+    act(() => result.current.reset());
+    expect(await approve(result)).toBe(false);
     expect(await approve(result)).toBe(false);
     expect(result.current.unlimitedApproval).toBe(false);
-    expect(await approve(result)).toBe(false);
     expect(state.approvals).toEqual([
-      { spender: PERMIT2_ADDRESS, value: maxUint256 },
+      { spender: PERMIT2_ADDRESS, value: AMOUNT },
       { spender: PERMIT2_ADDRESS, value: AMOUNT },
     ]);
   });
 
   it.each([AMOUNT, maxUint256])(
-    "leaves sufficient existing allowance %s unchanged, even with opt-in",
+    "leaves sufficient existing allowance %s unchanged",
     async (allowance) => {
       const { state, config } = permitChain(allowance);
       const { result } = await renderPermit(config);
       await waitFor(() => expect(result.current.approval).toBe("covered"));
       expect(await approve(result)).toBe(true);
-      act(() => result.current.setUnlimitedApproval(true));
-      expect(await approve(result)).toBe(true);
       expect(state.allowance).toBe(allowance);
       expect(state.approvals).toEqual([]);
-      expect(result.current.unlimitedApproval).toBe(false);
     },
   );
 
-  it("isolates consent between mounted hook instances", async () => {
+  it("isolates the exact choice between mounted hook instances", async () => {
     const first = permitChain(0n);
     const { result: firstResult, unmount } = await renderPermit(first.config);
-    act(() => firstResult.current.setUnlimitedApproval(true));
+    act(() => firstResult.current.setUnlimitedApproval(false));
     unmount();
     const second = permitChain(0n);
     const { result } = await renderPermit(second.config);
-    expect(result.current.unlimitedApproval).toBe(false);
+    expect(result.current.unlimitedApproval).toBe(true);
     expect(await approve(result)).toBe(true);
-    expect(second.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(second.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it("does not send an approval after reset while an allowance read was pending", async () => {
@@ -411,7 +498,6 @@ describe("Permit2 exact-by-default policy", () => {
     await waitFor(() => expect(result.current.approval).toBe("required"));
     const { promise, resolve: releaseRead } = Promise.withResolvers<void>();
     state.readGate = promise;
-    act(() => result.current.setUnlimitedApproval(true));
     let pending!: Promise<boolean>;
     act(() => {
       pending = result.current.ensureApproval(AMOUNT);
@@ -424,17 +510,14 @@ describe("Permit2 exact-by-default policy", () => {
     });
     expect(approved).toBe(false);
     expect(state.approvals).toEqual([]);
-    expect(result.current.unlimitedApproval).toBe(false);
   });
 
   it("approves normally after StrictMode replays mount effects", async () => {
     const { state, config } = permitChain(0n);
     const { result } = await renderPermit(config, permitParams(), true);
     await waitFor(() => expect(result.current.approval).toBe("required"));
-    act(() => result.current.setUnlimitedApproval(true));
     expect(await approve(result)).toBe(true);
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
-    expect(result.current.unlimitedApproval).toBe(false);
   });
 
   it("abandons a held allowance read when the hook unmounts but providers remain", async () => {
@@ -459,7 +542,6 @@ describe("Permit2 exact-by-default policy", () => {
     await waitFor(() => expect(permit.approval).toBe("required"));
     const { promise, resolve: releaseRead } = Promise.withResolvers<void>();
     state.readGate = promise;
-    act(() => permit.setUnlimitedApproval(true));
     const readsBeforeApproval = state.reads.length;
     let pending!: Promise<boolean>;
     act(() => {
@@ -503,7 +585,7 @@ describe("Permit2 exact-by-default policy", () => {
       );
       await waitFor(() => expect(result.current.approval).toBe("required"));
       expect(result.current.approvalMayNeedReset).toBe(true);
-      if (unlimited) act(() => result.current.setUnlimitedApproval(true));
+      if (!unlimited) act(() => result.current.setUnlimitedApproval(false));
 
       expect(await approve(result)).toBe(true);
       expect(state.approvals).toEqual([
@@ -511,7 +593,7 @@ describe("Permit2 exact-by-default policy", () => {
         { spender: PERMIT2_ADDRESS, value: unlimited ? maxUint256 : AMOUNT },
       ]);
       expect(state.allowance).toBe(unlimited ? maxUint256 : AMOUNT);
-      expect(result.current.unlimitedApproval).toBe(false);
+      expect(result.current.unlimitedApproval).toBe(unlimited);
     },
   );
 
@@ -544,7 +626,7 @@ describe("Permit2 exact-by-default policy", () => {
       expect(result.current.approvalMayNeedReset).toBe(false);
       expect(await approve(result)).toBe(true);
       expect(state.approvals).toEqual(
-        initial >= AMOUNT ? [] : [{ spender: PERMIT2_ADDRESS, value: AMOUNT }],
+        initial >= AMOUNT ? [] : [{ spender: PERMIT2_ADDRESS, value: maxUint256 }],
       );
     },
   );
@@ -553,7 +635,7 @@ describe("Permit2 exact-by-default policy", () => {
     const { state, config } = permitChain(AMOUNT - 1n);
     const { result } = await renderPermit(config);
     expect(await approve(result)).toBe(true);
-    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: AMOUNT }]);
+    expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it.each(["reset", "unmount", "context"] as const)(
@@ -580,7 +662,6 @@ describe("Permit2 exact-by-default policy", () => {
       await waitFor(() => expect(result.current.approval).toBe("required"));
       const { promise, resolve: releaseReceipt } = Promise.withResolvers<void>();
       state.receiptGate = promise;
-      act(() => result.current.setUnlimitedApproval(true));
       let pending!: Promise<boolean>;
       act(() => {
         pending = result.current.ensureApproval(AMOUNT);
@@ -600,10 +681,9 @@ describe("Permit2 exact-by-default policy", () => {
       expect(approved).toBe(false);
       expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: 0n }]);
       expect(state.allowance).toBe(0n);
-      if (abandon !== "unmount") expect(result.current.unlimitedApproval).toBe(false);
     },
   );
-  it("stops and consumes consent when the USDT reset receipt reverts", async () => {
+  it("stops when the USDT reset receipt reverts", async () => {
     const { state, config } = permitChain(AMOUNT - 1n, {
       zeroFirst: true,
       reverts: true,
@@ -626,11 +706,124 @@ describe("Permit2 exact-by-default policy", () => {
       }),
     );
     await waitFor(() => expect(result.current.approval).toBe("required"));
-    act(() => result.current.setUnlimitedApproval(true));
     expect(await approve(result)).toBe(false);
     expect(state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: 0n }]);
     expect(state.allowance).toBe(AMOUNT - 1n);
-    expect(result.current.unlimitedApproval).toBe(false);
+  });
+
+  const BATCHES: BatchWallet = { capabilities: "supported", sendCalls: "run", outcome: "success" };
+  const usdtWith = async (wallet: BatchWallet, initial = AMOUNT - 1n) => {
+    const chain = permitChain(initial, {
+      zeroFirst: true,
+      chainId: mainnet.id,
+      token: USDT,
+      wallet,
+    });
+    const rendered = await renderPermit(
+      chain.config,
+      permitParams({
+        token: USDT,
+        chainId: mainnet.id,
+        pullAuthorization: permit2Pull(
+          { name: "Permit2", chainId: mainnet.id, verifyingContract: PERMIT2_ADDRESS },
+          USDT,
+        ),
+      }),
+    );
+    if (initial < AMOUNT) {
+      await waitFor(() => expect(rendered.result.current.approval).toBe("required"));
+    }
+    return { ...chain, result: rendered.result };
+  };
+  const separately = (value: bigint) => [
+    { spender: PERMIT2_ADDRESS, value: 0n },
+    { spender: PERMIT2_ADDRESS, value },
+  ];
+
+  it.each([false, true])(
+    "sends the USDT reset and the approval as one atomic batch where the wallet batches, unlimited=%s",
+    async (unlimited) => {
+      const { state, result } = await usdtWith(BATCHES);
+      if (!unlimited) act(() => result.current.setUnlimitedApproval(false));
+
+      expect(await approve(result)).toBe(true);
+      // One prompt: a batch of the reset and the approval, in that order.
+      expect(state.batches).toEqual([2]);
+      expect(state.methods.filter((m) => m === "eth_sendTransaction")).toEqual([]);
+      expect(state.approvals).toEqual(separately(unlimited ? maxUint256 : AMOUNT));
+      expect(state.allowance).toBe(unlimited ? maxUint256 : AMOUNT);
+    },
+  );
+
+  it.each([
+    ["an account upgrade (`ready`)", { ...BATCHES, capabilities: "ready" as const }],
+    ["a 4200 from an older bridge", { ...BATCHES, capabilities: "refused" as const }],
+  ])("sends two transactions when the wallet offers %s", async (_case, wallet) => {
+    const info = vi.spyOn(console, "info");
+    const { state, result } = await usdtWith(wallet);
+    expect(await approve(result)).toBe(true);
+    expect(state.methods).toContain("wallet_getCapabilities");
+    expect(state.batches).toEqual([]);
+    expect(state.methods.filter((m) => m === "eth_sendTransaction")).toHaveLength(2);
+    expect(state.approvals).toEqual(separately(maxUint256));
+    if (wallet.capabilities === "refused") {
+      expect(info).toHaveBeenCalledWith(
+        expect.stringContaining("[atomicBatch]"),
+        expect.any(Error),
+      );
+    }
+  });
+
+  it.each([5700, 5710, 5750, 5760, 4200])(
+    "falls back to two transactions when the wallet refuses the batch itself (%i)",
+    async (code) => {
+      const warn = vi.spyOn(console, "warn");
+      const { state, result } = await usdtWith({ ...BATCHES, sendCalls: code });
+      expect(await approve(result)).toBe(true);
+      expect(state.methods).toContain("wallet_sendCalls");
+      expect(state.methods.filter((m) => m === "eth_sendTransaction")).toHaveLength(2);
+      expect(state.approvals).toEqual(separately(maxUint256));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("sending the reset and approval separately"),
+        expect.any(Error),
+      );
+    },
+  );
+
+  it("stops, with no second prompt, when the user rejects the batch", async () => {
+    const { state, result } = await usdtWith({ ...BATCHES, sendCalls: 4001 });
+    expect(await approve(result)).toBe(false);
+    expect(state.methods).not.toContain("eth_sendTransaction");
+    expect(state.approvals).toEqual([]);
+    expect(result.current.approval).toBe("required");
+  });
+
+  it("refuses a batch that failed on chain: nothing moved, and the copy still says approval", async () => {
+    const errors = vi.spyOn(console, "error");
+    const { state, result } = await usdtWith({ ...BATCHES, outcome: "failure" });
+    expect(await approve(result)).toBe(false);
+    expect(state.batches).toEqual([2]);
+    expect(state.approvals).toEqual([]);
+    expect(state.allowance).toBe(AMOUNT - 1n);
+    expect(state.methods).not.toContain("eth_sendTransaction");
+    await waitFor(() => expect(result.current.approval).toBe("required"));
+    expect(errors).toHaveBeenCalledWith(
+      "[usePermit] Permit2 approval failed:",
+      expect.objectContaining({ message: expect.stringContaining("batch") }),
+    );
+  });
+
+  it("batches nothing for a normal token or a zero USDT allowance", async () => {
+    const normal = permitChain(0n, { wallet: BATCHES });
+    const { result } = await renderPermit(normal.config);
+    expect(await approve(result)).toBe(true);
+    expect(normal.state.batches).toEqual([]);
+    expect(normal.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
+
+    const zero = await usdtWith(BATCHES, 0n);
+    expect(await approve(zero.result)).toBe(true);
+    expect(zero.state.batches).toEqual([]);
+    expect(zero.state.approvals).toEqual([{ spender: PERMIT2_ADDRESS, value: maxUint256 }]);
   });
 
   it.each([false, true])(
@@ -660,7 +853,7 @@ describe("Permit2 exact-by-default policy", () => {
         }),
       );
       await waitFor(() => expect(result.current.approval).toBe("required"));
-      if (unlimited) act(() => result.current.setUnlimitedApproval(true));
+      if (!unlimited) act(() => result.current.setUnlimitedApproval(false));
 
       expect(await approve(result)).toBe(true);
       expect(state.approvals).toEqual([
@@ -670,7 +863,7 @@ describe("Permit2 exact-by-default policy", () => {
       expect(state.allowance).toBe(unlimited ? maxUint256 : AMOUNT);
       expect(state.reportedAllowance).toBe(initial);
       expect(result.current.approval).toBe("required");
-      expect(result.current.unlimitedApproval).toBe(false);
+      expect(result.current.unlimitedApproval).toBe(unlimited);
     },
   );
 

@@ -11,8 +11,7 @@
  *     (wrapping), Home/End jump, one tab stop; Trade's Buy | Swap mode is a
  *     nested tablist with the same keys;
  *   - Claims exists only where it can render (a connected wallet);
- *   - leaving Swap mid-quote (for another tab or for Buy) keeps the held
- *     quote: no re-quote, no reset;
+ *   - leaving Swap stops quote work and returning refreshes the typed amount;
  *   - Buy shows its critical facts before any rail, reads Peer only for an
  *     entered amount, and offers only fresh live rails (nothing executes);
  *   - host narrowing (tabs / modes / destinations / rampProviders) hides
@@ -25,9 +24,12 @@
  *     account modal, whose Disconnect works.
  */
 
+import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Config } from "wagmi";
+import { getAddress } from "viem";
+import { createSiweMessage } from "viem/siwe";
 import { connect, disconnect } from "wagmi/actions";
 import type { TradeNavigation } from "@xochi/widget-lib";
 import { QuoteResponseSchema } from "@xochi/client";
@@ -82,6 +84,29 @@ const quoteRoute: StubbedRoute = {
     preview:
       typeof request === "object" && request !== null && Reflect.get(request, "preview") === true,
   }),
+};
+
+/** A current Worker's EIP-4361 challenge for exactly what the widget asked. */
+const siweChallengeRoute: StubbedRoute = {
+  answer: (request) => {
+    const body = request as { wallet: string; chain_id: number; origin: string };
+    const origin = new URL(body.origin);
+    const nonce = "claimsnonce1";
+    return {
+      message: createSiweMessage({
+        address: getAddress(body.wallet),
+        chainId: body.chain_id,
+        domain: origin.host,
+        ...(origin.protocol === "https:" ? {} : { scheme: origin.protocol.slice(0, -1) }),
+        uri: origin.origin,
+        version: "1",
+        nonce,
+        issuedAt: new Date(),
+        expirationTime: new Date(Date.now() + 5 * 60 * 1000),
+      }),
+      nonce,
+    };
+  },
 };
 
 /**
@@ -435,10 +460,12 @@ describe("tablist", () => {
     expect(document.querySelector(".trade-card")?.closest("[hidden]")).not.toBeNull();
 
     fireEvent.change(within(buy).getByLabelText("USDC to receive"), { target: { value: "25" } });
-    await within(buy).findByRole("radio", { name: "Wise" }, WAIT);
+    const picker = await openRampPicker("Payment app");
+    expandUnavailableApps(picker);
+    await within(picker).findByRole("button", { name: "Wise" }, WAIT);
     expect(port.calls).toEqual(["25000000"]);
-    expect(within(buy).getByLabelText(/Wise/)).toBeTruthy();
-    expect(within(buy).getByRole("region", { name: "Unavailable apps" }).textContent).toMatch(
+    expect(within(picker).getByRole("button", { name: /Wise/ })).toBeTruthy();
+    expect(within(picker).getByRole("region", { name: "Unavailable apps" }).textContent).toMatch(
       /Venmo.*Unavailable/,
     );
   });
@@ -620,27 +647,45 @@ describe("tablist", () => {
 // ============================================================
 
 describe("leaving Swap mid-quote", () => {
-  it("keeps the held quote and the typed amount", async () => {
+  it("drops the old price but preserves the amount across rapid tab and mode switches", async () => {
     const api = stubApi();
     await renderTrade(<Trade look={FULL_LOOK} />);
-
     fireEvent.change(payAmount(), { target: { value: "1000" } });
-    // useIntent debounces the quote by 500ms; wait for the priced receipt.
     await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
-    const receipt = document.querySelector(".quote-details")?.textContent;
-    const quotesBefore = api.quotes();
-    expect(quotesBefore).toBeGreaterThan(0);
-
+    const before = api.quotes();
     fireEvent.click(tab("Activity"));
     fireEvent.click(tab("Trade"));
     fireEvent.click(modeTab("Buy"));
+    fireEvent.click(modeTab("Cash out"));
+    expect(document.querySelector(".quote-details")).toBeNull();
     fireEvent.click(modeTab("Swap"));
-
     expect(payAmount().value).toBe("1000");
-    expect(screen.getByLabelText<HTMLInputElement>("Amount to receive").value).toBe("998");
-    expect(document.querySelector(".quote-details")?.textContent).toBe(receipt);
-    // Kept, not re-fetched: the switch did not remount the panel.
-    expect(api.quotes()).toBe(quotesBefore);
+    await waitFor(() => expect(api.quotes()).toBe(before + 1), WAIT);
+    await waitFor(
+      () => expect(screen.getByLabelText<HTMLInputElement>("Amount to receive").value).toBe("998"),
+      WAIT,
+    );
+  });
+
+  it("aborts an in-flight quote and ignores its late failure on return", async () => {
+    stubApi();
+    const late = Promise.withResolvers<never>();
+    const getQuote = vi.spyOn(intentAPI, "getQuote").mockImplementationOnce(() => late.promise);
+    try {
+      await renderTrade(<Trade look={FULL_LOOK} />);
+      fireEvent.change(payAmount(), { target: { value: "1000" } });
+      await waitFor(() => expect(getQuote).toHaveBeenCalledOnce(), WAIT);
+      const signal = getQuote.mock.calls[0][1]?.signal;
+      fireEvent.click(modeTab("Cash out"));
+      expect(signal?.aborted).toBe(true);
+      fireEvent.click(modeTab("Swap"));
+      await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
+      await act(async () => late.reject(new Error("obsolete")));
+      expect(screen.getByLabelText<HTMLInputElement>("Amount to receive").value).toBe("998");
+      expect(document.body.textContent).not.toContain("obsolete");
+    } finally {
+      getQuote.mockRestore();
+    }
   });
 });
 
@@ -781,7 +826,7 @@ describe("Claims sign-in scans", () => {
     const signatures: string[] = [];
     stubApi(
       {
-        "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+        "/api/auth/wallet/challenge": siweChallengeRoute,
         "/api/auth/wallet/verify": {
           body: { token: "claims-session", wallet: TEST_ACCOUNT },
         },
@@ -842,7 +887,7 @@ describe("Claims sign-in scans", () => {
         });
       };
       stubApi({
-        "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+        "/api/auth/wallet/challenge": siweChallengeRoute,
         "/api/auth/wallet/verify": {
           answer: () => {
             verifications += 1;
@@ -880,7 +925,7 @@ describe("Claims sign-in scans", () => {
   it("keeps rejected sign-in actionable without scanning", async () => {
     let scans = 0;
     stubApi({
-      "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+      "/api/auth/wallet/challenge": siweChallengeRoute,
       "/api/auth/wallet/verify": { status: 401, body: { error: "Signature rejected" } },
       "/api/stealth/announcements": {
         answer: () => {
@@ -938,7 +983,7 @@ describe("Claims with locked keys", () => {
           },
         },
         "/api/intent/history": { body: { orders: [], hasMore: false } },
-        "/api/auth/wallet/challenge": { body: { message: "Sign in", nonce: "claims-nonce" } },
+        "/api/auth/wallet/challenge": siweChallengeRoute,
         "/api/auth/wallet/verify": { body: { token: "claims-session", wallet: TEST_ACCOUNT } },
         "/api/stealth/announcements": {
           answer: () => {
@@ -991,6 +1036,14 @@ describe("Claims with locked keys", () => {
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(signatures).toHaveLength(1);
     expect(scans).toBe(3); // one per trusted chain: 1, 8453, 42161
+
+    // The scan found nothing to claim, so the server's row stops counting (item 533).
+    expect(screen.queryByRole("tab", { name: /ready to claim/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /waiting on Base\. Open Stealth funds/ }),
+    ).toBeNull();
+    fireEvent.click(tab("Activity"));
+    expect(screen.queryByText(/claimable/)).toBeNull();
   });
 
   it("tells a never-set-up wallet to set up, then signs in, sets up and scans in one click", async () => {

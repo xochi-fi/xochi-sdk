@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import * as walletAuth from "./walletAuth.js";
 import * as peerSdk from "@zkp2p/sdk";
 import { BuyOnramp } from "./BuyOnramp.js";
-import { buyerHarness, MemoryExtension } from "../../test/buyerPort.js";
+import { buyerHarness, MemoryExtension, SIGNAL_TX } from "../../test/buyerPort.js";
 import { buildRampIntent } from "../availability/model.js";
 import { createPeerBuyerDriver } from "./buyerDriver.js";
 import { fetchPeerCapabilities, peerConfiguration } from "./discovery.js";
@@ -29,11 +29,8 @@ afterEach(() => {
 /** Review the quote, accept the disclosures and press checkout. */
 async function checkout() {
   await screen.findByText("You pay");
-  const accept = screen.getByRole<HTMLInputElement>("checkbox");
-  if (!accept.checked) fireEvent.click(accept);
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 }
-const review = () => fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
 
 it("detects an already initialized standalone bridge immediately", async () => {
   const { createPeerExtensionSdk } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
@@ -80,7 +77,6 @@ it("without a host bridge, opens Buy in a new tab and keeps the embedded quote r
   const open = vi.spyOn(window, "open");
   const install = vi.spyOn(h.extension, "openInstallPage");
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
-  review();
   await checkout();
   await screen.findByText("The Peer extension is unavailable inside this embedded widget.");
   expect(screen.getByText("You pay")).toBeTruthy();
@@ -135,11 +131,9 @@ it("times out a pending bridge and ignores its late readiness", async () => {
   );
   const version = vi.spyOn(h.extension, "getVersion");
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
-  review();
   await screen.findByText("You pay");
   vi.useFakeTimers();
-  fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   expect(screen.getByText("Checking Peer extension…")).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
@@ -168,7 +162,6 @@ it("ignores an extension check from a superseded quote", async () => {
       onSubmit={onSubmit}
     />,
   );
-  review();
   await checkout();
   await waitFor(() => expect(check).toHaveBeenCalledOnce());
   view.rerender(
@@ -180,7 +173,6 @@ it("ignores an extension check from a superseded quote", async () => {
     />,
   );
   await act(async () => resolve("ready"));
-  expect(screen.getByRole("button", { name: "Get quote" })).toBeTruthy();
   expect(screen.queryByText("Checking Peer extension…")).toBeNull();
   expect(onSubmit).not.toHaveBeenCalled();
   expect(first.counts().signals).toBe(0);
@@ -193,10 +185,10 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   h.extension.state = "needs_install";
   const state = vi.spyOn(h.extension, "getState");
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
-  review();
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
-  expect(screen.getByText("Not charged yet")).toBeTruthy();
+  // Paying comes later, from the buyer's own app: the steps say so before the hold.
+  expect(screen.getByText(/pay from your own app/)).toBeTruthy();
   expect(screen.queryByText(/Buy on desktop/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(state).not.toHaveBeenCalled();
@@ -223,7 +215,6 @@ it("shows a quote on mobile web and sends checkout to desktop", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
-  review();
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.queryByText(/Buy on desktop/)).toBeNull();
@@ -245,7 +236,6 @@ it("asks a desktop browser without the extension for Chrome or Brave at checkout
   const runtime = h.createRuntime(undefined, true);
   runtimes.push(runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={runtime} />);
-  review();
   await checkout();
   await screen.findByText("Use Chrome or Brave");
   expect(screen.queryByText("Buy on desktop")).toBeNull();
@@ -259,7 +249,6 @@ it("keeps an embedded extension with a broken version API on the update path", a
   runtimes.push(h.runtime);
   vi.spyOn(h.extension, "getVersion").mockRejectedValue(new Error());
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
-  review();
   await checkout();
   await screen.findByText(/Update the Peer extension/);
   expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
@@ -291,6 +280,8 @@ it.each([
   ["transaction preparation rejects before expiry", 3, 1],
   ["recovery checkpoint write fails before expiry", 3, 1],
   ["wallet prompt rejects with an expiry message", 3, 1],
+  ["wallet declines the purchase transaction", 3, 1],
+  ["wallet declines the Peer signature", 3, 1],
 ] as const)("handles %s in Buy", async (scenario, discoveryCalls, exactCalls) => {
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
@@ -413,6 +404,8 @@ it.each([
     await Promise.resolve();
     if (scenario === "expires during curator gating") clock.mockReturnValue(now + 25_000);
     if (scenario === "curator rejects before expiry") throw new Error("provider declined");
+    if (scenario === "wallet declines the Peer signature")
+      throw Object.assign(new Error("User rejected the request."), { code: 4001 });
     return {
       offchainId: "fixture",
       signedIntent: "0x",
@@ -442,6 +435,12 @@ it.each([
   const preparationFailure = scenario === "transaction preparation rejects before expiry";
   const expiredCheckpoint = scenario === "expires while the recovery checkpoint is written";
   if (walletPrompt) sendTransaction.mockRejectedValue(new Error("quote_expired"));
+  const txDeclined = scenario === "wallet declines the purchase transaction";
+  const signDeclined = scenario === "wallet declines the Peer signature";
+  if (txDeclined)
+    sendTransaction.mockRejectedValue(
+      Object.assign(new Error("User rejected the request."), { name: "UserRejectedRequestError" }),
+    );
   const driver = createPeerBuyerDriver({
     wallet: {
       account: { address },
@@ -468,15 +467,20 @@ it.each([
   });
   const previewCall = vi.spyOn(runtime.provider, "preview");
   runtimes.push(runtime);
-  render(<BuyOnramp intent={intent} offer={offers[0]!} runtime={runtime} />);
+  // The quote starts on mount: a stale original is already stale by then.
   if (scenario === "stale original") clock.mockReturnValue(now + 10_001);
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-  if (scenario.startsWith("expires ") || scenario.endsWith("before expiry") || walletPrompt) {
+  render(<BuyOnramp intent={intent} offer={offers[0]!} runtime={runtime} />);
+  if (
+    scenario.startsWith("expires ") ||
+    scenario.endsWith("before expiry") ||
+    walletPrompt ||
+    txDeclined ||
+    signDeclined
+  ) {
     if (pendingWallet) {
       await screen.findByText("You pay");
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      fireEvent.click(screen.getByRole("checkbox"));
-      fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+      fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
       await act(() => vi.waitFor(() => expect(getAddresses).toHaveBeenCalledOnce()));
       await act(() => vi.advanceTimersByTimeAsync(25_000));
       expect(screen.getByText("Not started. Nothing sent.")).toBeTruthy();
@@ -486,11 +490,13 @@ it.each([
       await screen.findByText(
         walletPrompt
           ? "Status unknown. Don’t pay again."
-          : identityFailure
-            ? "Check your wallet connection and Base network. Nothing sent."
-            : checkpointFailure || preparationFailure || curatorFailure
-              ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
-              : "Not started. Nothing sent.",
+          : txDeclined || signDeclined
+            ? "You declined in your wallet. Nothing was sent."
+            : identityFailure
+              ? "Check your wallet connection and Base network. Nothing sent."
+              : checkpointFailure || preparationFailure || curatorFailure
+                ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
+                : "Not started. Nothing sent.",
       );
     }
     // The wallet's identity is checked before Peer's signing prompt, so a changed or
@@ -502,26 +508,34 @@ it.each([
       scenario === "expires while the wallet account changes";
     expect(sign).toHaveBeenCalledTimes(walletRead ? 0 : 1);
     expect(prepare).toHaveBeenCalledTimes(
-      scenario === "expires during curator gating" || curatorFailure || walletRead ? 0 : 1,
+      scenario === "expires during curator gating" || curatorFailure || walletRead || signDeclined
+        ? 0
+        : 1,
     );
     expect(checkpoint).toHaveBeenCalledTimes(
-      walletPrompt || expiredCheckpoint || checkpointFailure ? 1 : 0,
+      walletPrompt || expiredCheckpoint || checkpointFailure || txDeclined ? 1 : 0,
     );
-    expect(removeCheckpoint).toHaveBeenCalledTimes(expiredCheckpoint || checkpointFailure ? 1 : 0);
+    // A declined transaction was never broadcast: its recovery binding goes too.
+    expect(removeCheckpoint).toHaveBeenCalledTimes(
+      expiredCheckpoint || checkpointFailure || txDeclined ? 1 : 0,
+    );
     const quoted = await previewCall.mock.results[0]!.value;
     const summary = getRampSummary(quoted.operation_id);
     if (walletPrompt) expect(summary).toMatchObject({ submitted: true, state: "in_doubt" });
     else {
       expect(summary).toBeUndefined();
-      expect(screen.getByRole("button", { name: "New quote" })).toBeTruthy();
+      // One way forward, never a Confirm that repeats the refused checkout.
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Hold to buy" })).toBeNull();
     }
     expect(screen.queryByRole("link")).toBeNull();
   } else if (scenario === "expiry renewal") {
     await screen.findByText("You pay");
     expect(document.querySelector(`time[datetime="${expiry(25_000)}"]`)).toBeTruthy();
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Confirm purchase" }).disabled,
-    ).toBe(true);
+    // The renewed offer quotes on its own and is ready to hold.
+    expect(screen.getByRole("button", { name: "Hold to buy" }).getAttribute("aria-disabled")).toBe(
+      "false",
+    );
   } else {
     await screen.findByText(
       scenario === "stale original" || scenario === "original expires during review"
@@ -532,7 +546,7 @@ it.each([
   }
   expect(reads.bestByPlatform).toHaveBeenCalledTimes(discoveryCalls);
   expect(reads.quote).toHaveBeenCalledTimes(exactCalls);
-  expect(sendTransaction).toHaveBeenCalledTimes(walletPrompt ? 1 : 0);
+  expect(sendTransaction).toHaveBeenCalledTimes(walletPrompt || txDeclined ? 1 : 0);
   expect(signTypedData).not.toHaveBeenCalled();
   expect(signMessage).not.toHaveBeenCalled();
   expect(extension.opens).toBe(0);
@@ -543,7 +557,6 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   expect(h.extension.opens).toBe(0);
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
@@ -551,19 +564,26 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   const lead = document.querySelector(".ramp-quote__lead")!.textContent;
   expect(lead).toBe("You pay25.996971 USDYou get25 USDCRate1:1.04");
   expect(lead).not.toMatch(/fee/i);
-  fireEvent.click(screen.getByRole("button", { name: "Buy disclosures" }));
-  // The fee, in USDC, is under (i), so the lead never mixes units.
-  expect(screen.getByRole("dialog", { name: "Buy disclosures" }).textContent).toBe(
-    "Your name is tied to this walletFeesPeer fee: 0.239777 USDC",
+  fireEvent.click(screen.getByRole("button", { name: "Quote details" }));
+  // The fee, in USDC, and the receiving wallet are under (i), so the lead never mixes units.
+  const about = screen.getByRole("dialog", { name: "Quote details" });
+  expect(about.textContent).toBe(
+    `Your name is tied to this walletTo wallet0x1111…1111${h.intent.recipient}FeesPeer fee: 0.239777 USDC`,
   );
-  expect(screen.getByText(h.intent.recipient)).toBeTruthy();
-  // Terms collapse into one toggle; the checkbox still names every fact.
+  expect(within(about).getByText(h.intent.recipient)).toBeTruthy();
+  // Where the USDC goes is also read with the hold, before any wallet prompt.
+  expect(screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./)).toBeTruthy();
+  // Terms collapse into one toggle; the hold still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
-  const describedBy = screen.getByRole("checkbox").getAttribute("aria-describedby")!;
+  const describedBy = screen
+    .getByRole("button", { name: "Hold to buy" })
+    .getAttribute("aria-describedby")!
+    .split(" ")
+    .at(-1)!;
   expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
   // Steps stay visible above consent, outside the collapsed terms.
   const steps = screen.getByText(
-    "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.",
+    "Approve in wallet, pay from your own app, capture in Peer, confirm in wallet.",
   );
   expect(steps.closest("[hidden]")).toBeNull();
   expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);
@@ -574,32 +594,49 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   const facts = screen.getByRole("list");
   expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
   expect(within(facts).getByText(/No refund for expired or unverifiable payments\./)).toBeTruthy();
-  const approve = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Confirm purchase",
-  });
-  expect(approve.disabled).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox"));
+  // No checkbox: holding is the consent.
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  const approve = screen.getByRole("button", { name: "Hold to buy" });
+  expect(approve.getAttribute("aria-disabled")).toBe("false");
   fireEvent.click(approve);
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(h.extension.opens).toBe(0);
   expect(screen.queryByText("USDC received")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
   expect(h.extension.opens).toBe(1);
+  h.setPayout("held");
   await act(async () => {
     h.extension.deliver(h.goodCapture());
   });
-  const finalize = await screen.findByRole("button", {
-    name: "Confirm payment",
-  });
-  expect(h.counts().fulfills).toBe(0);
-  h.setPayout("held");
-  fireEvent.click(finalize);
+  // The captured payment is confirmed on Base with no further click.
   await screen.findByText(/Held by Peer up to 14 days\./);
+  expect(h.counts().fulfills).toBe(1);
+  expect(screen.queryByRole("button", { name: "Confirm payment" })).toBeNull();
   expect(screen.queryByText("USDC received")).toBeNull();
   h.setPayout("released");
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
   await screen.findByText("USDC received");
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
+});
+
+it("names each checkout stage and keeps the purchase transaction as a receipt", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const release = h.holdSignal();
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await screen.findByText("You pay");
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
+  // Held at Base confirmation: the wait is named and the transaction is already shareable.
+  await screen.findByText("Confirming on Base…");
+  const link = screen.getByRole("link", { name: new RegExp(SIGNAL_TX) });
+  expect(link.getAttribute("href")).toBe(`https://basescan.org/tx/${SIGNAL_TX}`);
+  const quoted = getRampSummary(h.preview.operation_id);
+  expect(quoted?.signal_tx).toBe(SIGNAL_TX);
+  await act(async () => release());
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
+  // The receipt stays with the purchase after the intent is on-chain.
+  expect(screen.getByRole("link", { name: new RegExp(SIGNAL_TX) })).toBeTruthy();
+  expect(screen.queryByText("Confirming on Base…")).toBeNull();
 });
 
 it.each(["recipient", "currency", "amount", "rail", "revision"])(
@@ -608,9 +645,7 @@ it.each(["recipient", "currency", "amount", "rail", "revision"])(
     const h = await buyerHarness(Date.now());
     runtimes.push(h.runtime);
     const view = render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
-    fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
-    await screen.findByRole("checkbox");
-    fireEvent.click(screen.getByRole("checkbox"));
+    await screen.findByRole("button", { name: "Hold to buy" });
     const intent = structuredClone(h.intent),
       offer = structuredClone(h.offer);
     if (field === "recipient") intent.recipient = "0x2222222222222222222222222222222222222222";
@@ -620,31 +655,74 @@ it.each(["recipient", "currency", "amount", "rail", "revision"])(
     if (field === "rail") offer.offer_id = "new_offer";
     if (field === "revision") offer.capability_revision = "new_revision";
     view.rerender(<BuyOnramp intent={intent} offer={offer} runtime={h.runtime} />);
-    await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+    // A new binding is a new quote, fetched on its own: nothing was signed.
+    await screen.findByRole("button", { name: /^(Hold to buy|Try again)$/ });
     expect(h.counts().signals).toBe(0);
     expect(h.extension.opens).toBe(0);
   },
 );
 
-it("expires a reviewed quote and clears disclosure approval before any wallet action", async () => {
+it("reads the offers again on Try again when the rails can, not the same offer", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const preview = vi
+    .spyOn(h.runtime.provider, "preview")
+    .mockRejectedValueOnce(new Error("provider_declined"));
+  const onStale = vi.fn();
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} onStale={onStale} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(onStale).toHaveBeenCalledOnce();
+  expect(preview).toHaveBeenCalledOnce();
+});
+
+it("replaces a lapsed quote in place while its offer is valid and someone is here", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(new Date("2026-11-16T12:00:00.000Z"));
+  const h = await buyerHarness(Date.now(), undefined, 30_000);
+  runtimes.push(h.runtime);
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(h.quotes()).toBe(1);
+  // Someone is at the page: the lapsed quote is read again, silently.
+  fireEvent.pointerDown(document.body);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_001);
+  });
+  expect(h.quotes()).toBe(2);
+  expect(screen.getByRole("button", { name: "Hold to buy" }).getAttribute("aria-disabled")).toBe(
+    "false",
+  );
+  expect(screen.queryByText(/Quote expired/)).toBeNull();
+  expect(screen.queryByText("Getting Peer quote…")).toBeNull();
+  // The offer itself lapses next: with no rails here to renew it, one "Try again".
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+  });
+  expect(h.quotes()).toBe(2);
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(h.counts().signals).toBe(0);
+});
+
+it("expires a reviewed quote in place: the hold goes inert and one Try again follows", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-16T12:00:00.000Z"));
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
+    await vi.advanceTimersByTimeAsync(0);
   });
-  fireEvent.click(screen.getByRole("checkbox"));
-  expect(screen.getByRole<HTMLInputElement>("checkbox").checked).toBe(true);
-  act(() => {
-    vi.advanceTimersByTime(20_001);
+  const hold = screen.getByRole("button", { name: "Hold to buy" });
+  expect(hold.getAttribute("aria-disabled")).toBe("false");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_001);
   });
-  expect(screen.getByRole<HTMLInputElement>("checkbox").checked).toBe(false);
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", {
-      name: "Confirm purchase",
-    }).disabled,
-  ).toBe(true);
+  // The harness offer has lapsed too: the silent requote cannot replace it.
+  expect(screen.getByRole("button", { name: "Hold to buy" }).getAttribute("aria-disabled")).toBe(
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(h.counts().signals).toBe(0);
 });

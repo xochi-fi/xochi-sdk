@@ -1,5 +1,5 @@
 import { atomic, type RampIntent } from "@xochi/client";
-import { APIError } from "@zkp2p/sdk";
+import { APIError, NetworkError } from "@zkp2p/sdk";
 import { encodeFunctionData, erc20Abi, type Address } from "viem";
 import {
   boundedPeerRead,
@@ -101,6 +101,8 @@ export function createSDKMakerIO(options: {
       return await run();
     } catch (error) {
       if (error instanceof PeerReadAborted) throw error;
+      // Unreachable is not a refusal: callers word it apart and may retry.
+      if (error instanceof NetworkError) throw new Error("provider_timeout");
       if (registration && error instanceof APIError) {
         if (isRegistrationSetupRefusal(error)) throw new MakerSetupRequired();
         throw new Error("provider_declined");

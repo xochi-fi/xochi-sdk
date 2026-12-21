@@ -23,6 +23,20 @@ import {
   getWalletSessionGeneration,
   subscribeWalletSession,
 } from "../lib/walletSession.js";
+import { firstPartyHostOrigin, hostBridge } from "../lib/hostBridge.js";
+import { HOST_WALLET_ID } from "../wagmi.js";
+
+/**
+ * The origin the wallet sees, which the EIP-4361 sign-in names as its domain:
+ * this page's, or a first-party embedding page's when the wallet is relayed
+ * from it. Null for a wallet relayed by a third-party host. That host asking
+ * for a Xochi sign-in is what the wallet's domain-mismatch warning exists for,
+ * so the sign-in is refused instead (as `refusesStealth` refuses Stealth).
+ */
+export function walletSignInOrigin(connector: { readonly id: string } | undefined): string | null {
+  if (connector?.id !== HOST_WALLET_ID) return window.location.origin;
+  return hostBridge === null ? null : firstPartyHostOrigin(hostBridge);
+}
 
 export type WalletSessionState = "idle" | "signing" | "active" | "rejected";
 
@@ -88,6 +102,7 @@ export function useWalletSession(): UseWalletSessionReturn {
     if (!mountedRef.current || !wallet || account.address?.toLowerCase() !== wallet) return null;
     if (hasWalletSession(wallet)) return getWalletToken();
     const request = ++requestRef.current;
+    const origin = walletSignInOrigin(account.connector);
     const startedGeneration = getWalletSessionGeneration();
     const isCurrent = (): boolean => {
       const current = getAccount(config);
@@ -98,12 +113,17 @@ export function useWalletSession(): UseWalletSessionReturn {
         current.connector?.uid === account.connector?.uid
       );
     };
+    if (origin === null || account.chainId === undefined) {
+      setAttempt({ wallet, generation: startedGeneration, state: "rejected" });
+      return null;
+    }
     setAttempt({ wallet, generation: startedGeneration, state: "signing" });
     try {
       const token = await ensureWalletSession(
         wallet,
         ({ message }) => signMessageAsync({ message }),
         isCurrent,
+        { chainId: account.chainId, origin },
       );
       if (
         !isCurrent() ||

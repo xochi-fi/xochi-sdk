@@ -42,6 +42,7 @@ import {
   codeProblem,
   embedCodes,
   swapToBaseUsdcHref,
+  cashOutFundingRoutes,
 } from "./embedParams.js";
 import { EMBED_THEME_APP } from "./embedTheme.js";
 
@@ -896,6 +897,34 @@ describe("referral and promo codes (xochi-widget#48)", () => {
 
 describe("Cash out Swap shortcut", () => {
   const offer = embedOffer(liveCapabilities([{ from: "USDC", to: "USDT" }]), "live");
+
+  it("prefers held USDC and admits only advertised conversions and positive, known holdings", () => {
+    const matrix = embedOffer(liveCapabilities([{ from: "USDT", to: "USDC" }]), "live");
+    const held = (id: number) =>
+      id === ETHEREUM ? 100000000n : id === BASE ? 15n : id === OPTIMISM ? 0n : null;
+    const routes = cashOutFundingRoutes("", matrix, held);
+    expect(routes.map((r) => [r.fromChainId, r.fromToken.symbol])).toEqual([
+      [1, "USDC"],
+      [1, "USDT"],
+    ]);
+    expect(
+      cashOutFundingRoutes("?sellTokens=USDT", matrix, held).map((r) => r.fromToken.symbol),
+    ).toEqual(["USDT"]);
+    expect(cashOutFundingRoutes("", { ...matrix, live: false }, held)).toEqual([]);
+    expect(cashOutFundingRoutes("", matrix, () => null)).toEqual([]);
+  });
+
+  it.each([
+    "?lock=amount&amount=5",
+    "?settlement=stealth",
+    "?toChains=1",
+    "?buyTokens=USDT",
+    "?fromChains=10",
+    "?toChain=42161&lock=toChain",
+    "?sellTokens=USDT",
+  ])("rejects funding outside %s", (search) => {
+    expect(cashOutFundingRoutes(search, offer, (id) => (id === 1 ? 1n : null))).toEqual([]);
+  });
 
   it("uses the resolved Base USDC destination for implicit locks", () => {
     const search = "?toChains=8453&buyTokens=USDC&lock=toChain,buy";

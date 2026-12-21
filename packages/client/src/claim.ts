@@ -18,8 +18,11 @@
 import {
   XochiClaimMismatchError,
   assertPreparedClaimMatchesRequest,
+  verifySweepUserOp,
   type ClaimExpectation,
   type PreparedClaim,
+  type SweepRefusalCode,
+  type VerifySweepUserOpParams,
 } from "@xochi/signer";
 
 /** What the client independently knows the claim should do. */
@@ -59,4 +62,25 @@ export function checkPreparedClaim(
         : `claim verification failed unexpectedly: ${err instanceof Error ? err.message : String(err)}`;
     return { ok: false, errorCategory: "claim_op_unverified", reason };
   }
+}
+
+export type PreparedSweepCheck =
+  | { ok: true; calls: { token: string; amount: bigint }[]; valueUsd: unknown }
+  | { ok: false; errorCategory: "claim_op_unverified"; code: SweepRefusalCode; reason: string };
+
+/**
+ * Pre-sign check for an `action: "sweep"` prepare (Riddler item 535): `@xochi/signer`'s
+ * `verifySweepUserOp`, reported under the same `claim_op_unverified` category as a refused
+ * claim op. `liveBalances` are the client's own reads on the claim chain, one per token in
+ * `sweep.calls`; never the served amounts.
+ */
+export function checkPreparedSweep(params: VerifySweepUserOpParams): PreparedSweepCheck {
+  const result = verifySweepUserOp(params);
+  if (result.ok) return result;
+  return {
+    ok: false,
+    errorCategory: "claim_op_unverified",
+    code: result.code,
+    reason: result.reason,
+  };
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { AZTEC_ICON, CHAIN_ICONS } from "../../assets/chains/index.js";
+import { CHAIN_ICONS } from "../../assets/chains/index.js";
 import { Chevron } from "../../components/Chevron.js";
 import {
   TokenSearchModal,
@@ -31,7 +31,8 @@ export interface TokenSelectorProps {
   isSource?: boolean;
   policy?: EmbedPolicy;
   chainBlockedReason?: (chainId: SelectableChainId) => string | null;
-  zkMoney?: { selected: boolean; onSelect: () => void };
+  /** zk.money is the destination (Shielded): the receive face is fixed. */
+  zkMoneySelected?: boolean;
   liveStealthDestination?: boolean;
   /** The connected wallet's existing balance reads; absent while disconnected. */
   wallet?: PickerWallet;
@@ -72,7 +73,7 @@ export function TokenSelector({
   isSource = false,
   policy = OPEN_POLICY,
   chainBlockedReason,
-  zkMoney,
+  zkMoneySelected = false,
   liveStealthDestination = false,
   wallet,
   amountInputId,
@@ -110,12 +111,6 @@ export function TokenSelector({
   };
 
   const handleChainSelect = (selection: ChainSelection): void => {
-    if (liveStealthDestination && selection.kind === "zk.money") return;
-    if (selection.kind === "zk.money") {
-      zkMoney?.onSelect();
-      closeModal();
-      return;
-    }
     if ((chainBlockedReason?.(selection.chainId) ?? null) !== null) return;
     if (
       liveStealthDestination &&
@@ -130,7 +125,6 @@ export function TokenSelector({
     closeModal();
   };
 
-  const zkMoneySelected = zkMoney?.selected === true;
   const isShieldedChain = chainId === AZTEC_CHAIN_ID;
   const tokenModalOpen = modalMode === "token" && !tokenLocked;
   const chainModalOpen = modalMode === "chain" && !chainLocked && onChainChange !== undefined;
@@ -140,27 +134,26 @@ export function TokenSelector({
     setPickerChainId(null);
     setModalMode(mode);
   };
-  const cdTarget: TokenSearchMode | null =
-    !tokenLocked && !zkMoneySelected
+  // zk.money fixes both halves: under Shielded no picker opens (item 545).
+  const cdTarget: TokenSearchMode | null = zkMoneySelected
+    ? null
+    : !tokenLocked
       ? "token"
       : !chainLocked && onChainChange !== undefined
         ? "chain"
         : null;
-  const cdChainName =
-    zkMoneySelected || isShieldedChain ? "zk.money" : EXTENDED_CHAIN_NAMES[chainId];
+  const cdChainName = isShieldedChain ? "zk.money" : EXTENDED_CHAIN_NAMES[chainId];
+  // zk.money's face is its token alone: the destination row above it names
+  // zk.money, and the user acts on no network (item 545).
   const cdFace = (
     <>
       <span className="cd-token__icon" aria-hidden="true">
         <TokenIcon symbol={value.symbol} className="token-icon" />
-        <img
-          src={zkMoneySelected ? AZTEC_ICON : CHAIN_ICONS[chainId]}
-          alt=""
-          className="cd-token__badge"
-        />
+        {!zkMoneySelected && <img src={CHAIN_ICONS[chainId]} alt="" className="cd-token__badge" />}
       </span>
       <span className="cd-token__text">
         <span className="cd-token__symbol">{value.symbol}</span>
-        <span className="cd-token__chain">{cdChainName}</span>
+        {!zkMoneySelected && <span className="cd-token__chain">{cdChainName}</span>}
       </span>
     </>
   );
@@ -172,7 +165,7 @@ export function TokenSelector({
         <span className="cd-token__icon" aria-hidden="true" />
         <span className="cd-token__text cd-token__ghost" aria-hidden="true">
           <span className="cd-token__symbol">{value.symbol}</span>
-          <span className="cd-token__chain">{cdChainName}</span>
+          {!zkMoneySelected && <span className="cd-token__chain">{cdChainName}</span>}
         </span>
         <Chevron open={false} className="dropdown-arrow cd-token__ghost" />
         <span className="sr-only">{`Loading the ${isSource ? "pay" : "receive"} token`}</span>
@@ -244,6 +237,7 @@ export function TokenSelector({
               </button>
             )}
             {showChain &&
+              !zkMoneySelected &&
               (chainLocked ? (
                 <span className="chain-badge chain-badge--locked">
                   <span className="chain-badge__on" aria-hidden="true">
@@ -269,27 +263,16 @@ export function TokenSelector({
                   }
                   aria-haspopup="dialog"
                   aria-label={
-                    zkMoneySelected
+                    isShieldedChain
                       ? "On zk.money - Change network"
-                      : isShieldedChain
-                        ? "On zk.money - Change network"
-                        : `On ${EXTENDED_CHAIN_NAMES[chainId]} - Change network`
+                      : `On ${EXTENDED_CHAIN_NAMES[chainId]} - Change network`
                   }
                 >
                   <span className="chain-badge__on" aria-hidden="true">
                     on
                   </span>
-                  {zkMoneySelected ? (
-                    <>
-                      <img src={AZTEC_ICON} alt="" className="chain-icon" />
-                      <span className="chain-badge__name">zk.money</span>
-                    </>
-                  ) : (
-                    <>
-                      <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
-                      <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
-                    </>
-                  )}
+                  <img src={CHAIN_ICONS[chainId]} alt="" className="chain-icon" />
+                  <span className="chain-badge__name">{EXTENDED_CHAIN_NAMES[chainId]}</span>
                 </button>
               ))}
           </span>
@@ -309,7 +292,6 @@ export function TokenSelector({
           restrictChainId={pickerChainId}
           classify={classify}
           chainBlockedReason={chainBlockedReason}
-          zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
           wallet={wallet}
           transfer={
             transfer && {
@@ -343,7 +325,6 @@ export function TokenSelector({
           }
           classify={classify}
           chainBlockedReason={chainBlockedReason}
-          zkMoney={!liveStealthDestination && zkMoney ? { selected: zkMoneySelected } : undefined}
           wallet={wallet}
           offerMax={onMaxSelect !== undefined}
           portalTarget={

@@ -1,0 +1,98 @@
+/* Candidate D's (i) (`components/InfoTip.tsx`): an 18 px mark in a 24 px box,
+   its tap area 44 px through its centre, and the note it opens, fixed beside
+   it over the page (portaled to <body>), so it never grows the panel. */
+:root[data-look="candidate-d"] .cd-info {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--cd-t1);
+  vertical-align: middle;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* The tap area: 44 px square, without growing what is drawn or the row. */
+:root[data-look="candidate-d"] .cd-info::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+
+/* A clue inside an existing one-line label: keep the line's metric while the
+   pseudo-element still supplies the full 44 px hit target. */
+:root[data-look="candidate-d"] .cd-info--inline {
+  width: 44px;
+  height: 44px;
+  margin-inline: -10px;
+  margin-block: -14px;
+}
+
+:root[data-look="candidate-d"] .cd-info--inline::after {
+  inset: 0;
+}
+
+/* The score sits on the header rule; keep its tap square above that sibling. */
+:root[data-look="candidate-d"] .pp-score > .cd-info--inline {
+  transform: translateY(-2px);
+}
+
+:root[data-look="candidate-d"] .cd-info:hover,
+:root[data-look="candidate-d"] .cd-info[aria-expanded="true"] {
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-info:focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-info-note {
+  position: fixed;
+  z-index: 2000;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 12px));
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cd-t2);
+  background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
+  border: 1px solid var(--panel-border-hover);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-look="candidate-d"][data-theme="light"] .cd-info-note {
+  box-shadow: 0 4px 16px rgba(31, 29, 26, 0.16);
+}
+
+:root[data-look="candidate-d"] .cd-info-note p {
+  margin: 0;
+}
+
+:root[data-look="candidate-d"] .cd-info-note p + p {
+  margin-top: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-info-note dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+
+:root[data-look="candidate-d"] .cd-info-note dt {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .cd-info-note dd {
+  margin: 0;
+}

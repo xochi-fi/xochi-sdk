@@ -17,8 +17,10 @@ export type { PeerPreviewResult } from "./preview.js";
 export {
   createPeerOfframpProvider,
   PeerMakerPrivateStore,
+  MakerEstimateChanged,
   MakerSetupRequired,
   MakerWithdrawalBlocked,
+  peerPayeeId,
 } from "./offramp.js";
 export type {
   PeerOfframpProvider,
@@ -32,6 +34,7 @@ export type {
   MakerPhase,
   MakerReason,
   MakerWalletAction,
+  MakerEstimate,
 } from "./offramp.js";
 export { createSDKMakerIO } from "./sdkMaker.js";
 export type { MakerExecutionTerms, UnsignedMakerSDK } from "./sdkMaker.js";

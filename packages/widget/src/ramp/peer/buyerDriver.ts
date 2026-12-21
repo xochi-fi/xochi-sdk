@@ -33,6 +33,8 @@ import {
   type PeerIdentityCapture,
 } from "./onramp.js";
 import * as walletAuth from "./walletAuth.js";
+import { isUserRejection } from "../../lib/signFailure.js";
+import type { PeerCheckoutStage } from "./onramp.js";
 
 const buyerEvents = [
   {
@@ -174,13 +176,49 @@ type PeerChainBuyerIntent = Parameters<typeof termsDigest>[0] & {
 const PRECISE_UNIT = 10n ** 18n;
 const feeEntry = z.object({ recipient: address, fee: uint });
 
+/** A signed-intent value Peer returned that the reviewed quote does not carry. */
+type SignedIntentMismatch =
+  | "signature_fields"
+  | "fee_list"
+  | "amount"
+  | "conversion_rate"
+  | "deposit"
+  | "recipient"
+  | "fee_entry"
+  | "delivered"
+  | "transaction";
+
+/**
+ * Refuse a signed intent before the wallet transaction. Logged with a bounded
+ * reason only (never a value, address or Peer's response), so a refusal in the
+ * field names the check that failed.
+ */
+function signedIntentRefused(reason: SignedIntentMismatch): PeerPresubmitFailure {
+  console.warn("[xochi-widget] Peer signed intent refused", { reason });
+  return new PeerPresubmitFailure("quote_changed");
+}
+
+/**
+ * A signed unsigned integer equal to the quoted one. Peer may send a JSON number,
+ * trusted only while it is a safe integer (a larger one was already rounded by
+ * `JSON.parse`); any other spelling never matches.
+ */
+function sameUint(a: string | number, b: string): boolean {
+  if (typeof a === "number" ? !Number.isSafeInteger(a) || a < 0 : !uint.safeParse(a).success)
+    return false;
+  return BigInt(a) === BigInt(b);
+}
+
 /**
  * Peer's signed `referralFees` are its service fee (split with any referrer), each
  * an 18-decimal fraction of the signaled amount, and `signalIntent` must carry them
- * exactly as signed (docs.peer.xyz/developer/server-side-integration). They are
- * accepted only when the USDC they leave the buyer is exactly the reviewed receive
- * amount: any other fee, a third party's included, changes that and is refused
- * before the wallet transaction. The intent values Peer signed must match the quote.
+ * exactly as signed (docs.peer.xyz/developer/server-side-integration). The signed
+ * list is `intentData.referralFees`; the top-level `referralFees` is read only when
+ * `intentData` has none, as Peer's SDK does (a list the request sends is checked
+ * but never signed, so the two may differ). They are accepted only when
+ * the USDC they leave the buyer is exactly the reviewed receive amount: any other
+ * fee, a third party's included, changes that and is refused before the wallet
+ * transaction. The intent values Peer signed must match the quote.
  */
 export function signedReferralFees(
   response: walletAuth.PeerSignedIntent,
@@ -191,29 +229,49 @@ export function signedReferralFees(
   const signed = z
     .array(feeEntry)
     .max(4)
-    .safeParse(data.referralFees ?? []);
+    .safeParse(data.referralFees ?? response.referralFees ?? []);
+  if (!signed.success) throw signedIntentRefused("fee_list");
+  if (data.amount !== undefined && !sameUint(data.amount, quoted.amount))
+    throw signedIntentRefused("amount");
+  if (data.conversionRate !== undefined && !sameUint(data.conversionRate, quoted.conversionRate))
+    throw signedIntentRefused("conversion_rate");
+  if (data.depositId !== undefined && !sameUint(data.depositId, quoted.depositId))
+    throw signedIntentRefused("deposit");
   if (
-    !signed.success ||
-    (response.referralFees !== undefined &&
-      JSON.stringify(response.referralFees) !== JSON.stringify(data.referralFees ?? [])) ||
-    (data.amount !== undefined && data.amount !== quoted.amount) ||
-    (data.conversionRate !== undefined && data.conversionRate !== quoted.conversionRate) ||
-    (data.depositId !== undefined && data.depositId !== quoted.depositId) ||
-    (data.recipientAddress !== undefined &&
-      data.recipientAddress.toLowerCase() !== quoted.recipient.toLowerCase())
+    data.recipientAddress !== undefined &&
+    String(data.recipientAddress).toLowerCase() !== quoted.recipient.toLowerCase()
   )
-    throw new PeerPresubmitFailure("quote_changed");
+    throw signedIntentRefused("recipient");
   const amount = BigInt(quoted.amount);
   let delivered = amount;
   const fees = signed.data.map(({ recipient, fee }) => {
     const value = BigInt(fee);
     if (value === 0n || value >= PRECISE_UNIT || /^0x0{40}$/i.test(recipient))
-      throw new PeerPresubmitFailure("quote_changed");
+      throw signedIntentRefused("fee_entry");
     delivered -= (amount * value) / PRECISE_UNIT;
     return { recipient: recipient as Address, fee: value };
   });
-  if (delivered !== receive) throw new PeerPresubmitFailure("quote_changed");
+  if (delivered !== receive) throw signedIntentRefused("delivered");
   return fees;
+}
+
+/**
+ * A failed Peer `/v3/sign` request as a bounded presubmit code: the user's own
+ * no, an unanswered request, or Peer's refusal. Logged with Peer's HTTP status
+ * and `errorCode` only (never its message, the request or an address).
+ */
+function signFailure(error: unknown): PeerPresubmitFailure {
+  if (isUserRejection(error)) return new PeerPresubmitFailure("approval_rejected");
+  const timeout =
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError" || error instanceof TypeError);
+  console.warn(
+    "[xochi-widget] Peer /v3/sign failed",
+    error instanceof walletAuth.PeerApiError
+      ? { status: error.status, code: error.code ?? null }
+      : { kind: timeout ? "timeout" : error instanceof Error ? error.name : "unknown" },
+  );
+  return new PeerPresubmitFailure(timeout ? "provider_timeout" : "provider_declined");
 }
 
 /** SDK wallet writes are prepared separately, then submitted through the connected wallet. */
@@ -452,13 +510,14 @@ export function createPeerBuyerDriver(
         if (expiresAt <= checkedAt) throw new PeerPresubmitFailure("quote_expired");
         return checkedAt;
       }
-      async function prepareSignal() {
+      async function prepareSignal(progress?: (stage: PeerCheckoutStage) => void) {
         const signer = walletSigner();
         if (!signer) throw new Error("provider_declined");
         if (!(await walletIsAccount())) throw new PeerPresubmitFailure("session_conflict");
         // Before Peer's prompt: a contract wallet's signature would only be refused.
         if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
         requireFreshQuote();
+        progress?.("sign");
         const response = await walletAuth
           .peerSignIntentV3(
             {
@@ -487,7 +546,7 @@ export function createPeerBuyerDriver(
               peerIdentityAction(offer.rail.id)
             )
               throw new PeerIdentityRequired();
-            throw new Error("provider_declined");
+            throw signFailure(error);
           });
         requireFreshQuote();
         const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
@@ -498,7 +557,7 @@ export function createPeerBuyerDriver(
           !/^[1-9][0-9]*$/.test(expiry) ||
           !response.intentData?.payerCommitment
         )
-          throw new PeerPresubmitFailure("quote_changed");
+          throw signedIntentRefused("signature_fields");
         const referralFees = signedReferralFees(
           response,
           {
@@ -525,13 +584,17 @@ export function createPeerBuyerDriver(
           referralFees,
         });
         requireFreshQuote();
-        await validateWallet(tx);
+        await validateWallet(tx).catch((error: unknown) => {
+          if (error instanceof PeerPresubmitFailure && error.code === "quote_changed")
+            throw signedIntentRefused("transaction");
+          throw error;
+        });
         return { tx, paymentRecipient: response.offchainId };
       }
       return {
         preview,
         paymentRecipient: "",
-        async signal() {
+        async signal(progress) {
           let approval: Awaited<ReturnType<typeof prepareSignal>>;
           const checkpointKey = resumeKey(preview.operation_id);
           let checkpointStore: ReturnType<typeof storage> | undefined;
@@ -539,7 +602,7 @@ export function createPeerBuyerDriver(
           try {
             const remainingMs = expiresAt - requireFreshQuote();
             approval = await Promise.race([
-              prepareSignal(),
+              prepareSignal(progress),
               new Promise<never>((_, reject) => {
                 expiryTimer = setTimeout(
                   () => reject(new PeerPresubmitFailure("quote_expired")),
@@ -586,11 +649,30 @@ export function createPeerBuyerDriver(
               error instanceof PeerContractWallet
             )
               throw error;
+            console.warn(
+              "[xochi-widget] Peer checkout could not be prepared",
+              error instanceof Error ? error.name : "unknown",
+            );
             throw new PeerPresubmitFailure("provider_declined");
           } finally {
             clearTimeout(expiryTimer);
           }
-          const receipt = await confirmed(await send(approval.tx));
+          progress?.("send");
+          let hash: Hex;
+          try {
+            hash = await send(approval.tx);
+          } catch (error) {
+            // Only the user's own no (4001) proves nothing was broadcast.
+            if (!isUserRejection(error)) throw error;
+            try {
+              checkpointStore?.removeItem(checkpointKey);
+            } catch {
+              // The binding stays; a resume finds no intent and reads it expired.
+            }
+            throw new PeerPresubmitFailure("approval_rejected");
+          }
+          progress?.("confirm", hash);
+          const receipt = await confirmed(hash);
           const events = parseEventLogs({
             abi: buyerEvents,
             eventName: "IntentSignaled",

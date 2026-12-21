@@ -2,6 +2,331 @@
 
 ## [Unreleased]
 
+## [0.19.10] - 2026-12-21
+
+Pins `@xochi/client` 0.14.0, `@xochi/signer` 0.17.0 and `@xochi/widget-lib` 0.18.0 (item 533).
+
+### Changed
+
+- Stealth claims (item 533). Once this session has scanned, "N claimable" (Claims tab, Activity, assets strip, claims nudge) counts the scan's claimable rows, not the server's settlement rows. A row the service refused for good (no record, or a permanent refusal such as `claim_unsupported`) is kept as such for the session: it says why ("Payment record missing." or "Can't be claimed here.") with the standalone claim guide, is not counted, and claim all skips it. An already-claimed row with a balance left moves under a collapsed "Leftovers" group ("Already claimed · 0.01 USDC left · Base"). A row whose balance could not be read offers "Retry scan" instead of Claim and is not counted. A failed claim's reason shows as text under its row instead of a "!" tooltip; `claim_not_indexed` and `claim_reverted` offer "Retry scan". Owner-approved strings: `CLAIM_COPY.leftovers`, `cantClaim`, `recordMissing`, `notIndexed`, `reverted`.
+- The plain Claim button runs the review's checks before prepare: it refuses a payment that shares its account with another scanned payment, and one whose live balance no longer covers the announced amount, so no sponsorship is spent on an op that would be refused or revert.
+- Full-balance claims (item 533, Riddler item 535). When the live balance this widget reads covers the announced amount, a claim (Claim, Claim all, and the reviewed Send) asks for `fullBalance: true`, so anything else that reached the account leaves with the payment. The op is signed only if it pays exactly that balance and the served `payoutAmount` agrees (`verifyFullBalanceClaimUserOp` / `verifyFullBalanceEip7702ClaimUserOp`); otherwise the exact announced amount, as before. A full-balance payout above the announced amount is no longer flagged "amount differs". Native ETH payouts read the balance with `eth_getBalance`.
+- Sweep leftovers (item 533). Each Leftovers row gets "Sweep leftovers": it signs the v2 sweep proof with the payment's stealth key, prepares `action: "sweep"`, checks every served entry against balances read here (`verifySweepUserOp`), then signs and submits. It pays the destination a claim would (the private address by default, or the wallet). A sweep the service will not do shows one line instead of the button: "Too little to sweep.", "Nothing to sweep." or "Can't be claimed here.". The new categories show short lines under the row (`claim_payout_balance_short` reuses "The live balance cannot cover the verified payout." with "Retry scan"). A failed sweep never shows a server's or an exception's text: a verifier refusal reads "Unable to verify the Stealth funds transfer.", and anything unmapped reads "Something went wrong. Try again.". Owner-approved strings: `CLAIM_COPY.sweepLeftovers`, `swept`, `tooLittleToSweep`, `nothingToSweep`.
+- A failed live-balance read on the plain Claim path says "Balance unavailable" with "Retry scan" (was "The live balance cannot cover the verified payout."). Claim all stops at `claim_unavailable`, as it does at a rate limit.
+- The reviewed Send refuses before prepare when the balance it reads cannot cover the payment ("The live balance cannot cover the verified payout."), as the plain Claim does, so no sponsorship is spent on a prepare it would refuse.
+
+### Fixed
+
+- The Shielded To amount shows 0 before a quote, as Public and Stealth do, instead of a dash. A loaded quote that omits its payout still shows "—".
+- Buy no longer refuses an intact Peer `/v3/sign` signature with "Quote changed. Nothing sent. Get a new quote." over how the response is spelled: the check required the response's top-level `referralFees` to equal the signed `intentData.referralFees` byte for byte (the top-level list is not what Peer signs and may differ), and the signed amount, rate and deposit id to be strings spelled as the quote's (a JSON number deposit id was refused). Checkout now carries the signed `intentData` fees (the top-level list only when `intentData` has none, as Peer's SDK does), compares signed integers as numbers (a JSON number only while it is a safe integer), and still refuses any fee or term that would leave the buyer other than the reviewed USDC. Each refusal now logs which check failed (`[xochi-widget] Peer signed intent refused`, `{ reason }`), with no values.
+- Cash out registers the account as Peer hashes it. Revolut and X Money handles go without a leading `@` and lowercased, and PayPal emails lowercased. Peer answered a Revolut `@name` with "Revolut profile not found", which the widget showed as "Account rejected by Peer", and an X Money `@Name` registered a hash its connect step never matched. The masked account shown afterwards is the one registered, and a lone `@` reads "Enter your account". A refused account now reads "Peer did not accept that account. Check it and try again."
+
+## [0.19.9] - 2026-12-21
+
+The first published release since 0.19.6. 0.19.7 and 0.19.8 were tagged (`widget-v0.19.7`, `widget-v0.19.8`) but never published: release.yml's prerequisites guard refused both while the pinned `@xochi/sdk` 0.11.0 lagged `packages/sdk/src`. 0.19.9 ships their entries below plus this pin.
+
+### Changed
+
+- Pins `@xochi/sdk` 0.11.1 (was 0.11.0), whose `decodeContractError` names ERC-8262's `VerifierAddressRevoked`. No widget code changes.
+
+## [0.19.8] - 2026-12-20 [SKIPPED]
+
+Tagged, never published; shipped in 0.19.9.
+
+### Changed
+
+- Buy no longer shows "Check again" once an app is chosen (its quote renews on its own, and "Try again" after a failed quote reads the offers again); it comes back when no app can be chosen. The hold's line says where the USDC goes ("Holding accepts the quote and terms. To 0x1234…5678."), the full wallet is behind the quote's (i), now named "Quote details", the steps line is shorter ("Approve in wallet, pay from your own app, capture in Peer, confirm in wallet."), and the rate leaves a purchase under way. Buy's quote now fits a 390 x 844 phone on staging.xochi.fi/trade even while the host's first-visit consent sheet keeps 147 px, where the page had scrolled 67 px.
+- Cash out's review shows the rate beside the app, so each amount keeps one line, and its hold says "Holding deposits to Peer escrow, confirms your own account and accepts the terms." (the escrow address stays behind (i)). Every Ramp state checked fits the 1280 x 800 desktop frame (800 x 692) as measured on staging.
+
+## [0.19.7] - 2026-12-20 [SKIPPED]
+
+Tagged, never published; shipped in 0.19.9.
+
+### Fixed
+
+- Candidate D's recipient sub-page (Public, Stealth and Shielded) draws one focus outline, as the token picker's search does: the field's outline alone, no second ring on the input inside it. When the zk.money QR scan button has focus, its own ring shows and the field's outline does not; under forced colours that button takes a Highlight outline.
+- Transfer's To and Amount fields, in both looks, draw no inner box inside their border and one focus outline: the field's outline alone, with no second ring on the input inside it. The Canton public receipt's fields, which share that markup, do the same.
+
+## [0.19.6] - 2026-12-20
+
+### Changed
+
+- Ramp confirms with one press and hold. "Hold to buy" and "Hold to cash out" (hold the pointer, Space or Enter for a second; letting go early cancels) replace the consent and "this account is mine" checkboxes, the "Use this account" step and the Confirm click. The terms stay one "Terms" toggle away and, with what holding accepts, are read with the button; a screen reader's activation confirms directly. The amount and app cannot change while a hold is confirming. The fill follows the hold, or under reduced motion the label says "Keep holding…".
+- Ramp quotes on its own. Entering an amount preselects the app used last (else the best estimate) and fetches the Buy quote or the Cash out estimate with no "Get quote" or "Get estimate" button. A lapsed quote or estimate is replaced in place (the review and what is typed in it stay) while the page is visible and was used in the last few minutes; otherwise, or after an immediate second lapse, one "Try again" or "New estimate" asks first. A failed quote or estimate offers one "Try again". The Cash out review sits under the amount and app, so changing either re-estimates instead of opening a separate step. A preselected app is kept once its review shows: a refresh never moves it.
+- Cash out's wallet steps follow the hold: the USDC approval, then the deposit, prompt one after the other with no "Approve in wallet" click (a declined prompt waits for one). They stay two prompts: the deposit's preparation checks the approval on-chain first, so the two cannot be sent as one batch.
+- Buy confirms the captured payment on Base by itself after "Capture payment in Peer", with no "Confirm payment" click (the review's steps still name that wallet prompt). Only a capture Peer accepted in this view does; a resumed purchase never prompts unasked.
+- Ramp fits its frame at 390 x 844 and 1280 x 800 (a browser check holds seven states: Buy's quote, checkout and payment step; Cash out's review, setup, Seller Autopilot step and open order): the escrow address moved into the review's (i), the account form shows its format as a placeholder, an order's totals are one line each (zero rows hidden), its progress is one wrapped line, withdrawing unmatched USDC is folded until asked for, and a started purchase drops the quote's detail row.
+
+## [0.19.5] - 2026-12-20
+
+Pins the `@xochi/client` 0.13.1 release (item 546). No other widget change since 0.19.4.
+
+### Changed
+
+- Pins `@xochi/client` 0.13.1 (was 0.13.0), whose `TRUSTED_LONG_TAIL_SELLERS` trusts Riddler production's Arbitrum AtomicSeller, so a firm Arbitrum long-tail quote from `https://riddler.axol.io` with that seller can pass the client's checks. Every other deployment and chain still trusts no seller.
+
+## [0.19.4] - 2026-12-20
+
+### Added
+
+- Ramp receipts: Buy shows the intent's Base transaction ("Purchase transaction", a Basescan link) as soon as the wallet returns it, and keeps it after a reload. Only that public transaction hash is stored; it is on-chain already and leads to the intent, which the widget itself never stores. Cash out shows the approval and deposit transactions as soon as they are sent, not only after the payout.
+
+### Changed
+
+- Shielded's To card names the destination first (item 545): zk.money with its mark, then its tag field, then the token alone (DAI, no network badge or line). zk.money is no longer a network in the To picker; the Shielded segment is the one way to it.
+- zk.money's arrival note reads "zk.money charges about $0.40 on arrival" (was $0.35), matching zk.money's docs.
+- The quote card and the review state zk.money's public leg as "Entry visible on Ethereum." (was "Deposit is public on Ethereum."). Activity and Send keep their wording.
+- The mode icons Candidate D uses (eye, mask, shield) replace the three privacy bars everywhere a mode is marked: classic's Public, Stealth and Shielded segment, the Swap payee note, Send, Activity, the account overview and the configurator's What users see (the current mode inked, the others ghosted). The mode captions and names are unchanged; `PrivacyBars` is removed.
+- The Shielded mode caption under the segment is its one sentence, "Amounts and participants hidden inside zk.money."; "Deposit is public on Ethereum." is no longer under it.
+- The zk.money tag field: placeholder "@tag" (was "@tag or zk.money/@tag"); the hint "Use @tag or a profile link like zk.money/@tag." is removed; the label "zk.money @tag or link" is for assistive tech only; "Create account" sits on the zk.money row.
+
+### Fixed
+
+- Cash out setup no longer ends at "Finish setup in the Peer app, then check again." Venmo, Cash App and X Money need Peer's Seller Autopilot after registration: the widget reads Peer's public status for the registered account, offers one primary action ("Connect Venmo" / "Connect X Money", which opens Peer's connect page, or "Open Peer app" for Cash App) and rechecks on its own when the connect page closes or whenever the user returns to the tab. "Use a different account" replaces a mistyped account. Once the rail is ready the estimate follows without another click. An unreadable Peer status leaves the app temporarily unavailable rather than asking for setup again. The setup form has no "This … account is mine" checkbox (its copy says "Your own account"), one line of explanation, and no second "Check again" button. An unreachable Peer reads "Peer unreachable. Nothing registered. Try again." rather than "Account rejected by Peer".
+- PayPal, Wise and Alipay cash-outs need a Peer identity attestation the widget cannot produce; they now read as unavailable instead of offering a setup that could never finish.
+- Buy names each checkout step under Confirm: "Sign the Peer request in your wallet (1 of 2)", "Confirm the purchase in your wallet (2 of 2)", "Confirming on Base…". A declined signature or transaction reads "You declined in your wallet. Nothing was sent." (a declined transaction was shown as "Status unknown" and blocked Buy); an unanswered Peer reads "Peer didn’t answer. Nothing sent. Try again."; Peer's refusal code is logged. A checkout that did not start shows one action, "Try again" (a new quote), instead of a Confirm that repeated the refusal silently.
+- After "Verify in Peer", Buy stays on the purchase with a fresh quote for the same amount and app ("Verified with Peer. Confirm to buy."). It had returned to an empty app picker with no message.
+- Under Shielded no picker leaves the mode. Choosing a network or token from the To picker had cleared zk.money and dropped classic to Public (Candidate D to Stealth); the receive leg is now fixed and only the settlement segment leaves Shielded.
+
+||||||| parent of 1de11af1 (widget: one focus outline on CD recipient field)
+
+## [0.19.3] - 2026-12-20
+
+### Fixed
+
+- Candidate D shows each settlement mode's caption under the segments again, as in 0.18.9: "Recipient and amount visible", "Recipient hidden, amount visible", and the Shielded line. 0.19.2 had cut the Public and Stealth captions.
+- Candidate D's caption line: the caption fills the line and the Trust row (Prove) sits at the card's right edge, where it had floated mid-card. The Trust column takes its content's width, so on the 440 px card Public and Stealth hold one line beside "Trust: Prove"; with no Trust row the caption has the whole line. A caption that does not fit breaks into even lines between words. Under a 300 px line the caption goes under the Trust row. Inside this line the signers' marks stay hidden and the testnet tag stays tight at every size, as they did before. On a phone-width line (300 to 336 px), the rate and testnet tag give way.
+
+## [0.19.2] - 2026-12-20
+
+### Changed
+
+- The confirm sheet says what the user does: "You pay 50 USDC" and "You get 49.89 USDC" ("You get at least …" for a minimum payout), each over its network as a logo line ("Base"; "Ethereum · Stealth"). The pull quote's two signatures are counted on the Payment row ("No gas · sign twice") instead of a footer note.
+- Shorter copy (item 527). Removed: "Sends screen name, layout and size." and "Sends screen details and support code." under Report a bug; the confirm footer's "Paid as quoted, or a full refund." / "Minimum payout or a full refund." and "You'll sign twice: the trade, then the payment."; Candidate D's "Settled as quoted or fully refunded" row; "Cash out pays in {currency}. Your display currency stays the same."; the Stealth recipient hint; the Claim tab's "Sign in and set up Stealth to look for payments sent to you."; the minimum-amount decline's "This route needs a larger amount" title and "Increase the amount and re-quote." hint (the served sentence stays); the Canton readiness note; the high-fee card's "Allow high-fee quotes for this wallet for 90 days." and "You’ll confirm the trade separately."; Candidate D's Public and Stealth captions under the segments that already say them; Buy and Cash out's second "Enter an amount"; and the long explanations on the pending and Stealth result screens (the receipt keeps its title, amount, explorer link and "Safe to close this.").
+- Network badges in the token picker are 16 px with a 4 px gap, no longer overlapped; Ramp's payment-app marks are 16 px with a 6 px gap.
+- Candidate D: the high-fee reset lives in the wallet sheet (the From card's wallet chip). A host-owned wallet chip opens that sheet without Disconnect when the reset is on, so a framed widget shows no second "Wallet preferences" pill. Classic keeps the reset in the frame's Preferences.
+- Candidate D: the tabs no longer move between Swap and the other tabs. The Preferences pill keeps the account chip's 44 px row.
+- Report a bug takes two steps (item 531): the button opens a small sheet, and only its Send posts the report, so one stray click sends nothing. The sheet lists the failures this page showed (a declined quote or a failed swap, with its support code, newest first, at most three, kept in memory) and "Other" for the current screen; with nothing to choose it shows only Cancel and Send. The report is the same anonymous diagnostic on the same endpoint (screen, viewport class, look, support code). The sheet also takes an optional kind ("Bug" or "Feedback", neither pressed by default) and an optional note ("Optional note", at most 2,000 characters); each is sent only when given. A Worker older than `kind` and `note` refuses them (400); the widget then sends the report once more without them, as a new submission, so the report is not lost. In Candidate D the sheet uses the look's sheet buttons (sentence case, Send on the coral action) and its toggle reads at full ink; the note field is 16 px so iOS Safari does not zoom into it.
+- Canton copy drops "MainNet": "Public receipt", "Matching delivery on public Scan.", "Public Scan delivery does not match.", "Public Scan evidence unavailable.", "Select Canton in your wallet.", "Select a party in your wallet.". The receipt panel's classes are `send-canton-receipt*` (were `send-metatarz*`).
+
+### Fixed
+
+- The support code field under a declined quote and the high-fee card's "Not now" button (and Authorized agents' submit) take the theme's surface, ink and border in every look and theme. They had fallen back to the browser's white control in dark mode.
+- An amount that drops outside the route's bounds clears the quote held for the earlier amount. The To field, fee and refresh timer had kept showing the old payout beside "Outside limits".
+- Candidate D's Activity (Tokens and History) scrolls inside the card, about the Swap card's height, so a long list no longer makes the host page scroll. Focus rings in the list sit inside its edge.
+- The high-fee review has one full-width, centred primary action with "Not now" under it, and one fee row (the all-in fee; the separate breakdown total is gone). While it is open the panel's own submit button is hidden, so it no longer reads "Quote failed" beside the review.
+- In a host that reports its viewport, an open overlay grows the frame only to the visible bottom the host measured. The frame had added that room to the height it had already grown to, so after a quote the token picker pushed a 375 x 667 host page into scrolling. A host that offers no room never has an overlay grow the frame past its own current height; the measured height is pinned only when room is offered.
+- Candidate D at 375 x 667 in xochi.fi/trade fits without a page scroll on Swap (idle, quoted, confirm), the token picker, Buy, Cash out and Activity: no padding follows the last "Report a bug" row, Activity holds the Swap card's height without counting Swap's in-card report row twice, and its list shortens (to 120 px at least) when the widget would otherwise end past the visible fold.
+- The confirm sheet's transfer rows wrap their detail between words: a phone-width sheet no longer split "Ethereum" across two lines.
+- The confirm sheet shows its values in the display currency (Preferences, or the host's): with EUR chosen and a live EURe print, "You pay" / "You get" read "€0.80" and the fee "~€0.08 (…)", where they were always in USD beside a host header in euros. USD, or a currency with no live rate, keeps the USD wording. The quote panel's drawer is still in USD.
+- The confirm sheet's "You pay" and "You get" rows lay out the same way at every width: the amount on its own line, then the network with the value in the display currency at the right. At 1280 x 800 "You get" had wrapped onto three lines, its network split and its USD value under the amount, while "You pay" kept its USD value on the right. "You get at least" may wrap between words on a narrow sheet; the amount and symbol never split.
+- The Activity wallet total and the Transferable strip show the amount without an "At least" prefix when some balances are unread. The number is unchanged, and "Some balances unavailable." still marks the partial read. Quote minimums on the confirm sheet (an `at_least` payout, a long-tail sale floor) keep their wording.
+- A token row's network logo in the Activity overview no longer sits on a bordered tile. It is drawn bare and round, like the swap and picker badges, in every theme.
+
+## [0.19.1] - 2026-12-20
+
+### Added
+
+- `WidgetSettings.deployment` (`"production"` or `"staging"`) says which deployment a build is. A staging build keeps its staging-only surfaces (the deployment `look`, World ID in `credentialProof`) whatever Peer environment it trades on, so staging can run Ramp on Peer production, the only environment with offers and the only one whose API signatures Peer documents. Unset keeps today's rule: staging only when `peerEnvironment` is `"staging"`. Any other value fails configuration.
+- `widgetLook()` returns the deployment look this document's settings resolved to, so a host can check its own configuration (for example, that its staging build on Peer production still gets Candidate D).
+
+### Changed
+
+- The host hears how a Ramp operation ended. A Peer refusal before any deposit (`quote_expired`, `quote_changed`, `capability_unavailable`, `provider_declined`) is final (`recoverable: false`) and sends `ramp:terminal` with `peer: "failed"`, so a host's "Buy or cash-out in progress" notice clears. Before, it sent `ramp:status` `failed` and nothing after. A failure with funds at stake is recoverable and sends `ramp:recovery-required` with its code: USDC still in a deposit, a reverted wallet step offering `recover_peer`, or a purchase whose intent was signaled and then expired (fiat may have been sent). That purchase keeps its warning ("Expired. Paid already? Contact Peer support.") until the buyer closes it with **Didn’t pay. Close** (`recover_peer`), which makes it final so a new purchase can start. A Buy or cash-out abandoned before anything was submitted also sends `ramp:terminal` with `peer: "failed"` and no failure report (`abandoned()`): a Buy whose checkout could not start ("Nothing sent"), one superseded by a retry, a new quote or amount, or a closed view, and an approved cash-out left before its deposit step (New cash-out, a wallet change).
+- A cash-out whose estimate lapses or changes between wallet steps no longer fails into "New cash-out". Every step after Confirm reads the estimate again, including a lapse that lands during Peer's readiness read and a change inside the window. Unchanged rate, fees and bounds continue with no extra prompt. Changed terms show once on the order card ("Estimate changed. Now about 24.25 USD. Nothing sent."), and one **Confirm new estimate** click adopts them and goes on to the wallet step they were holding. Nothing is signed meanwhile. Peer provider: `MakerEstimateChanged`, `orderStatus().estimate`, `acceptEstimate(id, capabilityRevision)`, which refuses (`quote_changed`) any estimate other than the one shown.
+- Candidate D Ramp (Buy and Cash out) says each thing once and keeps the payment-app sheet from scrolling. The status line under the amount ("Enter an amount", "Checking…", "Peer unavailable. Try later.") stays for screen readers only when the payment-app row already shows the same words. The row drops its "+N" logo badge when it already states counts ("13 unavailable"). The sheet's unavailable apps start collapsed with their count ("Unavailable apps (13)"). Classic is unchanged.
+
+### Fixed
+
+- Cash out no longer fails "Estimate expired. Nothing deposited." while the estimate on screen is still valid. The Peer provider timed every later check (approve, prepare, each wallet step) from the payout-app list's offer, read before the estimate, so the review lost the time discovery and the user's pick had already used: about 15 s of a 30 s window on staging. It now keeps the offer the estimate itself read, so the window is the one the review shows.
+- A refused cash-out approval reads once, on the order card ("Estimate expired. Nothing deposited.", "Terms changed. Nothing deposited.", "Finish account setup in Peer. Nothing deposited."). The red "Estimate changed. Get a new one." line under every refusal, which contradicted the card, is gone. Each refusal still reports one coded failure at review: `estimate_expired`, `estimate_changed`, `setup_required`, `capability_unavailable` or `provider_declined`.
+
+## [0.19.0] - 2026-12-20
+
+Pins the `@xochi/signer` 0.16.0 and `@xochi/client` 0.13.0 releases (SPEC 0.19.0, item 523). No other widget change since 0.18.9.
+
+### Added
+
+- The confirm surface shows a firm long-tail quote's verified sale (`intent.longTailTerms`, `LongTailTerms`), two rows only (owner decision): "Sale", the minimum proceeds in the allowlisted decimals with the registry symbol ("At least 0.0021 WETH"), and, on a same-chain public order, "Paid in sale", the in-sale payout and its recipient ("0.002 WETH to 0x0000…bEef"). Nothing there is read from the raw quote. `confirmSheetFit.browser.test.tsx` holds the confirm sheet with both rows and a Permit2 approval note at a 375x667 phone viewport: header and Cancel / Confirm stay on screen, the page does not scroll.
+
+### Changed
+
+- Pins `@xochi/client` 0.13.0 (was 0.12.2), which sets `IntentState.longTailTerms` and runs `@xochi/signer`'s `assertLongTailFirmQuote` on every firm long-tail quote at ingest and before each wallet prompt (SPEC 0.19 §2.3: orderId recompute, proceeds-token allowlist, proceeds floor). `TRUSTED_LONG_TAIL_SELLERS` still ships empty, so no long-tail quote is signable yet.
+- Pins `@xochi/signer` 0.16.0 (was 0.15.0), the signer the workspace `@xochi/client` now requires (`^0.16.0`), so one signer resolves. The widget passes no `longTail` signing context itself; the client's new `MachineConfig` fields are optional.
+
+## [0.18.9]
+
+### Changed
+
+- The account mark in Candidate D's wallet overview (Activity) and Send's recipient chip is the account's jazzicon, the generated identicon MetaMask shows (an in-repo port of `@metamask/jazzicon` 2.0.0 that draws the same picture; ISC and MT19937 BSD-3-Clause notices in `licenses/`), with a verified name's avatar over it. It replaces 0.18.8's 2x2 block. The jazzicon paints at once and stays underneath, so a slow, missing or broken avatar never blocks the row or leaves it blank.
+- The connected account's avatar comes from its ENS, GNS (.gwei) or WNS (.wei) `avatar` record: an https, IPFS, IPNS, Arweave or inline image, or an NFT (ERC-721 or ERC-1155) shown only while the name's address owns it (ENSIP-12). IPFS goes through ipfs.filebase.io, since ipfs.io and dweb.link stopped serving content; for ENS names, metadata.ens.domains is the second source.
+- A recipient's avatar loads only through metadata.ens.domains (ENS names), never from a host the payee chooses, so a payee cannot log senders' IPs; GNS and WNS recipients and Recent recipients show the jazzicon and look nothing up. Records naming http:, IP literals, localhost or local-network hosts are refused; images and metadata go without cookies or referrer; metadata is capped at 256 KiB. README "Account avatars: network egress" lists what the page contacts.
+- Avatar answers are cached for the session; a lookup that could not finish is retried on the next mount. Failures are logged by service and cause, without names, records, URLs or addresses. The overview's account name carries the full address as its title.
+- Primary-name lookups (the overview's, and a pasted recipient address's) and recipient lookups that end unavailable now log their cause instead of dropping it.
+
+### Fixed
+
+- High-fee review (off by default): amounts read at each token's decimals with the quote headline's precision instead of every base-unit digit, the receive field shows the reviewed payout instead of 0 while the card is open, and an open review is not re-quoted for the same trade (each firm quote holds venue inventory until expiry) until it is acknowledged, dismissed or expires. A non-zero amount below display precision reads "<0.000001", never 0.
+- A new Stealth address asks the wallet nothing until the user confirms the key setup. The first click on the swap action only turns it into "Confirm Stealth setup"; the second asks for the key signature. Any amount edit or change of route, wallet or settlement disarms it. A double-click, a fast second click (under 500 ms) or a held Enter does not confirm it, and screen readers hear the armed state. A failed setup now reads once, in the panel: the toast that repeated it is gone.
+- A declined Stealth key signature reads "You declined in your wallet. Nothing was sent." Wallet library errors (viem, wagmi) no longer reach the panel verbatim with their details and version.
+- The swap flow sheet fits the frame it opens in. In xochi.fi/trade's iframe (sized to the card) the confirm sheet was taller than the frame, cutting off its title and Close at the top and its actions at the bottom. The sheet is now capped to the frame, scrolls inside itself, and keeps its header and Cancel / Confirm actions pinned; the host page does not scroll.
+- The Stealth recipient sheet names an address that has not set up Stealth receiving once: the chip that repeated it beside the reason is gone.
+
+## [0.18.8]
+
+### Fixed
+
+- Candidate D's wallet overview (Activity) shows the account's identicon beside the address. 0.18.x shipped the design comp's image placeholder, a box crossed by a diagonal hairline, which read as a broken image. The mark is now a 2x2 block coloured from the address, the same hue Send's recipient chip derives (`AddressMark`), and is not rendered without an address. It is decorative only, not a look-alike address check: many addresses share a colour, so compare the address text.
+
+## [0.18.7]
+
+### Fixed
+
+- Candidate D's wallet overview values every held token at the same instant. The price history endpoint prints each symbol a few seconds apart, and summing by exact timestamp drew partial portfolios: a sawtooth that dropped toward zero and a change figure that was wrong (+12.30% on a flat day). Prints within half the typical spacing now form one sample; a missed print carries forward, a series that starts late holds its first price, and zero prices are skipped. The line takes the trend's colour over a fading fill, scaled to the data.
+- The Public / Stealth / Shielded cells fit their 34 px well: two 14 px lines in place of the inherited 1.7 line height that pushed the values and cell borders through the bottom edge, and a 6 px gap between the signal bars and the labels. Below a 340 px overview the bars give way to the labels, and the narrow-width rules now apply (the overview is their query container; nothing answered them before). There the range chips shrink to 24 px but keep their 8 px gap.
+- The Tokens / History underline sits on the section bar's hairline. The Activity panel's 44 px floor for `.type-btn` had made the tabs 44 px tall in their 30 px bar, so the underline landed on the first token row; the overview's tabs keep the owner-approved compact exemption. On phones the two tabs keep their width instead of splitting the bar.
+- Stealth claims recognise the Worker's already-claimed answer (409, `error_category: "already_claimed"`). 0.18.5 matched only Riddler's 400 `details.reason`, so on staging a claimed payment kept its Claim button, counted as claimable and showed the refusal as an error.
+- A Stealth payment whose balance is below its announced amount is listed without a Claim button and outside the claimable count, with the standalone claim guide: the sponsored claim moves exactly the announced amount and cannot succeed. Dust left after a claim (such as an address-poisoning transfer from a lookalike of the payer), fee-on-transfer tokens and over-announcing senders read this way, and those funds stay visible.
+- An already-claimed row that still holds a balance says the rest is not part of the payment and links the standalone claim guide.
+
+### Changed
+
+- Scans skip a Stealth announcement this browser claimed once the claim is 12 blocks deep with a successful receipt: no factory call, no balance read, no prepare. An already-claimed answer is remembered by stealth address and only while the balance stays below the announced amount, so a reused address cannot hide a second payment. "Scan older blocks" reads past every mark and clears any the chain disproves. Only viewing-key-keyed hashes are stored, at most 1000.
+- Pin `@xochi/client` 0.12.2, which keeps a `liquidate_then_pay` route row that offers a private mode (SPEC 0.18.0 §6.1).
+
+## [0.18.6]
+
+Tagged but never published: the release refused because the pinned `@xochi/client` 0.12.1 predated the route model on `main`. Its changes ship in 0.18.7.
+
+## [0.18.5]
+
+### Fixed
+
+- Stealth claim prepare responses with structured `details.reason: "already_claimed"` reconcile the source as terminal: the payment reads “Already claimed” without another Claim action, claimable counts include only actionable rows, and settlement summaries refresh without treating the server response as a retryable error.
+- Candidate D keeps Stealth funds in Claim instead of adding the full claims panel to Transfer → Receive. Receive switches compactly between the Stealth and wallet addresses, Swap retains its secondary Receive with Stealth action, and classic keeps its existing combined Receive layout.
+- Candidate D’s first-run guide is visibly labelled in the original 44 px header footprint, with its progress underneath, so it remains discoverable without squeezing the settlement choices or adding inner scrolling.
+- Pin `@xochi/widget-lib` 0.17.1 so published consumers receive the Peer identity bridge export introduced on `main`.
+
+## [0.18.4]
+
+### Fixed
+
+- Candidate D keeps Receive with Stealth secondary inside the recipient picker, replaces the workflow-looking guide label with an accessible question-mark trigger and in-popover progress, keeps Trust readable, and distinguishes Stealth recipients from Shielded balances at the privacy decision. The privacy rail still fits without inner scrolling, and classic remains unchanged.
+
+## [0.18.3]
+
+### Fixed
+
+- Recipient QR scanning explains why it needs the camera, offers manual entry or paste, and requests permission only after the explicit Start camera action. Rendering or opening Activity never requests camera access.
+
+## [0.18.2]
+
+### Fixed
+
+- Staging's Open simulator link now deep-links the IDKit request through simulator.worldcoin.org instead of opening the raw connector URI.
+
+## [0.18.1]
+
+### Added
+
+- Candidate D shows a compact, wallet-scoped first-swap checklist from the Market row. Its body portal does not resize or scroll the trade card, and completion or Hide guide stores one local flag for that wallet.
+- Candidate D adds concise first-use clues for Stealth, Trust, activity, transfers and the two wallet signatures. Staging World ID directs holders to the simulator and gives specific recovery copy for malformed answers, timeouts, declines, missing wallet prompts and rate limits.
+
+## [0.18.0]
+
+### Added
+
+- Candidate D's connected Activity tab now presents a compact wallet overview with current-token historical value, privacy split, 36 px full-row token actions, and separate Tokens and History views. Verified ENS, GNS and WNS primary names replace the shortened address when available; classic remains unchanged.
+
+## [0.17.3]
+
+### Fixed
+
+- Cash out uses the payout currencies supported by the payment app while preserving the display currency.
+- When spendable Base USDC falls short, review available funding routes and return to the saved draft with updated balances and payout options.
+- Leaving Swap cancels obsolete quotes. Returning keeps recovered order receipts in place until the amount changes or the form resets.
+
+## [0.17.2]
+
+### Added
+
+- Report a bug from the widget with screen, layout, size and an optional support code. Retrying reuses the same submission ID.
+
+### Fixed
+
+- Open Receive from a Stealth swap without losing the swap draft. Share a cached address while locked and distinguish unlocking from first-time setup.
+- Recipient hints follow the available destinations and explain when to choose Send with Stealth for a registered wallet.
+
+## [0.17.1]
+
+### Fixed
+
+- Receive shows “Open MetaMask to review the request.” while Stealth setup is pending for a connected mobile MetaMask user on a first-party host that supplies the hint. Retry remains an explicit action.
+- Swap binds the quote to the chosen Stealth destination and payout chain. Changing the amount while setup is pending cancels that selection. Choosing an address still requires a separate confirmation to swap.
+
+## [0.17.0]
+
+### Added
+
+- Default-off `highFeeAcknowledgementLive` host setting to review and save a wallet’s high-fee preference before regular confirmation, and reset it from Preferences.
+
+## [0.16.1] - 2026-12-15
+
+### Fixed
+
+- Candidate D keeps a visible gap between compact payment-provider marks and grows an open Buy or Cash out route sheet to its measured content in an embed, avoiding cramped logos and unnecessary internal scrolling while preserving the existing route choices, copy, focus return and narrow-viewport scrolling.
+
+## [0.16.0] - 2026-12-14
+
+### Added
+
+- A deployment can allow the closed `embedPresentations: ["candidate-d"]` value. Only a frame whose typed embed config also requests that presentation uses Candidate D with production API and Peer settings; the deployment-wide `look` remains staging-only, and an embed that omits the presentation remains classic.
+
+## [0.15.1] - 2026-12-14
+
+### Changed
+
+- Candidate D: Payment app and Payout app show the supported provider marks as a compact stack. Hover or keyboard focus previews the concrete catalog or live availability, while click/tap opens the focus-trapped picker; guest, unchecked, no-offer and unavailable states stay distinct and come from the existing catalog and live rail cards. Classic is unchanged.
+
+## [0.15.0]
+
+### Changed
+
+- Complete wallet sign-in through the relay proof challenge while preserving direct sign-in and matching the verified wallet to the requested wallet. Pin client 0.11.0 for proof-aware Tron allocation retries.
+
+## [0.14.0] - 2026-12-14
+
+### Changed
+
+- Buy and Cash out now use a compact payment-app picker. Choose an app from the list to return to the form with that app selected (#469).
+- Every origin pull is pinned client-side: `PULL_RECIPIENTS` is always `@xochi/client`'s `TRUSTED_PULL_RECIPIENTS` narrowed by `solverPin`, so a quote whose ERC-3009 `to` or Permit2 `spender` is not pinned for its origin chain and method is refused at ingest, before any wallet prompt ("This quote did not match the requested trade, so it cannot be signed."). The approval-step `SOLVER_PIN` is derived from the same lists.
+- `solverPin` is optional and only narrows: a listed address the pinned set does not hold is dropped, and a list left empty refuses that method. `requirePin` is deprecated; an empty `erc3009Allowlist` without `requirePin: true`, which used to leave ERC-3009 unpinned, now keeps the pinned ERC-3009 list. Hosts that list addresses should check them against `TRUSTED_PULL_RECIPIENTS`: one it does not hold is ignored. Needs the next `@xochi/client` release (`TRUSTED_PULL_RECIPIENTS`).
+- Candidate D (staging only): nothing scrolls inside the widget at any step (owner rule): at 390x720, 390x844, 1280x720, 1440x760 and 1512x830 every step of every tab fits, and only the token picker's list scrolls. The Swap card stays 440 px wide on desktop and its quote stacks under the amounts (no 760 px split); the Ramp tiles are one 44 px line each; Transfer's and Buy's forms take the look's tighter rhythm. Help is an (i) button (`InfoTip`, WCAG 1.4.13: click, tap, Enter or a moving pointer opens it, never one resting where it appears; the pointer can move onto the note; Escape closes it from anywhere and stops there; it closes when focus leaves it, on a pointer down elsewhere (a press on the note's own text keeps it, so the text can be selected) and when the window loses focus; `aria-expanded`, and `aria-controls` and `aria-describedby` while open; a 44 px tap) in place of every "what it reveals" disclosure, How it works, the fee breakdown and the World ID caption.
+- Candidate D: the Trust picker is its content's height at every step (no band of empty panel); the frame is held at the tallest step while it is open, across a network switch's remount too. Its network menu sits in the title's line (shown and fixed while the wallet is on a proof chain, so Prove no longer makes the panel jump); the "Prove: ..." strip shows only when the server names a tier or a lower fee; the issuer's pick, "Soon: ..." and what the record reveals are (i) notes; the proof choice and the rules share one row; with a proof, a provider that did not sign is its mark alone and World ID is listed with Connect. The step's status takes the footnote's line under Prove, the confirm step stays on screen through sending (Send proof reads "Sending..."), and World ID's own steps (disclosure, QR, approval, failure) take the picker's body.
+- Candidate D: a held proof's Trust row is the rules' mark with a check over it (the EU flag for EU rules; UK and UAE rules have flags too), then "Trust: Valid" (the key stays at every size, including the real 440 px card's narrow settlement column; the signers' marks give way where needed, and the picker names every signer), and a one-line tip (`EU rules · 23h left`).
+- Credential proof (both looks): one honest label for what a credential proves: "Test (no KYC)" for a test credential and "Human (World ID)" for a World ID one, in the receipt, the Trust row and the confirm step (never "basic KYC" for either). The confirm's line is "Permanent public record on <network>; costs gas." ("New permanent record ..." for a renewal).
+- Candidate D: the token picker's head is one search field ("Search or paste address") with Close beside it, then a row of network chips (All, chosen by default, a chip per served network's mark, More for the rest) in place of Popular.
+- Candidate D: the Trust row sits on the settlement caption's line (Market, the one order type, is not drawn); the quote rows drop their headline for the wallet itself and the Route row, and read "Fee (incl. network)" and "Gasless · 2 signatures"; each side states its value in dollars under the amount (live prices only); the To side and the recipient menu name a Public payout to the wallet by the same words, "Your wallet (0x60FB…7ef0)", the address never split across lines; Stealth's menu offers "Your wallet" first and "Paste stealth address"; the switch between the sides is a square.
+- Candidate D: Activity keeps the swap card's height, and its history stays shut under a History toggle until asked for. Transfer's Send or Receive and Wallet or Stealth funds show which is chosen, the second named "Pay with"; the network below it is "Network" (was "Pay from").
+- Mobile signing tip (both looks): shown only after a signature fails for a reason other than a decline, or goes unanswered for 45 s (a WalletConnect request that never reaches the wallet), as one line ("Wallet not answering? Try Safari.", Copy link, dismiss). It names Safari on iOS and Chrome on Android, and never shows in the browser it would name.
+- Reduced motion (both looks): movement stops and fades stay; spinners keep turning, slowed, so status still reads.
+- Candidate D: the quote box draws at most one line above its rows. The gap to market (or a stablecoin shortfall) is that line, and its parts (Fees, Spread, Total vs market, the rate, the market reference and what to do) sit behind its (i); graded fees say why they are marked on the Fee row (`Above usual`, or `High` when severe); the rate row shows only without a gap line, its market reference behind an (i). Rows are 24 px. The tallest quote fits 1280x720 under xochi's header (a browser test holds it).
+- Both looks: an empty settlement caption or one holding only a screen-reader announcement takes no space; text-only lookup, recipient and route messages keep their bottom spacing.
+- Stealth key warning (both looks): "Sign only on xochi.fi: it controls Stealth funds." (was "Only sign this on xochi.fi: it controls your Stealth funds."). In Candidate D it takes the full width on its own line under the Trust row, one line on the 440 px card, instead of wrapping to three in the caption's share of the line.
+- Candidate D: the Trust receipt's Unlocks and Record rows wrap instead of cutting "(staging)"; the network menu says "Eth Sepolia"; World ID's action is "Continue" (the row names World ID).
+
+### Fixed
+
+- Trade (both looks): the section bar no longer widens to 760 px behind Ramp or Activity after a quote; a split receipt in a hidden panel is ignored (`launch.css`, `embed-frame.css`).
+- Token picker (Candidate D): a dust balance reads "<0.0001" or its two figures, never "5e-10".
+- World ID: a refused IDKit result logs which fields failed (never their values) and reads "World ID sent an answer this widget cannot use. Try again."
+
+### Added
+
+- Stealth identity v2 behind `stealthIdentityV2Live` (off unless exactly `true`; no deploy sets it). With it on, a wallet with nothing on this device is never asked to sign the stealth message: `useStealth.createIdentity` prepares a random identity sealed under a new passkey, then persists it after the user confirms saving both the recovery code and backup. Later setups unlock it with the passkey alone. A wallet this device knows from v1 keeps the signature, for its existing payments. Off, nothing changes. Design, open items and the strings awaiting approval: `docs/stealth-identity-v2.md`.
+
+## [0.13.0] - 2026-12-14
+
 ### Added
 
 - Stealth Funds (both looks), gasless stealth stage 0 (Riddler item 416):
@@ -13,6 +338,10 @@
 
 ### Changed
 
+- Wallet prompts (#438): Permit2 approve-once is the default (`usePermit`): a short allowance is approved for `maxUint256`, so the next swap of that token needs no approve transaction; untick "Unlimited approval" for the exact amount, and nothing widens that choice back. Every approval and pull is still pinned to the canonical Permit2, and each pull still needs its own signature. The confirm modal says "You'll sign twice: the trade, then the payment." for a quote with a pull and no approval first.
+- "Only sign this on xochi.fi: it controls your Stealth funds." shows before every Stealth key signature (swap panel, Receive, the onramp route, Stealth Funds). The signed message is unchanged (#438).
+- Pin `@xochi/signer` to `0.14.0` (restealth and StealthSweeper helpers; no trusted sweeper ships), `@xochi/client` to `0.9.0` (served EIP-712 type lists pinned at ingest) and `@xochi/widget-lib` to `0.14.1` (`claim_op_refused` in `DIAG_CODES`).
+- Wallet sign-in (Activity, deposit routes) is EIP-4361 (Sign-In with Ethereum). The challenge asks for the wallet's chain id and the origin of the page the wallet is connected to. That is this page, or a first-party host when the wallet is relayed from one. The widget signs only a message whose Domain, URI, Chain ID, address and nonce match that request and that has not expired, so the wallet can warn when another site asks. A wallet relayed by a host not on `firstPartyHosts` is refused before any request, as Stealth is. That includes es.xochi.fi, which production does not list. Needs the Worker from xochi#1016. Against an older Worker, the plain-text message is signed as before, but only in its exact layout for this wallet and nonce. That fallback goes when the Worker drops its legacy form, by 2027-01-31 at the latest; a test fails after that date. The domain check protects against a lookalike site only from then, because until then such a site can request the legacy form itself.
 - Stealth Funds (both looks): both scheme-1 matchers always run, `address(P') == announced` first, then the counterfactual under `TRUSTED_STEALTH_FACTORIES` (42161 included), on every chain that pins a Simple7702 delegate. `stealthPayout` is deprecated and ignored: Riddler switches payouts per chain (`XOCHI_STEALTH_PAYOUT_CHAINS`), and a build that hides `address(P')` payouts strands them. `stealth-matchers.test.ts` fails if either matcher goes. Delegate-only chains (Base Sepolia, 84532) are scanned when the host's wagmi config has them.
 - `useStealthClaim`: `claim(payment, destination)` and `claimAll(destination, { now })` take `"private"` or an address; new `held`, `arriving`, `claimAllProgress`, `stopClaimAll`. Needs `@xochi/client` 0.8.0 or later (42161 and 84532 in `TRUSTED_7702_DELEGATES`).
 
@@ -95,7 +424,7 @@
 - Credential proof (both looks): once a send is broadcast it is never offered again. A transaction mined as a revert ends the run with its hash named and kept ("Sent, but it reverted on chain (tx 0x249f..9623). Nothing was recorded; prove again."); a receipt the node cannot serve leaves it pending, and the receipt follows the kept hash. A wrong network, an unreachable RPC or issuer, and the Oracle's reverts each get plain words (no viem chain ids or dashes), and a failed status read uses them too. Classic shows a failed send's reason above Send proof.
 - Candidate D (staging only): on a host that passes the `viewport` option the frame no longer grows under the Trust picker; the panel scrolls inside the visible part. Only the actions are pinned at the panel's foot (Prove or Renew; at confirm, Send proof and Not now), and a failed send's reason, or an issuer's refusal, sits inside that pinned block in place of its footnote, so it is never hidden under it. A Renew's confirm drops the choice summary and the receipt's reveal and starts with its own reveal shut, so it fits the card on desktop.
 - Credential proof (both looks): a send the sdk could not decode (`UnknownRevert`, as staging's unfunded send arrives) is read by its words: "Not enough ETH ..." for a node's no-funds text, the reason after viem's lead-in, else "The Oracle refused the proof and gave no reason." A node's own failures (InternalRpcError and the like) read "Could not reach <network> ...". A wallet's own refusal (EIP-1193 4100, 4200, 4900, 4901) reads "Your wallet could not send it ...". The receipt's Proven row for a test credential reads "test type 1; no KYC done". The confirm's test-type line reads "type 1 with no KYC done" in both looks (was "type 1 (test: no KYC done)"), and classic shows a failed send's reason in the confirm step above Send proof.
-- Credential proof (both looks): an issuer's refusal reads one plain line ("Too many new credentials from your network today; try again after 8:31 PM."); its code and HTTP status sit behind Details, a 44 px tap that Tab reaches in the Trust picker. A node's own failure (InternalRpcError -32603 and the like) reads "<network> returned an error. Try again." In Candidate D the pinned action covers the panel down to its edge, and its shadow shows only while the panel's content scrolls under it.
+- Credential proof (both looks): an issuer's refusal reads one plain line ("Too many new credentials from your network today; try again after 8:31 PM."); its code and HTTP status sit behind an (i), a 44 px tap that Tab reaches in the Trust picker. A node's own failure (InternalRpcError -32603 and the like) reads "<network> returned an error. Try again." In Candidate D the pinned action covers the panel down to its edge, and its shadow shows only while the panel's content scrolls under it.
 
 ## [0.9.7] - 2026-12-11
 
@@ -168,7 +497,7 @@
 - `look: "candidate-d"` (a top-level setting) renders the widget in the Candidate D v2.1 look for staging review; `"classic"` is the default. Honoured only when `peerEnvironment` is `"staging"`; any other build renders classic, and any other value fails configuration. The look puts `data-look="candidate-d"` on `<html>` beside `data-theme` (dim, high contrast and light apply to either look), and every rule of its sheets (`styles/candidate-d/`) is scoped to it, so classic renders unchanged: without the attribute, every element's computed style (its `::before` and `::after` included) is the same with and without those sheets, on a classic shell and on the real Trade tree, in the dim, high contrast and light themes at 440, 360 and 288 px (`candidateDShell.browser.test.tsx`). First area, the shell: its tokens (t1..t4, wells, edge, hairline, coral and its hover, sky, the focus ring at 3:1, the 11 px floor) in `candidate-d/tokens.css`, which the credential section and Trust row now read; the section bar reads Swap / Ramp / Transfer / Claim / Activity (Ramp is Buy and Cash out, with those two as Ramp's own tablist when both are offered), with the chosen tab sitting on the frame, the same tablist keys, and every tab at least 44 px wide with a 44 px tall tap area, the chosen one included, at 440 and 360 px and at 125 % zoom; the shown panel is one framed card (up to 440 px, 10 px padding, 8 px radius) holding the swap or send card without its own frame; the swap card's main action is coral, 44 px tall, and a well when busy or disabled. The embed contract is unchanged: `initialTab`, `tabs`, `initialMode` and navigation events keep their ids.
 - The credential section in the Candidate D look (`look: "candidate-d"`, which replaces the unreleased `credentialProof.panelStyle`; that key now fails configuration): Raxol t1..t4 text levels, inset wells, coral full-width action, sky links, "What this reveals" open in the confirm step, the artboard's shared `data-tip` tooltip in place of `title`, and an (i) note on each proof segment, for staging review. Honoured only when `peerEnvironment` is `"staging"`; any other build renders `"classic"`, the default. Copy and the flow are unchanged.
 - Candidate D Trust row (`look: "candidate-d"`, staging only): the From wallet's ERC-8262 proof as a compact button right of the order type in the Swap panel (stamp, `Trust:`, `Proven`, the official marks of the providers that signed with one `testnet` tag for stand-ins, the time left while under 2 h, or `Prove`), read across every offered proof type and jurisdiction on the wallet's chain, ticking between reads and showing `reading` until the first read and after a failed or stale read. It opens a sub-page (a focus-trapped dialog) with the proof choice, rules, a network menu when the wallet's chain is not offered, the providers, the receipt and Prove or Renew, and replaces the Activity credential section in that look. A tier and fee show only as the server names them in its unlocks list. `providerNames` entries may name a catalog provider (`{ "catalog": "zkpassport", "testSigner": true }`; `testSigner` is required while only testnets are allowed, and a plain name may not pass for a catalog one). Official provider marks are vendored under the owner's recorded exception (`licenses/assets.json`).
-- Candidate D Trust row, second round (staging only): the row names the policy tier the held proof meets, the floor solvers declare they fill: `2+ attestors` for a 0x09 with M >= 2 and at least two distinct signers (Xochi counted once, whether as Xochi History, two ids, or a plain name starting "Xochi"), else `1 attestor`, and `reading` until the record is read; the tooltip says `3 signed, 2 required`. A fee tier and fee move into the tooltip, still only as the server names them. Without a proof it shows what proving would save on the order on screen (`Prove to save $3.18`, the Prove button `Prove · save $3.18 on this swap`, `0.22% to 0.15% on every swap for 24h`): only from the server's own fee breakdown, only for a quote at the stable rate the named fee is for, only while that quote is on screen, current and on a chain the row reads, at a live price only, and never under one basis point; with no fee named it says what the policy tier lets happen instead. A held proof reads `covers your orders for 18h` and is never credited with a saving. At 300 px and narrower (a 360 px widget's swap card, or one zoomed to 125 %) the row shows the first mark and a count and moves the testnet tag into the tooltip; under 260 px the key and the "to" beside Prove give way, and the word can take an ellipsis. The rules choice is a radio group (arrows, Home and End) with a region mark (EU, US and Singapore flags, vendored from Wikimedia Commons) beside the code, named in full (`US rules (BSA)`) in its tip and accessible name, and the same mark shows in the receipt's Rules row and the row tooltip. Under "Not connectable yet" the picker lists Humanity Protocol and Self (and World ID where the deploy does not already list it) as plain items. Humanity Protocol and Self join the catalog with their official marks under the owner's exception; staging's test signers 1 to 3 map to Human Passport, ZKPassport and World ID. Third round (compactness): the row word reads `2 providers` or `1 provider` (wording only; the tier logic is unchanged) and its tooltip is two lines (`2 providers · 18h left · 0.15% fee`, then `Human Passport, ZKPassport (test) · US rules`), while the accessible name and the receipt keep `2 signed, 2 required`; the picker's strip is one line (`2 providers · covers orders 18h`) over its bar; the receipt shows Unlocks, Proven, By and Record, with Policy, Rules, Network, Public and Private behind "what it reveals"; "More providers soon: Humanity Protocol, Self" is one plain line shown only without a proof; the Prove button has one footnote (`0.15% instead of 0.22% for 24h · one public record on Base Sepolia`); provider rows stay on one line with a small `test signer` tag.
+- Candidate D Trust row, second round (staging only): the row names the policy tier the held proof meets, the floor solvers declare they fill: `2+ attestors` for a 0x09 with M >= 2 and at least two distinct signers (Xochi counted once, whether as Xochi History, two ids, or a plain name starting "Xochi"), else `1 attestor`, and `reading` until the record is read; the tooltip says `3 signed, 2 required`. A fee tier and fee move into the tooltip, still only as the server names it. Without a proof it shows what proving would save on the order on screen (`Prove to save $3.18`, the Prove button `Prove · save $3.18 on this swap`, `0.22% to 0.15% on every swap for 24h`): only from the server's own fee breakdown, only for a quote at the stable rate the named fee is for, only while that quote is on screen, current and on a chain the row reads, at a live price only, and never under one basis point; with no fee named it says what the policy tier lets happen instead. A held proof reads `covers your orders for 18h` and is never credited with a saving. At 300 px and narrower (a 360 px widget's swap card, or one zoomed to 125 %) the row shows the first mark and a count and moves the testnet tag into the tooltip; in the narrowest settlement column the tag tightens and the word can take an ellipsis, while the key stays. The rules choice is a radio group (arrows, Home and End) with a region mark (EU, US and Singapore flags, vendored from Wikimedia Commons) beside the code, named in full (`US rules (BSA)`) in its tip and accessible name, and the same mark shows in the receipt's Rules row and the row tooltip. Under "Not connectable yet" the picker lists Humanity Protocol and Self (and World ID where the deploy does not already list it) as plain items. Humanity Protocol and Self join the catalog with their official marks under the owner's exception; staging's test signers 1 to 3 map to Human Passport, ZKPassport and World ID. Third round (compactness): the row word reads `2 providers` or `1 provider` (wording only; the tier logic is unchanged) and its tooltip is two lines (`2 providers · 18h left · 0.15% fee`, then `Human Passport, ZKPassport (test) · US rules`), while the accessible name and the receipt keep `2 signed, 2 required`; the picker's strip is one line (`2 providers · covers orders 18h`) over its bar; the receipt shows Unlocks, Proven, By and Record, with Policy, Rules, Network, Public and Private behind "what it reveals"; "More providers soon: Humanity Protocol, Self" is one plain line shown only without a proof; the Prove button has one footnote (`0.15% instead of 0.22% for 24h · one public record on Base Sepolia`); provider rows stay on one line with a small `test signer` tag.
 - The receipt's Public row names the jurisdiction (`rules`), which is public on chain, calls M the `signer count`, and wraps rather than cut a field (classic look included).
 - `npm test -w @xochi/widget` builds any workspace dependency whose `dist/` is missing first (`scripts/ensure-deps-built.mjs`), so it runs from a clean clone.
 - Candidate D on the other tabs (`look: "candidate-d"`, staging only; D9: tokens only, no new layouts; classic unchanged): Ramp (Buy and Cash out), Transfer, Claim, Activity, the swap receipt and flow modal, and toasts paint in the look's text levels, wells, hairlines, radii and link colour by pointing the classic theme variables at its tokens inside those surfaces; each surface's main action is the coral 44 px action; the flow modal and toasts take the look's frame. The 11 px type floor holds there (every classic rule under 11 px is lifted), and the claim panel's small actions grow to 44 px.

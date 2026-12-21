@@ -41,6 +41,7 @@ import { paymentSummary } from "../../lib/paymentSummary.js";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { candidateD } from "../../test/look.js";
+import { ERC3009_TYPES } from "@xochi/signer";
 
 // Longest test: "names the served minimum and suppresses the generic error
 // (xochi#419)" -- 1 renderTrade, 1 wait. The other SwapPanel test ties at that
@@ -470,7 +471,7 @@ describe("the payment row follows the method and the quote's own pull", () => {
       chainId: 8453,
       verifyingContract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     },
-    types: { ReceiveWithAuthorization: [{ name: "value", type: "uint256" }] },
+    types: ERC3009_TYPES,
     primaryType: "ReceiveWithAuthorization",
     message: { value: "1000000000" },
   };
@@ -582,14 +583,16 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
     // is asserted inside the wait, so no earlier frame can satisfy it.
     await waitFor(
       () =>
-        // Candidate D's quote rows: the payout heads them; the promise is its
-        // own row.
+        // Candidate D: the To well states the payout (no headline repeats it
+        // for the wallet itself), and no line restates the promise.
         candidateD()
-          ? expect(
-              [".cd-quote__head", ".cd-quote__settled"].map(
-                (selector) => document.querySelector(selector)?.textContent,
-              ),
-            ).toEqual(["Receive 998 USDC", "Settled as quoted or fully refunded"])
+          ? expect([
+              document.querySelector(".cd-quote__head"),
+              document.querySelector(".cd-quote__settled"),
+              screen.getByRole("textbox", { name: "Amount to receive" }).getAttribute("value") ??
+                (screen.getByRole("textbox", { name: "Amount to receive" }) as HTMLInputElement)
+                  .value,
+            ]).toEqual([null, null, "998"])
           : expect(document.querySelector(".quote-headline__main")?.textContent).toBe(
               "Receive 998 USDC, paid as quoted or fully refunded.",
             ),
@@ -628,7 +631,10 @@ describe("amount-too-small guidance (R7)", () => {
         expect(screen.getByRole("button", { name: "Increase to at least $672.00" })).toBeTruthy(),
       WAIT,
     );
-    expect(screen.getByText("This route needs a larger amount")).toBeTruthy();
+    // One line: the served sentence, with no title or hint around it.
+    expect(
+      document.querySelectorAll(".decline-guidance__title, .decline-guidance__hint"),
+    ).toHaveLength(0);
 
     // ONE message. Two -- guidance blaming the route and an error banner
     // blaming the user -- is the failure mode, and the generic display is the

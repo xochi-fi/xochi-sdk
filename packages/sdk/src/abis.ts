@@ -954,6 +954,14 @@ export const ORACLE_ABI = [
     inputs: [{ name: "jurisdictionId", type: "uint8" }],
   },
   ...ACCESS_CONTROL_ERRORS,
+  // The router the Oracle verifies through (immutable).
+  {
+    type: "function",
+    name: "verifier",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
 ] as const;
 
 export const VERIFIER_ABI = [
@@ -1216,4 +1224,85 @@ export const VERIFIER_ABI = [
   { type: "error", name: "ContractPaused", inputs: [] },
   { type: "error", name: "ContractNotPaused", inputs: [] },
   ...ACCESS_CONTROL_ERRORS,
+] as const;
+
+/**
+ * ERC-8262 main at `78eab2c` (#73, #76): the Oracle entries the pinned Oracle
+ * (`ORACLE_ABI`, the published deployments) lacks or changed, which an XIP-1
+ * target SettlementRegistry depends on. Its constructor reverts against an
+ * Oracle or router without `resumeCount`, `invalidationCount` or
+ * `revocationCount`, so such a registry never sits beside a pinned Oracle.
+ * `test/abi-target-drift.test.ts` holds these to main's forge artifacts.
+ *
+ * - `registerReportingThreshold(jurisdictionId, threshold)` replaces the
+ *   pinned one-argument form (`ORACLE_ABI`), whose selector main lacks.
+ * - `jurisdictionReportingThreshold`: the value `registerTrade` copies.
+ * - `resumeCount`: bumped by every change that can lift a PATTERN block
+ *   (unpause, `unpauseProofType(PATTERN)`, a reporting threshold becoming
+ *   valid). A keeper re-marks blocked trades after it moves.
+ * - `invalidationCount`: bumped by every `invalidateAttestation`.
+ */
+export const ORACLE_TARGET_ABI = [
+  {
+    type: "function",
+    name: "registerReportingThreshold",
+    inputs: [
+      { name: "jurisdictionId", type: "uint8" },
+      { name: "threshold", type: "bytes32" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    type: "function",
+    name: "jurisdictionReportingThreshold",
+    inputs: [{ name: "jurisdictionId", type: "uint8" }],
+    outputs: [{ name: "threshold", type: "bytes32" }],
+    stateMutability: "view",
+  },
+  {
+    type: "function",
+    name: "resumeCount",
+    inputs: [],
+    outputs: [{ name: "count", type: "uint256" }],
+    stateMutability: "view",
+  },
+  {
+    type: "function",
+    name: "invalidationCount",
+    inputs: [],
+    outputs: [{ name: "count", type: "uint256" }],
+    stateMutability: "view",
+  },
+  {
+    type: "event",
+    name: "JurisdictionReportingThresholdSet",
+    inputs: [
+      { name: "jurisdictionId", type: "uint8", indexed: true },
+      { name: "threshold", type: "bytes32", indexed: false },
+    ],
+  },
+] as const;
+
+/**
+ * ERC-8262 main at `78eab2c`: the router (`ERC8262Verifier`) entries the
+ * pinned router (`VERIFIER_ABI`) lacks. `resumeCount` moves when a first
+ * PATTERN verifier is set or the router or PATTERN is unpaused;
+ * `revocationCount` with every verifier version revocation.
+ */
+export const VERIFIER_TARGET_ABI = [
+  {
+    type: "function",
+    name: "resumeCount",
+    inputs: [],
+    outputs: [{ name: "count", type: "uint256" }],
+    stateMutability: "view",
+  },
+  {
+    type: "function",
+    name: "revocationCount",
+    inputs: [],
+    outputs: [{ name: "count", type: "uint256" }],
+    stateMutability: "view",
+  },
 ] as const;

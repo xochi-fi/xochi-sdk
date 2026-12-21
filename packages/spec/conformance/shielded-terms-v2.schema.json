@@ -1,0 +1,2073 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xochi.fi/spec/conformance/shielded-terms-v2.schema.json",
+  "title": "Shielded settlement V2 terms, preview and manifest vectors: solver-funded sources (APPROVED)",
+  "description": "ShieldedTermsV2, ShieldedPreviewV2 and CorridorManifestV2 (revision 3 on): the V1 types of shielded-terms.json plus sourceKind, sourceFunder, originChainId, originRef, refundToken and refundTokenDecimals (terms) or sourceKind and sourceFunder (manifest). Generated with ethers primitives, independently of @xochi/signer and Riddler. uint values are decimal strings; bytes/addresses lowercase hex.",
+  "type": "object",
+  "required": [
+    "version",
+    "status",
+    "decidedBy",
+    "generator",
+    "source",
+    "baseline",
+    "constants",
+    "types",
+    "signerIsTestKey",
+    "manifest",
+    "manifestV1",
+    "preview",
+    "terms",
+    "decided"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "status": {
+      "const": "APPROVED"
+    },
+    "decidedBy": {
+      "type": "string"
+    },
+    "generator": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "baseline": {
+      "const": "./shielded-terms.json"
+    },
+    "constants": {
+      "type": "object",
+      "required": [
+        "termsProtocolVersion",
+        "previewProtocolVersion",
+        "termsDomainName",
+        "previewDomainName",
+        "bindingDomainName",
+        "domainVersion",
+        "domainChainId",
+        "sourceKinds",
+        "manifestV2FirstRevision",
+        "executionMembers",
+        "originRef"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "termsProtocolVersion": {
+          "const": "xochi.shielded.terms.v2"
+        },
+        "previewProtocolVersion": {
+          "const": "xochi.shielded.preview.v2"
+        },
+        "termsDomainName": {
+          "const": "Xochi Shielded Terms"
+        },
+        "previewDomainName": {
+          "const": "Xochi Shielded Preview"
+        },
+        "bindingDomainName": {
+          "const": "Xochi Shielded Recipient"
+        },
+        "domainVersion": {
+          "const": "1"
+        },
+        "domainChainId": {
+          "const": "originChainId"
+        },
+        "sourceKinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "user_pull",
+              "solver_funded"
+            ]
+          }
+        },
+        "manifestV2FirstRevision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "executionMembers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "originRef": {
+          "type": "string"
+        }
+      }
+    },
+    "types": {
+      "type": "object",
+      "required": [
+        "terms",
+        "preview",
+        "manifest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "terms": {
+          "type": "object",
+          "required": [
+            "encodeType",
+            "typehash"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "encodeType": {
+              "type": "string"
+            },
+            "typehash": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            }
+          }
+        },
+        "preview": {
+          "type": "object",
+          "required": [
+            "encodeType",
+            "typehash"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "encodeType": {
+              "type": "string"
+            },
+            "typehash": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            }
+          }
+        },
+        "manifest": {
+          "type": "object",
+          "required": [
+            "encodeType",
+            "typehash"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "encodeType": {
+              "type": "string"
+            },
+            "typehash": {
+              "type": "string",
+              "pattern": "^0x[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "signerIsTestKey": {
+      "const": true
+    },
+    "manifest": {
+      "type": "object",
+      "required": [
+        "vectors",
+        "refusals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "message",
+              "manifestDigest"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "message": {
+                "type": "object",
+                "required": [
+                  "corridorId",
+                  "revision",
+                  "environment",
+                  "rail",
+                  "sourceChainId",
+                  "sourceGenesisHash",
+                  "sourceToken",
+                  "sourceDecimals",
+                  "collector",
+                  "network",
+                  "aztecSdkVersion",
+                  "aztecToken",
+                  "destinationDecimals",
+                  "aztecTokenClassId",
+                  "aztecTokenArtifactDigest",
+                  "issuerProvenance",
+                  "redemptionRules",
+                  "sourceUnits",
+                  "destinationUnits",
+                  "rounding",
+                  "solverAccount",
+                  "solverClassId",
+                  "solverConstructorDigest",
+                  "sourceFinality",
+                  "destinationFinality",
+                  "feePayer",
+                  "sourceKind",
+                  "sourceFunder"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "corridorId": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "revision": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "environment": {
+                    "type": "string"
+                  },
+                  "rail": {
+                    "type": "string"
+                  },
+                  "sourceChainId": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "sourceGenesisHash": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "sourceToken": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "sourceDecimals": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "collector": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "network": {
+                    "type": "object",
+                    "required": [
+                      "aztecChainId",
+                      "protocolVersion",
+                      "rollupAddress",
+                      "l1ChainId",
+                      "genesisOrNetworkDigest"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "aztecChainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "protocolVersion": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "rollupAddress": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "l1ChainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "genesisOrNetworkDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      }
+                    }
+                  },
+                  "aztecSdkVersion": {
+                    "type": "string"
+                  },
+                  "aztecToken": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "destinationDecimals": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "aztecTokenClassId": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "aztecTokenArtifactDigest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "issuerProvenance": {
+                    "type": "string"
+                  },
+                  "redemptionRules": {
+                    "type": "string"
+                  },
+                  "sourceUnits": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "destinationUnits": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "rounding": {
+                    "type": "string"
+                  },
+                  "solverAccount": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "solverClassId": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "solverConstructorDigest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "sourceFinality": {
+                    "type": "string"
+                  },
+                  "destinationFinality": {
+                    "type": "string"
+                  },
+                  "feePayer": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "sourceKind": {
+                    "type": "string"
+                  },
+                  "sourceFunder": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  }
+                }
+              },
+              "manifestDigest": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              }
+            }
+          }
+        },
+        "refusals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "message",
+              "error"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "message": {
+                "type": "object"
+              },
+              "error": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "field"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "terms_version_unsupported",
+                      "settlement_type_mismatch",
+                      "privacy_level_unsupported",
+                      "disclosure_profile_mismatch",
+                      "rail_unknown",
+                      "string_empty",
+                      "environment_empty",
+                      "deadline_order",
+                      "fee_breakdown_inconsistent",
+                      "rounding_unknown",
+                      "not_bytes32",
+                      "aztec_zero",
+                      "aztec_out_of_field",
+                      "amount_not_canonical",
+                      "amount_zero",
+                      "amount_over_max",
+                      "not_evm_address",
+                      "evm_address_zero",
+                      "uint_out_of_range",
+                      "chain_id_zero",
+                      "source_kind_unknown",
+                      "source_kind_mismatch",
+                      "source_funder_mismatch",
+                      "origin_chain_mismatch",
+                      "origin_ref_zero",
+                      "refund_address_mismatch",
+                      "refund_token_mismatch",
+                      "refund_amount_mismatch",
+                      "settlement_deadline_too_far",
+                      "manifest_type_mismatch"
+                    ]
+                  },
+                  "field": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "manifestV1": {
+      "type": "object",
+      "required": [
+        "refusals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "refusals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "message",
+              "error"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "message": {
+                "type": "object"
+              },
+              "error": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "field"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "terms_version_unsupported",
+                      "settlement_type_mismatch",
+                      "privacy_level_unsupported",
+                      "disclosure_profile_mismatch",
+                      "rail_unknown",
+                      "string_empty",
+                      "environment_empty",
+                      "deadline_order",
+                      "fee_breakdown_inconsistent",
+                      "rounding_unknown",
+                      "not_bytes32",
+                      "aztec_zero",
+                      "aztec_out_of_field",
+                      "amount_not_canonical",
+                      "amount_zero",
+                      "amount_over_max",
+                      "not_evm_address",
+                      "evm_address_zero",
+                      "uint_out_of_range",
+                      "chain_id_zero",
+                      "source_kind_unknown",
+                      "source_kind_mismatch",
+                      "source_funder_mismatch",
+                      "origin_chain_mismatch",
+                      "origin_ref_zero",
+                      "refund_address_mismatch",
+                      "refund_token_mismatch",
+                      "refund_amount_mismatch",
+                      "settlement_deadline_too_far",
+                      "manifest_type_mismatch"
+                    ]
+                  },
+                  "field": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "preview": {
+      "type": "object",
+      "required": [
+        "vectors"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "inputs",
+              "recipientBinding",
+              "message",
+              "domain",
+              "domainSeparator",
+              "structHash",
+              "digest"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "inputs": {
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "policy",
+                  "caller",
+                  "origin"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "manifest": {
+                    "type": "object",
+                    "required": [
+                      "corridorId",
+                      "revision",
+                      "environment",
+                      "rail",
+                      "sourceChainId",
+                      "sourceGenesisHash",
+                      "sourceToken",
+                      "sourceDecimals",
+                      "collector",
+                      "network",
+                      "aztecSdkVersion",
+                      "aztecToken",
+                      "destinationDecimals",
+                      "aztecTokenClassId",
+                      "aztecTokenArtifactDigest",
+                      "issuerProvenance",
+                      "redemptionRules",
+                      "sourceUnits",
+                      "destinationUnits",
+                      "rounding",
+                      "solverAccount",
+                      "solverClassId",
+                      "solverConstructorDigest",
+                      "sourceFinality",
+                      "destinationFinality",
+                      "feePayer",
+                      "sourceKind",
+                      "sourceFunder"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "corridorId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "environment": {
+                        "type": "string"
+                      },
+                      "rail": {
+                        "type": "string"
+                      },
+                      "sourceChainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "sourceGenesisHash": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "sourceDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "collector": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "network": {
+                        "type": "object",
+                        "required": [
+                          "aztecChainId",
+                          "protocolVersion",
+                          "rollupAddress",
+                          "l1ChainId",
+                          "genesisOrNetworkDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "aztecChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "protocolVersion": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "rollupAddress": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "l1ChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "genesisOrNetworkDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "aztecSdkVersion": {
+                        "type": "string"
+                      },
+                      "aztecToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "destinationDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "aztecTokenClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "aztecTokenArtifactDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "issuerProvenance": {
+                        "type": "string"
+                      },
+                      "redemptionRules": {
+                        "type": "string"
+                      },
+                      "sourceUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "destinationUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "rounding": {
+                        "type": "string"
+                      },
+                      "solverAccount": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverConstructorDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceFinality": {
+                        "type": "string"
+                      },
+                      "destinationFinality": {
+                        "type": "string"
+                      },
+                      "feePayer": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceKind": {
+                        "type": "string"
+                      },
+                      "sourceFunder": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      }
+                    }
+                  },
+                  "policy": {
+                    "type": "object"
+                  },
+                  "caller": {
+                    "type": "object"
+                  },
+                  "origin": {
+                    "type": "object"
+                  }
+                }
+              },
+              "recipientBinding": {
+                "type": "object",
+                "required": [
+                  "message",
+                  "domain",
+                  "digest"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "type": "object"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "salt"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "chainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "salt": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      }
+                    }
+                  },
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "message": {
+                "type": "object",
+                "required": [
+                  "protocolVersion",
+                  "environment",
+                  "source",
+                  "destination",
+                  "feeBreakdown",
+                  "refundAddress",
+                  "refundAmount",
+                  "collectBefore",
+                  "settlementServiceDeadline",
+                  "recipientBindingDigest",
+                  "policyRevision",
+                  "sourceKind",
+                  "sourceFunder",
+                  "originChainId",
+                  "refundToken",
+                  "refundTokenDecimals"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "protocolVersion": {
+                    "type": "string"
+                  },
+                  "environment": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "object",
+                    "required": [
+                      "chainId",
+                      "token",
+                      "wallet",
+                      "collector",
+                      "amount"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "chainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "token": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "wallet": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "collector": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      }
+                    }
+                  },
+                  "destination": {
+                    "type": "object",
+                    "required": [
+                      "settlementType",
+                      "privacyLevel",
+                      "disclosureProfile",
+                      "rail",
+                      "network",
+                      "corridor",
+                      "assetId",
+                      "aztecToken",
+                      "recipientBindingId",
+                      "descriptorDigest",
+                      "aztecRecipient",
+                      "amount",
+                      "feePayer"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "settlementType": {
+                        "type": "string"
+                      },
+                      "privacyLevel": {
+                        "type": "string"
+                      },
+                      "disclosureProfile": {
+                        "type": "string"
+                      },
+                      "rail": {
+                        "type": "string"
+                      },
+                      "network": {
+                        "type": "object",
+                        "required": [
+                          "aztecChainId",
+                          "protocolVersion",
+                          "rollupAddress",
+                          "l1ChainId",
+                          "genesisOrNetworkDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "aztecChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "protocolVersion": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "rollupAddress": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "l1ChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "genesisOrNetworkDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "corridor": {
+                        "type": "object",
+                        "required": [
+                          "corridorId",
+                          "corridorRevision",
+                          "manifestDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "corridorId": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          },
+                          "corridorRevision": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "manifestDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "assetId": {
+                        "type": "string"
+                      },
+                      "aztecToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "recipientBindingId": {
+                        "type": "string"
+                      },
+                      "descriptorDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "aztecRecipient": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "feePayer": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      }
+                    }
+                  },
+                  "feeBreakdown": {
+                    "type": "object",
+                    "required": [
+                      "gasFloor",
+                      "solverFeeBps",
+                      "solverFee",
+                      "priceImpactBps",
+                      "priceImpact",
+                      "venueFeeBps",
+                      "venueFee",
+                      "routingFeeBps",
+                      "routingFee",
+                      "totalBps",
+                      "totalFee"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "gasFloor": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "solverFeeBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "solverFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "priceImpactBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "priceImpact": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "venueFeeBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "venueFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "routingFeeBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "routingFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "totalBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "totalFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      }
+                    }
+                  },
+                  "refundAddress": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "refundAmount": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "collectBefore": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "settlementServiceDeadline": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "recipientBindingDigest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "policyRevision": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "sourceKind": {
+                    "type": "string"
+                  },
+                  "sourceFunder": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "originChainId": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "refundToken": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "refundTokenDecimals": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  }
+                }
+              },
+              "domain": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "version",
+                  "chainId",
+                  "salt"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "chainId": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "salt": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "domainSeparator": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "structHash": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "terms": {
+      "type": "object",
+      "required": [
+        "vectors",
+        "refusals",
+        "accepts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "previewVector",
+              "originRefInputs",
+              "message",
+              "domain",
+              "domainSeparator",
+              "destinationHash",
+              "structHash",
+              "digest",
+              "signer",
+              "signature"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "previewVector": {
+                "type": "string"
+              },
+              "originRefInputs": {
+                "type": "object",
+                "required": [
+                  "sourceAuthorizationDigest",
+                  "saleId",
+                  "originSalt"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "sourceAuthorizationDigest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "saleId": {
+                    "type": "string"
+                  },
+                  "originSalt": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "message": {
+                "type": "object",
+                "required": [
+                  "protocolVersion",
+                  "environment",
+                  "intentId",
+                  "quoteId",
+                  "operationId",
+                  "source",
+                  "destination",
+                  "feeBreakdown",
+                  "sourceAuthorizationDigest",
+                  "refundAddress",
+                  "refundAmount",
+                  "collectBefore",
+                  "settlementServiceDeadline",
+                  "recipientBindingDigest",
+                  "policyRevision",
+                  "reservationId",
+                  "sourceKind",
+                  "sourceFunder",
+                  "originChainId",
+                  "originRef",
+                  "refundToken",
+                  "refundTokenDecimals"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "protocolVersion": {
+                    "type": "string"
+                  },
+                  "environment": {
+                    "type": "string"
+                  },
+                  "intentId": {
+                    "type": "string"
+                  },
+                  "quoteId": {
+                    "type": "string"
+                  },
+                  "operationId": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "object",
+                    "required": [
+                      "chainId",
+                      "token",
+                      "wallet",
+                      "collector",
+                      "amount"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "chainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "token": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "wallet": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "collector": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      }
+                    }
+                  },
+                  "destination": {
+                    "type": "object",
+                    "required": [
+                      "settlementType",
+                      "privacyLevel",
+                      "disclosureProfile",
+                      "rail",
+                      "network",
+                      "corridor",
+                      "assetId",
+                      "aztecToken",
+                      "recipientBindingId",
+                      "descriptorDigest",
+                      "aztecRecipient",
+                      "amount",
+                      "feePayer"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "settlementType": {
+                        "type": "string"
+                      },
+                      "privacyLevel": {
+                        "type": "string"
+                      },
+                      "disclosureProfile": {
+                        "type": "string"
+                      },
+                      "rail": {
+                        "type": "string"
+                      },
+                      "network": {
+                        "type": "object",
+                        "required": [
+                          "aztecChainId",
+                          "protocolVersion",
+                          "rollupAddress",
+                          "l1ChainId",
+                          "genesisOrNetworkDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "aztecChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "protocolVersion": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "rollupAddress": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "l1ChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "genesisOrNetworkDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "corridor": {
+                        "type": "object",
+                        "required": [
+                          "corridorId",
+                          "corridorRevision",
+                          "manifestDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "corridorId": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          },
+                          "corridorRevision": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "manifestDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "assetId": {
+                        "type": "string"
+                      },
+                      "aztecToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "recipientBindingId": {
+                        "type": "string"
+                      },
+                      "descriptorDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "aztecRecipient": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "feePayer": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      }
+                    }
+                  },
+                  "feeBreakdown": {
+                    "type": "object",
+                    "required": [
+                      "gasFloor",
+                      "solverFeeBps",
+                      "solverFee",
+                      "priceImpactBps",
+                      "priceImpact",
+                      "venueFeeBps",
+                      "venueFee",
+                      "routingFeeBps",
+                      "routingFee",
+                      "totalBps",
+                      "totalFee"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "gasFloor": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "solverFeeBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "solverFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "priceImpactBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "priceImpact": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "venueFeeBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "venueFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "routingFeeBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "routingFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "totalBps": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "totalFee": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      }
+                    }
+                  },
+                  "sourceAuthorizationDigest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "refundAddress": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "refundAmount": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "collectBefore": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "settlementServiceDeadline": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "recipientBindingDigest": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "policyRevision": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "reservationId": {
+                    "type": "string"
+                  },
+                  "sourceKind": {
+                    "type": "string"
+                  },
+                  "sourceFunder": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "originChainId": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "originRef": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  },
+                  "refundToken": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "refundTokenDecimals": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  }
+                }
+              },
+              "domain": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "version",
+                  "chainId",
+                  "salt"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "chainId": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "salt": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "domainSeparator": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "destinationHash": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "structHash": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              },
+              "signer": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{40}$"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{130}$"
+              }
+            }
+          }
+        },
+        "refusals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "context",
+              "message",
+              "error"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "context": {
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "quote"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "manifest": {
+                    "type": "object",
+                    "required": [
+                      "corridorId",
+                      "revision",
+                      "environment",
+                      "rail",
+                      "sourceChainId",
+                      "sourceGenesisHash",
+                      "sourceToken",
+                      "sourceDecimals",
+                      "collector",
+                      "network",
+                      "aztecSdkVersion",
+                      "aztecToken",
+                      "destinationDecimals",
+                      "aztecTokenClassId",
+                      "aztecTokenArtifactDigest",
+                      "issuerProvenance",
+                      "redemptionRules",
+                      "sourceUnits",
+                      "destinationUnits",
+                      "rounding",
+                      "solverAccount",
+                      "solverClassId",
+                      "solverConstructorDigest",
+                      "sourceFinality",
+                      "destinationFinality",
+                      "feePayer",
+                      "sourceKind",
+                      "sourceFunder"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "corridorId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "environment": {
+                        "type": "string"
+                      },
+                      "rail": {
+                        "type": "string"
+                      },
+                      "sourceChainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "sourceGenesisHash": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "sourceDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "collector": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "network": {
+                        "type": "object",
+                        "required": [
+                          "aztecChainId",
+                          "protocolVersion",
+                          "rollupAddress",
+                          "l1ChainId",
+                          "genesisOrNetworkDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "aztecChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "protocolVersion": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "rollupAddress": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "l1ChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "genesisOrNetworkDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "aztecSdkVersion": {
+                        "type": "string"
+                      },
+                      "aztecToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "destinationDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "aztecTokenClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "aztecTokenArtifactDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "issuerProvenance": {
+                        "type": "string"
+                      },
+                      "redemptionRules": {
+                        "type": "string"
+                      },
+                      "sourceUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "destinationUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "rounding": {
+                        "type": "string"
+                      },
+                      "solverAccount": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverConstructorDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceFinality": {
+                        "type": "string"
+                      },
+                      "destinationFinality": {
+                        "type": "string"
+                      },
+                      "feePayer": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceKind": {
+                        "type": "string"
+                      },
+                      "sourceFunder": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      }
+                    }
+                  },
+                  "now": {
+                    "type": "integer"
+                  },
+                  "quote": {
+                    "type": "object",
+                    "required": [
+                      "from_chain_id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "from_chain_id": {
+                        "type": "integer"
+                      },
+                      "min_sale_proceeds": {
+                        "type": "object",
+                        "required": [
+                          "chain_id",
+                          "asset_id",
+                          "decimals",
+                          "amount"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "chain_id": {
+                            "type": "integer"
+                          },
+                          "asset_id": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "decimals": {
+                            "type": "integer"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "message": {
+                "type": "object"
+              },
+              "error": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "field"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "terms_version_unsupported",
+                      "settlement_type_mismatch",
+                      "privacy_level_unsupported",
+                      "disclosure_profile_mismatch",
+                      "rail_unknown",
+                      "string_empty",
+                      "environment_empty",
+                      "deadline_order",
+                      "fee_breakdown_inconsistent",
+                      "rounding_unknown",
+                      "not_bytes32",
+                      "aztec_zero",
+                      "aztec_out_of_field",
+                      "amount_not_canonical",
+                      "amount_zero",
+                      "amount_over_max",
+                      "not_evm_address",
+                      "evm_address_zero",
+                      "uint_out_of_range",
+                      "chain_id_zero",
+                      "source_kind_unknown",
+                      "source_kind_mismatch",
+                      "source_funder_mismatch",
+                      "origin_chain_mismatch",
+                      "origin_ref_zero",
+                      "refund_address_mismatch",
+                      "refund_token_mismatch",
+                      "refund_amount_mismatch",
+                      "settlement_deadline_too_far",
+                      "manifest_type_mismatch"
+                    ]
+                  },
+                  "field": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "accepts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "context",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "context": {
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "quote"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "manifest": {
+                    "type": "object",
+                    "required": [
+                      "corridorId",
+                      "revision",
+                      "environment",
+                      "rail",
+                      "sourceChainId",
+                      "sourceGenesisHash",
+                      "sourceToken",
+                      "sourceDecimals",
+                      "collector",
+                      "network",
+                      "aztecSdkVersion",
+                      "aztecToken",
+                      "destinationDecimals",
+                      "aztecTokenClassId",
+                      "aztecTokenArtifactDigest",
+                      "issuerProvenance",
+                      "redemptionRules",
+                      "sourceUnits",
+                      "destinationUnits",
+                      "rounding",
+                      "solverAccount",
+                      "solverClassId",
+                      "solverConstructorDigest",
+                      "sourceFinality",
+                      "destinationFinality",
+                      "feePayer",
+                      "sourceKind",
+                      "sourceFunder"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "corridorId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "environment": {
+                        "type": "string"
+                      },
+                      "rail": {
+                        "type": "string"
+                      },
+                      "sourceChainId": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "sourceGenesisHash": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "sourceDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "collector": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      },
+                      "network": {
+                        "type": "object",
+                        "required": [
+                          "aztecChainId",
+                          "protocolVersion",
+                          "rollupAddress",
+                          "l1ChainId",
+                          "genesisOrNetworkDigest"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "aztecChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "protocolVersion": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "rollupAddress": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "l1ChainId": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "genesisOrNetworkDigest": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{64}$"
+                          }
+                        }
+                      },
+                      "aztecSdkVersion": {
+                        "type": "string"
+                      },
+                      "aztecToken": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "destinationDecimals": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "aztecTokenClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "aztecTokenArtifactDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "issuerProvenance": {
+                        "type": "string"
+                      },
+                      "redemptionRules": {
+                        "type": "string"
+                      },
+                      "sourceUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "destinationUnits": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "rounding": {
+                        "type": "string"
+                      },
+                      "solverAccount": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverClassId": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "solverConstructorDigest": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceFinality": {
+                        "type": "string"
+                      },
+                      "destinationFinality": {
+                        "type": "string"
+                      },
+                      "feePayer": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{64}$"
+                      },
+                      "sourceKind": {
+                        "type": "string"
+                      },
+                      "sourceFunder": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-f]{40}$"
+                      }
+                    }
+                  },
+                  "now": {
+                    "type": "integer"
+                  },
+                  "quote": {
+                    "type": "object",
+                    "required": [
+                      "from_chain_id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "from_chain_id": {
+                        "type": "integer"
+                      },
+                      "min_sale_proceeds": {
+                        "type": "object",
+                        "required": [
+                          "chain_id",
+                          "asset_id",
+                          "decimals",
+                          "amount"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "chain_id": {
+                            "type": "integer"
+                          },
+                          "asset_id": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-f]{40}$"
+                          },
+                          "decimals": {
+                            "type": "integer"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "message": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "decided": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "item",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

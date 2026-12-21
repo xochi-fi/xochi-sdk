@@ -322,3 +322,28 @@ export function rampFacts(direction: RampDirection): string[] {
       ]
     : ["Your own account only.", ...shared, "Rates can change. Payouts can arrive in parts."];
 }
+
+/**
+ * The payment app to preselect: the one used last when it is still among the
+ * choices, else the best estimate (Buy: the least fiat to pay; Cash out: the
+ * most fiat received), else the first choice. Never a guess at an app the
+ * user cannot use: only ids in `choices` come back.
+ */
+export function preferredRail(input: {
+  direction: RampDirection;
+  choices: readonly { id: string; offerId: string }[];
+  estimates: readonly { offerId: string; pay: { atomic: string }; receive: { atomic: string } }[];
+  last?: string;
+}): string | undefined {
+  const { direction, choices, estimates, last } = input;
+  if (last && choices.some((choice) => choice.id === last)) return last;
+  let best: { id: string; value: bigint } | undefined;
+  for (const choice of choices) {
+    const estimate = estimates.find((e) => e.offerId === choice.offerId);
+    if (!estimate) continue;
+    const value = BigInt(direction === "onramp" ? estimate.pay.atomic : estimate.receive.atomic);
+    if (!best || (direction === "onramp" ? value < best.value : value > best.value))
+      best = { id: choice.id, value };
+  }
+  return best?.id ?? choices[0]?.id;
+}

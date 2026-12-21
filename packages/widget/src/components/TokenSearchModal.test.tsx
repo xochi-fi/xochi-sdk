@@ -136,19 +136,18 @@ describe("TokenSearchModal capability inventory", () => {
         tokensByChain={tokensByChain}
         classify={available}
         initialChainId={BASE}
-        zkMoney={{ selected: false }}
       />,
     );
 
     const dialog = screen.getByRole("dialog", { name: "Select network" });
     const search = within(dialog).getByRole("textbox", { name: "Search networks" });
-    fireEvent.change(search, { target: { value: "zk" } });
-    expect(within(dialog).getByRole("button", { name: "zk.money" })).toBeTruthy();
-    expect(within(dialog).queryByRole("button", { name: "Base" })).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: /Aztec/ })).toBeNull();
+    fireEvent.change(search, { target: { value: "base" } });
+    expect(within(dialog).getByRole("button", { name: /^Base/ })).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: /^Ethereum/ })).toBeNull();
 
-    fireEvent.change(search, { target: { value: "missing" } });
-    expect(within(dialog).queryByRole("button", { name: "zk.money" })).toBeNull();
+    // zk.money is no network (item 545): Shielded's segment chooses it.
+    fireEvent.change(search, { target: { value: "zk" } });
+    expect(within(dialog).queryByRole("button", { name: /zk\.money|Aztec/ })).toBeNull();
     expect(within(dialog).getByText("No networks found")).toBeTruthy();
   });
 

@@ -5,7 +5,8 @@
      unavailable one keeps t1 with a dashed edge (and says why in the caption).
      44 px tall (the artboard's 28 px grows to the touch floor); under 280 px
      of card the icons give way so the three labels fit.
-   - Order: "Market", the one order type (Limit is not offered, D2).
+   - Order: "Market", the one order type (Limit is not offered, D2), a plain
+     label.
    - From / To: one well each, 10 px padding, three rows 10 px apart: the
      label with the wallet (From) or recipient (To); the amount with the token
      button (icon, chain badge, symbol over network, 44 px); the notes with
@@ -17,12 +18,95 @@
    - Notes: an icon and words, 11 px. Warnings in --cd-warn, the quote
      timer in t4 ("Transfer possible" lives in the receive picker, picker.css). The quote's own refresh
      timer gives way to the card's while the card shows one.
-   - The swap button: a 28 px ring between the cards on a 44 px box, which
+   - The swap button: a 28 px square between the cards on a 44 px box, which
      reaches only the cards' padding. */
 
+/* The settlement block: the segments, then one line under them with the
+   mode's caption on the left, filling the line, and the Trust row at the
+   card's right edge (the one order type, Market, needs no line of its own).
+   Anything else spans the line. The Trust row takes its content's width, so
+   "Recipient hidden, amount visible" holds one line beside Prove on the
+   440 px card; the caption keeps at least 8rem, enough for two even lines. */
 :root[data-look="candidate-d"] .trade-settlement {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(min(8rem, 100%), 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+}
+
+:root[data-look="candidate-d"] .trade-settlement > * {
+  grid-column: 1 / -1;
+}
+
+/* A caption that does not fit breaks between words into even lines, never
+   a one-word orphan. */
+:root[data-look="candidate-d"] .trade-settlement > .type-btn__meta {
+  grid-row: 2;
+  grid-column: 1;
+  text-wrap: balance;
+}
+
+/* Without a Trust row (the host offers none) the caption has the line. */
+:root[data-look="candidate-d"] .trade-settlement:not(:has(> .trust-order-row)) > .type-btn__meta {
+  grid-column: 1 / -1;
+}
+
+/* The Stealth key warning is longer than a caption: it takes the full width
+   on its own line under the Trust row (one line on the 440 px card), not the
+   caption's share of the line, where it wrapped to three or four. */
+:root[data-look="candidate-d"] .trade-settlement > .type-btn__meta--warn {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  /* Its line only: beside the Trust row the caption's margin sat inside the
+     row's 32 px; on a row of its own it would add 8 px more. */
+  margin-bottom: 0;
+}
+
+/* Sized by its content, so the row is not the inline-size container
+   credential-trust.css sizes it as; the rules below are what its
+   `trust-order` queries did in this line, whose Trust column never passed
+   17rem: the signers' marks give way (the picker names every signer) and
+   the testnet tag is tight, at every size. */
+:root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
+  container-type: normal;
+  grid-row: 2;
+  grid-column: 2;
+  justify-content: flex-end;
+  min-width: 0;
+  /* The row draws 32 px; its own strips make the 44 px tap. */
+  min-height: 32px;
+}
+
+:root[data-look="candidate-d"] .trade-settlement .trust-row__marks {
+  display: none;
+}
+
+:root[data-look="candidate-d"] .trade-settlement .trust-row__testnet {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+}
+
+/* A phone's line: the rate and the testnet tag give way, so the key and
+   the state word stay whole beside the caption. */
+@container (300px <= width <= 336px) {
+  :root[data-look="candidate-d"] .trade-settlement :is(.trust-row__rate, .trust-row__testnet) {
+    display: none;
+  }
+}
+
+/* A line under 300 px (a 288 px frame, or 125% zoom) cannot hold both: the
+   Trust row keeps the line, right-aligned, and the caption takes the full
+   width under it. */
+@container (width < 300px) {
+  :root[data-look="candidate-d"] .trade-settlement > .type-btn__meta {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+
+  :root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
+    grid-column: 1 / -1;
+  }
 }
 
 :root[data-look="candidate-d"] .trade-settlement .trade-header {
@@ -33,13 +117,11 @@
 }
 
 :root[data-look="candidate-d"] .trade-settlement .header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   flex: none;
   margin-inline-start: 0;
-}
-
-/* The order line under the settlement's caption, as the artboard. */
-:root[data-look="candidate-d"] .trade-settlement .trust-order-row {
-  order: 1;
 }
 
 :root[data-look="candidate-d"] .cd-segments {
@@ -48,7 +130,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   min-width: 0;
-  padding: 4px;
+  padding: 0 4px;
   background: var(--cd-well-strong);
   border: 1px solid var(--cd-edge);
   border-radius: 4px;
@@ -78,6 +160,28 @@
   flex-shrink: 0;
 }
 
+:root[data-look="candidate-d"] .cd-segment__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 14px;
+}
+
+:root[data-look="candidate-d"] .cd-segment__hint {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 12px;
+  color: var(--cd-t1);
+  text-overflow: ellipsis;
+}
+
+:root[data-look="candidate-d"] .cd-segment[aria-checked="true"] .cd-segment__hint {
+  color: var(--cd-t2);
+}
+
 :root[data-look="candidate-d"] .cd-segment:hover:not(:disabled) {
   color: var(--cd-t2);
 }
@@ -95,26 +199,55 @@
   border-style: dashed;
 }
 
-@container (max-width: 280px) {
+@container (max-width: 340px) {
+  :root[data-look="candidate-d"] .cd-segment > svg {
+    display: none;
+  }
+}
+
+@container (max-width: 400px) {
+  :root[data-look="candidate-d"] .cd-segment__hint {
+    display: none;
+  }
+}
+
+@container (max-width: 300px) {
+  :root[data-look="candidate-d"] .header-actions:has(.first-run-guide__trigger) .cd-info {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] .header-actions:has(.cd-info) {
+    gap: 0;
+  }
+
+  :root[data-look="candidate-d"] .header-actions:has(.cd-info) .first-run-guide__trigger {
+    width: 24px;
+    height: 24px;
+  }
+
+  :root[data-look="candidate-d"] .header-actions:has(.cd-info) .first-run-guide__trigger::after {
+    inset-block: -10px;
+  }
+
   :root[data-look="candidate-d"] .cd-segments {
     gap: 2px;
-    padding: 2px;
+    padding: 0 2px;
   }
 
   :root[data-look="candidate-d"] .cd-segment {
     padding: 0 2px;
     font-size: 11px;
   }
-
-  :root[data-look="candidate-d"] .cd-segment > svg {
-    display: none;
-  }
 }
 
+/* The one order type is a plain label, not a lone tab: no underline. */
 :root[data-look="candidate-d"] .trust-order-row__type {
+  display: none;
+  padding-bottom: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--cd-t4);
+  border-bottom: 0;
 }
 
 /* From / To */
@@ -433,6 +566,10 @@
   color: var(--cd-t4);
 }
 
+:root[data-look="candidate-d"] .cd-note--status {
+  color: var(--cd-t2);
+}
+
 :root[data-look="candidate-d"] .cd-timer__track {
   stroke: var(--cd-hairline);
 }
@@ -499,7 +636,7 @@
   display: none;
 }
 
-/* The swap button: a 28 px ring on a 44 px box between the cards. */
+/* The swap button: a 28 px square on a 44 px box between the cards. */
 :root[data-look="candidate-d"] .trade-card .swap-divider {
   z-index: 1;
   height: 28px;
@@ -527,13 +664,14 @@
   inset: 0;
 }
 
+/* The switch: a small square between the two sides (the look's 4 px corners). */
 :root[data-look="candidate-d"] .trade-card .swap-btn::after {
   content: "";
   position: absolute;
   inset: 8px;
   background: var(--cd-frame);
   border: 1px solid var(--cd-edge);
-  border-radius: 50%;
+  border-radius: 4px;
 }
 
 :root[data-look="candidate-d"] .trade-card .swap-btn > svg {
@@ -613,6 +751,10 @@
   cursor: pointer;
 }
 
+:root[data-look="candidate-d"] .cd-menu__nowrap {
+  white-space: nowrap;
+}
+
 :root[data-look="candidate-d"] .cd-menu__item:hover {
   color: var(--cd-t4);
   background: var(--cd-well);
@@ -625,6 +767,13 @@
   border-color: var(--cd-sel-bd);
 }
 
+:root[data-look="candidate-d"] .cd-menu__item--secondary {
+  margin-top: 4px;
+  color: var(--cd-t2);
+  border-top-color: var(--cd-hairline);
+  border-radius: 0 0 4px 4px;
+}
+
 :root[data-look="candidate-d"] .cd-menu__item:focus-visible {
   outline: 2px solid var(--cd-ring);
   outline-offset: -2px;
@@ -634,6 +783,16 @@
    in classic) at the 11 px floor. */
 :root[data-look="candidate-d"] .trade-card .stealth-payee-note small {
   font-size: 11px;
+}
+
+:root[data-look="candidate-d"] .zkmoney-destination {
+  font-size: 13px;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .zkmoney-destination__mark {
+  width: 20px;
+  height: 20px;
 }
 
 :root[data-look="candidate-d"] .zkmoney-recipient label {
@@ -658,11 +817,19 @@
   color: var(--cd-t1);
 }
 
-:root[data-look="candidate-d"] .zkmoney-recipient__row a {
+:root[data-look="candidate-d"] :is(.zkmoney-recipient__row, .zkmoney-destination) a {
   color: var(--cd-t3);
 }
 
-:root[data-look="candidate-d"] .zkmoney-recipient__row :is(input, a):focus-visible {
+:root[data-look="candidate-d"]
+  :is(.zkmoney-recipient__row input, .zkmoney-recipient a):focus-visible {
   outline: 2px solid var(--cd-ring);
   outline-offset: 1px;
+}
+
+/* Each side's value in dollars, under its amount. */
+:root[data-look="candidate-d"] .cd-note--usd {
+  font-size: 11px;
+  color: var(--cd-t2);
+  font-variant-numeric: tabular-nums;
 }

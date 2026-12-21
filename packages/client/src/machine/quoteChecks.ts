@@ -1,7 +1,7 @@
 import {
   assertFirmPayoutFloor,
-  assertLongTailPermit2Seller,
-  type LongTailSellerPins,
+  assertLongTailFirmQuote,
+  type LongTailQuoteOptions,
 } from "@xochi/signer";
 /**
  * The `@xochi/signer` value checks the machine runs on a signable (pull-route)
@@ -24,16 +24,40 @@ import {
  */
 
 import {
+  PULL_AUTHORIZATION_SCHEMAS,
+  XOCHI_TYPES,
   XochiIntentMismatchError,
   assertEscrowQuoteMatchesRequest,
+  assertKnownSchema,
   assertIntentMatchesRequest,
   assertPullMatchesIntent,
   type PinnedEscrows,
   type PinnedPullRecipients,
   type QuoteRequestParams,
   type VerifiedEscrowOrder,
+  type Eip712Schema,
 } from "@xochi/signer";
 import type { QuoteRequest, QuoteResponse } from "./wire.js";
+
+/**
+ * Pin a served struct's type list to the schemas the CLI signer accepts
+ * (`signXochiIntent`, `signPullAuthorization`), so the browser refuses exactly
+ * what the CLI refuses. The values are checked separately; this checks shape.
+ */
+function assertServedSchema(
+  served: { types?: Record<string, unknown> } | null | undefined,
+  allowed: Eip712Schema[],
+  label: string,
+): void {
+  const { EIP712Domain: _domain, ...types } = served?.types ?? {};
+  try {
+    assertKnownSchema(types as Eip712Schema, allowed, label);
+  } catch (err) {
+    throw new XochiIntentMismatchError(err instanceof Error ? err.message : String(err), {
+      cause: err,
+    });
+  }
+}
 
 /**
  * The request in the signer's snake_case parameter spelling.
@@ -110,10 +134,28 @@ export function escrowMinOut(toAmount: unknown, slippageBps: number): bigint {
 }
 
 /**
+ * A held quote in the wire spelling `@xochi/signer`'s long-tail checks read.
+ * `intent_id` is the one the machine executes, so the orderId recompute holds
+ * the served id to the signed one.
+ */
+export function servedLongTailQuote(quote: QuoteResponse | null | undefined): Record<string, any> {
+  return {
+    eip712: quote?.eip712Data,
+    pull_authorization: quote?.pullAuthorization,
+    escrow: quote?.escrow,
+    payment_method: quote?.paymentMethod,
+    execution_order: quote?.executionOrder,
+    min_sale_proceeds: quote?.minSaleProceeds,
+    ...(quote?.intentId === undefined ? {} : { intent_id: quote.intentId }),
+  };
+}
+
+/**
  * Run the signer checks over a quote that carries an intent to sign.
  *
  * `pullRecipients` is the CALLER's pin (per chain, per method); it is never
- * derived from `/api/capabilities`. Absent, the pull's recipient is left to the
+ * derived from `/api/capabilities`. Set, a pull on an origin chain it has no
+ * entry for is refused. Absent, the pull's recipient is left to the
  * machine's own solver allowlist, and the signer still binds chain, token,
  * amount and expiry. `escrowPins` likewise: an escrow quote with no pin for its
  * origin chain refuses.
@@ -123,7 +165,8 @@ export function checkSignableQuote(
   quote: QuoteResponse,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins = {},
-  longTail?: { pins: LongTailSellerPins | undefined },
+  /** Set on a long-tail route: the caller's pins and per-session state (`assertLongTailFirmQuote`). */
+  longTail?: LongTailQuoteOptions,
   /** The taker-held `max_from_amount` for a receive amount (see `quoteRequestParams`). */
   receiveCeiling?: string,
 ): SignableQuoteCheck {
@@ -134,6 +177,24 @@ export function checkSignableQuote(
     pull_authorization: quote.pullAuthorization,
     escrow: quote.escrow,
   };
+  // Shape first, on every path (escrow, long tail, direct): the browser
+  // refuses exactly what the CLI signer refuses before any value is read.
+  try {
+    assertServedSchema(served.eip712, [XOCHI_TYPES], "XochiIntent");
+  } catch (err) {
+    return { ok: false, kind: "intent_mismatch", reason: refusalReason(err) };
+  }
+  if (served.pull_authorization) {
+    try {
+      assertServedSchema(
+        served.pull_authorization,
+        PULL_AUTHORIZATION_SCHEMAS,
+        "pull_authorization",
+      );
+    } catch (err) {
+      return { ok: false, kind: "pull_mismatch", reason: refusalReason(err) };
+    }
+  }
   if (!longTail && served.escrow !== undefined && served.escrow !== null) {
     try {
       const escrow = assertEscrowQuoteMatchesRequest(quoteRequestParams(request, quote), served, {
@@ -170,8 +231,20 @@ export function checkSignableQuote(
   }
   try {
     if (longTail) {
-      assertLongTailPermit2Seller(served, longTail.pins);
+      // Seller, SPEC §2.3 terms, proceeds allowlist and the atomic_sale orderId.
+      assertLongTailFirmQuote(servedLongTailQuote(quote), longTail);
       return { ok: true, escrow: null };
+    }
+    if (pullRecipients && served.pull_authorization) {
+      // The signer leaves a chain absent from the pin unchecked; the machine
+      // refuses it, so a pin never silently covers less than the trade.
+      const chainId = Number(quote.eip712Data?.message?.fromChainId);
+      if (!Object.prototype.hasOwnProperty.call(pullRecipients, chainId)) {
+        throw new XochiIntentMismatchError(
+          `pull recipients were pinned, but not for origin chain ` +
+            `${JSON.stringify(quote.eip712Data?.message?.fromChainId)}. Refusing to sign.`,
+        );
+      }
     }
     assertPullMatchesIntent(served, {
       expectedPullRecipients: pullRecipients,

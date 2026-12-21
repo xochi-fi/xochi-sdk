@@ -53,8 +53,10 @@ const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-sheets-dom.js
 type State =
   | "menu"
   | "menuWallet"
+  | "menuStealth"
   | "recipient"
   | "scan"
+  | "scanConsent"
   | "network"
   | "wallet"
   | "confirm"
@@ -87,13 +89,16 @@ const check = (state: State, element: Element | null): void => {
   if (!update) expect(withIds(captured[state])).toBe(withIds(stored[state] ?? ""));
 };
 
-const panel = async (): Promise<void> => {
+const panel = async ({ receive = false }: { receive?: boolean } = {}): Promise<void> => {
   vi.stubGlobal("fetch", apiStub({}));
-  await renderTrade(<SwapPanel look="candidate-d" />, {
-    connected: true,
-    walletChainId: 8453,
-    tokenBalance: 125_430_000n,
-  });
+  await renderTrade(
+    <SwapPanel look="candidate-d" onStealthReceive={receive ? () => undefined : undefined} />,
+    {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    },
+  );
   await screen.findAllByText(/^Balance: 125\.43 USDC$/, {}, WAIT);
 };
 const recipientButton = (): HTMLElement => screen.getByRole("button", { name: /^To:/ });
@@ -104,6 +109,14 @@ describe("Candidate D sheets fixture", () => {
     fireEvent.click(recipientButton());
     await screen.findByRole("menu", {}, WAIT);
     check("menu", document.querySelector(".trade-card__form"));
+  });
+
+  it("matches the Stealth recipient menu", async () => {
+    await panel({ receive: true });
+    fireEvent.click(screen.getByRole("radio", { name: /^Stealth/ }));
+    fireEvent.click(recipientButton());
+    await screen.findByRole("menuitemradio", { name: "New Stealth address" }, WAIT);
+    check("menuStealth", document.querySelector(".trade-card__form"));
   });
 
   it("matches the menu with a recipient set and no wallet", async () => {
@@ -129,7 +142,7 @@ describe("Candidate D sheets fixture", () => {
       </div>,
     );
     fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
-    await screen.findByRole("menuitemradio", { name: "Use my wallet" }, WAIT);
+    await screen.findByRole("menuitemradio", { name: "Your wallet" }, WAIT);
     check("menuWallet", document.querySelector(".trade-card__form"));
   });
 
@@ -141,7 +154,7 @@ describe("Candidate D sheets fixture", () => {
     check("recipient", document.querySelector(".cd-sheet"));
   });
 
-  it("matches the zk.money sub-page with its QR scan", async () => {
+  it("matches the zk.money sub-page with its QR scan and camera disclosure", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(
       <RecipientSheet
@@ -152,8 +165,15 @@ describe("Candidate D sheets fixture", () => {
         onClose={() => undefined}
       />,
     );
-    await screen.findByRole("button", { name: "Scan QR" }, WAIT);
+    const scan = await screen.findByRole(
+      "button",
+      { name: "Scan recipient QR code with camera" },
+      WAIT,
+    );
     check("scan", document.querySelector(".cd-sheet"));
+    fireEvent.click(scan);
+    await screen.findByText(/Use your camera to scan a recipient QR code/, {}, WAIT);
+    check("scanConsent", document.querySelector(".cd-sheet"));
   });
 
   it("matches the wallet sheet's network list", async () => {
@@ -241,7 +261,7 @@ describe("Candidate D sheets fixture", () => {
         </div>
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Swap Fee/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Fee breakdown" }));
     await waitFor(() => expect(document.querySelector(".cd-quote__lines[hidden]")).toBeNull());
     check("quote", document.querySelector(".trade-card"));
   });

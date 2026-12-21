@@ -29,20 +29,28 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   RampCommandContext,
   RampIntent,
-  RampLegState,
   RampOffer,
   RampPreview,
   RampSnapshot,
 } from "@xochi/client";
 import type { Hex } from "viem";
 import { isUserRejection } from "../../lib/eip712.js";
-import { createRampEmitter, resumeRampEmitter, type RampEmitter } from "../../lib/rampLifecycle.js";
 import {
+  createRampEmitter,
+  emitSnapshot,
+  rampEnded,
+  resumeRampEmitter,
+  type RampEmitter,
+} from "../../lib/rampLifecycle.js";
+import {
+  MakerEstimateChanged,
   MakerSetupRequired,
+  type MakerEstimate,
   type MakerPhase,
   type MakerOrderAmounts,
   type MakerReason,
   type MakerWalletAction,
+  peerPayeeId,
 } from "../peer/index.js";
 import { railName } from "../availability/model.js";
 import {
@@ -53,7 +61,7 @@ import {
   type OfframpStage,
   type OfframpStatus,
 } from "./localOfframps.js";
-import { canaryCapError, disclosureCodes, maskPayee } from "./model.js";
+import { approveFailureReport, canaryCapError, disclosureCodes, maskPayee } from "./model.js";
 import { BASE_CHAIN_ID, type OfframpPort, type OfframpRuntime } from "./port.js";
 
 export interface OfframpQuote {
@@ -87,6 +95,15 @@ export interface OfframpOrder {
   resumed: boolean;
   /** The payee shown on review, masked. Memory only. */
   payeeMask?: string;
+  /** Changed terms after a lapsed estimate, waiting for "Confirm new estimate". */
+  estimate?: MakerEstimate;
+  /** The public USDC approval transaction this session sent. Memory only. */
+  approveTransaction?: string;
+  /**
+   * The user's hold asked for every wallet step: they prompt on their own until
+   * the wallet declines one. Memory only; a resumed order never prompts unasked.
+   */
+  autoWallet?: boolean;
 }
 
 export type OfframpView =
@@ -105,6 +122,12 @@ export type OfframpBusy =
   | "setup";
 
 const DECLINED = "Declined in wallet. Nothing sent.";
+const PEER_APP_SETUP = "Finish setup in the Peer app";
+const SETUP_UNREACHABLE = "Peer unreachable. Nothing registered. Try again.";
+/** Peer refused the account: say what to do next, not only that it was refused. */
+const ACCOUNT_REJECTED = "Peer did not accept that account. Check it and try again.";
+const CONNECT_BLOCKED = "Allow pop-ups for this site, then connect again.";
+const CONNECT_UNFINISHED = "Not connected yet. Connect again to finish.";
 const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothing is resent.";
 
 /**
@@ -113,13 +136,12 @@ const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothin
  */
 const NOTICE_REPORTS: ReadonlyMap<string, DiagReport> = new Map<string, DiagReport>([
   ["No fresh estimate. Check again.", { flow: "cashout", stage: "review", code: "provider_error" }],
-  ["Finish setup in the Peer app", { flow: "cashout", stage: "rails", code: "setup_required" }],
-  ["Account rejected by Peer", { flow: "cashout", stage: "rails", code: "provider_declined" }],
+  [PEER_APP_SETUP, { flow: "cashout", stage: "rails", code: "setup_required" }],
+  [ACCOUNT_REJECTED, { flow: "cashout", stage: "rails", code: "provider_declined" }],
+  [SETUP_UNREACHABLE, { flow: "cashout", stage: "rails", code: "network" }],
+  [CONNECT_BLOCKED, { flow: "cashout", stage: "rails", code: "setup_required" }],
+  [CONNECT_UNFINISHED, { flow: "cashout", stage: "rails", code: "setup_required" }],
   ["Estimate expired", { flow: "cashout", stage: "review", code: "estimate_expired" }],
-  [
-    "Estimate changed. Get a new one.",
-    { flow: "cashout", stage: "review", code: "estimate_changed" },
-  ],
   [
     "USDC not confirmed. Check balance.",
     { flow: "cashout", stage: "pay", code: "funds_unconfirmed" },
@@ -173,8 +195,12 @@ export function useOfframp(
   const [busy, setBusy] = useState<OfframpBusy>(false);
   const [notice, setNotice] = useState<string | undefined>();
   const [setupNotice, setSetupNotice] = useState<string>();
+  /** A refused approval, which the order card words and no notice repeats. */
+  const [failureReport, setFailureReport] = useState<DiagReport | undefined>();
   const diagnosticNotice = setupNotice ?? notice;
-  useDiagOnce((diagnosticNotice && NOTICE_REPORTS.get(diagnosticNotice)) || null);
+  useDiagOnce(
+    failureReport ?? ((diagnosticNotice && NOTICE_REPORTS.get(diagnosticNotice)) || null),
+  );
   const registered = useRef(new Map<string, string>());
   /** Lowest expected revision S5's command order still accepts. */
   const nextRevision = useRef(0n);
@@ -183,16 +209,17 @@ export function useOfframp(
   const emitter = useRef<RampEmitter | null>(null);
   /** The current order's host reference, kept past terminal for its summary. */
   const rampRef = useRef<string | undefined>(undefined);
-  const lastEmitted = useRef<RampLegState | undefined>(undefined);
   const orderRef = useRef<OfframpOrder | undefined>(undefined);
   orderRef.current = view.kind === "order" ? view.order : undefined;
 
   // One runtime per wallet. A wallet change drops every in-flight view.
   useEffect(() => {
+    abandon();
     setRuntime(undefined);
     setRuntimeFailed(false);
     setView({ kind: "edit" });
     setNotice(undefined);
+    setFailureReport(undefined);
     registered.current = new Map();
     s4.current = undefined;
     emitter.current = null;
@@ -234,14 +261,20 @@ export function useOfframp(
   );
 
   const emit = useCallback((snapshot: RampSnapshot) => {
+    emitSnapshot(emitter.current, snapshot);
+    if (rampEnded(snapshot)) emitter.current = null;
+  }, []);
+  /**
+   * The user left an operation that never reached its deposit step (New
+   * cash-out, a wallet change): nothing moved, so tell the host it ended rather
+   * than leave its progress notice up.
+   */
+  const abandon = useCallback(() => {
     const e = emitter.current;
-    if (!e || lastEmitted.current === snapshot.peer.state) return;
-    lastEmitted.current = snapshot.peer.state;
-    if (snapshot.terminal) {
-      e.terminal(snapshot.peer.state);
-      emitter.current = null;
-    } else if (snapshot.peer.state === "in_doubt") e.recoveryRequired("peer", "peer_in_doubt");
-    else e.status(snapshot.peer.state);
+    const current = orderRef.current;
+    if (!e || !current || current.stage !== "before_deposit" || current.pendingAction) return;
+    e.abandoned();
+    emitter.current = null;
   }, []);
 
   const showOrder = useCallback(
@@ -265,8 +298,10 @@ export function useOfframp(
       try {
         const status = await runtime.provider.orderStatus(order.ref, signal);
         const settled = status.snapshot.peer.state !== "in_doubt";
+        const { estimate: _previous, ...rest } = order;
         return {
-          ...order,
+          ...rest,
+          ...(status.estimate ? { estimate: status.estimate } : {}),
           snapshot: status.snapshot,
           amounts: status.amounts,
           depositTransaction: status.depositTransaction,
@@ -313,7 +348,6 @@ export function useOfframp(
       // Continue the stored lifecycle; never a second ramp:started.
       rampRef.current = row.rampRef;
       emitter.current = resumeRampEmitter(row.rampRef, undefined, "offramp");
-      lastEmitted.current = undefined;
       setBusy(false);
       showOrder(order);
     })();
@@ -378,27 +412,75 @@ export function useOfframp(
     [recoveryOnly, runtime, busy, port],
   );
 
-  /** Explicit own-account setup for a rail Peer marks as needing it. */
+  /**
+   * Explicit own-account setup for a rail Peer marks as needing it. `refused`:
+   * Peer wants setup in its app first; `failed`: the registration did not land
+   * (a refusal or an unreachable Peer, worded apart).
+   */
   const setupAccount = useCallback(
-    async (rail: string, payee: string): Promise<boolean> => {
-      if (recoveryOnly || !runtime || busy) return false;
+    async (rail: string, payee: string): Promise<"registered" | "refused" | "failed"> => {
+      if (recoveryOnly || !runtime || busy) return "failed";
       setBusy("setup");
       setNotice(undefined);
       setSetupNotice(undefined);
       try {
         await runtime.provider.setupOwnAccount(rail, payee.trim(), "own_account");
-        registered.current.set(rail, maskPayee(payee));
-        return true;
+        registered.current.set(rail, maskPayee(peerPayeeId(rail, payee)));
+        return "registered";
       } catch (error) {
-        setSetupNotice(
-          error instanceof MakerSetupRequired
-            ? "Finish setup in the Peer app"
-            : "Account rejected by Peer",
+        if (error instanceof MakerSetupRequired) {
+          setSetupNotice(PEER_APP_SETUP);
+          return "refused";
+        }
+        const unreachable = error instanceof Error && error.message === "provider_timeout";
+        console.warn(
+          "[xochi-widget] Peer account registration failed",
+          rail,
+          error instanceof Error ? error.message : "unknown",
         );
-        return false;
+        setSetupNotice(unreachable ? SETUP_UNREACHABLE : ACCOUNT_REJECTED);
+        return "failed";
       } finally {
         setBusy(false);
       }
+    },
+    [recoveryOnly, runtime, busy],
+  );
+  /** The user replaces the account registered for `rail`: nothing may use the old one. */
+  const forgetRegistration = useCallback(
+    (rail: string) => {
+      runtime?.provider.forgetRegistration(rail);
+      registered.current.delete(rail);
+    },
+    [runtime],
+  );
+  /** What is left after registration for a rail Peer still gates (see the provider). */
+  const sellerSetup = useCallback((rail: string) => runtime?.provider.sellerSetup(rail), [runtime]);
+  /**
+   * Opens Peer's connect page from the user's click. Resolves true once Peer
+   * reports the account connected; false (with a notice) otherwise.
+   */
+  const connectSeller = useCallback(
+    (rail: string): Promise<boolean> => {
+      if (recoveryOnly || !runtime || busy) return Promise.resolve(false);
+      setSetupNotice(undefined);
+      // Opened synchronously, inside the click: nothing is awaited before it.
+      // Not `busy`: the user may come back without closing Peer's page, and the
+      // recheck on return (and the estimate after it) must not wait on it.
+      return runtime.provider.connectSeller(rail).then(
+        () => true,
+        (error: unknown) => {
+          const code =
+            error && typeof error === "object" && "code" in error && typeof error.code === "string"
+              ? error.code
+              : error instanceof Error
+                ? error.message
+                : "unknown";
+          console.warn("[xochi-widget] Peer seller connect did not finish", rail, code);
+          setSetupNotice(code === "popup_blocked" ? CONNECT_BLOCKED : CONNECT_UNFINISHED);
+          return false;
+        },
+      );
     },
     [recoveryOnly, runtime, busy],
   );
@@ -406,6 +488,7 @@ export function useOfframp(
   const edit = useCallback(() => {
     if (busy) return;
     setNotice(undefined);
+    setFailureReport(undefined);
     setView({ kind: "edit" });
   }, [busy]);
 
@@ -425,6 +508,7 @@ export function useOfframp(
       }
       setBusy("confirming");
       setNotice(undefined);
+      setFailureReport(undefined);
       const id = quote.preview.operation_id;
       try {
         if (!quote.registeredPayee) {
@@ -433,7 +517,6 @@ export function useOfframp(
         }
         emitter.current = createRampEmitter("offramp");
         rampRef.current = emitter.current.rampRef;
-        lastEmitted.current = undefined;
         let snapshot = await runtime.client.approve(
           id,
           quote.preview.quote_id,
@@ -452,11 +535,20 @@ export function useOfframp(
           snapshot,
           stage: "before_deposit",
           resumed: false,
-          payeeMask: quote.registeredPayee ?? (payee ? maskPayee(payee) : undefined),
+          autoWallet: true,
+          payeeMask:
+            quote.registeredPayee ??
+            (payee ? maskPayee(peerPayeeId(quote.offer.rail.id, payee)) : undefined),
         };
         if (snapshot.peer.state === "failed") {
-          setNotice("Estimate changed. Get a new one.");
-          showOrder(next);
+          // The order card states the cause; the provider's reason (a plain
+          // read, no network before a deposit) tells setup from other refusals.
+          const reason = await runtime.provider.orderStatus(id).then(
+            (status) => status.reason,
+            () => undefined,
+          );
+          setFailureReport(approveFailureReport(snapshot.peer.failure_code, reason));
+          showOrder({ ...next, ...(reason ? { reason } : {}) });
           return;
         }
         showOrder(next);
@@ -488,9 +580,20 @@ export function useOfframp(
   }, [busy, port]);
 
   /** One explicit wallet approval: the plan already prepared for this order. */
+  /** One wallet step at a time, whoever asks (the hold's chain, a click, Confirm new estimate). */
+  const stepping = useRef(false);
   const walletStep = useCallback(async () => {
     const current = orderRef.current;
-    if (!runtime || busy || !current || !account) return;
+    if (!runtime || busy || !current || !account || stepping.current) return;
+    stepping.current = true;
+    try {
+      await walletStepOnce(current);
+    } finally {
+      stepping.current = false;
+    }
+  }, [recoveryOnly, runtime, busy, account, port, save, showOrder, readOrder]);
+  async function walletStepOnce(current: OfframpOrder) {
+    if (!runtime || !account) return;
     if (recoveryOnly && current.nextAction !== "withdraw_unmatched") return;
     if (port.wallet.chainId() !== BASE_CHAIN_ID) {
       setNotice("Switch to Base");
@@ -504,7 +607,8 @@ export function useOfframp(
       let plan;
       try {
         plan = await provider.takeUnsignedPlan(order.ref);
-      } catch {
+      } catch (error) {
+        if (error instanceof MakerEstimateChanged) throw error;
         // No prepared plan (for example after a decline): prepare the next one first.
         if (order.resumed || !s4.current) throw new Error("no_plan");
         const prepared = await client.interact(order.ref, {}, context(s4.current.revision));
@@ -544,6 +648,7 @@ export function useOfframp(
             pendingAction: undefined,
             stage: current.stage,
             nextAction: plan.action,
+            autoWallet: false,
           });
         } else {
           setNotice(UNCONFIRMED);
@@ -552,6 +657,10 @@ export function useOfframp(
         return;
       }
       await provider.recordSubmission(order.ref, plan.action, hash);
+      if (plan.action === "approve_usdc") order = { ...order, approveTransaction: hash };
+      else if (plan.action === "create_deposit") order = { ...order, depositTransaction: hash };
+      // The receipt shows while Base confirms (a view update; nothing new to emit).
+      setView({ kind: "order", order });
       try {
         await port.wallet.wait(hash);
       } catch {
@@ -574,15 +683,50 @@ export function useOfframp(
           plan.action === "approve_usdc" && order.snapshot.peer.state === "action_required"
             ? "create_deposit"
             : undefined,
+        // The hold covered approval and deposit; anything later is asked for.
+        ...(plan.action === "approve_usdc" ? {} : { autoWallet: false }),
       };
       showOrder(order);
-    } catch {
-      setNotice("Peer error. Check status.");
+    } catch (error) {
+      // Changed terms are not an error: the order shows them for one confirmation.
+      if (!(error instanceof MakerEstimateChanged)) setNotice("Peer error. Check status.");
       showOrder(await readOrder(order));
     } finally {
       setBusy(false);
     }
-  }, [recoveryOnly, runtime, busy, account, port, save, showOrder, readOrder]);
+  }
+
+  const [pendingStep, setPendingStep] = useState(false);
+  /**
+   * "Confirm new estimate": the shown figures replace the approved ones, then
+   * the same click goes on to the wallet step they were holding.
+   */
+  const confirmNewEstimate = useCallback(async () => {
+    const current = orderRef.current;
+    if (!runtime || busy || !current?.estimate) return;
+    setBusy("wallet");
+    setNotice(undefined);
+    try {
+      await runtime.provider.acceptEstimate(current.ref, current.estimate.capability_revision);
+    } catch {
+      setNotice("Peer error. Check status.");
+      showOrder(await readOrder(current));
+      setBusy(false);
+      return;
+    }
+    const { estimate, ...accepted } = current;
+    const next: OfframpOrder = { ...accepted, estimatedPayout: estimate.receive };
+    orderRef.current = next;
+    setView({ kind: "order", order: next });
+    setBusy(false);
+    setPendingStep(true);
+  }, [runtime, busy, readOrder, showOrder]);
+  // The wallet step runs once the accepted order is the current one and nothing is busy.
+  useEffect(() => {
+    if (!pendingStep || busy) return;
+    setPendingStep(false);
+    void walletStep();
+  }, [pendingStep, busy, walletStep]);
 
   const check = useCallback(async () => {
     const current = orderRef.current;
@@ -662,6 +806,7 @@ export function useOfframp(
   /** Leave a finished order (or one never deposited) for a new cash-out. */
   const startOver = useCallback(() => {
     if (busy) return;
+    abandon();
     setNotice(undefined);
     s4.current = undefined;
     setView({ kind: "edit" });
@@ -677,10 +822,14 @@ export function useOfframp(
     clearSetupNotice: () => setSetupNotice(undefined),
     estimate,
     setupAccount,
+    sellerSetup,
+    connectSeller,
+    forgetRegistration,
     edit,
     confirm,
     switchNetwork,
     walletStep,
+    confirmNewEstimate,
     check,
     attachHash,
     prepareWithdrawal,

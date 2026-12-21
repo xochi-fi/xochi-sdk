@@ -375,12 +375,12 @@ function expandedTerms(route: CapabilityRoute) {
     fromAssetId.trim() === "" ||
     typeof toAssetId !== "string" ||
     toAssetId.trim() === "" ||
+    // SPEC 0.18 §6.1: only a provider_route row is public-only; a liquidate_then_pay row
+    // carries the deploy's offered modes. Both stay exact-input only.
+    (settlement === "provider_route" &&
+      (route.privacyModes.length !== 1 || route.privacyModes[0] !== "public")) ||
     ((settlement === "provider_route" || settlement === "liquidate_then_pay") &&
-      (route.privacyModes.length !== 1 ||
-        route.privacyModes[0] !== "public" ||
-        !Array.isArray(swapKinds) ||
-        swapKinds.length !== 1 ||
-        swapKinds[0] !== "exact_input"))
+      (!Array.isArray(swapKinds) || swapKinds.length !== 1 || swapKinds[0] !== "exact_input"))
   )
     return null;
   return { settlement, quote, execute, fromAssetId, toAssetId } as const;

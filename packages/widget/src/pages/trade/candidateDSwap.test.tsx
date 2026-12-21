@@ -107,10 +107,19 @@ describe("Candidate D swap card", () => {
     expect(screen.queryByRole("button", { name: /^USDC on Arbitrum/ })).toBeNull();
     const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((radio) => radio.textContent)).toEqual([
-      "Public, recipient and amount visible",
-      "Stealth, recipient and sender unlinkable",
-      "Shielded, paid into zk.money, balance and transactions shielded",
+    expect(radios).toEqual([
+      screen.getByRole("radio", { name: "Public, recipient and amount visible" }),
+      screen.getByRole("radio", {
+        name: "Stealth, recipient hidden onchain, amount visible",
+      }),
+      screen.getByRole("radio", {
+        name: "Shielded, paid into zk.money, balance and transactions shielded",
+      }),
+    ]);
+    expect(radios.map((radio) => radio.querySelector(".cd-segment__hint")?.textContent)).toEqual([
+      "Visible",
+      "Recipient",
+      "Balance",
     ]);
     const [publicRadio, stealthRadio] = radios as [HTMLElement, HTMLElement, HTMLElement];
     // Candidate D previews its preferred private route while exact route data
@@ -214,6 +223,7 @@ describe("Candidate D swap card", () => {
     const options = (["public", "stealth", "shielded"] as const).map((id) => ({
       id,
       label: id,
+      hint: id,
       description: id,
       icon: null,
       disabled: false,
@@ -236,12 +246,11 @@ describe("Candidate D swap card", () => {
     expect(document.activeElement).toBe(stealthRadio);
   });
 
-  it("says Market and offers no Limit", async () => {
+  it("waits for a wallet-scoped first-swap guide and omits the unused order row", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />);
-    const order = screen.getByRole("group", { name: "Order" });
-    expect(order.textContent).toContain("Market");
-    expect(within(order).queryByText(/Limit/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /First swap guide/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Order" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Limit/ })).toBeNull();
   });
 
@@ -370,6 +379,36 @@ describe("Candidate D swap card", () => {
     expect(liveRegion().textContent).not.toContain("Outside limits");
   });
 
+  it("clears the earlier quote when the amount drops under the minimum", async () => {
+    const body = L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> };
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/capabilities": {
+          body: { ...body, capabilities: { ...body.capabilities, order_bounds_usd: { min: 5 } } },
+        },
+        "/api/intent/quote": {
+          body: QuoteResponseSchema.parse(quoteWire({ to_amount: "19900000", cost_bps: 22 })),
+        },
+      }),
+    );
+    await renderTrade(<SwapPanel look="candidate-d" />, {
+      connected: true,
+      tokenBalance: 125_430_000n,
+    });
+    const receive = () => document.querySelector<HTMLInputElement>("#swap-receive-amount");
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await waitFor(() => expect(receive()?.value).toBe("19.9"), WAIT);
+    fireEvent.change(payAmount(), { target: { value: "1" } });
+    await waitFor(
+      () =>
+        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+      WAIT,
+    );
+    await waitFor(() => expect(receive()?.value ?? "").not.toBe("19.9"), WAIT);
+    expect(document.body.textContent).not.toMatch(/Fees? \(incl\. network\)/);
+  });
+
   it("offers Max on To after a declined maximum, in place of classic's retry", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
     await renderTrade(<SwapPanel look="candidate-d" />, {
@@ -419,7 +458,7 @@ describe("Candidate D swap card", () => {
     );
   });
 
-  it("opens the Candidate D picker from the token button, and returns focus on Back", async () => {
+  it("opens the Candidate D picker from the token button, and returns focus on Close", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     const from = screen.getByRole("button", { name: "USDC on Base - Change token" });
@@ -427,7 +466,7 @@ describe("Candidate D swap card", () => {
     const picker = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
     expect(document.querySelector(".token-search-modal")).toBeNull();
     expect(within(picker).getByRole("listbox", { name: "Tokens" })).toBeTruthy();
-    fireEvent.click(within(picker).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(from);
   });
@@ -478,7 +517,8 @@ describe("Candidate D swap card", () => {
     });
     fireEvent.change(payAmount(), { target: { value: "20" } });
     const timer = await screen.findByRole("timer", { name: /^New quote in \d+ seconds?$/ }, WAIT);
-    expect(timer.textContent).toMatch(/^New quote in \d+s$/);
+    // Short beside the dollar value: the ring and the seconds; the name says it in full.
+    expect(timer.textContent).toMatch(/^(New quote in )?\d+s$/);
     expect(timer.closest("[aria-live]")).toBeNull();
     expect(liveRegion().textContent).not.toContain("New quote");
   });

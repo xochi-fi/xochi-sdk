@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   RampIntent,
   RampOffer,
@@ -9,14 +9,18 @@ import type {
 import { formatUnits } from "viem";
 import type { PublicClient, WalletClient } from "viem";
 import { createRampEmitter, emitSnapshot } from "../../lib/rampLifecycle.js";
-import { RampConsent, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
+import { RampTerms, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
+import { HoldButton } from "../../components/HoldButton.js";
+import { userPresent } from "../../lib/userPresence.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { isPeerEmbedded, isPeerMobileWeb } from "./environment.js";
 import { peerBuyHandoffUrl } from "./buyHandoff.js";
 import { formatRampTime, railName } from "../availability/model.js";
-import type { PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
+import type { PeerCheckoutStage, PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
 import { OnrampSteps } from "./OnrampSteps.js";
-import { useDiagOnce } from "../../lib/diagnostics.js";
+import { diagCode, useDiagOnce } from "../../lib/diagnostics.js";
+import { WALLET_DECLINED } from "../../lib/signFailure.js";
+import { TxReceipt } from "./TxReceipt.js";
 import { OnrampRoute } from "../route/OnrampRoute.js";
 import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "./runtime.js";
 import { persistRampOperation } from "../recovery/deferredStore.js";
@@ -59,10 +63,12 @@ export interface BuyOnrampProps {
   connected?: string;
   onSubmit?: () => void;
   onReset?: () => void;
+  /** The selected offer lapsed: the rails read offers again (a fresh one remounts this view). */
+  onStale?: () => void;
   makeEmitter?: typeof createRampEmitter;
 }
 /** Flow steps, shown above consent. */
-const STEPS = "Approve in wallet. Pay from your own account. Capture in Peer. Confirm in wallet.";
+const STEPS = "Approve in wallet, pay from your own app, capture in Peer, confirm in wallet.";
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 /** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
 export function setupMessage(code: PeerSetupCode): string {
@@ -85,6 +91,7 @@ export function BuyOnramp({
   connected,
   onSubmit,
   onReset,
+  onStale,
   makeEmitter = createRampEmitter,
 }: BuyOnrampProps) {
   const { runtime, pin, bridged } = usePeerOnrampRuntime({ supplied, wallet, publicClient });
@@ -93,11 +100,21 @@ export function BuyOnramp({
   const [preview, setPreview] = useState<RampPreview>();
   const [snapshot, setSnapshot] = useState<RampSnapshot>();
   const [setup, setSetup] = useState<PeerSetupCode>();
-  const [accepted, setAccepted] = useState(false);
+  const termsId = useId();
+  const acceptsId = useId();
+  /** Peer accepted this wallet's payment account during this purchase. */
+  const [verified, setVerified] = useState(false);
   const [pending, setPending] = useState<"quote" | "setup" | "checkout">();
   const busy = pending !== undefined;
   const checkoutStarted = pending === "checkout";
   const [note, setNote] = useState("");
+  /** Where Confirm is, between the click and the signaled intent. */
+  const [stage, setStage] = useState<{ stage?: PeerCheckoutStage; transaction?: string }>({});
+  const summary = useRef<RampOperationSummary | undefined>(undefined);
+  const unsubmittedFailure =
+    snapshot?.peer.state === "failed" && !summary.current?.submitted
+      ? snapshot.peer.failure_code
+      : undefined;
   useDiagOnce(
     setup !== undefined
       ? { flow: "buy", stage: "rails", code: "setup_required" }
@@ -105,7 +122,11 @@ export function BuyOnramp({
         ? { flow: "buy", stage: "review", code: "quote_expired" }
         : note.startsWith("Peer quote unavailable")
           ? { flow: "buy", stage: "review", code: "provider_error" }
-          : null,
+          : unsubmittedFailure === "approval_rejected"
+            ? { flow: "buy", stage: "pay", code: "wallet_rejected" }
+            : unsubmittedFailure
+              ? { flow: "buy", stage: "pay", code: diagCode(unsubmittedFailure) }
+              : null,
   );
   const [clock, setClock] = useState(Date.now());
   const emitter = useRef<ReturnType<typeof createRampEmitter> | undefined>(undefined);
@@ -120,19 +141,33 @@ export function BuyOnramp({
     selectionExpiry,
   ]);
   const submitted = snapshot !== undefined && !["quoted", "failed"].includes(snapshot.peer.state);
-  const summary = useRef<RampOperationSummary | undefined>(undefined);
   // The host lent its extension: setup reads as on the host's own page.
   const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded() && !bridged;
   // Peer signs an intent only for an enrolled payment account; this checkout cannot resume.
   const enrollment = setup === "peer_identity_enrollment";
   // This checkout cannot resume: hide consent and Confirm until a new purchase.
   const stopped = enrollment || setup === "peer_contract_wallet";
+  /**
+   * A purchase that never crossed the wallet boundary ended (checkout could
+   * not start, a new quote or amount, the view closed): nothing was sent, so
+   * tell the host it ended rather than leave its progress notice up.
+   */
+  function endUnsubmitted(how: "abandoned" | "failed" = "abandoned") {
+    const e = emitter.current;
+    if (e && summary.current?.submitted === false) {
+      // Leaving on purpose is not a Peer failure: no failure report for it.
+      if (how === "abandoned") e.abandoned();
+      else e.terminal("failed");
+    }
+    emitter.current = undefined;
+  }
   function remember(next: RampOperationSummary) {
     summary.current = next;
     upsertRampSummary(next);
   }
   useEffect(() => {
     generation.current++;
+    endUnsubmitted();
     // A superseded review never crossed the wallet boundary; drop it from resume.
     const previous = summary.current;
     if (previous && !previous.submitted) abandonRampSummary(previous.operation_id);
@@ -140,7 +175,7 @@ export function BuyOnramp({
     summary.current = undefined;
     setPreview(undefined);
     setSnapshot(undefined);
-    setAccepted(false);
+    setVerified(false);
     setSetup(undefined);
     setNote("");
     setPending(undefined);
@@ -154,24 +189,56 @@ export function BuyOnramp({
   }, [bound, client]);
   useEffect(
     () => () => {
+      endUnsubmitted();
       runtime?.dispose();
       // The in-memory provider state is gone: a remaining operation becomes resumable.
       if (summary.current) markRampOperationLive(summary.current.operation_id, false);
     },
     [runtime],
   );
+  // Follow Confirm through Peer's signature, the wallet and Base: never a silent wait.
+  const operationId = preview?.operation_id;
   useEffect(() => {
-    if (!preview || submitted || checkoutStarted || stopped) return;
+    if (!runtime || !operationId) return;
+    const read = () =>
+      setStage({
+        stage: runtime.checkoutStage(operationId),
+        transaction: runtime.signalTransaction(operationId),
+      });
+    read();
+    return runtime.onCheckout((id) => {
+      if (id !== operationId) return;
+      read();
+      const transaction = runtime.signalTransaction(operationId);
+      // The receipt is kept the moment the wallet returns it, before Base confirms.
+      if (transaction && summary.current && summary.current.signal_tx !== transaction.toLowerCase())
+        remember({ ...summary.current, signal_tx: transaction.toLowerCase() });
+    });
+  }, [runtime, operationId]);
+  useEffect(() => {
+    // A checkout that crossed the wallet boundary (even one left in doubt) is
+    // never replaced on its own: the in-doubt and resume paths own it.
+    if (!preview || submitted || checkoutStarted || stopped || summary.current?.submitted) return;
     const timer = setTimeout(
       () => {
         setClock(Date.now());
-        setAccepted(false);
-        setNote("Quote expired. Nothing sent.");
+        // A lapsed quote is replaced in place; a lapsed offer is the rails'
+        // to refresh (a new offer remounts this view with a fresh quote).
+        // Only while someone is here: a forgotten tab waits for "Try again".
+        if (!userPresent()) setNote("Quote expired. Nothing sent.");
+        else if (selectionExpiry > Date.now())
+          void run("quote", (isCurrent) => requote(isCurrent, true));
+        else if (onStale) onStale();
+        else setNote("Quote expired. Nothing sent.");
       },
       Math.max(0, Date.parse(preview.expires_at) - Date.now()) + 1,
     );
     return () => clearTimeout(timer);
   }, [preview, submitted, checkoutStarted, stopped]);
+  // The quote is a read: it starts as soon as the view has a client, with no click.
+  useEffect(() => {
+    if (client) review();
+  }, [bound, client]);
   async function run(stage: "quote" | "setup", task: (isCurrent: () => boolean) => Promise<void>) {
     const current = generation.current;
     const isCurrent = () => current === generation.current;
@@ -181,11 +248,34 @@ export function BuyOnramp({
       await task(isCurrent);
     } catch (error) {
       if (isCurrent()) {
-        setAccepted(false);
-        if (error instanceof Error && error.message === "quote_expired")
+        console.warn(
+          "[xochi-widget] Peer buy step failed",
+          stage,
+          // A bounded code only, never a library's raw message.
+          error instanceof Error && /^[a-z][a-z0-9_]{0,63}$/.test(error.message)
+            ? error.message
+            : error instanceof Error
+              ? error.name
+              : "unknown",
+        );
+        if (
+          error instanceof Error &&
+          error.message === "quote_expired" &&
+          stage === "quote" &&
+          !(selectionExpiry > Date.now()) &&
+          onStale
+        )
+          // The offer itself lapsed: the rails read a fresh one, silently.
+          onStale();
+        else if (error instanceof Error && error.message === "quote_expired")
           setNote("Quote expired. Nothing sent.");
         else if (stage === "quote") setNote("Peer quote unavailable. Try getting a new quote.");
-        else setNote("Peer checkout could not continue. Check the current purchase status.");
+        else if (enrollment)
+          setNote("Peer verification did not finish. Nothing sent. Verify again.");
+        else if (summary.current?.submitted)
+          // Past the wallet boundary: never "nothing sent", never a new quote.
+          setNote("Status unknown. Don’t pay again.");
+        else setNote("Peer checkout could not start. Nothing sent. Try again.");
       }
     } finally {
       if (isCurrent()) setPending(undefined);
@@ -215,68 +305,85 @@ export function BuyOnramp({
   const expired =
     preview !== undefined && Date.parse(preview.expires_at) <= Math.max(clock, Date.now());
   // The quote needs no setup; extension or app readiness is checked at checkout.
-  const review = () =>
-    void run("quote", async (isCurrent) => {
-      if (!client) return;
-      setAccepted(false);
-      setSetup(undefined);
+  const review = () => void run("quote", requote);
+  /** A fresh quote, awaited by whichever step asked for it (its `run` owns `pending`). */
+  async function requote(isCurrent: () => boolean, silent = false) {
+    if (!client) return;
+    setSetup(undefined);
+    // A silent requote keeps the shown quote until its replacement lands.
+    if (!silent) {
       setPreview(undefined);
       setSnapshot(undefined);
-      const previous = summary.current;
-      if (previous && !previous.submitted) {
-        abandonRampSummary(previous.operation_id);
-        markRampOperationLive(previous.operation_id, false);
-        summary.current = undefined;
-      }
-      if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
-      const quote = await client.preview(
-        intent,
-        offer.offer_id,
-        offer.capability_revision,
-        quoteRead.current?.signal,
-      );
-      if (!isCurrent()) return;
-      const next = await client.get(quote.operation_id);
-      if (!isCurrent()) return;
-      if (Math.min(selectionExpiry, Date.parse(quote.expires_at)) <= Date.now())
-        throw new Error("quote_expired");
-      const now = new Date().toISOString();
-      markRampOperationLive(quote.operation_id);
-      remember({
-        operation_id: quote.operation_id,
-        direction: "onramp",
-        wallet: intent.recipient.toLowerCase(),
-        rail: { id: offer.rail.id, label: offer.rail.label },
-        pay: quote.pay,
-        receive: quote.receive,
-        quote_expires_at: quote.expires_at,
-        submitted: false,
-        state: "quoted",
-        terminal: false,
-        created_at: now,
-        updated_at: now,
-      });
-      setPreview(quote);
-      setSnapshot(next);
-      setClock(Date.now());
+    }
+    endUnsubmitted();
+    const previous = summary.current;
+    if (previous && !previous.submitted) {
+      abandonRampSummary(previous.operation_id);
+      markRampOperationLive(previous.operation_id, false);
+      summary.current = undefined;
+    }
+    if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
+    const quote = await client.preview(
+      intent,
+      offer.offer_id,
+      offer.capability_revision,
+      quoteRead.current?.signal,
+    );
+    if (!isCurrent()) return;
+    const next = await client.get(quote.operation_id);
+    if (!isCurrent()) return;
+    if (Math.min(selectionExpiry, Date.parse(quote.expires_at)) <= Date.now())
+      throw new Error("quote_expired");
+    const now = new Date().toISOString();
+    markRampOperationLive(quote.operation_id);
+    remember({
+      operation_id: quote.operation_id,
+      direction: "onramp",
+      wallet: intent.recipient.toLowerCase(),
+      rail: { id: offer.rail.id, label: offer.rail.label },
+      pay: quote.pay,
+      receive: quote.receive,
+      quote_expires_at: quote.expires_at,
+      submitted: false,
+      state: "quoted",
+      terminal: false,
+      created_at: now,
+      updated_at: now,
     });
+    setPreview(quote);
+    setSnapshot(next);
+    setClock(Date.now());
+  }
   return (
     <section className="onramp-review" aria-label="Peer purchase">
       {!runtime || !client ? (
         <p role="status">Connect wallet on Base</p>
       ) : (
         <>
-          {!submitted && !preview && (
-            <button type="button" disabled={busy} onClick={review}>
-              Get quote
+          {!submitted && !summary.current?.submitted && (!preview || expired) && !busy && note && (
+            <button
+              type="button"
+              className="submit-btn send-cta"
+              // With rails around, read the offers again too: the chosen one may be gone.
+              onClick={() => (onStale ? onStale() : review())}
+            >
+              Try again
             </button>
           )}
           {preview && (
             <>
               <div className="ramp-quote">
-                <InfoPopover label="Buy disclosures">
+                <InfoPopover label="Quote details">
                   <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
                   <dl className="ramp-quote__meta">
+                    {/* The connected wallet: behind (i), out of the fold. */}
+                    <div>
+                      <dt>To wallet</dt>
+                      <dd title={intent.recipient}>
+                        <span aria-hidden="true">{short(intent.recipient)}</span>
+                        <span className="sr-only">{intent.recipient}</span>
+                      </dd>
+                    </div>
                     <div>
                       <dt>Fees</dt>
                       <dd>
@@ -297,65 +404,67 @@ export function BuyOnramp({
                     <dt>You get</dt>
                     <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
                   </div>
-                  {rate && (
+                  {/* Under way, the two amounts are what matter. */}
+                  {rate && !submitted && (
                     <div>
                       <dt>Rate</dt>
                       <dd className="ramp-quote__amount">{rate}</dd>
                     </div>
                   )}
                 </dl>
-                <div className="ramp-quote__meta-row">
-                  <dl className="ramp-quote__meta">
-                    <div>
-                      <dt>Via</dt>
-                      <dd>Peer / {railName(offer)}</dd>
-                    </div>
-                    <div>
-                      <dt>Expires</dt>
-                      <dd>
-                        <time dateTime={preview.expires_at}>
-                          {formatRampTime(preview.expires_at)}
-                        </time>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>To wallet</dt>
-                      <dd title={intent.recipient}>
-                        <span aria-hidden="true">{short(intent.recipient)}</span>
-                        <span className="sr-only">{intent.recipient}</span>
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
+                {/* Once the purchase is under way, the figures above are what matter. */}
+                {!submitted && (
+                  <div className="ramp-quote__meta-row">
+                    <dl className="ramp-quote__meta">
+                      <div>
+                        <dt>Via</dt>
+                        <dd>Peer / {railName(offer)}</dd>
+                      </div>
+                      <div>
+                        <dt>Expires</dt>
+                        <dd>
+                          <time dateTime={preview.expires_at}>
+                            {formatRampTime(preview.expires_at)}
+                          </time>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
               </div>
-              {!submitted && !stopped && (
+              {!submitted && !stopped && unsubmittedFailure && !busy && (
+                <div className="send-review__actions ramp-actions">
+                  <button type="button" className="submit-btn send-cta" onClick={review}>
+                    Try again
+                  </button>
+                </div>
+              )}
+              {!submitted && !stopped && !unsubmittedFailure && (
                 <>
+                  {verified && (
+                    <p className="send-note" role="status">
+                      Verified with Peer. Hold to buy.
+                    </p>
+                  )}
                   <p className="send-note">{STEPS}</p>
-                  <RampConsent
+                  <RampTerms
                     direction="onramp"
-                    label="I accept the quote and terms"
-                    checked={accepted}
-                    disabled={expired || busy}
-                    onChange={setAccepted}
+                    id={termsId}
+                    acceptsId={acceptsId}
+                    accepts={`Holding accepts the quote and terms. To ${short(intent.recipient)}.`}
                   />
-                  <p className="send-note">Not charged yet</p>
                   <div className="send-review__actions ramp-actions">
-                    <button
-                      type="button"
-                      className="send-secondary"
-                      disabled={busy}
-                      onClick={review}
-                    >
-                      New quote
-                    </button>
-                    <button
-                      type="button"
-                      className="submit-btn send-cta"
-                      disabled={busy || expired || !accepted || !snapshot}
-                      onClick={() =>
+                    <HoldButton
+                      label="Hold to buy"
+                      busy={pending === "setup" || pending === "checkout"}
+                      busyLabel="Buying…"
+                      disabled={busy || expired || !snapshot}
+                      describedBy={`${acceptsId} ${termsId}`}
+                      onConfirm={() =>
                         void run("setup", async (isCurrent) => {
                           // Checkout: setup (install, connect, or desktop) is asked for here.
                           setSetup(undefined);
+                          setVerified(false);
                           const requirement = await runtime.checkReadiness(offer.rail.id);
                           if (!isCurrent()) return;
                           setSetup(requirement);
@@ -368,6 +477,8 @@ export function BuyOnramp({
                           // Persist uncertainty BEFORE the wallet boundary: a reload
                           // mid-approval resumes in doubt and never signals again.
                           const approvedAt = new Date().toISOString();
+                          // A retry is a new operation: end the one that never started.
+                          endUnsubmitted();
                           emitter.current = makeEmitter("onramp");
                           if (summary.current)
                             remember({
@@ -394,9 +505,14 @@ export function BuyOnramp({
                             );
                           } catch (error) {
                             if (!isCurrent()) return;
-                            if (!runtime.isUnsubmitted(preview.operation_id)) throw error;
+                            if (!runtime.isUnsubmitted(preview.operation_id)) {
+                              // In doubt: it may be on-chain. Hand it to the resume
+                              // view (status checks only) instead of a new quote.
+                              markRampOperationLive(preview.operation_id, false);
+                              throw error;
+                            }
                             if (summary.current) remember({ ...summary.current, submitted: false });
-                            setAccepted(false);
+                            endUnsubmitted("failed");
                             setNote("Checkout could not start. Nothing sent. Try again.");
                             return;
                           }
@@ -407,21 +523,35 @@ export function BuyOnramp({
                             (runtime.isUnsubmitted(next.operation_id) ||
                               checkoutSetup !== undefined);
                           publish(next, unsubmitted);
-                          if (unsubmitted && next.peer.state === "quoted")
+                          if (unsubmitted && next.peer.state === "quoted") {
                             setNote("Checkout could not start. Nothing sent. Try again.");
+                            // Nothing was sent: end it for the host, as the thrown path does.
+                            endUnsubmitted("failed");
+                          }
                           setSetup(checkoutSetup);
-                          setAccepted(false);
                         })
                       }
-                    >
-                      Confirm purchase
-                    </button>
+                    />
                   </div>
                 </>
               )}
             </>
           )}
-          {pending === "quote" && <p role="status">Getting Peer quote…</p>}
+          {pending === "quote" && !preview && <p role="status">Getting Peer quote…</p>}
+          {pending === "checkout" && (
+            <p role="status">
+              {stage.stage === "sign"
+                ? "Sign the Peer request in your wallet (1 of 2)"
+                : stage.stage === "send"
+                  ? "Confirm the purchase in your wallet (2 of 2)"
+                  : stage.stage === "confirm"
+                    ? "Confirming on Base…"
+                    : "Preparing with Peer…"}
+            </p>
+          )}
+          {pending === "checkout" && stage.transaction && (
+            <TxReceipt hash={stage.transaction} label="Purchase transaction" />
+          )}
           {pending === "setup" && !enrollment && <p role="status">Checking Peer extension…</p>}
           {setup && (
             <div className="ramp-setup">
@@ -450,8 +580,28 @@ export function BuyOnramp({
                       await runtime.enrollFromGesture(preview.operation_id);
                       if (!isCurrent()) return;
                       setSetup(undefined);
-                      // The refused checkout is terminal: start a fresh quote.
-                      onReset?.();
+                      // The refused checkout is terminal; the purchase is not: a
+                      // fresh quote for the same amount and app, right here.
+                      setVerified(true);
+                      // Awaited inside this step, so "Getting Peer quote…" shows and
+                      // nothing else can start a second quote meanwhile.
+                      setPending("quote");
+                      try {
+                        await requote(isCurrent);
+                      } catch (error) {
+                        if (!isCurrent()) return;
+                        // Verified; only the new quote failed: word it as a quote.
+                        console.warn(
+                          "[xochi-widget] Peer requote after verification failed",
+                          error instanceof Error ? error.name : "unknown",
+                        );
+                        setVerified(false);
+                        setNote(
+                          error instanceof Error && error.message === "quote_expired"
+                            ? "Quote expired. Nothing sent."
+                            : "Peer quote unavailable. Try getting a new quote.",
+                        );
+                      }
                     })
                   }
                 >
@@ -500,6 +650,7 @@ export function BuyOnramp({
               submitted={summary.current?.submitted ?? true}
               heldSince={summary.current?.held_since}
               pay={preview ? money(preview.pay) : undefined}
+              transaction={summary.current?.signal_tx ?? stage.transaction}
             />
           )}
           {snapshot?.peer.state === "completed" &&
@@ -519,14 +670,18 @@ export function BuyOnramp({
             <p role="status">
               {snapshot.peer.failure_code === "session_conflict"
                 ? "Check your wallet connection and Base network. Nothing sent."
-                : snapshot.peer.failure_code === "provider_declined"
-                  ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
-                  : snapshot.peer.failure_code === "quote_changed"
-                    ? "Quote changed. Nothing sent. Get a new quote."
-                    : "Not started. Nothing sent."}
+                : snapshot.peer.failure_code === "approval_rejected"
+                  ? WALLET_DECLINED
+                  : snapshot.peer.failure_code === "provider_timeout"
+                    ? "Peer didn’t answer. Nothing sent. Try again."
+                    : snapshot.peer.failure_code === "provider_declined"
+                      ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
+                      : snapshot.peer.failure_code === "quote_changed"
+                        ? "Quote changed. Nothing sent. Get a new quote."
+                        : "Not started. Nothing sent."}
             </p>
           )}
-          {snapshot?.terminal && onReset && (
+          {snapshot?.terminal && onReset && !unsubmittedFailure && (
             <button type="button" onClick={onReset}>
               New purchase
             </button>

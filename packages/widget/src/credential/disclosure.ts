@@ -66,11 +66,17 @@ export function jurisdictionLabel(jurisdictionId: number): string {
 }
 
 /**
- * The public credential type. A test credential is still type 1 on chain
- * (ERC-8262 has no test type), so it says so in one phrase.
+ * The public credential type, honestly: a test credential is still type 1 on
+ * chain (ERC-8262 has no test type), and World ID's says a human verified it,
+ * not that KYC was done, so neither is ever called "basic KYC".
  */
-export function credentialTypeLabel(credentialType: number, test: boolean): string {
-  if (test) return `type ${String(credentialType)} with no KYC done`;
+export function credentialTypeLabel(
+  credentialType: number,
+  test: boolean,
+  worldId = false,
+): string {
+  if (worldId) return "human (World ID)";
+  if (test) return "test (no KYC)";
   switch (credentialType) {
     case 1:
       return "type 1 (basic KYC)";
@@ -134,8 +140,8 @@ function filedLine(jurisdictionId: number): string {
  */
 function headline(chain: string, renewal = false): string {
   return renewal
-    ? `Adds a permanent public record on ${chain}; costs gas. The old one stays.`
-    : `Permanent public record on ${chain}; sending costs gas.`;
+    ? `New permanent record on ${chain}; costs gas.`
+    : `Permanent public record on ${chain}; costs gas.`;
 }
 
 export function submitNotice(input: {
@@ -150,6 +156,8 @@ export function submitNotice(input: {
   providerNames?: ProviderNames;
   /** A valid proof is already recorded: this one is a renewal. */
   renewal?: boolean;
+  /** World ID's provider id where the chain sets one: its credential is a human check, not KYC. */
+  worldProviderId?: string | null;
   credential: Pick<
     IssuedCredential,
     "providerId" | "submitter" | "credentialType" | "credentialAttribute"
@@ -160,6 +168,7 @@ export function submitNotice(input: {
   const type = credentialTypeLabel(
     credential.credentialType,
     isTestCredential(credential.credentialAttribute),
+    input.worldProviderId != null && credential.providerId.toString() === input.worldProviderId,
   );
   return {
     headline: headline(chain, input.renewal),

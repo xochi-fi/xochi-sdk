@@ -22,7 +22,7 @@ import {
   type ProtectedMakerMapping,
 } from "./protectedMapping.js";
 import { boundedPeerRead, checkPeerAbort, fetchPeerCapabilities } from "./discovery.js";
-import { previewPeerOffer } from "./preview.js";
+import { previewPeerOffer, renewPeerEstimate } from "./preview.js";
 import type { PeerDiscoveryOptions, PeerDiscoveryResult } from "./types.js";
 
 export type MakerPhase = "awaiting_buyer" | "matched" | "delivering" | "delivered" | "returned";
@@ -61,6 +61,11 @@ export interface MakerReadiness {
   readonly oracleFresh: boolean;
   readonly requiresIdentityAttestation: boolean;
   readonly identityAttested: boolean;
+  /**
+   * False when this transport cannot attest identity at all: an unattested rail
+   * is then unavailable here, never a setup step the user could not finish.
+   */
+  readonly identitySetupAvailable?: boolean;
   /** A refusal is authoritative; unknown never implies Autopilot is unnecessary. */
   readonly sellerSetup: "ready" | "required" | "unknown";
 }
@@ -90,6 +95,18 @@ export interface PeerMakerIO {
   readiness(intent: RampIntent, rail: string, signal?: AbortSignal): Promise<MakerReadiness>;
   /** POST /v2/makers/create, via SDK registerPayeeDetails. Own account only. */
   registerOwnPayee(rail: string, ownAccount: string): Promise<string>;
+  /**
+   * Connect Seller Autopilot for a registered own account through Peer's hosted
+   * page (a popup opened before the first await, so call it inside the user's
+   * click). Resolves once Peer reports the account connected. Absent, or
+   * rejecting with `invalid_request` for a rail it cannot connect: the user
+   * finishes setup in the Peer app instead.
+   */
+  connectSeller?(rail: string, ownAccount: string, payeeHash: string): Promise<void>;
+  /** Rails `connectSeller` can connect from the widget. */
+  connectableRails?: readonly string[];
+  /** Drop this runtime's registration for `rail` (the user is replacing the account). */
+  forgetPayee?(rail: string): void;
   allowance(owner: string, amount: string, signal?: AbortSignal): Promise<boolean>;
   prepareApproval(amount: string): Promise<MakerPreparedTransaction>;
   prepareDeposit(
@@ -129,6 +146,20 @@ export class MakerSetupRequired extends Error {
     super("setup_required");
   }
 }
+/**
+ * An approved cash-out's estimate lapsed and the re-read terms differ. No wallet
+ * plan is handed out until the user confirms the new estimate (`acceptEstimate`).
+ */
+export class MakerEstimateChanged extends Error {
+  constructor() {
+    super("estimate_changed");
+  }
+}
+/** Public figures of an estimate awaiting the user's confirmation. */
+export type MakerEstimate = Pick<
+  RampPreview,
+  "pay" | "receive" | "fees" | "expires_at" | "capability_revision"
+>;
 export class MakerWithdrawalBlocked extends Error {
   constructor() {
     super("active_intent_blocks_withdrawal");
@@ -151,6 +182,8 @@ interface Entry {
   phase?: MakerPhase;
   withdrawalAmount?: string;
   reason?: MakerReason;
+  /** Re-read terms that differ from the approved ones, awaiting confirmation. */
+  replacement?: { preview: RampPreview; offer: RampOffer };
   transactionHashes: Set<string>;
   commandRevision: bigint;
   receipts: Map<string, { fingerprint: string; snapshot: RampSnapshot }>;
@@ -184,6 +217,21 @@ function fail(code: RampErrorCode | "setup_required" | "oracle_paused" = "invali
   if (code === "setup_required") throw new MakerSetupRequired();
   throw new LocalFailure(code === "oracle_paused" ? "capability_unavailable" : code);
 }
+/** Rails whose handle Peer takes bare (no leading `@`) and lowercase. */
+const BARE_HANDLE_RAILS = new Set(["revolut", "xmoney"]);
+/**
+ * The payee handle as Peer registers it (its payee hash is of these bytes).
+ * Revolut: `/v2/makers/create` answers `@name` with "Revolut profile not found"
+ * and `/v2/makers/validate` refuses `NAME`, while the Revolut app shows the tag
+ * as `@name`. X Money: Peer's connect step hashes the username without `@` and
+ * lowercased, so any other form registers a hash it never matches. PayPal: its
+ * seller credential hashes the lowercased email. Other rails pass through trimmed.
+ */
+export function peerPayeeId(rail: string, account: string): string {
+  const trimmed = account.trim();
+  if (BARE_HANDLE_RAILS.has(rail)) return trimmed.replace(/^@/, "").toLowerCase();
+  return rail === "paypal" ? trimmed.toLowerCase() : trimmed;
+}
 function factsValid(facts: MakerDepositFacts, total: string): boolean {
   try {
     const remaining = BigInt(atomic(facts.remaining));
@@ -205,6 +253,12 @@ function readinessCode(
   value: MakerReadiness,
 ): "oracle_paused" | "setup_required" | "capability_unavailable" | undefined {
   if (value.oracleFresh !== true) return "oracle_paused";
+  if (
+    value.requiresIdentityAttestation &&
+    value.identityAttested !== true &&
+    value.identitySetupAvailable === false
+  )
+    return "capability_unavailable";
   if (
     (value.requiresIdentityAttestation && value.identityAttested !== true) ||
     value.sellerSetup === "required"
@@ -232,6 +286,16 @@ export interface PeerOfframpProvider extends RampProvider {
   status(operationId: string, signal?: AbortSignal): Promise<RampSnapshot>;
   /** Explicit setup-only registration; returns no payee/provider identifier. */
   setupOwnAccount(rail: string, account: string, ownership: "own_account"): Promise<void>;
+  /**
+   * The setup step left for a rail Peer still gates after this runtime registered
+   * its own account: `connect` (the widget opens Peer's hosted connect page) or
+   * `peer_app` (only the Peer app can finish it). Undefined before registration.
+   */
+  sellerSetup(rail: string): "connect" | "peer_app" | undefined;
+  /** Call inside the user's click: opens Peer's connect page for `sellerSetup` `connect`. */
+  connectSeller(rail: string): Promise<void>;
+  /** Forget this runtime's own-account registration for `rail`, before another is set up. */
+  forgetRegistration(rail: string): void;
   /** Trusted local UI input. This confirms the handle belongs to the connected user. */
   setOwnAccount(operationId: string, account: string, ownership: "own_account"): Promise<void>;
   /** Single-use handoff to the caller's wallet. Claiming creates uncertainty until reconciled. */
@@ -243,6 +307,13 @@ export interface PeerOfframpProvider extends RampProvider {
   ): Promise<void>;
   /** Use only when the wallet confirms that no transaction was broadcast. */
   recordWalletRejection(operationId: string): Promise<void>;
+  /**
+   * The user confirmed the changed estimate shown from `orderStatus().estimate`,
+   * named by its `capability_revision`: a different pending estimate (changed
+   * again, or in another tab) is refused with `quote_changed`. Its terms replace
+   * the approved ones; the next wallet step is prepared anew.
+   */
+  acceptEstimate(operationId: string, capabilityRevision: string): Promise<void>;
   prepareWithdrawal(
     operationId: string,
     amount: string,
@@ -258,6 +329,8 @@ export interface PeerOfframpProvider extends RampProvider {
     reason?: MakerReason;
     amounts?: MakerOrderAmounts;
     depositTransaction?: string;
+    /** Changed terms awaiting the user's confirmation; nothing is signable until then. */
+    estimate?: MakerEstimate;
   }>;
 }
 export function createPeerOfframpProvider(options: {
@@ -421,7 +494,15 @@ export function createPeerOfframpProvider(options: {
       peer: {
         name: "peer",
         state,
-        recoverable: !["completed", "refunded"].includes(state),
+        // A failure is recoverable only while USDC is at stake (a deposit, a wallet
+        // step handed out) or a recovery action exists. A refusal before any deposit
+        // is final: nothing moved, and a new cash-out starts over.
+        recoverable:
+          !["completed", "refunded"].includes(state) &&
+          (state !== "failed" ||
+            actions.includes("recover_peer") ||
+            e.depositId !== undefined ||
+            e.claimed !== undefined),
         ...(failure ? { failure_code: failure } : {}),
         ...(state === "completed" &&
         e.amounts &&
@@ -444,10 +525,16 @@ export function createPeerOfframpProvider(options: {
     return copy(e.snapshot);
   }
   async function fresh(e: Entry, signal?: AbortSignal) {
-    if (Date.parse(e.preview.expires_at) <= now()) fail("quote_expired");
+    if (e.replacement) throw new MakerEstimateChanged();
+    // Before approval a lapsed estimate is the review's to redo.
+    if (!e.approved && Date.parse(e.preview.expires_at) <= now()) fail("quote_expired");
     const ready = await readReady(e.intent, e.offer.rail.id, signal);
     const code = refusedRails.has(e.offer.rail.id) ? "setup_required" : readinessCode(ready);
     if (code) fail(code);
+    // Approved: every step re-reads the estimate, lapsed or not (a lapse can also
+    // land during the readiness read above). Unchanged terms continue; changed
+    // terms wait for one confirmation. Never a dead end into a new cash-out.
+    if (e.approved) return renew(e, signal);
     // Re-read authoritative maker bounds/rate/fees, and require another review if changed.
     const preview = await previewPeerOffer(e.offer, e.intent, e.preview.operation_id, {
       ...options.discovery,
@@ -455,6 +542,28 @@ export function createPeerOfframpProvider(options: {
     });
     checkPeerAbort(signal);
     if (!preview.ok) fail(preview.code);
+  }
+  /**
+   * An approved estimate lapsed mid cash-out: read it again. Unchanged terms
+   * (the same `capability_revision`: rate, bounds, fees, seller) continue under
+   * the new window; changed terms wait for the user (`acceptEstimate`).
+   */
+  async function renew(e: Entry, signal?: AbortSignal) {
+    const read = await renewPeerEstimate(e.offer, e.intent, e.preview.operation_id, {
+      ...options.discovery,
+      signal,
+    });
+    checkPeerAbort(signal);
+    if (!read.ok) fail(read.code);
+    if (read.offer.capability_revision === e.offer.capability_revision) {
+      e.offer = copy(read.offer);
+      e.preview = { ...e.preview, expires_at: read.preview.expires_at };
+      if (e.plan) e.plan = { ...e.plan, expiresAt: read.preview.expires_at };
+      return;
+    }
+    delete e.plan;
+    e.replacement = { preview: copy(read.preview), offer: copy(read.offer) };
+    throw new MakerEstimateChanged();
   }
   function validatePlan(
     transaction: MakerPreparedTransaction,
@@ -639,7 +748,8 @@ export function createPeerOfframpProvider(options: {
   }
   const provider: PeerOfframpProvider = {
     id: "peer",
-    async setupOwnAccount(rail, account, ownership) {
+    async setupOwnAccount(rail, typed, ownership) {
+      const account = peerPayeeId(rail, typed);
       if (
         ownership !== "own_account" ||
         !account ||
@@ -656,8 +766,36 @@ export function createPeerOfframpProvider(options: {
           refusedRails.add(rail);
           throw new MakerSetupRequired();
         }
-        fail("provider_declined");
+        fail(
+          error instanceof Error && error.message === "provider_timeout"
+            ? "provider_timeout"
+            : "provider_declined",
+        );
       }
+    },
+    sellerSetup(rail) {
+      if (!registrations.has(rail)) return undefined;
+      return io.connectSeller && io.connectableRails?.includes(rail) ? "connect" : "peer_app";
+    },
+    forgetRegistration(rail) {
+      registrations.delete(rail);
+      io.forgetPayee?.(rail);
+    },
+    connectSeller(rail) {
+      const registration = registrations.get(rail);
+      if (!registration || !io.connectSeller || !io.connectableRails?.includes(rail))
+        return Promise.reject(new Error("invalid_request"));
+      let connecting: Promise<void>;
+      try {
+        // No await before this call: the popup must open inside the user's click.
+        connecting = io.connectSeller(rail, registration.account, registration.hash);
+      } catch (error) {
+        // A synchronous refusal (the SDK validates its input) is a rejection too.
+        return Promise.reject(error);
+      }
+      return connecting.then(() => {
+        refusedRails.delete(rail);
+      });
     },
     async capabilities(intent, signal) {
       checkPeerAbort(signal);
@@ -744,7 +882,9 @@ export function createPeerOfframpProvider(options: {
         };
         entries.set(id, {
           intent: copy(intent),
-          offer: copy(offer),
+          // The estimate's own read, not the rail list's older offer: every later
+          // freshness check then runs on the window the user was shown.
+          offer: copy(result.offer),
           preview: copy(preview),
           snapshot,
           approved: false,
@@ -785,7 +925,14 @@ export function createPeerOfframpProvider(options: {
           if (e.depositId) return refresh(e, signal); // Withdrawal requires a separately named amount/review.
           if (e.plan) return copy(e.snapshot);
           if (!e.approved) fail();
-          await fresh(e, signal);
+          try {
+            await fresh(e, signal);
+          } catch (error) {
+            // Changed terms park the order: nothing to sign until the user confirms them.
+            if (error instanceof MakerEstimateChanged)
+              return update(e, "action_required", ["interact", "check_status"]);
+            throw error;
+          }
           if (!e.ownAccount) fail("setup_required");
           if (
             !(await boundedPeerRead(
@@ -846,9 +993,10 @@ export function createPeerOfframpProvider(options: {
         signal,
       );
     },
-    async setOwnAccount(id, account, ownership) {
+    async setOwnAccount(id, typed, ownership) {
       await access(store, async (entries) => {
         const e = entry(entries, id);
+        const account = peerPayeeId(e.offer.rail.id, typed);
         if (
           ownership !== "own_account" ||
           !account ||
@@ -866,13 +1014,21 @@ export function createPeerOfframpProvider(options: {
       checkPeerAbort(signal);
       return access(store, async (entries) => {
         const e = entry(entries, id);
+        if (e.replacement && !e.claimed) throw new MakerEstimateChanged();
         if (!e.plan || e.claimed) fail();
-        if (Date.parse(e.plan.expiresAt) <= now()) {
-          delete e.plan;
-          fail("quote_expired");
-        }
-        if (e.plan.action !== "withdraw_unmatched") await fresh(e, signal);
-        else {
+        if (e.plan.action !== "withdraw_unmatched") {
+          // A lapsed plan is renewed with its estimate (fresh), or withdrawn if the terms changed.
+          await fresh(e, signal);
+          if (!e.plan) throw new MakerEstimateChanged();
+          if (Date.parse(e.plan.expiresAt) <= now()) {
+            delete e.plan;
+            fail("quote_expired");
+          }
+        } else {
+          if (Date.parse(e.plan.expiresAt) <= now()) {
+            delete e.plan;
+            fail("quote_expired");
+          }
           if (!e.depositId || !e.withdrawalAmount) fail();
           let facts: MakerDepositFacts;
           try {
@@ -944,6 +1100,20 @@ export function createPeerOfframpProvider(options: {
         );
       });
     },
+    async acceptEstimate(id, capabilityRevision) {
+      await access(store, async (entries) => {
+        const e = entry(entries, id);
+        if (!e.replacement || !e.approved || e.depositId || e.claimed) fail();
+        if (e.replacement.preview.capability_revision !== capabilityRevision) fail("quote_changed");
+        // The user saw and confirmed these figures. If they lapse too, the next
+        // step re-reads them against this confirmed revision.
+        e.preview = e.replacement.preview;
+        e.offer = e.replacement.offer;
+        delete e.replacement;
+        delete e.plan;
+        update(e, "action_required", ["interact", "check_status"]);
+      });
+    },
     prepareWithdrawal(id, amount, context, signal) {
       return command(
         id,
@@ -982,7 +1152,9 @@ export function createPeerOfframpProvider(options: {
         const snapshot = await readStatus(entries, id, signal);
         checkPeerAbort(signal);
         const current = entries.get(id);
-        const depositTransaction = current?.depositId ? current.creationHash : undefined;
+        // The public deposit transaction from the moment the wallet returned it:
+        // the user's receipt, confirmed or not.
+        const depositTransaction = current?.creationHash;
         return {
           snapshot,
           ...(depositTransaction && /^0x[0-9a-fA-F]{64}$/.test(depositTransaction)
@@ -995,6 +1167,17 @@ export function createPeerOfframpProvider(options: {
             ? { phase: entries.get(id)?.phase }
             : {}),
           ...(entries.get(id)?.reason ? { reason: entries.get(id)?.reason } : {}),
+          ...(current?.replacement
+            ? {
+                estimate: copy({
+                  pay: current.replacement.preview.pay,
+                  receive: current.replacement.preview.receive,
+                  fees: current.replacement.preview.fees,
+                  expires_at: current.replacement.preview.expires_at,
+                  capability_revision: current.replacement.preview.capability_revision,
+                }),
+              }
+            : {}),
         };
       });
     },

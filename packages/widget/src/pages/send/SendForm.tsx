@@ -27,7 +27,8 @@ import { parseStealthMetaAddress } from "./stealthRecipient.js";
 import { MODE_META, SHIELDED_DEPOSIT_NOTE } from "../trade/settlementCopy.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SHIELDED_DESCRIPTION } from "./sendCopy.js";
-import { PrivacyBars } from "../../components/PrivacyBars.js";
+import { modeIcon } from "../../components/SettlementIcons.js";
+import { WIDGET_LOOK } from "../../config.js";
 import { stealthSendDestinations } from "./stealthSend.js";
 import { AssetPicker, PayFromPicker } from "./SendPickers.js";
 import { ScanRecipient } from "./ScanRecipient.js";
@@ -35,6 +36,7 @@ import { RecentRecipients } from "./RecentRecipients.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
+import { InfoTip } from "../../components/InfoTip.js";
 
 type SettlementOrder = Omit<SwapPrefill, "nonce">;
 const LAST_ASSET_KEY = "xochi:send:last-asset";
@@ -122,6 +124,11 @@ function WalletSendForm({
   const lookup = useSendRecipient(input, draft.chainId, lookupAttempt);
   const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
   const supportsPublic = destinations.includes("address");
+  const recipientHint = !destinations.includes("stealth")
+    ? "Wallet address, ENS, .wei or .gwei."
+    : supportsPublic
+      ? "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet."
+      : "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).";
   const wantsStealth = stealthChosen || retry?.mode === "Stealth";
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
@@ -336,7 +343,16 @@ function WalletSendForm({
         {!input.trim() && !recipient && (
           <>
             <p className="send-stealth-help" id={`${id}-stealth-help`}>
-              Use a name with Stealth enabled, or paste a Stealth receiving address.
+              {WIDGET_LOOK === "candidate-d" && destinations.includes("stealth") ? (
+                <>
+                  Paste a Stealth address or name.{" "}
+                  <InfoTip label="About Stealth names" className="cd-info--inline">
+                    <p>A name works once its owner sets up Stealth.</p>
+                  </InfoTip>
+                </>
+              ) : (
+                recipientHint
+              )}
             </p>
             <RecentRecipients onSelect={onInput} />
           </>
@@ -387,10 +403,7 @@ function WalletSendForm({
           {(recipient || retry) && (
             <div className="send-mode">
               <strong>
-                <PrivacyBars
-                  count={displayedMode === "Stealth" ? 2 : displayedMode === "Shielded" ? 3 : 1}
-                  active
-                />
+                {modeIcon(displayedMode)}
                 {displayedMode}
               </strong>
               <p className="send-note">
@@ -474,7 +487,8 @@ function WalletSendForm({
         </div>
         <div className="send-recipient-row">
           <span id={`${id}-pay-from`} className="send-field__label">
-            Pay from
+            {/* Candidate D's "Pay with" names the funding source above: this one is the network. */}
+            {WIDGET_LOOK === "candidate-d" ? "Network" : "Pay from"}
           </span>
           {network}
         </div>

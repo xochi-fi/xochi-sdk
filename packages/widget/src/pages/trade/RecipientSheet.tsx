@@ -30,12 +30,24 @@ export function recipientIssue(recipient: ResolvedRecipient, mode: SettlementTyp
   return null;
 }
 
-/** Candidate D's field label and placeholder, by settlement. */
-const CD_FIELD: Record<SettlementType, { label: string; placeholder: string }> = {
-  public: { label: "Name or address", placeholder: "Name, ENS or 0x address" },
-  stealth: { label: "Stealth-meta-address", placeholder: "st:eth:0x… or a name" },
-  // A link of the form zk.money/@tag reads as the tag (resolveRecipient).
-  shielded: { label: "zk.money @tag or link", placeholder: "@tag or zk.money/@tag" },
+const RECIPIENT_FIELD: Record<
+  SettlementType,
+  { label: string; placeholder: string; hint?: string }
+> = {
+  public: {
+    label: "Name or address",
+    placeholder: "alice.eth or 0x…",
+    hint: "Use a wallet address or an ENS, .wei or .gwei name.",
+  },
+  stealth: {
+    label: "Stealth address or name",
+    placeholder: "st:eth:0x… or alice.eth",
+  },
+  shielded: {
+    label: "zk.money @tag or profile link",
+    placeholder: "@tag",
+    hint: "Use @tag or a profile link like zk.money/@tag.",
+  },
 };
 
 export function RecipientSheet({
@@ -71,6 +83,10 @@ export function RecipientSheet({
   const result = lookup?.input === input ? lookup.result : undefined;
   const resolved = result?.status === "resolved" ? result.recipient : undefined;
   const issue = resolved ? recipientIssue(resolved, mode) : null;
+  // The Stealth issue line starts with the unnamed address itself; a chip
+  // beside it would only repeat it. A named recipient's chip still shows the
+  // address the name resolved to, and the other modes' lines name nobody.
+  const chip = resolved && !(mode === "stealth" && issue && !resolved.name);
 
   // Stable, so the scanner's camera effect (keyed on it) is not restarted by
   // every render.
@@ -113,8 +129,8 @@ export function RecipientSheet({
     onClose();
   }
 
+  const field = RECIPIENT_FIELD[mode];
   if (look === "candidate-d") {
-    const field = CD_FIELD[mode];
     const status =
       issue ??
       (result && result.status !== "resolved"
@@ -180,12 +196,19 @@ export function RecipientSheet({
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              aria-describedby={`${fieldId}-status`}
+              aria-describedby={
+                field.hint ? `${fieldId}-hint ${fieldId}-status` : `${fieldId}-status`
+              }
             />
             {mode === "shielded" && <ScanRecipient onScan={onScan} />}
           </div>
+          {field.hint && (
+            <div id={`${fieldId}-hint`} className="cd-sheet__check">
+              {field.hint}
+            </div>
+          )}
           <div id={`${fieldId}-status`} className="cd-sheet__check" role="status">
-            {resolved && <RecipientChip recipient={resolved} />}
+            {chip && <RecipientChip recipient={resolved} />}
             {status}
           </div>
           <RecentRecipients
@@ -267,12 +290,14 @@ export function RecipientSheet({
           }}
         >
           <label className="recipient-field__label" htmlFor={fieldId}>
-            Name or address
+            {field.label}
           </label>
           <input
             ref={fieldRef}
             id={fieldId}
             className="recipient-field__input"
+            placeholder={field.placeholder}
+            aria-describedby={field.hint ? `${fieldId}-hint` : undefined}
             value={input}
             onChange={(event) => {
               setRecentPick(false);
@@ -283,8 +308,13 @@ export function RecipientSheet({
             autoCapitalize="none"
             spellCheck={false}
           />
+          {field.hint && (
+            <div id={`${fieldId}-hint`} className="send-note">
+              {field.hint}
+            </div>
+          )}
           <div className="swap-recipient-status" role="status">
-            {resolved && <RecipientChip recipient={resolved} />}
+            {chip && <RecipientChip recipient={resolved} />}
             {issue ??
               (result && result.status !== "resolved"
                 ? result.reason

@@ -29,8 +29,20 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   `/capabilities` documents of one deploy, the frozen legacy route classes and route-parsing cases;
   V2: firm and preview acceptance; V3: RouteMandate v2 binding; V4: signed asset-id spelling,
   XochiIntent struct hashes and BTC/SOL recipient equality; V5: `route_cost` / `market_impact`; the
-  long-tail Permit2 seller binding; H1-H6: the public HTTP cases. Public test key #0; seller and
-  solver addresses are fixtures.
+  long-tail Permit2 seller binding; H1-H8 plus H1b and H1c: the public HTTP cases (SPEC 0.18 adds
+  H1b, the long-tail private-mode refusal precedence with one pinned deploy state per case, and
+  H1c, the accepted long-tail stealth preview, and H7, no pull without a fill; H1 is now provider
+  routes only; the `long-tail-*` quote cases pin `execution_order` and `min_sale_proceeds`; SPEC 0.19
+  adds the `long-tail-shielded-*` quote cases and the H7 `atomic-sale-shielded-*` scenarios; H8
+  is the venue's `pull_nonce_spent` execute refusal, §3.5). Public test key
+  #0; seller and solver addresses are fixtures.
+- **`conformance/atomic-sale-order-id.json`** + `.schema.json`: the SPEC 0.19 §2.3 `atomic_sale`
+  Permit2 witness `orderId` and the firm long-tail client checks around it (`order_id_mismatch`,
+  `atomic_sale_terms_invalid`, `proceeds_token_unlisted`, the proceeds floor
+  `proceeds_symbol_mismatch` / `proceeds_below_payout` and the 0.18 terms), as whole quotes with
+  the caller's context (its `token_registry` included). Its `anchors` are Riddler's Solidity-authored `orderIdOf` values, which the
+  generator (ethers only) recomputes and stops on; `@xochi/signer` holds its own computation to the
+  same Riddler file and grades every case. Seller addresses are Riddler fixtures.
 - **`conformance/shielded.json`** + `.schema.json`: shielded settlement contract v1 typed encodings
   (xochi `docs/planning/shielded-execution.md` §7): NetworkIdentity, the salted `Domain (binding)` /
   `Domain (terms)`, RecipientBinding digests with source-wallet signatures (public test keys),
@@ -40,6 +52,17 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   non-signable `ShieldedPreviewV1`, and `CorridorManifestV1` (whose `hashStruct` is
   `manifestDigest`), with signatures from public test keys and single-member refusals. Every
   choice §7 does not spell is listed in its `proposed` array. Inert.
+- **`conformance/shielded-terms-v2.json`** + `.schema.json`: **APPROVED** (owner sign-off,
+  xochi-sdk#507) typed encodings of the
+  solver-funded source (SPEC 0.18 §5.1): `ShieldedTermsV2` (V1 + `sourceKind`, `sourceFunder`,
+  `originChainId`, `originRef`, `refundToken`, `refundTokenDecimals`), the non-signable
+  `ShieldedPreviewV2` (without `originRef`) and
+  `CorridorManifestV2` (V1 + `sourceKind`, `sourceFunder`; revision 3 on), with signatures from
+  public test key #0 and refusals; a `solver_funded` refund is the quote's `min_sale_proceeds` (a floor),
+  and (SPEC 0.19) a client sanity cap holds its `settlementServiceDeadline` to the signing
+  clock + 86400 - the refund margin (`settlement_deadline_too_far`; refusal and `accepts` context
+  `now`, inclusive at the cap; no digest moves). The
+  V1 types and `shielded-terms.json` do not move. Inert while §5.1 holds shielded reserved.
 - **`conformance/shielded-recipient.json`** + `.schema.json`: the recipient-side encodings:
   `descriptorDigest`, stock `SchnorrAccount` address derivation
   for pinned Aztec 5.2.0 and `@aztec-labs` 6.0.0, the recipient message wide reduction,
@@ -54,6 +77,11 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
 - **`conformance/shielded-readiness.json`** + `.schema.json`: the pxe-bridge readiness
   attestations (`Membership`, `RecipientDeployment`, `RootUpdate`) under the
   `Xochi Shielded Readiness` domain, with replay and record-parse refusals. Public test key.
+- **`conformance/claim-sweep.json`** + `.schema.json`: the full stealth sweep and the
+  full-balance claim (Riddler item 535, PROVISIONAL): the `action: "sweep"` ownership proof (the
+  v2 claim-prepare challenge), `executeBatch` sweeps against `sweep.calls` and the client's own
+  live balances with the verifier's verdict and refusal code, and `fullBalance` claims (ERC-20
+  and native). Public test key only.
 - **`conformance/stealth.json`** + `.schema.json`: ERC-5564 key derivation (`derive_keys`) and
   generation (`generate`), SPEC §2.4. The vectors are `@xochi/signer`'s `stealth_vectors.json`
   (pinned since 6da48e4b); Riddler's vendored copy carries the same `vectors`. TEST signatures only.
@@ -61,6 +89,13 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
   57-byte ERC-5564 scheme-1 metadata, `address(P')` matching (including a view-tag collision),
   the restealth destination `P''`, and the EIP-7702 authorization digest on 8453, 42161, 84532
   and 1, signed by a vector `p'`. TEST keys only.
+- **`conformance/stealth-identity.json`** + `.schema.json`: Stealth identity v2. A 32-byte master
+  secret to the ERC-8441 128-byte keygen seed (HKDF-SHA-256 under Xochi's labels; ERC-8441 fixes
+  only the seed), the scheme 1 keys and meta-address, and the ERC-8441 encapsulation key and
+  meta-address for ML-KEM-768 and ML-KEM-1024 from the same `(d, z)`. `parameter_set` is the one
+  ERC-8441 names at `erc8441_revision`. Generated with noble directly, never with
+  `@xochi/signer`, whose tests also hold its keygen to ERC-8441's own vectors and ML-KEM to NIST
+  ACVP. TEST secrets only.
 - **`conformance/userop-eip7702.json`** + `.schema.json`: EntryPoint v0.8 userOpHash for EIP-7702
   senders, re-homed from Riddler's `erc4337_v08_eip7702_multichain.json` (its six cases
   byte-identical, plus Arbitrum One). TEST key only.
@@ -114,6 +149,10 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   its rows' network class (`row_networks`) and gives producer validity (`expected.routes`) and
   mainnet-picker selection (`expected.mainnet_picker.routes`) separately. V3 starts from
   item 314's own signed RouteMandate v2 vector, vendored from `raxol_payments`.
+- **`atomic-sale-order-id.json`** is generated here (`npm run generate:atomic-sale -w @xochi/spec`)
+  and vendored by Riddler. Its anchors are the AtomicSeller contract's own values, so the encoding's
+  authority is the contract: a change is a new `ORDER_TAG` version on both sides, never an edit
+  here. Verdicts are data from SPEC §2.3.
 - **`shielded.json`** is generated here and vendored inbound by Riddler and the Xochi Worker, which
   never compute their own expectations (§7 "Vector authority"). Its generator derives every value
   from §7's literals with ethers primitives and imports nothing from `@xochi/signer`, whose
@@ -128,12 +167,26 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   rules as `shielded.json`, and stays `status: "PROPOSED"` until the product owner approves its
   `proposed` items into §7. It is the only vector set for the terms, preview and manifest
   digests; Riddler vendors it behind a default-off preview flag and never computes its own
-  expectation.
+  expectation. **`shielded-terms-v2.json`** comes from the same generator under the same rules
+  for the V2 types (`status: "APPROVED"`, its `decided` array the owner's decisions); a run never
+  changes `shielded-terms.json`.
 - **The stealth sets** (`stealth.json`, `stealth-7702.json`, `userop-eip7702.json`) are generated
   here (`npm run generate:stealth -w @xochi/spec`) with `@noble/curves`, ethers `keccak256` and viem,
   and import nothing from `@xochi/signer`, whose stealth and ERC-4337 helpers are tested against
   them. Riddler and the Xochi client vendor them and never compute their own expectation. The
   restealth derivation is permanent once used.
+- **`stealth-identity.json`** is generated here (`npm run generate:stealth-identity -w @xochi/spec`)
+  with `@noble/hashes`, `@noble/curves` and `@noble/post-quantum`, importing nothing from
+  `@xochi/signer`, whose `stealth-identity.ts` is tested against it. Its derivation is Xochi's, so
+  this file is the authority for it; a change is a new identity version, never an edit, because
+  every v2 identity's keys follow from it. When ERC-8441 changes its parameter set, the signer's
+  `STEALTH_V2_ML_KEM` and `ERC8441_REVISION` move together with a regenerated file; the master
+  secret and the 128-byte seed do not change.
+- **`claim-sweep.json`** is generated here (`npm run generate:claim-sweep -w @xochi/spec`) with
+  ethers and viem, importing nothing from `@xochi/signer`, whose `claim-verify.ts` is tested
+  against it. Its `proofs` mirror a challenge Riddler is authoritative for: once Riddler's
+  `/xochi/vectors/claim-prepare-proof.json` carries sweep cases and is re-vendored into
+  `@xochi/signer`, the two must agree.
 - **The sweep sets** (`sweep/*.json`) are generated here (`npm run generate:sweep -w @xochi/spec`)
   with ethers only, importing nothing from `@xochi/signer`, whose `stealth-sweep.ts` is tested
   against them. They moved from Riddler (`contracts/stealth-sweeper/vectors/generate.mjs`, #1602),

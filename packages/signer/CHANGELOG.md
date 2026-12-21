@@ -4,6 +4,51 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
+### Added
+
+- Full-balance stealth claims (Riddler item 535, draft wire): `verifyFullBalanceClaimUserOp` and `verifyFullBalanceEip7702ClaimUserOp`, and `ClaimExpectation.fullBalance` on `assertPreparedClaimMatchesRequest`. The payout must equal the live balance the client read (`balanceOf`, or `eth_getBalance` for native), be at least the announced amount, and match the served `payoutAmount`; on every path a native-ETH payment (announcement token `0xeeee...eeee`) is the native payout `execute(recipient, amount, "")`, which the SDK previously refused. `PreparedClaim.payoutAmount`: when served on any path, it must equal the decoded amount.
+- Full stealth sweep (Riddler item 535, draft wire): `ClaimAction` gains `"sweep"` (the v2 challenge `xochi-claim-prepare-v2:{chain_id}:{counterfactual}:sweep:{recipient}:{issued_at}`), `signClaimSweepProof` (refuses a zero, self or malformed recipient), and `verifySweepUserOp`, which binds a served `executeBatch` to the proof-bound recipient, to `sweep.calls` index by index in `executeBatch` order (at most `MAX_SWEEP_CALLS`, 10, entries; native ETH is `0xeeee...eeee`, a `Call{recipient, amount, 0x}`) and to the client's live balances, with no initCode and a paymaster, returning a stable `SweepRefusalCode`. Tested against `@xochi/spec` `conformance/claim-sweep.json`.
+- `decodeExecuteBatch`, `decodeNativeTransferExecute`, `decodeErc20TransferData` and `SIMPLE_ACCOUNT_EXECUTE_BATCH_SELECTOR` (`erc4337.ts`); `SWEEP_NATIVE_TOKEN`, `MAX_SWEEP_CALLS`. The sweep proof matches Riddler's `sweep_binds_action_v2` vector byte for byte.
+
+## [0.16.0] - 2026-12-20
+
+Breaking: `LongTailSigningContext` and fail-closed Permit2 signing; see Migration.
+
+### Migration
+
+- `signPullAuthorization(pull, key)` on a Permit2 pull (`PermitWitnessTransferFrom`) now throws. Pass `{ longTail }` for a firm long-tail quote or `{ permit2Spenders }` (the spender you accept, from your reviewed config, e.g. your `expectedPullRecipients` `permit2` entry for the origin chain). ERC-3009 pulls are unchanged. Never list a long-tail seller in `permit2Spenders`: that signs a long-tail pull without the orderId and proceeds-floor checks; long-tail pulls sign only with `longTail`. Breaks: any caller signing a Permit2 pull with no options, e.g. Riddler's taker harness (`packages/e2e-signer`), Riddler's `scripts/canton/canary_order.mjs` and integrations following the README example before this release. No in-tree caller signs a pull this way (`@xochi/client` hands the pull to the wallet as a `signTypedData` effect).
+- `signPermit2` (the `quote.gasless.orderId` path) now throws unless `config.VALIDATE_SOLVER_ADDRESS` is `true` and `config.TEST_SOLVER_WALLET` names the spender you accept. Breaks: `@xochi/reference` `signOnly("permit2", ...)` with an unpinned config (its fixtures and `@xochi/spec`'s generator now pin `CANONICAL.SOLVER`) and Riddler's taker harness.
+- `LongTailQuoteOptions` (and so `LongTailSigningContext`) requires `tokenRegistry`. Breaks: every `assertLongTailFirmQuote` and `longTail` caller; `@xochi/client` passes its registry.
+- `assertAtomicSaleOrderId(quote, seller)` no longer takes a third argument.
+
+### Added
+
+- `assertLongTailFirmQuote` (`long-tail.ts`; SPEC 0.19 §2.3, xochi-sdk item 523): every client check of a firm long-tail quote, each refusal message leading with its spec reason. It runs the SPEC 0.18 terms (`assertLongTailQuoteTerms`: `execution_order_unknown`, `payment_method_mismatch`, `min_proceeds_invalid`, `pull_amount_mismatch`, `pull_deadline_before_expiry`, `pull_deadline_too_far` against the caller's cap, default 600 s, and `pull_nonce_reused` against the caller's map of signed pulls, refused only until that pull's Permit2 deadline passes, so a nonce the venue reissues after a pull that never landed is accepted; `signedPullRecord` gives the key and deadline to record), the seller binding, a caller-held proceeds-token allowlist of `{ address, decimals }` (`proceeds_token_unlisted`, under either execution order; served `decimals` other than the listed token's are `min_proceeds_invalid`), and on `atomic_sale` `assertAtomicSaleOrderId`, which recomputes the Permit2 witness `orderId` (`computeAtomicSaleOrderId`, Riddler's `AtomicSeller.orderIdOf`) from the signed intent, the seller pin and `min_sale_proceeds` (`order_id_mismatch`, `atomic_sale_terms_invalid`). Tested against Riddler's Solidity-authored vectors (vendored with PROVENANCE) and `@xochi/spec` `atomic-sale-order-id.json`.
+- `assertLongTailPermit2Seller` takes an optional `now`.
+- `assertProceedsCoverPayout` (SPEC 0.19 §2.3 proceeds floor), run last by `assertLongTailFirmQuote` under either execution order: the proceeds token's symbol in the caller's `tokenRegistry` on the origin chain must be the signed `toToken`'s on the destination (`proceeds_symbol_mismatch`; an unregistered token or no registry refuses), and `min_sale_proceeds.amount` rescaled to the destination's decimals, rounded down, must be at least the signed `toAmount` (`proceeds_below_payout`). `VerifiedLongTailQuote.proceedsFloor` carries the symbol, G, its decimals and the rescaled floor for display.
+- `SignPullAuthorizationOptions.permit2Spenders`: an explicit Permit2 spender pin for `signPullAuthorization`.
+
+### Changed
+
+- **Breaking:** `signPullAuthorization` refuses a Permit2 pull without `longTail` or `permit2Spenders`, and `signPermit2` refuses `gasless.orderId` without the `VALIDATE_SOLVER_ADDRESS` / `TEST_SOLVER_WALLET` spender pin (see Migration). Before, both signed a served spender unchecked.
+- **Breaking:** `LongTailSigningContext` (the `longTail` option of `signXochiIntent` and `signPullAuthorization`) extends `LongTailQuoteOptions`: it now requires `proceedsTokens` and `tokenRegistry` beside `sellerPins`, and the signers run `assertLongTailFirmQuote` over the whole served quote (`execution_order`, `min_sale_proceeds`, `payment_method`, `intent_id` included), not the seller binding alone.
+
+## [0.15.0] - 2026-12-14
+
+### Added
+
+- Stealth identity v2 (`stealth-identity.ts`): stealth keys from a random 32-byte master secret (`generateStealthMasterSecret`), never from a wallet signature. `deriveStealthIdentityV2` derives the ERC-8441 128-byte keygen seed by HKDF-SHA-256 under Xochi's own labels (ERC-8441 fixes only the seed), then returns the scheme 1 keys every existing path takes and the ERC-8441 scheme 3 keys (ML-KEM encapsulation key, `(d, z)`, tracking key, meta-address) with independent labels by scheme. `deriveStealthScheme1Keys` preserves the scheme 1 keys of existing v2 backups. `erc8441Keygen` is ERC-8441 §2.1 keygen with its refusals. The ML-KEM parameter set is one constant, `STEALTH_V2_ML_KEM` (ML-KEM-768 at `ERC8441_REVISION`); ML-KEM-1024 is supported from the same seed. Tested against NIST ACVP FIPS 203 keyGen cases, ERC-8441's keygen vectors and `@xochi/spec` `stealth-identity.json`. No scheme 3 sender or scanner yet.
+- Stealth seed store (`stealth-seed-store.ts`): `sealStealthSeed` / `openStealthSeed` wrap the master secret under a passkey PRF output or a recovery code (HKDF-SHA-256, AES-256-GCM on WebCrypto) in a 110-byte versioned envelope (`xss1.`); `generateStealthRecoveryCode` / `parseStealthRecoveryCode` (256-bit, checksummed Crockford base32); `exportStealthSeedBackup`, `parseStealthSeedBackup` and `restoreStealthSeed` for the `xochi.stealth.seed-backup.v1` backup document and recovery without the passkey.
+- Dependency: `@noble/post-quantum` 0.7.1, pinned exactly (ML-KEM). ESM-only: the CommonJS build needs Node 22.12 or later (`require(esm)`).
+
+### Changed
+
+- `deriveStealthKeys` and `STEALTH_DERIVE_MESSAGE` are documented as legacy (identity v1), read-only for scanning and claiming existing payments. Behavior and bytes are unchanged.
+
+## [0.14.0] - 2026-12-14
+
 ### Added
 
 - StealthSweeper claim signing (`stealth-sweep.ts`; SPEC §2.7, §3.9; Riddler item 417). `computeSweepNonce`, `buildSweep3009TypedData` and `signSweep3009` for the ERC-3009 path, whose nonce binds the chain, sweeper, recipient, `maxFee`, hook, `hookData` and relayer; `buildSweepTermsTypedData`, `buildSweepPermitTypedData` and `signSweepPermit` for the EIP-2612 path; `encodeAnnounceHookData` / `decodeAnnounceHookData`; `assertSweepTerms`, the pre-sign policy the signers run; and the `POST /xochi/claim/sweep` request bodies. The signers refuse any sweeper outside `TRUSTED_STEALTH_SWEEPERS` (per chain, build-time, **empty**: nothing is deployed, so every call refuses until a reviewed PR adds a deployment), sign only the recipient, fee and hook the UI showed (recomputing the nonce or digest from them), cap `maxFee` at the caller's `maxFeeCap` and `MAX_SWEEP_FEE_BPS` (500 bps, 5%), and hold `validBefore` / `deadline` within `MAX_SWEEP_VALIDITY_SECONDS` (1800 s). Tested against `@xochi/spec` `sweep/*.json`. The venue's relayer is off by default.

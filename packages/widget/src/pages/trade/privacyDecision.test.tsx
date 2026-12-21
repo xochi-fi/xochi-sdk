@@ -40,11 +40,15 @@ import {
   changeNetwork,
   connectCta,
   legNetworkButton,
+  zkMoneyReceiveLeg,
   settlementChosen,
   settlementGroup,
   settlementOption,
   settlementOptions,
 } from "../../test/look.js";
+import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { SETTLEMENT_ICONS } from "./CandidateDSwap.js";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // Longest test: "keeps Stealth selected when the destination leaves Ethereum,
 // showing its fix" -- 1 render, 4 waits (the solver's stealth chains landing,
@@ -187,14 +191,31 @@ describe("peer options with non-color cues", () => {
   it("offers three compact choices and one caption for the selected mode", async () => {
     await renderTrade(<SwapPanel />);
     const group = settlementGroup();
+    const options = settlementOptions(group);
     expect(
-      settlementOptions(group).map((button) =>
-        // Candidate D's radio carries its description for screen readers.
-        button.textContent?.replace(/,.*$/, "").trim(),
+      options.map((button) =>
+        candidateD()
+          ? button.querySelector(".cd-segment__copy > span")?.textContent
+          : button.textContent?.trim(),
       ),
     ).toEqual(["Public", "Stealth", "Shielded"]);
+    if (candidateD()) {
+      expect(
+        options.map((button) => button.querySelector(".cd-segment__hint")?.textContent),
+      ).toEqual(["Visible", "Recipient", "Balance"]);
+    }
     expect(group.querySelector(".type-btn__meta")).toBeNull();
     expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
+  });
+
+  it("marks each mode with its icon (eye, mask, shield) in both looks, never bars", async () => {
+    await renderTrade(<SwapPanel />);
+    const options = settlementOptions(settlementGroup());
+    const icons = (["public", "stealth", "shielded"] as const).map((id) =>
+      renderToStaticMarkup(<>{SETTLEMENT_ICONS[id]()}</>),
+    );
+    expect(options.map((button) => button.querySelector("svg")?.outerHTML)).toEqual(icons);
+    for (const button of options) expect(button.querySelectorAll("svg")).toHaveLength(1);
   });
 
   it("reads the settled mode when capabilities answer a few ticks late", async () => {
@@ -221,14 +242,16 @@ describe("zk.money privacy shortcut", () => {
     expect(selected()).toEqual(["Stealth"]);
 
     fireEvent.click(mode("Shielded"));
-    expect(legNetworkButton("zk.money")).toBeTruthy();
+    expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
     expect(screen.getByLabelText("zk.money @tag or link")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^To:/ })).toBeNull();
     expect(selected()).toEqual(["Shielded"]);
     expect(modeCaption()?.textContent).toContain(
       "Amounts and participants hidden inside zk.money.",
     );
-    expect(screen.getByText("Deposit is public on Ethereum.")).toBeTruthy();
+    // The caption is that one sentence (item 545): no deposit line under the segment.
+    expect(modeCaption()?.textContent).toBe("Amounts and participants hidden inside zk.money.");
+    expect(document.body.textContent).not.toContain("Deposit is public on Ethereum.");
     // The tag rail stays Public internally; Stealth is still navigation out.
     expect((mode("Stealth") as HTMLButtonElement).disabled).toBe(false);
     expect(settlementChosen(/^Stealth/)).toBe("false");
@@ -354,7 +377,8 @@ describe("stealth blockers are triaged, not collapsed", () => {
     const submit = () => document.querySelector<HTMLButtonElement>(".submit-btn");
     await waitFor(() => expect(submit()?.disabled).toBe(false), WAIT);
     expect(submit()?.textContent).toMatch(/^(Bridge|Swap) USDC/);
-    expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
+    // The set-up click asks for the key signature: the caption warns first.
+    expect(modeCaption()?.textContent).toBe(STEALTH_SIGN_WARNING);
     expect(screen.queryByText(/Set up Stealth/)).toBeNull();
     expect(screen.queryByText(/Sign once/)).toBeNull();
   });
@@ -380,6 +404,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     fireEvent.change(payAmount(), { target: { value: "5" } });
 
     await waitFor(() => expect(selected()).toEqual(["Stealth"]), WAIT);
+    // The relay is refused before any prompt, so no key-signature warning.
     expect(modeCaption()?.textContent).toBe("Recipient hidden, amount visible");
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");

@@ -382,6 +382,26 @@ export const QuotePayoutMetricSchema = z.discriminatedUnion("status", [
 ]);
 
 /**
+ * SPEC 0.18 §3.6 `min_sale_proceeds`: the committed minimum the sale of a
+ * long-tail origin pull yields, in the proceeds token on the origin chain. The
+ * key set is closed; the values are held by `@xochi/signer`'s
+ * `assertLongTailFirmQuote` (`min_proceeds_invalid`), which also holds the token
+ * and its decimals to the client's proceeds allowlist and, on `atomic_sale`,
+ * the terms to the Permit2 witness `orderId`.
+ */
+export const MinSaleProceedsSchema = z
+  .object({
+    chain_id: z.number().int().positive(),
+    asset_id: z.string(),
+    decimals: z.number().int().min(0).max(255),
+    amount: z.string(),
+  })
+  .strict();
+
+/** SPEC 0.18 §2.3: how the venue runs a firm long-tail quote's pull and fill. */
+export const ExecutionOrderSchema = z.enum(["atomic_sale", "solver_fronted"]);
+
+/**
  * The `@xochi/spec` 0.15 quote terms. A `firm` quote binds `guaranteed_to_amount`
  * (G, the signed `toAmount`) with `delivery` `exact` or `at_least`; a `preview`
  * carries only `expected_to_amount` and is never signable. `expires_at` is
@@ -396,7 +416,13 @@ export const QuotePayoutFieldsSchema = z.object({
   expiry_basis: z.enum(["riddler_ttl", "source_quote"]).optional(),
   route_cost: QuotePayoutMetricSchema.optional(),
   market_impact: QuotePayoutMetricSchema.optional(),
+  /** Firm `liquidate_then_pay` only (SPEC 0.18 §2.3); a preview never carries it. */
+  execution_order: ExecutionOrderSchema.optional(),
+  /** Firm `liquidate_then_pay` only (SPEC 0.18 §3.6); a preview carrying it is invalid. */
+  min_sale_proceeds: MinSaleProceedsSchema.optional(),
 });
+
+export const HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
   success: z.boolean(),
@@ -566,6 +592,13 @@ const QuoteResponseFields = QuotePayoutFieldsSchema.extend({
       "Stable machine key for a declined quote. Branch on this rather than on `error`, whose prose may change. Known values: gas_floor_unpriced (transient, retry), conversion_unavailable (transient price verification, retry), inventory_unverified (transient, retry), quote_holds_exhausted (transient, retry), idempotency_key_in_flight (transient, retry with the same key), idempotency_unavailable (transient, retry with the same key), origin_pull_amount_mismatch, served_payout_mismatch, settlement_type_unavailable, stealth_factory_untrusted, refund_address_invalid, amount_too_large, amount_too_small, no_liquidity, route_unsupported, invalid_request (the request shape was rejected, not the route -- see `detail` for the offending field), auth, unknown. Treat an unrecognized value as a non-retryable decline.",
     ),
   detail: z.string().optional(),
+  high_fee_acknowledgement_required: z.literal(true).optional(),
+  high_fee_acknowledgement_token: z
+    .string()
+    .regex(HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN)
+    .optional(),
+  high_fee_acknowledgement_expires_at: z.number().int().positive().optional(),
+  high_fee_policy_version: z.number().int().positive().optional(),
   // Present when `error_category` is `amount_too_small` because the route's
   // FIXED settlement cost consumed too much of the order: the smallest order
   // (USD) that clears the threshold at the current cost. Lets a caller retry

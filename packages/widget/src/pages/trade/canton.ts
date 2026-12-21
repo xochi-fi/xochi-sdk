@@ -53,13 +53,6 @@ export const CANTON_RECIPIENT_HINT =
   "Paste the Canton party id exactly as the wallet shows it (name::1220...). It is sent as typed, and case matters. Public settlement only: Stealth and Shielded are not available to Canton.";
 
 /**
- * Recipient readiness (SPEC.md §5.2.4). Shown before quoting, because the
- * venue refuses an unready party before anything locks.
- */
-export const CANTON_READINESS_NOTE =
-  "The party must hold a Canton Coin transfer preapproval valid past this order's deadline. Without one the quote is refused and nothing is locked.";
-
-/**
  * The verdict on the recipient exactly as typed: the client's party parser
  * (`validateAddressForVm(_, "cvm")`), plus a precise refusal for a party id
  * padded with whitespace, which is never trimmed into a valid one.

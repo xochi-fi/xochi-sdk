@@ -8,8 +8,10 @@
  */
 
 import type { RampPreview, RampSnapshot } from "@xochi/client";
-import type { MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
+import type { MakerEstimate, MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
 import { formatTokenAmount } from "../../utils/format.js";
+import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
+import type { DiagCode } from "@xochi/widget-lib";
 
 /** Peer's maker deposits settle Base USDC only (six decimals). */
 export const USDC_DECIMALS = 6;
@@ -47,7 +49,8 @@ export function canaryCapError(
 /** Bounded own-account handle: the same limits S5's `setOwnAccount` enforces. */
 export function payeeError(value: string): string | undefined {
   const v = value.trim();
-  if (v === "") return "Enter your account";
+  // A lone "@" is the app's prefix with no handle (Peer gets the handle without it).
+  if (v === "" || v === "@") return "Enter your account";
   if (v.length > 256) return "Too long";
   if (/[\u0000-\u001f\u007f]/.test(v)) return "Invalid characters";
   return undefined;
@@ -113,6 +116,20 @@ export interface OrderHeadline {
   tone: "progress" | "done" | "attention";
 }
 
+/** The order's headline while changed terms wait for one confirmation. */
+export function estimateChangedHeadline(estimate: MakerEstimate): OrderHeadline {
+  const { receive } = estimate;
+  const figure =
+    receive.asset.kind === "fiat"
+      ? formatEstimate(receive.atomic, receive.asset.currency, receive.asset.decimals)
+      : formatUsdc(receive.atomic);
+  return {
+    title: "Estimate changed",
+    detail: `Now ${figure}. Nothing sent.`,
+    tone: "attention",
+  };
+}
+
 /** One sentence for where the order is, from the phase and the leg state only. */
 export function orderHeadline(
   snapshot: RampSnapshot,
@@ -176,6 +193,21 @@ export function orderHeadline(
     detail: "Check your wallet",
     tone: "progress",
   };
+}
+
+/**
+ * The coded report for a refused approval. The order card words the cause
+ * (`failureText`) and no notice repeats it, so this is its only diagnostic.
+ */
+export function approveFailureReport(
+  code: string | undefined,
+  reason: MakerReason | undefined,
+): DiagReport {
+  const report = (c: DiagCode): DiagReport => ({ flow: "cashout", stage: "review", code: c });
+  if (reason === "setup_required") return report("setup_required");
+  if (reason === "quote_expired" || code === "quote_expired") return report("estimate_expired");
+  if (reason === "quote_changed" || code === "quote_changed") return report("estimate_changed");
+  return report(diagCode(code));
 }
 
 function failureText(code: string | undefined, reason: MakerReason | undefined): string {

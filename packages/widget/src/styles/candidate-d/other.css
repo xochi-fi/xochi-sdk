@@ -33,6 +33,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   ) {
@@ -73,6 +74,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -98,6 +100,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -114,6 +117,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -133,6 +137,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -152,6 +157,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -162,6 +168,7 @@
 
 /* Frames: the flow modal on the look's frame; toasts on it too. */
 :root[data-look="candidate-d"] .modal-content.swap-flow-modal,
+:root[data-look="candidate-d"] .modal-content.bug-report-sheet,
 :root[data-look="candidate-d"] .modal-overlay[aria-labelledby="wrap-modal-title"] > .modal-content {
   background: var(--cd-frame);
   border: 1px solid var(--cd-edge);
@@ -216,6 +223,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -235,6 +243,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -254,6 +263,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -273,6 +283,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -292,6 +303,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -309,6 +321,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -327,6 +340,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -336,7 +350,10 @@
   align-content: center;
 }
 
-/* The Wrap modal's close, direction toggle and amount field. */
+/* The Wrap modal's close, direction toggle and amount field. Not the wallet
+   overview's Tokens | History tabs: they sit in its 30 px section bar under the
+   owner-approved compact exemption (tap-targets.css), and 44 px pushed their
+   underline onto the first token row. */
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
@@ -346,10 +363,11 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
-  :is(.modal-close, .type-btn) {
+  :is(.modal-close, .type-btn):not(.wallet-overview__tabs > .type-btn) {
   min-height: 44px;
   min-width: 44px;
 }
@@ -363,6 +381,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -394,6 +413,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -413,6 +433,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -429,6 +450,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -449,6 +471,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -465,6 +488,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -481,6 +505,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -502,6 +527,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -524,6 +550,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -546,6 +573,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -564,6 +592,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -583,6 +612,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -600,6 +630,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -617,6 +648,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -633,6 +665,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -666,6 +699,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -679,6 +713,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -692,6 +727,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -705,6 +741,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -718,6 +755,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -731,6 +769,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -744,6 +783,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -757,6 +797,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -770,6 +811,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -783,6 +825,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -796,6 +839,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -809,6 +853,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -822,6 +867,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -835,6 +881,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -848,6 +895,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -861,6 +909,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -874,6 +923,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -887,6 +937,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -900,6 +951,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -913,6 +965,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -926,6 +979,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -939,6 +993,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -952,6 +1007,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -965,6 +1021,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -978,6 +1035,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -992,6 +1050,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1005,6 +1064,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1018,6 +1078,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1031,6 +1092,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1044,6 +1106,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1057,6 +1120,35 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .stealth-claim-terminal,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .bug-report-sheet,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .stealth-claim-leftover,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1070,6 +1162,21 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
+    .toast-container,
+    .modal-overlay[aria-labelledby="wrap-modal-title"]
+  )
+  .stealth-claim-reason,
+:root[data-look="candidate-d"]
+  :is(
+    [id$="-panel-onramp"],
+    [id$="-panel-offramp"],
+    [id$="-panel-send"] > :not(.send-quote),
+    [id$="-panel-send"] > .send-quote > :not(.send-swap-mount),
+    [id$="-panel-activity"],
+    [id$="-panel-claims"],
+    .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1083,6 +1190,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1096,6 +1204,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1109,6 +1218,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1122,6 +1232,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1135,6 +1246,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1148,6 +1260,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1161,6 +1274,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1174,6 +1288,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1187,6 +1302,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1200,6 +1316,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1214,6 +1331,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1227,6 +1345,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1240,6 +1359,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1253,6 +1373,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1266,6 +1387,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1279,6 +1401,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1292,6 +1415,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1305,6 +1429,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1318,6 +1443,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1331,6 +1457,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1344,6 +1471,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1357,6 +1485,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1370,6 +1499,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1383,6 +1513,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1396,6 +1527,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1410,6 +1542,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1424,6 +1557,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1438,6 +1572,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1452,6 +1587,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1466,6 +1602,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1480,6 +1617,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1494,6 +1632,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1508,6 +1647,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1522,6 +1662,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1535,6 +1676,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1548,6 +1690,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1561,6 +1704,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1574,6 +1718,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1587,6 +1732,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1600,6 +1746,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1613,6 +1760,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1626,6 +1774,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1639,6 +1788,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1652,6 +1802,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1665,6 +1816,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1678,6 +1830,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1691,6 +1844,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1704,6 +1858,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1717,6 +1872,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1730,6 +1886,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1743,6 +1900,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1756,6 +1914,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1769,6 +1928,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1782,6 +1942,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1795,6 +1956,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1808,6 +1970,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1821,6 +1984,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1834,6 +1998,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1847,6 +2012,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1860,6 +2026,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1873,6 +2040,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1886,6 +2054,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1899,6 +2068,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1912,6 +2082,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1925,6 +2096,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1938,6 +2110,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1951,6 +2124,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1964,6 +2138,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1977,6 +2152,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -1990,6 +2166,7 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
@@ -2003,9 +2180,160 @@
     [id$="-panel-activity"],
     [id$="-panel-claims"],
     .swap-flow-modal,
+    .bug-report-sheet,
     .toast-container,
     .modal-overlay[aria-labelledby="wrap-modal-title"]
   )
   .agents-section__title {
   font-size: 11px;
+}
+
+/* Ramp's payment apps: one line each (mark, then name), 44 px tall, three
+   to a row, so Buy fits the window with the header (owner rule). */
+:root[data-look="candidate-d"] .ramp-tile {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 8px;
+}
+
+:root[data-look="candidate-d"] .ramp-tile .ramp-tile__text {
+  font-size: 12px;
+}
+
+/* Payment providers read as one compact object: 16 px marks with a 6 px gap,
+   so each glyph stands apart. The adjacent count/state comes from the live
+   model. */
+:root[data-look="candidate-d"] .ramp-picker__trigger--providers {
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-stack {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-stack .ramp-tile__icon-slot {
+  width: 16px;
+  height: 16px;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .ramp-provider-stack__more {
+  margin-inline-start: 4px;
+  color: var(--cd-t3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .ramp-picker__provider-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cd-t2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-preview {
+  position: fixed;
+  z-index: 2000;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 12px));
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cd-t2);
+  background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
+  border: 1px solid var(--panel-border-hover);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-look="candidate-d"] .ramp-provider-preview strong {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .ramp-provider-preview small {
+  color: var(--cd-t3);
+  font-size: 11px;
+}
+
+:root[data-look="candidate-d"][data-theme="light"] .ramp-provider-preview {
+  box-shadow: 0 4px 16px rgba(31, 29, 26, 0.16);
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog > p {
+  margin: 0 0 8px;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 44px;
+  border-block-end: 1px solid var(--line-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+:root[data-look="candidate-d"] .ramp-provider-catalog li .ramp-tile__icon-slot {
+  width: 18px;
+  height: 18px;
+  color: var(--cd-t2);
+}
+
+@media (max-width: 340px) {
+  :root[data-look="candidate-d"] .ramp-picker__trigger--providers {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-provider-catalog ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Transfer's and Ramp's forms: the look's tighter rhythm, so every tab fits
+   the window with the header (owner rule). */
+:root[data-look="candidate-d"]
+  .launch-screen
+  > .widget-panel
+  :is(.send-card, .send-form, .ramp-rails) {
+  gap: 8px;
+}
+
+/* Buy's network switch: a 44 px secondary action, not a tall slab. */
+:root[data-look="candidate-d"] .send-card > button:not([class]) {
+  min-height: 44px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* Activity's History toggle: a 44 px tap. */
+:root[data-look="candidate-d"] .activity-strip__summary--history {
+  min-height: 44px;
 }

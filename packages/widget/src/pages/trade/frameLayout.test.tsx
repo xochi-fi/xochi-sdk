@@ -210,9 +210,11 @@ describe("layout=swap", () => {
         ).toBe("true"),
       WAIT,
     );
+    expect(screen.queryByRole("button", { name: "Receive with Stealth" })).toBeNull();
     await act(async () => {
       await connect(config, { connector: config.connectors[0] });
     });
+    expect(screen.queryByRole("button", { name: "Receive with Stealth" })).toBeNull();
   }
 
   it("keeps a way to claim after the receipt closes, with no wallet session", async () => {
@@ -264,32 +266,43 @@ describe("layout=swap", () => {
 });
 
 describe("legacy Claims links", () => {
-  it.each(["/embed#claims", "/embed?initialTab=claims"])("opens Receive from %s", async (path) => {
-    window.history.replaceState(null, "", path);
-    withClaimable();
-    await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+  it.each(["/embed#claims", "/embed?initialTab=claims"])(
+    "opens the look's Stealth funds surface from %s",
+    async (path) => {
+      window.history.replaceState(null, "", path);
+      withClaimable();
+      await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
 
-    expect(
-      screen
-        // Send's Receive: Candidate D's Transfer (candidateDNav.ts).
-        .getByRole("tab", { name: new RegExp(`^${candidateD() ? "Transfer" : "Send"}`) })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
-    expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();
-    expect(document.querySelectorAll(".stealth-claims")).toHaveLength(1);
-  });
+      expect(
+        screen
+          .getByRole("tab", { name: new RegExp(`^${candidateD() ? "Claim" : "Send"}`) })
+          .getAttribute("aria-selected"),
+      ).toBe("true");
+      expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();
+      expect(document.querySelectorAll(".stealth-claims")).toHaveLength(1);
+    },
+  );
 
   it("opens Receive before connect and reveals funds on connection", async () => {
     window.history.replaceState(null, "", "/embed#claims");
     withClaimable();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
-    expect(screen.getByRole("button", { name: "Receive", pressed: true })).toBeTruthy();
+    if (candidateD()) {
+      expect(screen.getByRole("tab", { name: /^Swap/ }).getAttribute("aria-selected")).toBe("true");
+      expect(screen.queryByRole("button", { name: "Receive" })).toBeNull();
+    } else {
+      expect(screen.getByRole("button", { name: "Receive", pressed: true })).toBeTruthy();
+    }
     expect(screen.queryByRole("region", { name: "Stealth funds" })).toBeNull();
 
     await act(async () => {
       await connect(config, { connector: config.connectors[0] });
     });
     expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();
+    if (candidateD())
+      expect(screen.getByRole("tab", { name: /^Claim/ }).getAttribute("aria-selected")).toBe(
+        "true",
+      );
   });
 
   it("lets a tab picked before the wallet connects win", async () => {

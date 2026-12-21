@@ -10,11 +10,17 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
+import { Trade } from "../Trade.js";
+import { FULL_LOOK } from "./embedParams.js";
+import { OfframpPortContext } from "../../ramp/offramp/port.js";
+import { memoryOfframpPort } from "../../test/offrampPort.js";
+import { TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { settlementOption } from "../../test/look.js";
@@ -109,6 +115,41 @@ afterEach(() => {
 
 describe("receive amount on an exact-output route", () => {
   it(
+    "requests a fresh payout after returning from Cash out with a cached mismatched answer",
+    async () => {
+      const requests: QuoteBody[] = [];
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/capabilities": EXACT_OUTPUT_CAPABILITIES,
+          "/api/intent/quote": {
+            answer: (body) => {
+              requests.push(body as QuoteBody);
+              const answer = priced(body as QuoteBody);
+              // Transport can cache this successful response before the machine
+              // notices that its payout is not the one requested.
+              return requests.length === 1 ? { ...answer, to_amount: "999999999" } : answer;
+            },
+          },
+        }),
+      );
+      await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
+      await waitFor(() => expect(receiveField().readOnly).toBe(false), WAIT);
+      fireEvent.change(receiveField(), { target: { value: "1000" } });
+      await waitFor(
+        () => expect(document.querySelector('.submit-btn[data-state="failed"]')).toBeTruthy(),
+        WAIT,
+      );
+      fireEvent.click(screen.getByRole("tab", { name: /^(Cash out|Ramp)$/ }));
+      expect(document.querySelector('.submit-btn[data-state="failed"]')).toBeNull();
+      fireEvent.click(screen.getByRole("tab", { name: "Swap" }));
+      await waitFor(() => expect(payField().value).toBe("1,002.004009"), WAIT);
+      expect(requests.map(shape)).toEqual(["out:1000000000", "out:1000000000"]);
+    },
+    testBudget({ renders: 1, waits: 3 }),
+  );
+
+  it(
     "quotes the typed payout exact-output and fills the pay field with the sized input",
     async () => {
       const requested = recordQuotes(EXACT_OUTPUT_CAPABILITIES);
@@ -200,3 +241,77 @@ describe("receive amount for a guest choosing Stealth", () => {
     testBudget({ renders: 1, waits: 2 }),
   );
 });
+
+it("removes only the failed chain's funding choices after a refresh error", async () => {
+  recordQuotes(EXACT_OUTPUT_CAPABILITIES);
+  const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+  port.spendable = async () => 0n;
+  let client!: QueryClient;
+  function CashOut() {
+    client = useQueryClient();
+    return (
+      <OfframpPortContext value={port}>
+        <Trade look={FULL_LOOK} embed={{ initialMode: "offramp" }} />
+      </OfframpPortContext>
+    );
+  }
+  await renderTrade(<CashOut />, { connected: true, tokenBalance: 100000000n });
+  fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
+  const arb = { name: /Bridge USDC from Arbitrum/ };
+  const eth = { name: /Bridge USDC from Ethereum/ };
+  await screen.findByRole("button", arb, WAIT);
+  await screen.findByRole("button", eth, WAIT);
+  const query = client.getQueryCache().find({
+    queryKey: ["readContracts", { contracts: [{ chainId: 42161 }] }],
+    exact: false,
+  })!;
+  const prior = query.state.data;
+  await act(async () => {
+    await expect(
+      client.fetchQuery({
+        queryKey: query.queryKey,
+        queryFn: async () => {
+          throw new Error("Arbitrum offline");
+        },
+        staleTime: 0,
+      }),
+    ).rejects.toThrow("Arbitrum offline");
+  });
+  expect(query.state.data).toBe(prior);
+  await waitFor(() => expect(screen.queryByRole("button", arb)).toBeNull());
+  expect(screen.getByRole("button", eth)).toBeTruthy();
+  act(() => {
+    client.setQueryData(query.queryKey, prior);
+  });
+  await screen.findByRole("button", arb, WAIT);
+  expect(port.signed).toEqual([]);
+});
+
+it.each([true, false])(
+  "returns to the preserved Cash out draft after funding (exact output %s)",
+  async (exact) => {
+    recordQuotes(exact ? EXACT_OUTPUT_CAPABILITIES : { body: L1_STEALTH_CAPABILITIES.body });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    port.spendable = vi.fn().mockResolvedValueOnce(1250000n).mockResolvedValue(5500000n);
+    const discovery = vi.spyOn((await port.runtime(TEST_ACCOUNT)).provider, "capabilities");
+    await renderTrade(
+      <OfframpPortContext value={port}>
+        <Trade look={FULL_LOOK} embed={{ initialMode: "offramp" }} />
+      </OfframpPortContext>,
+      { connected: true, tokenBalance: 100000000n },
+    );
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5.5" } });
+    await screen.findByText(/You need 4.25 USDC more/, {}, WAIT);
+    const bridge = await screen.findByRole("button", { name: /Bridge USDC from Arbitrum/ }, WAIT);
+    expect(discovery).not.toHaveBeenCalled();
+    fireEvent.click(bridge);
+    await waitFor(() => expect(receiveField().value).toBe(exact ? "4.25" : ""), WAIT);
+    expect(payField().value).toBe("");
+    fireEvent.click(screen.getByRole("tab", { name: /^(Cash out|Ramp)$/ }));
+    expect(screen.getByLabelText("USDC to cash out")).toHaveProperty("value", "5.5");
+    await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
+    expect(port.spendable).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/You need/)).toBeNull();
+    expect(port.signed).toEqual([]);
+  },
+);

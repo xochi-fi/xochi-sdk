@@ -5,6 +5,7 @@
 import type { ChainId, IntentStatus, SelectableChainId, SettlementType } from "../shared/index.js";
 import type { EscrowStatusData, QuoteResponse } from "./wire.js";
 import type { StoredDepositAttestation } from "./deposit.js";
+import type { VerifiedLongTailQuote } from "@xochi/signer";
 
 /**
  * A failure the UI can categorize by errorCategory or HTTP code and, on
@@ -103,6 +104,8 @@ export interface IntentState {
    */
   quotedAmount: string | null;
   quotedSide: AmountSide | null;
+  /** A pre-execution quote failure, even when there is no pay amount to retry. */
+  failedAtQuote?: boolean;
   /**
    * The request a held DECLINED quote answered: origin chain, origin token
    * (address) and `from_amount` (base units). Lets a retry built from the
@@ -190,6 +193,14 @@ export interface IntentState {
    * blank them). Null until one does, and on every non-escrow route.
    */
   escrow: EscrowStatusData | null;
+  /**
+   * What `assertLongTailFirmQuote` verified on the held firm long-tail quote
+   * (minimum proceeds with pinned decimals and registry symbol, the sale's
+   * payout leg, execution order, seller, Permit2 deadline), set at ingest for
+   * the confirm surface to show instead of raw quote fields. Null on every
+   * other quote.
+   */
+  longTailTerms: VerifiedLongTailQuote | null;
 }
 
 export const INITIAL_INTENT_STATE: IntentState = {
@@ -220,4 +231,5 @@ export const INITIAL_INTENT_STATE: IntentState = {
   notSent: false,
   refusal: null,
   escrow: null,
+  longTailTerms: null,
 };

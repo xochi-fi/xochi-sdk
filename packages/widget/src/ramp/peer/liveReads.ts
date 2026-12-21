@@ -26,6 +26,8 @@ import type {
 import type { MakerExecutionTerms } from "./sdkMaker.js";
 import type { ProtectedMakerMapping } from "./protectedMapping.js";
 import type { PeerDiscoveryOptions } from "./types.js";
+import { peerCuratorOrigin } from "./environment.js";
+import { PEER_ENVIRONMENT } from "../../config.js";
 
 export interface MakerChainTransaction {
   chainId?: number;
@@ -129,6 +131,65 @@ const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, 
    }
  }
 }`;
+/**
+ * Rails whose maker deposits Peer refuses until Seller Autopilot is connected
+ * (docs.peer.xyz "Seller Autopilot"; the seller guide). Registration alone never
+ * makes them ready.
+ */
+export const SELLER_AUTOPILOT_RAILS: readonly string[] = ["venmo", "cashapp", "paypal", "xmoney"];
+/** Rails Peer gates on an identity attestation this transport cannot produce. */
+const IDENTITY_RAILS: readonly string[] = ["wise", "paypal", "alipay"];
+
+const sellerCredentialBody = z.object({
+  responseObject: z.object({ status: z.enum(["active", "inactive", "missing"]) }),
+});
+
+/**
+ * Peer's public, unauthenticated Seller Autopilot status for a registered maker
+ * (`GET /v2/makers/{rail}/{payeeHash}/seller-credential/status`, the SDK's
+ * `apiGetSellerCredentialStatus`). An unreadable answer (transport, HTTP or
+ * shape) is `unknown`: never ready on a guess, and never a setup step either.
+ */
+export async function sellerCredentialStatus(
+  options: { environment?: PeerDiscoveryOptions["environment"]; fetch?: typeof fetch },
+  rail: string,
+  payeeHash: string,
+  signal?: AbortSignal,
+): Promise<"active" | "inactive" | "missing" | "unknown"> {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(payeeHash) || !/^[a-z][a-z0-9_]{0,31}$/.test(rail))
+    return "missing";
+  const origin = peerCuratorOrigin(options.environment ?? PEER_ENVIRONMENT);
+  try {
+    const response = await (options.fetch ?? fetch)(
+      `${origin}/v2/makers/${rail}/${payeeHash.toLowerCase()}/seller-credential/status`,
+      {
+        method: "GET",
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+          : AbortSignal.timeout(10_000),
+        credentials: "omit",
+        redirect: "error",
+      },
+    );
+    checkPeerAbort(signal);
+    // Peer's own "no such maker" is an answer; any other refusal is not.
+    if (response.status === 404) return "missing";
+    if (!response.ok) {
+      console.warn("[xochi-widget] Peer seller status unavailable", rail, response.status);
+      return "unknown";
+    }
+    return sellerCredentialBody.parse(await response.json()).responseObject.status;
+  } catch (error) {
+    checkPeerAbort(signal);
+    // Bounded: the rail and error class only, never the payee hash or a raw message.
+    console.warn(
+      "[xochi-widget] Peer seller status read failed",
+      rail,
+      error instanceof Error ? error.name : "unknown",
+    );
+    return "unknown";
+  }
+}
 const indexerDepositId = (escrow: string, id: string) => `${escrow.toLowerCase()}_${id}`;
 /** No automatic retries/sleeps: Retry-After prevents subsequent requests until its deadline. */
 export function createMakerIndexer(options: {
@@ -197,8 +258,11 @@ export function createDefaultMakerReads(options: {
   environment?: PeerDiscoveryOptions["environment"];
   fetch?: typeof fetch;
   now?: () => number;
-  /** Provider-private registration success, not caller UI metadata. */
-  registered(rail: string): boolean;
+  /**
+   * Provider-private registration success, not caller UI metadata: the
+   * registered payee hash for `rail`, or undefined when not registered.
+   */
+  registered(rail: string): string | undefined;
 }) {
   const config = peerConfiguration({ environment: options.environment });
   const contracts = getContracts(8453, options.environment ?? "production");
@@ -405,16 +469,31 @@ export function createDefaultMakerReads(options: {
     if (found.length !== 1) broken();
     return found[0];
   }
-  function sellerReadiness(rail: string): MakerReadiness {
-    return {
+  async function sellerReadiness(rail: string): Promise<MakerReadiness> {
+    const payeeHash = options.registered(rail);
+    const identity = IDENTITY_RAILS.includes(rail);
+    const base = {
       oracleFresh: true,
-      requiresIdentityAttestation: ["wise", "paypal", "alipay"].includes(rail),
+      requiresIdentityAttestation: identity,
       identityAttested: false,
-      // Registration alone does not prove Seller Autopilot eligibility.
-      sellerSetup:
-        options.registered(rail) && !["venmo", "cashapp", "paypal", "xmoney"].includes(rail)
-          ? "ready"
-          : "required",
+      // This transport cannot attest identity: those rails are unavailable here.
+      identitySetupAvailable: false,
+    };
+    if (!payeeHash) return { ...base, sellerSetup: "required" };
+    if (identity) return { ...base, sellerSetup: "unknown" };
+    if (!SELLER_AUTOPILOT_RAILS.includes(rail)) return { ...base, sellerSetup: "ready" };
+    // Registration alone does not prove Seller Autopilot eligibility: ready only
+    // once Peer's public status reads `active`. An unreadable status is unknown
+    // (temporarily unavailable), never a setup step the user must redo.
+    const status = await sellerCredentialStatus(
+      { environment: options.environment, fetch: options.fetch },
+      rail,
+      payeeHash,
+      options.signal,
+    );
+    return {
+      ...base,
+      sellerSetup: status === "active" ? "ready" : status === "unknown" ? "unknown" : "required",
     };
   }
   const reads: Pick<PeerMakerIO, "readiness" | "allowance" | "deposit" | "reconcile"> = {
@@ -632,7 +711,7 @@ export function createDefaultMakerReads(options: {
   };
   async function makerEvidence(intent: RampIntent, rail: string) {
     const value = await terms(intent, rail);
-    const ready = sellerReadiness(rail);
+    const ready = await sellerReadiness(rail);
     return {
       observed_at: new Date(now()).toISOString(),
       valid_until: value.validUntil,

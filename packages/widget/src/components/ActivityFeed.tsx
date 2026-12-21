@@ -4,7 +4,7 @@
  * Wallet activity with expandable swap details and recovery actions.
  */
 
-import { Fragment, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { Fragment, useState, useCallback, useEffect, useId, useMemo, type ReactNode } from "react";
 import type { SwapActivityItem } from "../types/activity.js";
 import {
   getActivityIcon,
@@ -43,7 +43,7 @@ import { usePrices } from "../hooks/usePrices.js";
 import { swapUsd, estimatedFeeUsd } from "../lib/activityValue.js";
 import { phaseFromStatus } from "@xochi/client";
 import { isTerminalIntentStatus } from "@xochi/client";
-import { PrivacyBars } from "./PrivacyBars.js";
+import { modeIcon } from "./SettlementIcons.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { Chevron } from "./Chevron.js";
 import { AuthorizedAgents } from "./AuthorizedAgents.js";
@@ -702,7 +702,7 @@ function localRows(history: LocalHistory, wallet?: string): LocalRow[] {
 function ActivityMode({ mode }: { mode: "Public" | "Stealth" | "Shielded" }) {
   return (
     <span className="activity-mode">
-      <PrivacyBars count={mode === "Shielded" ? 3 : mode === "Stealth" ? 2 : 1} active /> {mode}
+      {modeIcon(mode)} {mode}
     </span>
   );
 }
@@ -758,6 +758,10 @@ interface ActivityFeedProps {
   onClaimNudge?: () => void;
   /** What is waiting, e.g. "4.98 DAI waiting on Base"; null when amounts are unknown. */
   claimWaiting?: string | null;
+  /** The claimable count to show, when the caller knows better than the server (a scan). */
+  claimableCount?: number;
+  /** Render as the History panel inside Candidate D's wallet overview. */
+  embedded?: boolean;
 }
 
 /** Explicit "sign in to load history" affordance (no auto signature on connect). */
@@ -773,7 +777,11 @@ function SignInPrompt({
   return (
     <div className={compact ? "activity-signin activity-signin--compact" : "activity-signin"}>
       <button className="btn btn--ghost btn--sm" onClick={onSignIn} disabled={isSigningIn}>
-        {isSigningIn ? "Check wallet…" : "Sign in to load history"}
+        {isSigningIn
+          ? "Check wallet…"
+          : WIDGET_LOOK === "candidate-d"
+            ? "Sign to load history (no gas)"
+            : "Sign in to load history"}
       </button>
     </div>
   );
@@ -798,10 +806,14 @@ export function ActivityFeed({
   onRetrySwap,
   onClaimNudge,
   claimWaiting = null,
+  claimableCount: claimableOverride,
+  embedded = false,
 }: ActivityFeedProps) {
   const [open, setOpen] = useState(false);
+  const historyId = useId();
   const [expandedIds, setExpandedIds] = useState(new Set<string>());
-  const { claimableCount } = useSettlements();
+  const { claimableCount: serverClaimableCount } = useSettlements();
+  const claimableCount = claimableOverride ?? serverClaimableCount;
   const { prices } = usePrices();
   const linksSignInAction = useMemo<LinksSignInAction>(
     () => ({ kind: "sign_in", onSignIn, isSigningIn }),
@@ -895,9 +907,25 @@ export function ActivityFeed({
       ].sort((a, b) => b.timestamp - a.timestamp)
     : undefined;
   const showSkeletons = isLoading && (historyRows?.length ?? count) === 0;
+  // Candidate D: the history stays shut under a "History" toggle until asked
+  // for (owner rule), like classic's summary row; a live swap still opens it.
+  const historyToggle = localHistory !== undefined && WIDGET_LOOK === "candidate-d" && !embedded;
+  const bodyShown = embedded || (localHistory !== undefined && !historyToggle) || open;
 
   return (
-    <div className="activity-strip">
+    <div className={`activity-strip${embedded ? " activity-strip--embedded" : ""}`}>
+      {historyToggle && (
+        <button
+          type="button"
+          className="activity-strip__summary activity-strip__summary--history"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-controls={historyId}
+        >
+          <span className="activity-strip__title">History</span>
+          <Chevron open={open} className="activity-strip__chevron" />
+        </button>
+      )}
       {!localHistory && (
         <button
           className="activity-strip__summary"
@@ -924,44 +952,46 @@ export function ActivityFeed({
         </button>
       )}
 
-      {(localHistory || open) && (
-        <div className="activity-strip__body">
-          <div className="activity-strip__toolbar">
-            {!localHistory && isConnected && count > 0 && (
-              <span className="activity-strip__stat">
-                <span>{fmtUsd(volumeUsd)} traded</span>
-                <span>
-                  {count} {count === 1 ? "swap" : "swaps"}
+      {bodyShown && (
+        <div className="activity-strip__body" id={historyToggle ? historyId : undefined}>
+          {!embedded && (
+            <div className="activity-strip__toolbar">
+              {!localHistory && isConnected && count > 0 && (
+                <span className="activity-strip__stat">
+                  <span>{fmtUsd(volumeUsd)} traded</span>
+                  <span>
+                    {count} {count === 1 ? "swap" : "swaps"}
+                  </span>
                 </span>
-              </span>
-            )}
-            <button
-              className="btn btn--ghost btn--sm activity-refresh-btn"
-              onClick={onRefresh}
-              disabled={isLoading}
-              aria-label="Refresh activity"
-              title="Refresh activity"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                width="13"
-                height="13"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className={
-                  isLoading
-                    ? "activity-refresh-icon activity-refresh-icon--spinning"
-                    : "activity-refresh-icon"
-                }
+              )}
+              <button
+                className="btn btn--ghost btn--sm activity-refresh-btn"
+                onClick={onRefresh}
+                disabled={isLoading}
+                aria-label="Refresh activity"
+                title="Refresh activity"
               >
-                <path d="M13.65 4.5A6 6 0 1 0 14 8" />
-                <path d="M14 1.5V5h-3.5" />
-              </svg>
-            </button>
-          </div>
+                <svg
+                  viewBox="0 0 16 16"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={
+                    isLoading
+                      ? "activity-refresh-icon activity-refresh-icon--spinning"
+                      : "activity-refresh-icon"
+                  }
+                >
+                  <path d="M13.65 4.5A6 6 0 1 0 14 8" />
+                  <path d="M14 1.5V5h-3.5" />
+                </svg>
+              </button>
+            </div>
+          )}
 
           {/* The nudge #352 asked for existed here as an inert <div>: it told the
               user something was claimable and never said where or how. Now it is
@@ -1002,7 +1032,11 @@ export function ActivityFeed({
                     <ActivitySkeleton />
                   ) : historyRows.length === 0 ? (
                     <div className="activity-empty">
-                      <p>Nothing yet</p>
+                      <p>
+                        {WIDGET_LOOK === "candidate-d"
+                          ? "Your first swap shows here."
+                          : "Nothing yet"}
+                      </p>
                     </div>
                   ) : (
                     <ul className="activity-history">
@@ -1046,7 +1080,9 @@ export function ActivityFeed({
                 </>
               ) : count === 0 ? (
                 <div className="activity-empty">
-                  <p>Nothing yet</p>
+                  <p>
+                    {WIDGET_LOOK === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}
+                  </p>
                 </div>
               ) : (
                 <>

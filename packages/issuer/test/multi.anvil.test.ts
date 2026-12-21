@@ -159,7 +159,7 @@ describe.skipIf(!available)("compliance signals from three provider daemons (0x0
       holder: wallet.account.address,
       jurisdictionId,
       now: await chainNow(),
-      sign: (message) => wallet.signMessage({ message }),
+      sign: (typed) => wallet.signTypedData(typed),
     });
   }
 

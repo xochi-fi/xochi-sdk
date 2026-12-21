@@ -76,7 +76,12 @@ export const MESSAGE = {
  * and chain, switch chain (adding it when the wallet answers 4902), sign typed
  * data (pull authorizations), personal_sign (wallet session, stealth key
  * derivation) and send a transaction (Permit2 approve, WETH wrap, ERC-6538
- * registration). Chain READS go through the widget's own RPC transports, never
+ * registration), and the EIP-5792 batch trio: `wallet_getCapabilities` (does
+ * the wallet batch atomically on this chain), `wallet_sendCalls` (one prompt
+ * for an approval and the call that spends it) and `wallet_getCallsStatus`
+ * (the batch's receipts). The batch's calls still prompt like the
+ * transactions they replace; the widget falls back to separate prompts when
+ * the wallet does not batch. Chain READS go through the widget's own RPC transports, never
  * the wallet. wagmi also tries `wallet_requestPermissions` on connect and
  * `wallet_revokePermissions` on disconnect and tolerates a refusal of either,
  * and viem retries a failed `eth_sendTransaction` as `wallet_sendTransaction`
@@ -91,6 +96,9 @@ export const ALLOWED_RPC_METHODS = [
   "eth_signTypedData_v4",
   "personal_sign",
   "eth_sendTransaction",
+  "wallet_getCapabilities",
+  "wallet_sendCalls",
+  "wallet_getCallsStatus",
 ] as const;
 
 export type AllowedRpcMethod = (typeof ALLOWED_RPC_METHODS)[number];
@@ -308,6 +316,8 @@ export type HostMessage =
       /** Which surface owns persistent wallet and account UI. */
       walletUi: WalletUi;
       cantonRecipients?: true;
+      /** Display only. Never used to authorize a wallet or select a transport. */
+      mobileMetaMask?: true;
       /** The host can connect its Canton wallet for the frame (`xochi:canton-connect`). */
       cantonConnect?: true;
       /** The host lends its Peer extension (`xochi:peer`). */

@@ -10,6 +10,7 @@ import { hexToBytes, type Hex, type PublicClient } from "viem";
 import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import { scanAnnouncements, type MatchedSource } from "./stealth.js";
 import { privateDestination } from "./restealth.js";
+import { hasStealthSponsorPath } from "../hooks/useStealthScanner.js";
 
 const spec = JSON.parse(
   readFileSync(new URL("../../../spec/conformance/stealth-7702.json", import.meta.url), "utf8"),
@@ -123,13 +124,24 @@ describe("both stealth matchers stay (do not remove either)", () => {
     expect(source).toContain("{ standardPayouts = true }: StealthScanOptions");
   });
 
-  it("the scanner hook turns the standard matcher off only where no delegate is pinned", () => {
+  it("discovers standard payouts even where there is no sponsored path", async () => {
     const hook = readFileSync(new URL("../hooks/useStealthScanner.ts", import.meta.url), "utf8");
-    expect(hook).toContain(
-      "const standardPayouts = (TRUSTED_7702_DELEGATES[chainId] ?? []).length > 0;",
-    );
+    expect(hook).toMatch(/standardPayouts: true,\s+sources,/);
     expect(hook).not.toMatch(/STEALTH_EIP7702_PAYOUT|stealthPayout/);
     expect(hook).toContain("TRUSTED_STEALTH_FACTORIES[chainId]");
+
+    const chainId = 10;
+    const { client: c } = client();
+    const [payment] = await scanAnnouncements(
+      [announcement("eip7702-payout-matches", 0)],
+      SPENDING,
+      VIEWING,
+      c,
+      [],
+      chainId,
+    );
+    expect(payment?.accountScheme).toBe("eip7702");
+    expect(hasStealthSponsorPath({ ...payment!, chainId })).toBe(false);
   });
 
   it("restealth roots are address(P'), the owner EOA, for both schemes (matches the CLI)", async () => {

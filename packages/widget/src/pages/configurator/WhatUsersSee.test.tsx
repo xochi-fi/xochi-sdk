@@ -35,6 +35,8 @@ import { findTokenBySymbol } from "../trade/config.js";
 import { MODE_META, SETTLEMENT_FIX_LINE, PAYOUT_GUARANTEE } from "../trade/settlementCopy.js";
 import { SEES_COLUMN_MEDIA, WhatUsersSee } from "./WhatUsersSee.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
+import { renderToStaticMarkup } from "react-dom/server";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 4 }) });
 
@@ -439,6 +441,22 @@ describe("What users see", () => {
     expect(modes[2].textContent).toContain(SETTLEMENT_FIX_LINE.unavailable);
     expect(quoteBodies).toHaveLength(0);
     expect(panel().getByText(PAYOUT_GUARANTEE)).toBeTruthy();
+  });
+
+  it("marks each mode with its icon, the chosen mode current (item 545)", async () => {
+    renderPanel({ toChainId: 1, settlement: "stealth" });
+    const modes = panel().getAllByRole("listitem");
+    expect(modes.map((mode) => mode.querySelector(":scope > svg")?.outerHTML)).toEqual(
+      (["public", "stealth", "shielded"] as const).map((mode) =>
+        renderToStaticMarkup(<>{SETTLEMENT_ICONS[mode]()}</>),
+      ),
+    );
+    expect(modes.map((mode) => mode.classList.contains("config-sees__mode--current"))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    await waitFor(() => expect(capabilityCalls).toBeGreaterThan(0), WAIT);
   });
 
   it("uses exact route privacy instead of a global Stealth-capable destination", async () => {

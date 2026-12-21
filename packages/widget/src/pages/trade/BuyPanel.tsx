@@ -114,7 +114,7 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
           draft={draft}
           active={active}
           onConnectRequest={onConnectRequest}
-          renderSelected={(intent, offer, lock) => (
+          renderSelected={(intent, offer, lock, renew) => (
             <BuyOnramp
               key={offer.capability_revision}
               intent={intent}
@@ -124,6 +124,7 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
               connected={address}
               onSubmit={() => lock()}
               onReset={() => lock(false)}
+              onStale={renew}
             />
           )}
         />

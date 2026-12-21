@@ -6,12 +6,14 @@ import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SendForm } from "./SendForm.js";
+import { WIDGET_LOOK } from "../../config.js";
 
 interface SendPanelProps {
   initialChain?: number;
   retry?: SendRetryDraft;
   onEditRetry?: () => void;
   active: boolean;
+  receiveButton?: Ref<HTMLButtonElement>;
   receive: boolean;
   receiveFunds?: ReactNode;
   receiveReviewRequested?: boolean;
@@ -29,6 +31,7 @@ interface SendPanelProps {
 export function SendPanel({
   destinations = SEND_DESTINATION_KINDS,
   active,
+  receiveButton,
   receive,
   receiveFunds,
   receiveReviewRequested,
@@ -62,6 +65,7 @@ export function SendPanel({
           <button
             type="button"
             className={`type-btn widget-tabs__tab ${receive ? "active" : ""}`}
+            ref={receiveButton}
             aria-pressed={receive}
             onClick={() => onReceiveChange(true)}
           >
@@ -71,6 +75,12 @@ export function SendPanel({
       </div>
       {canSendStealthFunds && !receive && !showQuote && (
         <div className="widget-bar">
+          {/* Candidate D names the second choice where it is made. */}
+          {WIDGET_LOOK === "candidate-d" && (
+            <span className="send-source-label" aria-hidden="true">
+              Pay with
+            </span>
+          )}
           <div
             className="order-type-toggle widget-tabs trade-modes"
             role="group"
@@ -118,7 +128,11 @@ export function SendPanel({
         <div className="send-card" hidden={!active}>
           {receiveFunds}
           {active && (
-            <Receive onConnect={onReceiveConnect} reviewRequested={receiveReviewRequested} />
+            <Receive
+              compact={WIDGET_LOOK === "candidate-d"}
+              onConnect={onReceiveConnect}
+              reviewRequested={receiveReviewRequested}
+            />
           )}
         </div>
       )}

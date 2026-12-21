@@ -76,7 +76,8 @@ const registryAbi = parseAbi([
 const SCHEME_ID = 1n;
 const STEALTH_PREFIX = "st:eth:";
 
-const nameRegistries = {
+/** @internal GNS (.gwei) and WNS (.wei) NameNFT registries on Ethereum. */
+export const nameRegistries = {
   gns: "0x9D51D507BC7264d4fE8Ad1cf7Fe191933A0a81d6",
   wns: "0x0000000000696760E15f265e828DB644A0c242EB",
 } as const;
@@ -87,9 +88,11 @@ const nameRegistries = {
 const nameRegistryAbi = parseAbi([
   "function resolve(uint256 tokenId) view returns (address)",
   "function ownerOf(uint256 tokenId) view returns (address)",
+  "function reverseResolve(address owner) view returns (string)",
 ]);
 
-const ENS_RESOLVER = mainnet.contracts.ensUniversalResolver.address;
+/** @internal */
+export const ENS_RESOLVER = mainnet.contracts.ensUniversalResolver.address;
 const ZK_MONEY_SUFFIX = ".zk.money";
 // Same Universal Resolver and missing-user selector as the Shielded quote worker.
 const ZK_MONEY_RESOLVER = "0x64969fb44091A7E5fA1213D30D7A7e8488edf693";
@@ -120,7 +123,23 @@ export function classifyRecipientInput(input: string): RecipientKind | "unknown"
 
 // Viem ENS and contract actions don't accept a signal. Return promptly on
 // abort and prevent later lookups even if an in-flight RPC finishes afterward.
-async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+/**
+ * @internal A lookup failure, fit for the console: viem's short message
+ * without its call arguments, which carry names and addresses (privacy.test).
+ */
+export function lookupFailure(error: unknown): string {
+  if (error instanceof BaseError) return error.shortMessage;
+  if (error instanceof SafeLookupError) return error.message;
+  return error instanceof Error ? error.name : typeof error;
+}
+
+/** @internal A failure whose message names no name, record, URL or address. */
+export class SafeLookupError extends Error {
+  override readonly name = "SafeLookupError";
+}
+
+/** @internal */
+export async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return run();
   signal.throwIfAborted();
   let onAbort!: () => void;
@@ -135,8 +154,8 @@ async function abortable<T>(run: () => Promise<T>, signal?: AbortSignal): Promis
   }
 }
 
-// Links the caller's signal to a deadline. The caller must call clear().
-function deadline(signal: AbortSignal | undefined, ms: number) {
+/** @internal Links the caller's signal to a deadline. The caller must call clear(). */
+export function deadline(signal: AbortSignal | undefined, ms: number) {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
   const timer = setTimeout(() => controller.abort(new Error("Lookup deadline.")), ms);
@@ -168,7 +187,8 @@ function revertOf(error: unknown): ContractFunctionRevertedError | undefined {
   return revert instanceof ContractFunctionRevertedError ? revert : undefined;
 }
 
-async function ensRecord<T>(
+/** @internal An ENS read; a name or record that does not exist is null. */
+export async function ensRecord<T>(
   read: () => Promise<T>,
   signal?: AbortSignal,
   zkMoney = false,
@@ -204,6 +224,63 @@ async function reverseName(
     signal,
   );
   return name ? normalize(name) : undefined;
+}
+
+export interface PrimaryName {
+  readonly name: string;
+  readonly service: "ENS" | "GNS" | "WNS";
+}
+
+/**
+ * Resolve the connected account's verified primary name. Forward verification
+ * is mandatory for every service, so an old reverse record never labels the
+ * wrong wallet. The on-chain "changed recently" log check is deliberately a
+ * later phase; this function reads only current records.
+ */
+export async function resolvePrimaryName(
+  address: Address,
+  deps: RecipientDeps,
+  signal?: AbortSignal,
+): Promise<PrimaryName | undefined> {
+  const ens = await reverseName(address, deps.mainnetClient, signal).catch((error: unknown) => {
+    signal?.throwIfAborted();
+    console.warn("ENS primary name lookup failed; trying GNS and WNS.", lookupFailure(error));
+    return undefined;
+  });
+  if (ens) return { name: ens, service: "ENS" };
+
+  for (const kind of ["gns", "wns"] as const) {
+    signal?.throwIfAborted();
+    const name = await abortable(
+      () =>
+        deps.mainnetClient.readContract({
+          address: nameRegistries[kind],
+          abi: nameRegistryAbi,
+          functionName: "reverseResolve",
+          args: [address],
+        }),
+      signal,
+    ).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      console.warn(`${kind.toUpperCase()} primary name lookup failed.`, lookupFailure(error));
+      return "";
+    });
+    if (!name || classifyRecipientInput(name) !== kind) continue;
+    const forward = await resolveRegistryName(kind, name, deps.mainnetClient, signal).catch(
+      (error: unknown) => {
+        signal?.throwIfAborted();
+        console.warn(
+          `${kind.toUpperCase()} primary name verification failed.`,
+          lookupFailure(error),
+        );
+        return undefined;
+      },
+    );
+    if (forward?.status === "resolved" && forward.address === address) {
+      return { name, service: kind === "gns" ? "GNS" : "WNS" };
+    }
+  }
+  return undefined;
 }
 
 interface RegistryEntry {
@@ -510,8 +587,9 @@ export async function resolveRecipient(
       const bound = deadline(signal, LOOKUP_DEADLINE_MS);
       try {
         return await reverseName(address, client, bound.signal);
-      } catch {
+      } catch (error) {
         signal?.throwIfAborted();
+        console.warn("Recipient primary name lookup failed.", lookupFailure(error));
       } finally {
         bound.clear();
       }
@@ -535,7 +613,8 @@ export async function resolveRecipient(
       },
       ...(networkMismatch && { networkMismatch: true }),
     };
-  } catch {
+  } catch (error) {
+    if (!signal?.aborted) console.warn("Recipient lookup failed.", lookupFailure(error));
     return {
       status: "unavailable",
       reason: signal?.aborted ? "Recipient lookup cancelled." : "Recipient lookup unavailable.",

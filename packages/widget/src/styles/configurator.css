@@ -1451,8 +1451,12 @@ select.config-input option {
   border-radius: var(--radius-md);
 }
 
-.config-sees__mode .privacy-bars {
+.config-sees__mode > svg {
   margin-top: 3px;
+  color: var(--text-ghost);
+}
+
+.config-sees__mode--current > svg {
   color: var(--muted-gold);
 }
 

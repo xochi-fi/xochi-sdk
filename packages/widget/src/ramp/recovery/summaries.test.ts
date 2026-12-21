@@ -58,6 +58,27 @@ it("refuses rows carrying provider handles or payment identity", () => {
   expect(parseRampSummary({ ...base, pay: { ...base.pay, atomic: "25.99" } })).toBeNull();
 });
 
+it("keeps the intent's public transaction hash as a receipt, and nothing shaped otherwise", () => {
+  const signal_tx = `0x${"ab".repeat(32)}`;
+  expect(parseRampSummary({ ...submittedBase, signal_tx })?.signal_tx).toBe(signal_tx);
+  for (const bad of [signal_tx.toUpperCase(), `0x${"ab".repeat(31)}`, "pending", 1])
+    expect(parseRampSummary({ ...submittedBase, signal_tx: bad })).toBeNull();
+  // Carried through later snapshots.
+  const kept = summaryFromSnapshot({ ...submittedBase, signal_tx }, {
+    contract_version: "ramp/1",
+    kind: "snapshot",
+    operation_id: "op_1",
+    revision: "1",
+    direction: "onramp",
+    leg_order: ["peer"],
+    peer: { name: "peer", state: "action_required", recoverable: false },
+    allowed_actions: ["interact"],
+    terminal: false,
+    updated_at: at,
+  } as RampSnapshot);
+  expect(kept.signal_tx).toBe(signal_tx);
+});
+
 it("drops tampered rows on read and keeps the existing storage keys untouched", () => {
   upsertRampSummary(submittedBase);
   window.localStorage.setItem(

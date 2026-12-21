@@ -50,10 +50,15 @@
 }
 
 /* The card widens beside its receipt (trade-layout.css); the top row follows
-   it while the Swap tab is showing, so the tabs stay at the card's width. */
+   it while the Swap tab is showing, so the tabs stay at the card's width. A
+   split card inside a hidden panel (the Swap mode under Ramp, or the whole
+   Trade panel under another tab) does not count. */
 @media (min-width: 760px) {
   .launch-screen--full .trade-card:has(.trade-card__body--split),
-  .launch-screen:has(.widget-panel:not([hidden]) .trade-card__body--split) .widget-bar {
+  .launch-screen:has(
+      > .widget-panel:not([hidden]) .trade-card__body--split:not(.widget-panel[hidden] *)
+    )
+    .widget-bar {
     max-width: 760px;
   }
 }

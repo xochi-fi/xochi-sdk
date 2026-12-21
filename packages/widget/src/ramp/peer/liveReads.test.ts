@@ -255,7 +255,7 @@ function setup() {
     wallet,
     fetch: indexer.fetch,
     now: () => now,
-    registered: () => true,
+    registered: () => `0x${"ab".repeat(32)}`,
   });
   return {
     chain,
@@ -622,15 +622,57 @@ describe("default public maker reads", () => {
     expect(plans).toBe(1);
     expect([...values.values()].join("")).not.toContain("synthetic-own-account");
   });
+  it("reads Seller Autopilot from Peer's public status, never from registration alone", async () => {
+    const hash = `0x${"cd".repeat(32)}`;
+    const statuses: string[] = [];
+    let status: "active" | "missing" | "fail" = "missing";
+    const chain = new MemoryPublicChain(),
+      indexer = new MemoryPublicIndexer();
+    indexer.templates = [
+      templateDeposit("123", undefined, "venmo"),
+      templateDeposit("124", undefined, "revolut"),
+    ];
+    const reads = createDefaultMakerReads({
+      publicClient: chain.client,
+      wallet,
+      now: () => Date.parse("2026-11-16T00:00:00Z"),
+      registered: (rail) => (rail === "venmo" || rail === "revolut" ? hash : undefined),
+      fetch: async (url, init) => {
+        const target = String(url);
+        if (!target.includes("/seller-credential/status")) return indexer.fetch(url, init);
+        statuses.push(target);
+        if (status === "fail") return new Response("{}", { status: 503 });
+        return Response.json({
+          success: true,
+          responseObject: { platform: "venmo", payeeIdHash: hash, status, credentialType: null },
+        });
+      },
+    }).reads;
+    expect((await reads.readiness(intent, "venmo")).sellerSetup).toBe("required");
+    expect(statuses).toEqual([
+      `https://api.zkp2p.xyz/v2/makers/venmo/${hash}/seller-credential/status`,
+    ]);
+    status = "active";
+    expect((await reads.readiness(intent, "venmo")).sellerSetup).toBe("ready");
+    // Unreadable is unknown (temporarily unavailable), never a setup step to redo.
+    status = "fail";
+    expect((await reads.readiness(intent, "venmo")).sellerSetup).toBe("unknown");
+    // Revolut needs no Autopilot: registration readies it without a status read.
+    expect((await reads.readiness(intent, "revolut")).sellerSetup).toBe("ready");
+    expect(statuses).toHaveLength(3);
+  });
   it("does not infer Autopilot or identity eligibility from successful payee registration", async () => {
     const s = setup();
     s.indexer.templates = [
       templateDeposit("123", undefined, "venmo"),
       templateDeposit("124", undefined, "paypal"),
     ];
-    expect((await s.defaults.reads.readiness(intent, "venmo")).sellerSetup).toBe("required");
-    expect((await s.defaults.reads.readiness(intent, "paypal")).requiresIdentityAttestation).toBe(
-      true,
-    );
+    expect((await s.defaults.reads.readiness(intent, "venmo")).sellerSetup).not.toBe("ready");
+    // An identity rail this transport cannot attest is unavailable, not a setup step.
+    expect(await s.defaults.reads.readiness(intent, "paypal")).toMatchObject({
+      requiresIdentityAttestation: true,
+      identityAttested: false,
+      identitySetupAvailable: false,
+    });
   });
 });

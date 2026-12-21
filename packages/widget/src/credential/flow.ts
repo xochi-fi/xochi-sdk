@@ -41,9 +41,10 @@ import {
   WORLD_ID_CREDENTIALS_PATH,
   WORLD_ID_RP_CONTEXT_PATH,
   walletSignalHash,
-  worldIdCredentialRequestMessage,
-  complianceSignalsRequestMessage,
-  credentialRequestMessage,
+  worldIdCredentialRequestTypedData,
+  complianceSignalsRequestTypedData,
+  credentialRequestTypedData,
+  type CredentialSignable,
   issuerOrigin,
   newCredentialRequestNonce,
   readCredentialRefusal,
@@ -160,15 +161,15 @@ export class CredentialIssuerRefusedError extends Error {
 }
 
 /**
- * Ask the issuer for the holder's credential. `sign` signs the EIP-191 request
- * message with the holder's own wallet. Each call signs a fresh nonce, bound
+ * Ask the issuer for the holder's credential. `sign` signs the EIP-712 request
+ * (`credentialRequestTypedData`) with the holder's own wallet. Each call signs a fresh nonce, bound
  * to the issuer's origin, chain and Oracle (`request.ts`).
  */
 export async function requestCredential(params: {
   issuerUrl: string;
   deployment: Deployment;
   holder: Address;
-  sign: (message: string) => Promise<Hex>;
+  sign: (request: CredentialSignable) => Promise<Hex>;
   now: number;
   /** The provider the issuer must issue for (World ID's issuer); any when absent. */
   providerId?: string;
@@ -177,7 +178,8 @@ export async function requestCredential(params: {
   const unsigned = unsignedRequest(params);
   const request: CredentialRequest = {
     ...unsigned,
-    signature: await params.sign(credentialRequestMessage(unsigned)),
+    signature: await params.sign(credentialRequestTypedData(unsigned)),
+    format: "eip712",
   };
   const body = await postToIssuer(params.issuerUrl, "credentials", request, params.fetchImpl);
   return issuedCredential(body, unsigned.holder, params.providerId);
@@ -300,7 +302,7 @@ export async function fetchRpContext(
 /**
  * Ask the World ID issuer for the holder's credential with an IDKit result.
  * The holder signs a request naming the result's action and RP nonce
- * (`worldIdCredentialRequestMessage`), so it commits to that one IDKit
+ * (`worldIdCredentialRequestTypedData`), so it commits to that one IDKit
  * session; the result is sent unchanged. A result that is not one Orb proof
  * for this action and environment is refused here, before the wallet signs.
  */
@@ -308,7 +310,7 @@ export async function requestWorldIdCredential(params: {
   issuerUrl: string;
   deployment: Deployment;
   holder: Address;
-  sign: (message: string) => Promise<Hex>;
+  sign: (request: CredentialSignable) => Promise<Hex>;
   now: number;
   /** The IDKit result, as IDKit returned it. */
   idkitResult: unknown;
@@ -319,7 +321,18 @@ export async function requestWorldIdCredential(params: {
   fetchImpl?: typeof fetch;
 }): Promise<IssuedCredential> {
   const result = IdkitResultSchema.safeParse(params.idkitResult);
-  if (!result.success) throw new Error("World ID returned a result this widget does not take");
+  if (!result.success) {
+    // Which fields failed, never their values (the result carries the proof).
+    console.error(
+      "[xochi-widget] World ID result refused",
+      result.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.code}`),
+    );
+    throw new Error(
+      params.environment === "staging"
+        ? "Simulator test answer. Scan again."
+        : "World ID sent an answer this widget cannot use. Try again.",
+    );
+  }
   if (result.data.action !== params.action || result.data.environment !== params.environment) {
     throw new Error("World ID returned a proof for another action or environment");
   }
@@ -333,7 +346,7 @@ export async function requestWorldIdCredential(params: {
   }
   const unsigned = unsignedRequest(params);
   const signature = await params.sign(
-    worldIdCredentialRequestMessage({
+    worldIdCredentialRequestTypedData({
       ...unsigned,
       worldIdAction: result.data.action,
       worldIdNonce: result.data.nonce,
@@ -342,6 +355,7 @@ export async function requestWorldIdCredential(params: {
   const request: Omit<WorldIdCredentialRequest, "idkitResult"> & { idkitResult: unknown } = {
     ...unsigned,
     signature,
+    format: "eip712",
     idkitResult: params.idkitResult,
   };
   const body = await postToIssuer(
@@ -371,7 +385,7 @@ export async function requestComplianceSignals(params: {
   deployment: Deployment;
   holder: Address;
   jurisdictionId: number;
-  sign: (message: string) => Promise<Hex>;
+  sign: (request: CredentialSignable) => Promise<Hex>;
   now: number;
   fetchImpl?: typeof fetch;
 }): Promise<ComplianceSignals> {
@@ -387,7 +401,8 @@ export async function requestComplianceSignals(params: {
   };
   const request = {
     ...unsigned,
-    signature: await params.sign(complianceSignalsRequestMessage(unsigned)),
+    signature: await params.sign(complianceSignalsRequestTypedData(unsigned)),
+    format: "eip712" as const,
   };
   const body = await postToIssuer(
     params.issuerUrl,

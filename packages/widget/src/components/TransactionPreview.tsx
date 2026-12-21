@@ -26,11 +26,18 @@ import {
 import { usePrices } from "../hooks/usePrices.js";
 import { quoteExpiryLabel } from "../lib/quoteCountdown.js";
 import { servedFees } from "../lib/feesLabel.js";
+import { convertedFiat } from "../lib/fiatDisplay.js";
+import { formatCostPct } from "../lib/priceImpact.js";
+import { approxUsd } from "../lib/receiptCost.js";
+import { usePreferences } from "../hooks/usePreferences.js";
 import { paymentSummary } from "../lib/paymentSummary.js";
 import { confirmSend, type SendRecipientDisplay } from "../pages/send/sendCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
+import { SHIELDED_DESCRIPTION, SHIELDED_ENTRY_NOTE } from "../pages/trade/settlementCopy.js";
 import { TokenIcon } from "./TokenIcon.js";
+import { LongTailTerms } from "./LongTailTerms.js";
+import type { VerifiedLongTailQuote } from "@xochi/signer";
 import { useClaimInXochiApp, useWidgetTabsShown } from "./widgetTabsContext.js";
 import { CHAIN_ICONS, AZTEC_ICON } from "../assets/chains/index.js";
 
@@ -55,6 +62,8 @@ interface TransactionPreviewProps {
   onConfirm: () => void;
   onCancel: () => void;
   isLoading: boolean;
+  /** First Stealth setup: names the second and final wallet prompt. */
+  signingLabel?: string;
   permitType?: PermitType;
   /** Whether the pull needs an approval transaction first (usePermit, on-chain allowance). */
   approval: OriginApproval;
@@ -66,6 +75,8 @@ interface TransactionPreviewProps {
    * this counts down to expiry; at 0 the modal's expired notice takes over.
    */
   quoteExpiresIn?: number | null;
+  /** A firm long-tail quote's verified terms (`intent.longTailTerms`). */
+  longTailTerms?: VerifiedLongTailQuote | null;
 }
 
 // ============================================================
@@ -83,24 +94,32 @@ export function TransactionPreview({
   fromDecimals,
   toSymbol,
   toDecimals,
+  fromChainId,
   toChainId,
   destination,
   sendRecipientDisplay,
   onConfirm,
   onCancel,
   isLoading,
+  signingLabel,
   permitType,
   approval,
   approvalMayNeedReset,
   unlimitedApproval,
   setUnlimitedApproval,
   quoteExpiresIn,
+  longTailTerms = null,
 }: TransactionPreviewProps) {
   const approvalNoteId = useId();
   const action = sendRecipientDisplay ? "send" : "swap";
   const tabsShown = useWidgetTabsShown();
   const claimInXochiApp = useClaimInXochiApp();
-  const { estimateUsd, prices } = usePrices();
+  const { estimateUsd, prices, livePrices } = usePrices();
+  const { currency } = usePreferences().preferences;
+  // The display currency (Preferences, or the host's), at the live rate;
+  // USD, as worded before, when it is USD or has no live rate.
+  const fiat = (usd: number | null): string =>
+    usd == null ? "--" : (convertedFiat(usd, currency, livePrices) ?? usdLabel(usd));
 
   // Modal pauses auto-refresh, so this counts to hard expiry (no buffer).
   // Suppressed while signing; at 0 the modal's expired notice takes over.
@@ -138,6 +157,11 @@ export function TransactionPreview({
     return Number.isFinite(value) && value > 0 ? value : null;
   })();
   const fees = servedFees(quote, inputTokens, prices[fromSymbol]);
+  const feeFiat = fees.usd == null ? null : convertedFiat(fees.usd, currency, livePrices);
+  const feeLabel =
+    fees.bps !== null && feeFiat !== null
+      ? `${approxUsd(feeFiat)} (${formatCostPct(fees.bps)})`
+      : fees.label;
 
   // @xochi/client owns venue/privacy semantics; the widget only renders its
   // canonical disclosure.
@@ -176,6 +200,17 @@ export function TransactionPreview({
   // promise a deposit screen and then open a wallet prompt. The label is derived
   // from the same field, so on every well-formed quote the two agree anyway.
   const isDepositRoute = !!quote.depositAddress;
+  // What the confirm button starts. A pull quote's two signatures are counted
+  // on the Payment row, so that case needs no line here.
+  const nextStep = isDepositRoute
+    ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
+    : approvalFirst === "required"
+      ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
+      : approvalFirst === "unknown"
+        ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
+        : signCount === "twice"
+          ? null
+          : "Next: sign once in the wallet.";
 
   return (
     <>
@@ -203,13 +238,17 @@ export function TransactionPreview({
                   className="inline-token-icon inline-token-icon--lg"
                 />
                 <span className="tx-preview-amount-num">
-                  {fromFormatted} {fromSymbol}
+                  You pay{" "}
+                  <span className="tx-preview-amount-value">
+                    {fromFormatted} {fromSymbol}
+                  </span>
                 </span>
               </span>
               <span className="tx-preview-detail">
-                {isDepositRoute ? "sent manually" : "leaves the connected wallet"}
+                <NetworkMark name={CHAIN_NAMES[fromChainId]} icon={CHAIN_ICONS[fromChainId]} />
+                {isDepositRoute && " · sent manually"}
               </span>
-              <span className="tx-preview-usd">{usdLabel(fromUsd)}</span>
+              <span className="tx-preview-usd">{fiat(fromUsd)}</span>
             </div>
           </div>
 
@@ -247,8 +286,10 @@ export function TransactionPreview({
               <span className="tx-preview-amount">
                 <TokenIcon symbol={toSymbol} className="inline-token-icon inline-token-icon--lg" />
                 <span className="tx-preview-amount-num">
-                  {quote.delivery === "at_least" && "At least "}
-                  {toLabel} {toSymbol}
+                  You get {quote.delivery === "at_least" && "at least "}
+                  <span className="tx-preview-amount-value">
+                    {toLabel} {toSymbol}
+                  </span>
                 </span>
               </span>
               <span className="tx-preview-detail">
@@ -256,16 +297,13 @@ export function TransactionPreview({
                   <>Ethereum deposit for @{destination.recipientTag} on zk.money</>
                 ) : (
                   <>
-                    arrives in {destLabel}
-                    {" on "}
-                    {settlementVenue.icon && (
-                      <img src={settlementVenue.icon} alt="" className="inline-chain-icon" />
-                    )}
-                    {settlementVenue.name}
+                    <NetworkMark name={settlementVenue.name} icon={settlementVenue.icon} />
+                    {" · "}
+                    {destLabel}
                   </>
                 )}
               </span>
-              <span className="tx-preview-usd">{usdLabel(toUsd)}</span>
+              <span className="tx-preview-usd">{fiat(toUsd)}</span>
             </div>
           </div>
         </div>
@@ -285,8 +323,9 @@ export function TransactionPreview({
               served cost incl. the network minimum, never the venue rate alone. */}
             <div className="tx-preview-fee-row">
               <span>Fees (incl. network)</span>
-              <span>{fees.label}</span>
+              <span>{feeLabel}</span>
             </div>
+            {longTailTerms && <LongTailTerms terms={longTailTerms} />}
           </div>
 
           <MarketImpact bps={quote.marketImpactBps} />
@@ -297,12 +336,16 @@ export function TransactionPreview({
           {(destination.recipientTag !== undefined ||
             (destination.type === "aztec" && destination.shielded)) && (
             <p className="tx-preview-claim-note">
-              <ShieldedDisclosure />
-              {destination.recipientTag !== undefined && (
+              {destination.recipientTag !== undefined ? (
                 <>
+                  <span>{SHIELDED_DESCRIPTION}</span>
+                  <br />
+                  <span>{SHIELDED_ENTRY_NOTE}</span>
                   <br />
                   {ZKMONEY_ARRIVAL_NOTE}
                 </>
+              ) : (
+                <ShieldedDisclosure />
               )}
             </p>
           )}
@@ -324,14 +367,14 @@ export function TransactionPreview({
             </div>
           ) : null}
 
-          {/* The panel's payment vocabulary. The signature count is left to the
-            note below, which is read off the same pull authorization. */}
+          {/* The panel's payment vocabulary, with the signature count read off
+            the same pull authorization. */}
           <div className="tx-preview-payment">
             <span className="tx-preview-payment-label">Payment</span>
             <span
               className={`tx-preview-payment-value ${paysNoGas(paymentMethod, approval) ? "gasless" : ""}`}
             >
-              {paymentSummary(paymentMethod, false, approval)}
+              {paymentSummary(paymentMethod, Boolean(quote.pullAuthorization), approval)}
             </span>
           </div>
           {permitType === "permit2" && !isDepositRoute && (
@@ -352,7 +395,7 @@ export function TransactionPreview({
                 {approval === "covered"
                   ? `Existing allowance covers this ${action}. Any existing unlimited approval stays active.`
                   : unlimitedApproval
-                    ? `Allow Permit2 to spend an unlimited amount of ${fromSymbol}. This permission remains after this ${action}.`
+                    ? `Approve ${fromSymbol} for Permit2 once; it stays approved, and each later ${action} still needs your signature.`
                     : `Approve this ${action}’s exact amount. Later transactions may need approval gas again.`}
               </p>
               {approval !== "covered" && (
@@ -377,7 +420,7 @@ export function TransactionPreview({
           {isDepositRoute
             ? "Continue"
             : isLoading
-              ? "Signing..."
+              ? (signingLabel ?? "Signing...")
               : sendRecipientDisplay
                 ? confirmSend(sendRecipientDisplay)
                 : "Confirm swap"}
@@ -388,17 +431,7 @@ export function TransactionPreview({
           (and stack on the modal's phase live region). At-a-glance only. */}
       {expiryLabel && <p className="tx-preview-expiry">{expiryLabel}</p>}
 
-      <p className="modal-note">
-        {isDepositRoute
-          ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
-          : `${quote.delivery === "at_least" ? "Minimum payout or a full refund." : "Paid as quoted, or a full refund."} ${
-              approvalFirst === "required"
-                ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
-                : approvalFirst === "unknown"
-                  ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
-                  : `Next: sign ${signCount} in the wallet.`
-            }`}
-      </p>
+      {nextStep && <p className="modal-note">{nextStep}</p>}
     </>
   );
 }
@@ -406,3 +439,13 @@ export function TransactionPreview({
 // ============================================================
 // Helpers
 // ============================================================
+
+/** A network as its logo and name: the confirm rows' network line. */
+function NetworkMark({ name, icon }: { name: string; icon?: string }) {
+  return (
+    <>
+      {icon && <img src={icon} alt="" className="inline-chain-icon" />}
+      {name}
+    </>
+  );
+}

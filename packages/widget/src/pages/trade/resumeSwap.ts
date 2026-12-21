@@ -20,7 +20,7 @@ import {
   isCantonDestinationChainId,
   type SelectableChainId,
 } from "@xochi/client";
-import { formatTokenAmount } from "../../utils/format.js";
+import { formatTokenAmount, parseTokenAmount } from "../../utils/format.js";
 import { findTokenBySymbol } from "./config.js";
 import type { Token } from "../../types/intent.js";
 import type { IntentStatus } from "../../types/intent.js";
@@ -46,6 +46,8 @@ export interface ResumePlan {
   toToken: Token;
   /** Display-formatted origin amount for the panel input. */
   amount: string;
+  /** The form replays the displayed precision, which can differ from the stored input. */
+  amountBaseUnits: string;
   /** Served payout captured at submit time, raw units. Null when unknown. */
   toAmount: string | null;
   /**
@@ -124,8 +126,10 @@ export function planResume(record: SwapActivityItem | null | undefined): ResumeP
   // A malformed stored amount must not throw on mount and take the panel down.
   // An empty input is a survivable degradation; the status still renders.
   let amount: string;
+  let amountBaseUnits = "0";
   try {
     amount = formatTokenAmount(BigInt(fromAmount), nextFromToken.decimals, 6);
+    amountBaseUnits = parseTokenAmount(amount, nextFromToken.decimals).toString();
   } catch {
     amount = "";
   }
@@ -138,6 +142,7 @@ export function planResume(record: SwapActivityItem | null | undefined): ResumeP
     fromToken: nextFromToken,
     toToken: nextToToken,
     amount,
+    amountBaseUnits,
     toAmount: record.data.toAmount ?? null,
     deposit: record.data.deposit ?? null,
     destination: recipientTag

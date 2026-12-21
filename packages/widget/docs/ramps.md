@@ -126,7 +126,7 @@ For a local, network-free visual preview, run `npm exec -w @xochi/widget vite --
 --host 127.0.0.1 --port 5185` at the repository root and visit
 `/preview-onramp-route.html` (append `?failure` for a failed quote), or
 `/preview-buy.html` for Trade/Buy over the recorded Peer response (append `?enroll`
-for Peer's payment-account enrollment at Confirm purchase). These harnesses
+for Peer's payment-account enrollment at Hold to buy). These harnesses
 use the production views with in-memory provider and Xochi interfaces and
 are excluded from the published widget.
 

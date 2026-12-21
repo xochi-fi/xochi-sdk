@@ -1,7 +1,8 @@
 /**
  * Wire format between the widget and a credential issuer (a provider's test
- * issuer on the testnets): the holder's wallet signs a request naming the
- * issuer, chain, Oracle, holder, a single-use nonce and the chain time; the
+ * issuer on the testnets): the holder's wallet signs EIP-712 typed data
+ * naming the issuer, holder, a single-use nonce and the chain time, under a
+ * domain naming the chain and Oracle (`credentialIssuerDomain`); the
  * issuer answers with the holder's issued 0x04 credential (tree index, path
  * and the root it has published).
  *
@@ -28,6 +29,9 @@ import {
   stringToHex,
   type Address,
   type Hex,
+  type TypedData,
+  type TypedDataDefinition,
+  type TypedDataDomain,
 } from "viem";
 import { z } from "zod";
 
@@ -55,6 +59,88 @@ const origin = z
   .string()
   .refine((value) => URL.canParse(value) && issuerOrigin(value) === value, "expected an origin");
 
+/**
+ * How the holder signed a request. `"eip712"`: typed data under
+ * `credentialIssuerDomain` (what this widget sends). Absent: the legacy
+ * EIP-191 text (`credentialRequestMessage` and its siblings), which an issuer
+ * accepts for one more release so widgets already deployed keep working.
+ */
+const signatureFormat = z.literal("eip712").optional();
+
+/** The EIP-712 domain name every holder request is signed under. */
+export const CREDENTIAL_ISSUER_DOMAIN_NAME = "Xochi Credential Issuer";
+export const CREDENTIAL_ISSUER_DOMAIN_VERSION = "1";
+
+/**
+ * The domain binds the chain and the Oracle, so a wallet shows both, refuses
+ * a request for another chain than the one it is on, and names the Oracle
+ * once that contract is verified.
+ */
+export function credentialIssuerDomain(request: {
+  chainId: number;
+  oracle: Address;
+}): TypedDataDomain & { chainId: number; verifyingContract: Address } {
+  return {
+    name: CREDENTIAL_ISSUER_DOMAIN_NAME,
+    version: CREDENTIAL_ISSUER_DOMAIN_VERSION,
+    chainId: request.chainId,
+    verifyingContract: getAddress(request.oracle),
+  };
+}
+
+/**
+ * Typed data a holder signs. Each request kind has its own primary type, so a
+ * signature for one is never accepted as another.
+ */
+export type CredentialSignable = TypedDataDefinition<TypedData, string> & {
+  domain: ReturnType<typeof credentialIssuerDomain>;
+};
+
+export const CREDENTIAL_REQUEST_TYPES = {
+  CredentialRequest: [
+    { name: "issuer", type: "string" },
+    { name: "holder", type: "address" },
+    { name: "nonce", type: "bytes32" },
+    { name: "issuedAt", type: "uint256" },
+  ],
+} as const;
+
+export const COMPLIANCE_SIGNALS_REQUEST_TYPES = {
+  ComplianceSignalsRequest: [
+    { name: "issuer", type: "string" },
+    { name: "holder", type: "address" },
+    { name: "jurisdictionId", type: "uint8" },
+    { name: "nonce", type: "bytes32" },
+    { name: "issuedAt", type: "uint256" },
+  ],
+} as const;
+
+export const WORLD_ID_CREDENTIAL_REQUEST_TYPES = {
+  WorldIdCredentialRequest: [
+    { name: "issuer", type: "string" },
+    { name: "holder", type: "address" },
+    { name: "worldIdAction", type: "string" },
+    { name: "worldIdNonce", type: "bytes32" },
+    { name: "nonce", type: "bytes32" },
+    { name: "issuedAt", type: "uint256" },
+  ],
+} as const;
+
+/** The typed credential request (0x04) the holder signs. */
+export function credentialRequestTypedData(request: UnsignedCredentialRequest): CredentialSignable {
+  return {
+    domain: credentialIssuerDomain(request),
+    types: CREDENTIAL_REQUEST_TYPES,
+    primaryType: "CredentialRequest",
+    message: {
+      issuer: request.issuer,
+      holder: getAddress(request.holder),
+      nonce: request.nonce,
+      issuedAt: BigInt(request.issuedAt),
+    },
+  };
+}
+
 export const CredentialRequestSchema = z
   .object({
     issuer: origin,
@@ -67,18 +153,19 @@ export const CredentialRequestSchema = z
       .string()
       .regex(/^0x[0-9a-fA-F]+$/, "expected hex")
       .transform((v) => v as Hex),
+    format: signatureFormat,
   })
   .strict();
 
 export type CredentialRequest = z.output<typeof CredentialRequestSchema>;
-export type UnsignedCredentialRequest = Omit<CredentialRequest, "signature">;
+export type UnsignedCredentialRequest = Omit<CredentialRequest, "signature" | "format">;
 
 /** A fresh single-use request nonce (32 random bytes, lowercase hex). */
 export function newCredentialRequestNonce(): Hex {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-/** The EIP-191 message the holder signs. */
+/** Legacy (accepted for one release): the EIP-191 credential request message. */
 export function credentialRequestMessage(request: UnsignedCredentialRequest): string {
   return [
     "Xochi credential request",
@@ -134,13 +221,35 @@ export const ComplianceSignalsRequestSchema = z
       .string()
       .regex(/^0x[0-9a-fA-F]+$/, "expected hex")
       .transform((v) => v as Hex),
+    format: signatureFormat,
   })
   .strict();
 
 export type ComplianceSignalsRequest = z.output<typeof ComplianceSignalsRequestSchema>;
-export type UnsignedComplianceSignalsRequest = Omit<ComplianceSignalsRequest, "signature">;
+export type UnsignedComplianceSignalsRequest = Omit<
+  ComplianceSignalsRequest,
+  "signature" | "format"
+>;
 
-/** The EIP-191 message the holder signs for compliance signals. */
+/** The typed compliance-signals request (0x09) the holder signs. */
+export function complianceSignalsRequestTypedData(
+  request: UnsignedComplianceSignalsRequest,
+): CredentialSignable {
+  return {
+    domain: credentialIssuerDomain(request),
+    types: COMPLIANCE_SIGNALS_REQUEST_TYPES,
+    primaryType: "ComplianceSignalsRequest",
+    message: {
+      issuer: request.issuer,
+      holder: getAddress(request.holder),
+      jurisdictionId: request.jurisdictionId,
+      nonce: request.nonce,
+      issuedAt: BigInt(request.issuedAt),
+    },
+  };
+}
+
+/** Legacy (accepted for one release): the EIP-191 message for compliance signals. */
 export function complianceSignalsRequestMessage(request: UnsignedComplianceSignalsRequest): string {
   return [
     "Xochi compliance signals request",
@@ -517,7 +626,26 @@ export const WorldIdCredentialRequestSchema = CredentialRequestSchema.extend({
 
 export type WorldIdCredentialRequest = z.output<typeof WorldIdCredentialRequestSchema>;
 
-/** The EIP-191 message the holder signs, naming the IDKit result's action and RP nonce. */
+/** The typed World ID credential request, naming the IDKit result's action and RP nonce. */
+export function worldIdCredentialRequestTypedData(
+  request: UnsignedCredentialRequest & { worldIdAction: string; worldIdNonce: Hex },
+): CredentialSignable {
+  return {
+    domain: credentialIssuerDomain(request),
+    types: WORLD_ID_CREDENTIAL_REQUEST_TYPES,
+    primaryType: "WorldIdCredentialRequest",
+    message: {
+      issuer: request.issuer,
+      holder: getAddress(request.holder),
+      worldIdAction: request.worldIdAction,
+      worldIdNonce: request.worldIdNonce,
+      nonce: request.nonce,
+      issuedAt: BigInt(request.issuedAt),
+    },
+  };
+}
+
+/** Legacy (accepted for one release): the EIP-191 World ID request message. */
 export function worldIdCredentialRequestMessage(
   request: UnsignedCredentialRequest & { worldIdAction: string; worldIdNonce: Hex },
 ): string {

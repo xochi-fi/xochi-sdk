@@ -20,7 +20,7 @@ import { configProviders } from "@xochi/sdk/deployments";
 import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem";
 import { getBlock } from "viem/actions";
 import { useAccount, useConfig } from "wagmi";
-import { getAccount, getWalletClient, signMessage, switchChain } from "wagmi/actions";
+import { getAccount, getWalletClient, signTypedData, switchChain } from "wagmi/actions";
 
 import { credentialProofChain, refusesStealth } from "../wagmi.js";
 import { CONFIRM_WINDOW_SECONDS, proofSendable, type UnsentOutcome } from "./disclosure.js";
@@ -40,7 +40,7 @@ import {
   type RecordedAttestation,
 } from "./flow.js";
 import { describeProofError, type WalletAction } from "./proofError.js";
-import { issuerOrigin, type CredentialRefusal } from "./request.js";
+import { issuerOrigin, type CredentialRefusal, type CredentialSignable } from "./request.js";
 import {
   findReceiptTx,
   loadReceiptTx,
@@ -119,7 +119,7 @@ export interface CredentialSource {
   request: (context: {
     holder: Address;
     now: number;
-    sign: (message: string) => Promise<Hex>;
+    sign: (request: CredentialSignable) => Promise<Hex>;
   }) => Promise<IssuedCredential>;
   /**
    * The source shows its own refusals and failures: they come back in the
@@ -387,7 +387,10 @@ export function useCredentialProof(
         };
         setPhase("requesting");
         const block = await getBlock(publicClient, { blockTag: "latest" });
-        const sign = (message: string) => signMessage(config, { account: address, message });
+        // EIP-712 under the Oracle's chain: the wallet is switched to it above,
+        // and a wallet refuses typed data whose domain names another chain.
+        const sign = (typed: CredentialSignable) =>
+          signTypedData(config, { account: address, ...typed });
         let proved: { bundle: ProofBundle; proveMs: number };
         let ready: ReadyProof;
         let sendByMs: number;
@@ -458,7 +461,8 @@ export function useCredentialProof(
           });
           clearTimeout(expiry);
           decision.current = null;
-          setPending(null);
+          // Sending keeps the proof on screen (one layout from confirm until the
+          // send settles); a decline or an expiry ends it (`finally` clears it).
           if (answer !== "send") {
             setError(null);
             setUnsent(answer === "decline" ? "declined" : "expired");

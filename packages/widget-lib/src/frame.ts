@@ -161,6 +161,8 @@ export interface HostConnection {
   onAutoConnect(connect: () => void): () => void;
   /** Which surface owns persistent wallet and account UI. Defaults to `"widget"`. */
   walletUi(): WalletUi;
+  /** Display hint for the current host wallet only. */
+  mobileMetaMask?(): boolean;
   /** Called when `walletUi()` changes after a valid provider message. Returns an unsubscribe. */
   onWalletUi(listener: (walletUi: WalletUi) => void): () => void;
   /**
@@ -311,6 +313,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   let hostAutoConnect = false;
   let hostFailureEvents = false;
   let hostWalletUi: WalletUi = "widget";
+  let mobileMetaMask = false;
   let hostTheme: EmbedTheme | null = null;
   let hostPreferences: Preferences | null = null;
   const preferencesListeners = new Set<(preferences: Preferences) => void>();
@@ -589,6 +592,8 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
           const availabilityChanged = message.available !== isAvailable;
           hostWalletUi = nextWalletUi;
           isAvailable = message.available;
+          mobileMetaMask =
+            versioned && isAvailable && nextWalletUi === "host" && message.mobileMetaMask === true;
           const enabled =
             epoch !== null &&
             nextWalletUi === "host" &&
@@ -787,6 +792,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       case MESSAGE.providerEvent:
         if (!isRecord(message)) return;
         if (message.event === "accountsChanged" && Array.isArray(message.data)) {
+          mobileMetaMask = false;
           fire(
             "accountsChanged",
             message.data.filter((a) => typeof a === "string"),
@@ -794,6 +800,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         } else if (message.event === "chainChanged" && typeof message.data === "string") {
           fire("chainChanged", message.data);
         } else if (message.event === "disconnect") {
+          mobileMetaMask = false;
           fire("disconnect", new HostRpcError(rpcError(message.data)));
         }
         return;
@@ -907,6 +914,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       return onAvailability(onChange);
     },
     walletUi: () => hostWalletUi,
+    mobileMetaMask: () => !destroyed && mobileMetaMask,
     onWalletUi(listener) {
       walletUiListeners.add(listener);
       return () => {

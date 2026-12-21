@@ -28,7 +28,7 @@ interface HarnessConfig {
   width: number;
 }
 
-type IdkitScript = IdkitPoll["type"] | { failed: string };
+type IdkitScript = IdkitPoll["type"] | "confirmed_dummy" | { failed: string };
 
 interface Harness {
   /** IDKit double: what the next poll answers. */
@@ -89,6 +89,7 @@ const idkitDouble: IdkitLauncher = async (launch) => {
       if (signal.aborted) throw signal.reason;
       polls += 1;
       if (typeof script === "object") return { type: "failed", error: script.failed };
+      if (script === "confirmed_dummy") return { type: "confirmed", result: {} };
       if (script !== "confirmed") return { type: script };
       if (window.harness.switchOnConfirm !== null)
         window.harness.wallet(window.harness.switchOnConfirm);
@@ -130,9 +131,9 @@ function Harness() {
       await source.request({
         holder: account.address,
         now: Math.floor(Date.now() / 1000),
-        sign: (message) => {
+        sign: (typed) => {
           signatures += 1;
-          return account.signMessage({ message });
+          return account.signTypedData(typed);
         },
       });
       outcome = { kind: "sent" };

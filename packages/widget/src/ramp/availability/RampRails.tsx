@@ -3,21 +3,29 @@
  *
  * Live Peer rail availability for Trade/Buy (`onramp`) and Trade/Cash out
  * (`offramp`). A short disclosure and expandable facts precede the rail choice.
- * Fresh `available` offers form a native radio group (arrow keys move, one
- * tab stop); every other rail stays readable in a list with its state, reason
+ * Fresh `available` offers are selectable buttons in the picker; every other rail stays readable in a list with its state, reason
  * and next step in text. Nothing here starts a purchase or a cash-out: the
  * selection is held for the execution flow that follows (W2/W4).
  */
 
 import { RampDisclosure } from "./RampDisclosure.js";
-import { RailTiles, RailChoice, UnavailableRails } from "./RailTiles.js";
-import { useId, useState, type ReactNode } from "react";
+import { RailChoice, RailPicker } from "./RailTiles.js";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { RampDirection, RampIntent, RampOffer } from "@xochi/client";
-import { formatRampTime, overallCard, parseRampAmount, railCard, type RailCard } from "./model.js";
+import {
+  formatRampTime,
+  overallCard,
+  parseRampAmount,
+  preferredRail,
+  railCard,
+  type RailCard,
+} from "./model.js";
+import { lastRampRail, rememberRampRail } from "./lastRail.js";
 import { useRampDiscovery } from "./useRampDiscovery.js";
 import { diagCode, useDiagOnce } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
 import { formatUsdc } from "../offramp/model.js";
+import { WIDGET_LOOK } from "../../config.js";
 
 const COPY: Record<
   RampDirection,
@@ -57,6 +65,8 @@ interface RampRailsProps {
     intent: RampIntent,
     offer: RampOffer,
     lock: (value?: boolean) => void,
+    /** The selected offer lapsed: read the offers again (a fresh one remounts the review). */
+    renew: () => void,
   ) => ReactNode;
 }
 
@@ -78,7 +88,7 @@ export function RampRails({
   const unsupportedCurrency = direction === "onramp" && currency !== "USD";
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
-  const { state, now, settlement, refresh, cap } = useRampDiscovery({
+  const { state, now, readClock, settlement, refresh, cap } = useRampDiscovery({
     direction,
     amount,
     currency,
@@ -141,23 +151,53 @@ export function RampRails({
   useDiagOnce(
     deadEnd === undefined ? null : { kind: "stuck", flow, stage: "rails", code: deadEnd },
   );
-  const chosen = selectable.find((c) => c.id === selected);
+  // Nothing chosen: preselect the app used last, else the best estimate. A
+  // quote is a read; nothing starts until the user holds. The preselection is
+  // committed (like a pick) once there is a review to show, so a refresh never
+  // moves the app under the user; until then the list keeps itself fresh.
+  const preferred =
+    selected === undefined && !locked && checked && !expired && state.status === "done"
+      ? preferredRail({
+          direction,
+          choices: state.result.offers
+            .filter((offer) => selectable.some((card) => card.id === offer.rail.id))
+            .map((offer) => ({ id: offer.rail.id, offerId: offer.offer_id })),
+          estimates: state.result.estimates,
+          last: lastRampRail(direction),
+        })
+      : undefined;
+  const chosen = selectable.find((c) => c.id === (selected ?? preferred));
+  useEffect(() => {
+    if (renderSelected && selected === undefined && preferred !== undefined) setSelected(preferred);
+  }, [renderSelected, selected, preferred]);
   const canChooseAnother = selected !== undefined && chosen === undefined && selectable.length > 0;
   const currencies = [...new Set([fiatCurrency, "USD"])];
 
+  const awaitingAmount = Boolean(account) && amount === undefined && !amountInvalid;
   let status: string | undefined;
+  // Candidate D's picker row shows the status when it has no apps to count.
+  const rowCarriesStatus =
+    WIDGET_LOOK === "candidate-d" && active && !locked && cards.length === 0 && !chosen;
   // A purchase in progress owns the screen: no discovery state around its quote.
   if (locked) status = undefined;
   else if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
   else if (!settlement) status = "Peer unavailable. Try later.";
   else if (unsupportedCurrency) status = "USD only";
   else if (canChooseAnother) status = "App unavailable. Pick another.";
-  else if (account && amount === undefined && !amountInvalid) status = "Enter an amount";
+  else if (awaitingAmount) status = "Enter an amount";
   else if (cap !== undefined) status = `Limit: ${formatUsdc(cap)}`;
   else if (state.status === "loading") status = "Checking…";
   else if (expired) status = "Offers expired";
   else if (direction === "onramp" && checked && blocked.length > 0 && !selectable.length)
     status = "No payment apps for this amount";
+
+  if (!status && overall) {
+    status = overall.retryAfter
+      ? `${overall.reason}. Retry after ${formatRampTime(overall.retryAfter)}.`
+      : overall.state === "setup_required"
+        ? (overall.next ?? overall.reason)
+        : overall.reason;
+  }
 
   return (
     <section className="ramp-rails" aria-label={copy.title}>
@@ -208,31 +248,59 @@ export function RampRails({
       </div>
       <RampDisclosure direction={direction} />
 
-      {status && (
-        <p className="send-note" id={`${id}-buy-status`} role="status">
+      {/* The payment-app row below already asks for the amount. */}
+      {status && !(active && awaitingAmount) && (
+        <p
+          // The picker row already shows this line: keep it for screen readers only.
+          className={rowCarriesStatus ? "sr-only" : "send-note"}
+          id={`${id}-buy-status`}
+          role="status"
+        >
           {status}
         </p>
       )}
 
       {!locked && (
         <>
-          <div aria-live="polite">{overall && <OverallCard {...overall} />}</div>
-
-          {!expired && (
-            <RailTiles title="Payment apps" guest={!account} untested={!checked}>
-              {selectable.map((card) => (
-                <RailChoice
-                  key={card.id}
-                  card={card}
-                  name={card.name}
-                  group={`${id}-rail`}
-                  selected={chosen?.id === card.id}
-                  onSelect={() => setSelected(card.id)}
-                />
-              ))}
-            </RailTiles>
+          {active && (
+            <RailPicker
+              title="Payment app"
+              guest={!account}
+              selected={chosen}
+              cards={cards}
+              availability={status}
+              unavailable={blocked}
+              choices={
+                selectable.length
+                  ? (close) =>
+                      selectable.map((card) => (
+                        <RailChoice
+                          key={card.id}
+                          card={card}
+                          name={card.name}
+                          selected={chosen?.id === card.id}
+                          onSelect={() => {
+                            if (state.status !== "done" || !settlement) return;
+                            const offer = state.result.offers.find(
+                              (item) => item.rail.id === card.id,
+                            );
+                            const current = readClock();
+                            if (
+                              !offer ||
+                              (state.result.offerStatusUntil ?? Infinity) <= current ||
+                              !railCard(offer, state.intent, settlement, current).selectable
+                            )
+                              return;
+                            setSelected(card.id);
+                            rememberRampRail(direction, card.id);
+                            close();
+                          }}
+                        />
+                      ))
+                  : undefined
+              }
+            />
           )}
-          <UnavailableRails cards={blocked} />
           {!account && onConnectRequest && (
             <button
               type="button"
@@ -243,31 +311,44 @@ export function RampRails({
             </button>
           )}
 
-          {(checked || state.status === "loading") && !unsupportedCurrency && (
-            <button
-              type="button"
-              className="send-secondary"
-              aria-disabled={!checked}
-              aria-busy={state.status === "loading"}
-              onClick={() => {
-                if (checked) refresh();
-              }}
-            >
-              Check again
-            </button>
-          )}
+          {/* A chosen app's quote renews on its own: "Check again" is only for no choice. */}
+          {(checked || state.status === "loading") &&
+            !unsupportedCurrency &&
+            !(renderSelected && chosen) && (
+              <button
+                type="button"
+                className="send-secondary"
+                aria-disabled={!checked}
+                aria-busy={state.status === "loading"}
+                onClick={() => {
+                  if (checked) refresh();
+                }}
+              >
+                Check again
+              </button>
+            )}
         </>
       )}
 
       {renderSelected &&
         (locked
-          ? renderSelected(locked.intent, locked.offer, (value = true) => {
-              if (!value) {
+          ? renderSelected(
+              locked.intent,
+              locked.offer,
+              (value = true) => {
+                if (!value) {
+                  setLocked(undefined);
+                  setSelected(undefined);
+                  refresh();
+                }
+              },
+              // A locked view keeps its offer: a lapsed one unlocks for a fresh
+              // read (the view asks only while nothing was sent), same app kept.
+              () => {
                 setLocked(undefined);
-                setSelected(undefined);
                 refresh();
-              }
-            })
+              },
+            )
           : chosen && state.status === "done"
             ? renderSelected(
                 state.intent,
@@ -277,6 +358,7 @@ export function RampRails({
                     intent: state.intent,
                     offer: state.result.offers.find((offer) => offer.rail.id === chosen.id)!,
                   }),
+                refresh,
               )
             : null)}
 
@@ -286,25 +368,5 @@ export function RampRails({
         </p>
       )}
     </section>
-  );
-}
-
-export function OverallCard(card: Omit<RailCard, "id" | "name" | "needs">) {
-  return (
-    <div className="ramp-rail" role="note">
-      <span className="ramp-rail__body">
-        <span className="ramp-rail__head">
-          <span className="ramp-rail__name">Peer</span>
-          <span className={`ramp-rail__status ramp-rail__status--${card.state}`}>
-            {card.status}
-          </span>
-        </span>
-        <span className="ramp-rail__text">{card.reason}</span>
-        {card.retryAfter && (
-          <span className="ramp-rail__text">{`Retry after ${formatRampTime(card.retryAfter)}`}</span>
-        )}
-        {card.next && <span className="ramp-rail__text">{card.next}</span>}
-      </span>
-    </div>
   );
 }

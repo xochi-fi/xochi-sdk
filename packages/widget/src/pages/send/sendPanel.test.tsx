@@ -18,6 +18,7 @@
  *     (the full cash-out flow: ramp/offramp/paymentAppSend.test.tsx).
  */
 
+import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readRecentRecipients } from "../../lib/recipient/recent.js";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -27,6 +28,7 @@ import { decodeFunctionData, erc20Abi, getAddress, isAddress } from "viem";
 import {
   apiStub,
   harnessReceipts,
+  makeTestConfig,
   L1_STEALTH_CAPABILITIES,
   renderTrade,
   TEST_ACCOUNT,
@@ -45,8 +47,18 @@ import { OfframpPortContext } from "../../ramp/offramp/port.js";
 import { memoryOfframpPort } from "../../test/offrampPort.js";
 
 import { quoteWire } from "../../test/intentHarness.js";
-import { candidateD, networkDialogName, sectionName, tokenDialogName } from "../../test/look.js";
+import {
+  candidateD,
+  networkDialogName,
+  payFromLabel,
+  sectionName,
+  settlementChosen,
+  settlementOption,
+  tokenDialogName,
+} from "../../test/look.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
+import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory } from "../../test/history.js";
 
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../lib/recipient/index.js")>();
@@ -159,7 +171,9 @@ async function openSend(
  * listbox options named "Base, Chain ID 8453" and "USDC, USD Coin, on Base, …".
  */
 async function payFrom(name: string) {
-  fireEvent.click(await sendForm().findByRole("button", { name: /^Pay from / }, WAIT));
+  fireEvent.click(
+    await sendForm().findByRole("button", { name: new RegExp(`^${payFromLabel()} `) }, WAIT),
+  );
   const dialog = screen.getByRole("dialog", { name: networkDialogName() });
   fireEvent.click(
     candidateD()
@@ -207,7 +221,11 @@ describe("send to an address", () => {
     const form = sendForm();
     expect(form.queryByRole("combobox")).toBeNull();
 
-    const payFromTrigger = await form.findByRole("button", { name: "Pay from Base" }, WAIT);
+    const payFromTrigger = await form.findByRole(
+      "button",
+      { name: `${payFromLabel()} Base` },
+      WAIT,
+    );
     expect(payFromTrigger.querySelector("img.chain-icon")?.getAttribute("src")).toBeTruthy();
     // Keyboard open: the trigger has focus, and the modal hands it back on Esc.
     payFromTrigger.focus();
@@ -254,7 +272,7 @@ describe("send to an address", () => {
     expect(document.activeElement).toBe(assetTrigger);
 
     await payFrom("Ethereum");
-    expect(form.getByRole("button", { name: "Pay from Ethereum" })).toBeTruthy();
+    expect(form.getByRole("button", { name: `${payFromLabel()} Ethereum` })).toBeTruthy();
     expect(form.getByRole("button", { name: "USDC - Change token" })).toBeTruthy();
   });
 
@@ -262,7 +280,9 @@ describe("send to an address", () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const form = sendForm();
-    const help = "Use a name with Stealth enabled, or paste a Stealth receiving address.";
+    const help = candidateD()
+      ? "Paste a Stealth address or name."
+      : "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet.";
     expect(form.getByRole("textbox", { name: "To", description: help })).toBeTruthy();
 
     await fillAddressForm("1", RECIPIENT);
@@ -274,7 +294,7 @@ describe("send to an address", () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const panel = sendForm();
-    expect(panel.getByRole("button", { name: "Pay from Base" })).toBeTruthy();
+    expect(panel.getByRole("button", { name: `${payFromLabel()} Base` })).toBeTruthy();
 
     // A mixed-case address whose EIP-55 checksum is wrong.
     await fillAddressForm("1", "0xaBcdef0123456789abcdef0123456789abcdef01");
@@ -342,6 +362,7 @@ describe("send to an address", () => {
     expect(row).toMatchObject({ id: TX_HASH, status: "completed" });
     expect(row.data).toMatchObject({ amount: "1234567", symbol: "USDC", chainId: 1 });
     fireEvent.click(topTab("Activity"));
+    showHistory();
     const panel = screen.getByRole("tabpanel", { name: /^Activity/ });
     expect((await within(panel).findByRole("listitem", {}, WAIT)).textContent).toContain(
       "1.234567 USDC",
@@ -379,6 +400,72 @@ describe("send to an address", () => {
 });
 
 describe("Receive", () => {
+  it("opens Receive from a Stealth swap and keeps the address after reload", async () => {
+    const calls = stubWallet({}, { "/api/capabilities": L1_STEALTH_CAPABILITIES });
+    const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
+    const chooseStealth = async () => {
+      await waitFor(() => expect(settlementOption(/^Stealth/).disabled).toBe(false), WAIT);
+      fireEvent.click(settlementOption(/^Stealth/));
+    };
+    await chooseStealth();
+    const amount = document.querySelector("#swap-pay-amount") as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: "5" } });
+    const open = () => {
+      if (candidateD()) {
+        fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Receive with Stealth" }));
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "Receive with Stealth" }));
+      }
+    };
+    open();
+    await waitFor(
+      () => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Receive" })),
+      WAIT,
+    );
+    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    const receive = () => within(screen.getByRole("region", { name: "Receive" }));
+    expect(receive().getByRole("button", { name: "Connect wallet" })).toBeTruthy();
+    fireEvent.click(topTab("Trade"));
+    expect(settlementChosen(/^Stealth/)).toBe("true");
+    expect(amount.value).toBe("5");
+    open();
+    await connect(config, { connector: config.connectors[0], chainId: 8453 });
+    const setup = await receive().findByRole("button", { name: "Set up Stealth" }, WAIT);
+    expect(prompts(calls)).toEqual([]);
+    fireEvent.click(setup);
+    const qr = await receive().findByRole("img", { name: "Stealth address QR code" }, WAIT);
+    const address = receive().getByTitle(/^st:eth:/).title;
+    if (candidateD()) {
+      expect(receive().queryByRole("img", { name: "Wallet address QR code" })).toBeNull();
+      const modes = receive().getByRole("radiogroup", { name: "Receive address" });
+      expect(
+        within(modes).getByRole("radio", { name: "Stealth" }).getAttribute("aria-checked"),
+      ).toBe("true");
+      const stealthMode = within(modes).getByRole("radio", { name: "Stealth" });
+      stealthMode.focus();
+      fireEvent.keyDown(stealthMode, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(within(modes).getByRole("radio", { name: "Wallet" }));
+      expect(receive().getByRole("img", { name: "Wallet address QR code" })).toBeTruthy();
+      expect(receive().queryByRole("img", { name: "Stealth address QR code" })).toBeNull();
+      fireEvent.click(within(modes).getByRole("radio", { name: "Stealth" }));
+    } else {
+      expect(receive().getByRole("img", { name: "Wallet address QR code" })).toBeTruthy();
+    }
+    expect(prompts(calls)).toHaveLength(1);
+    cleanup();
+    await openSend({ walletChainId: 8453 });
+    fireEvent.click(screen.getByRole("button", { name: "Receive" }));
+    await receive().findByText(/Share this address without unlocking/, {}, WAIT);
+    expect(receive().getByTitle(address)).toBeTruthy();
+    expect(receive().getByRole("img", { name: "Stealth address QR code" }).innerHTML).toBe(
+      qr.innerHTML,
+    );
+    expect(receive().getByRole("button", { name: "Copy Stealth address" })).toBeTruthy();
+    expect(receive().queryByRole("button", { name: "Set up Stealth" })).toBeNull();
+    expect(prompts(calls)).toHaveLength(1);
+  });
+
   it("keeps Receive open as the guest connects a wallet", async () => {
     stubWallet();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
@@ -439,6 +526,47 @@ describe("Receive", () => {
     }
   });
 
+  it.each([true, false])(
+    "shows the setup prompt only for mobile MetaMask (hint %s)",
+    async (hint) => {
+      const config = makeTestConfig(0n, true);
+      Object.assign(config.connectors[0], {
+        firstPartyHost: () => true,
+        mobileMetaMask: () => hint,
+      });
+      const rest = apiStub({});
+      const gate = Promise.withResolvers<void>();
+      let requests = 0;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (typeof init?.body === "string" && JSON.parse(init.body).method === "eth_sign") {
+          requests++;
+          await gate.promise;
+        }
+        return rest(input, init);
+      });
+      await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, config });
+      fireEvent.click(topTab("Send"));
+      fireEvent.click(screen.getByRole("button", { name: "Receive" }));
+      const setup = await screen.findByRole<HTMLButtonElement>(
+        "button",
+        { name: "Set up Stealth" },
+        WAIT,
+      );
+      const message = "Open MetaMask to review the request.";
+      expect(screen.queryByText(message)).toBeNull();
+      fireEvent.click(setup);
+      await waitFor(() => expect(requests).toBe(1), WAIT);
+      expect(setup.disabled).toBe(true);
+      expect(!!screen.queryByText(message)).toBe(hint);
+      fireEvent.click(setup);
+      fireEvent.focus(window);
+      gate.resolve();
+      await screen.findByRole("img", { name: "Stealth address QR code" }, WAIT);
+      expect(screen.queryByText(message)).toBeNull();
+      expect(requests).toBe(1);
+    },
+  );
+
   it("opens without wallet prompts and initializes keys on request", async () => {
     let indexRequests = 0;
     sessionStorage.setItem(
@@ -485,22 +613,32 @@ describe("Receive", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Review in Receive" }, WAIT));
     await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
     expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
-    expect(screen.getAllByRole("region", { name: "Stealth funds" })).toHaveLength(1);
+    expect(screen.queryAllByRole("region", { name: "Stealth funds" })).toHaveLength(
+      candidateD() ? 0 : 1,
+    );
 
     fireEvent.click(topTab("Activity"));
+    showHistory();
     fireEvent.click(
       await screen.findByRole("button", { name: /claimable.*Open Stealth funds/i }, WAIT),
     );
     expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
     expect(indexRequests).toBe(0);
-    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }, WAIT));
-    expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+    if (candidateD()) {
+      expect(topTab("Claims").getAttribute("aria-selected")).toBe("true");
+      expect(screen.queryByRole("button", { name: "Publish wallet lookup" })).toBeNull();
+    } else {
+      fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }, WAIT));
+      expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+    }
 
     const funds = within(screen.getByRole("region", { name: "Stealth funds" }));
     fireEvent.click(funds.getByRole("button", { name: "Scan" }));
     await funds.findByText("No stealth payments found", {}, WAIT);
     expect(indexRequests).toBe(3); // one per trusted chain: 1, 8453, 42161
-    expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
+    expect(screen.queryAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(
+      candidateD() ? 0 : 1,
+    );
     expect(prompts(calls)).toHaveLength(1);
   });
 });
@@ -570,7 +708,7 @@ describe("send with Stealth to someone else", () => {
                 settlement_options: [{ type: "stealth", available: true }],
                 eip712: {
                   domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
-                  types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+                  types: XOCHI_TYPES,
                   primaryType: "XochiIntent",
                   message: {
                     wallet: r.wallet,
@@ -726,6 +864,7 @@ describe("send with Stealth to someone else", () => {
     });
     await openOther("USDC", true);
     fireEvent.click(topTab("Activity"));
+    showHistory();
     fireEvent.click(
       await screen.findByRole("button", { name: new RegExp(`Send · to ${label}`) }, WAIT),
     );
@@ -807,19 +946,24 @@ describe("send to a payment app", () => {
     fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
       target: { value: "25" },
     });
-    await within(panel).findByRole("radio", { name: /Wise/ }, WAIT);
-    expect(within(panel).getAllByRole("radio")).toHaveLength(1);
-    const wise = within(panel).getByRole("radio", { name: /Wise/ }).closest("label")!;
+    const picker = await openRampPicker("Payout app");
+    expandUnavailableApps(picker);
+    await within(picker).findByRole("button", { name: /Wise/ }, WAIT);
+    // The one live app is preselected (its estimate is a read; nothing is signed).
+    await waitFor(() =>
+      expect(within(picker).getAllByRole("button", { pressed: true })).toHaveLength(1),
+    );
+    const wise = within(picker).getByRole("button", { name: /Wise/ });
     expect(wise.textContent).toContain("Wise");
     expect(
       wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
     ).toMatch(/wise/);
-    const unavailable = within(panel).getByRole("region", { name: "Unavailable apps" });
+    const unavailable = within(picker).getByRole("region", { name: "Unavailable apps" });
     const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
     const details = summary.closest("details")!;
     expect(details.open).toBe(false);
     expect(within(details).getByText("Venmo", { exact: true })).toBeTruthy();
-    fireEvent.click(within(panel).getByLabelText(/Wise/));
+    fireEvent.click(within(picker).getByRole("button", { name: /Wise/ }));
     expect(prompts(calls)).toEqual([]);
     expect(port.signed).toEqual([]);
   });
@@ -853,6 +997,26 @@ describe("recipient input", () => {
     expect(panel.getByRole("button", { name: "Send with Stealth" })).toBeTruthy();
   });
 
+  it("omits Stealth guidance and actions in an address-only embed", async () => {
+    const calls = stubWallet();
+    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["address"] }} />, {
+      connected: true,
+      tokenBalance: 10_000_000n,
+    });
+    fireEvent.click(topTab("Send"));
+    const panel = sendForm();
+    expect(
+      panel.getByRole("textbox", {
+        name: "To",
+        description: "Wallet address, ENS, .wei or .gwei.",
+      }),
+    ).toBeTruthy();
+    await fillAddressForm("3", REGISTERED_RECIPIENT);
+    expect(panel.getByText("Public", { exact: true })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: "Send with Stealth" })).toBeNull();
+    expect(prompts(calls)).toEqual([]);
+  });
+
   it("keeps a registry recipient in Stealth in a Stealth-only embed", async () => {
     const calls = stubWallet();
     await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["stealth"] }} />, {
@@ -860,6 +1024,14 @@ describe("recipient input", () => {
       tokenBalance: 10_000_000n,
     });
     fireEvent.click(topTab("Send"));
+    expect(
+      sendForm().getByRole("textbox", {
+        name: "To",
+        description: candidateD()
+          ? "Paste a Stealth address or name."
+          : "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).",
+      }),
+    ).toBeTruthy();
     await fillAddressForm("3", "published.gwei");
     const panel = sendForm();
     expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();

@@ -4,6 +4,97 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-21
+
+### Added
+
+- `CLAIM_ERROR_CATEGORIES` and `ClaimErrorCategory` (`shared/claimErrors.ts`): the Worker's stealth-claim `error_category` vocabulary, a copy of `@xochi/shared`'s, including the item 533 categories `claim_unsupported`, `claim_record_invalid`, `claim_reverted`, `claim_not_indexed`, `claim_chain_unsupported` and `claim_unavailable`.
+- Full-balance claim and full sweep (Riddler item 535, draft wire): `prepareStealthClaim` takes `StealthClaimPrepareBody`: `ownershipProof` and `proofIssuedAt`, and `fullBalance` only with `action: "transfer"` (the default) or `action: "sweep"` without it; `PreparedStealthClaim.sweep` and `payoutAmount`; `SubmittedStealthClaim.payoutAmount` and `claimed`. `checkPreparedSweep` runs `@xochi/signer`'s `verifySweepUserOp` under `claim_op_unverified`; `checkPreparedClaim` takes `fullBalance` through its expectation.
+- `CLAIM_ERROR_CATEGORIES` gains the Worker's item 535 categories (`@xochi/shared` adds them in lockstep): `claim_payout_balance_short`, `claim_sweep_requires_claim`, `claim_sweep_below_minimum`, `claim_sweep_nothing_to_move`, `claim_sweep_unavailable`. `ClaimRefusalDetailsSchema`: the `details` the Worker passes through (`balance`, `to_amount` on `claim_payout_balance_short`; `value_usd`, `min_usd` on `claim_sweep_below_minimum`). `classifyClaimError` reads them from the Worker's response (`errorCategory` and `body.details`) and returns `{ category, retryable, details }`.
+
+## [0.13.1] - 2026-12-20
+
+### Added
+
+- `TRUSTED_LONG_TAIL_SELLERS` pins Riddler production's Arbitrum AtomicSeller (item 546): `https://riddler.axol.io`, origin chain 42161, seller `0x8Cb3C058Ba992e0A0E1e3Ea2AeE821aE1979206D`, `valid_from` 1797751773 (its deploy block timestamp, tx `0x3012fab3…c4ff`), `valid_until` `Number.MAX_SAFE_INTEGER` (no rotation planned; the largest bound the window shape admits, so it covers every quote's `expires_at + pull_deadline_buffer_seconds`). Every other deployment and chain still trusts no seller.
+
+## [0.13.0] - 2026-12-20
+
+Requires `@xochi/signer` `^0.16.0` (was `^0.15.0`): it imports `assertLongTailFirmQuote`, `signedPullRecord` and the `ProceedsToken` types, which 0.15.x lacks.
+
+### Added
+
+- Firm long-tail quotes run `@xochi/signer`'s `assertLongTailFirmQuote` at ingest (`checkSignableQuote`) and before every wallet prompt (SPEC 0.19 §2.3, item 523): the SPEC 0.18 terms (`execution_order_unknown`, `payment_method_mismatch`, `min_proceeds_invalid`, `pull_deadline_too_far`, `pull_nonce_reused`), the proceeds-token allowlist (`proceeds_token_unlisted`) and the `atomic_sale` orderId recompute (`order_id_mismatch`, `atomic_sale_terms_invalid`). Refusals are `pull_mismatch` with the spec reason in the logged message.
+- `TRUSTED_PROCEEDS_TOKENS` and `trustedProceedsTokens` (`shared/longTailProceeds.ts`): per origin chain, the registry tokens of `LONG_TAIL_PROCEEDS_SYMBOLS` (USDC, USDT, DAI, WETH, USDG, PYUSD, EURe, EURC, ZCHF; RAXOL excluded). `MachineConfig.longTailProceedsTokens` narrows it; `MachineConfig.longTailPullDeadlineBufferCapSeconds` sets the pull deadline cap.
+- `Model.signedPullNonces`: every Permit2 pull signed this session, keyed by `pullNonceKey` and valued by its Permit2 deadline. A reused nonce refuses only until that deadline passes (Riddler reissues a lapsed nonce, for example after a reverted sale); lapsed entries are dropped when the next pull is recorded.
+- `TRUSTED_PROCEEDS_TOKENS` entries carry the registry's decimals; a quote whose `min_sale_proceeds.decimals` differ is refused (`min_proceeds_invalid`). `MachineConfig.longTailProceedsTokens` is a list of addresses (`ProceedsTokenNarrowing`) and keeps the allowlist's decimals.
+- The proceeds floor (SPEC 0.19 §2.3, SHOULD): a firm long-tail quote whose proceeds token is not the destination's symbol in this build's registry (`proceeds_symbol_mismatch`), or whose `min_sale_proceeds` in destination decimals, rounded down, is below the signed `toAmount` (`proceeds_below_payout`), is refused at ingest and before every prompt. The machine passes its token registry (`getTokenInfoForChain`) as `tokenRegistry`.
+- `IntentState.longTailTerms`: the `VerifiedLongTailQuote` of the held firm long-tail quote (minimum proceeds with pinned decimals and registry symbol, payout leg, execution order, seller, Permit2 deadline), set at ingest for the confirm surface; null on every other quote.
+- Schema and wire: `execution_order` and `min_sale_proceeds` (`ExecutionOrderSchema`, `MinSaleProceedsSchema`, closed key set) on the quote payout fields, mapped to `QuoteResponse.executionOrder` and `QuoteResponse.minSaleProceeds` (verbatim) on an executable quote.
+
+### Changed
+
+- The long-tail seller window and pull-nonce lapse read the machine's stamped clock (`Msg.now`), not the wall clock, so a replayed message log judges them as they were judged.
+
+### Fixed
+
+- A preview quote carrying `min_sale_proceeds` is invalid as a whole (SPEC 0.18 §3.6); it was accepted.
+
+## [0.12.2]
+
+### Changed
+
+- Route model: a `liquidate_then_pay` row with a private mode in `privacy_modes` is kept rather than discarded (SPEC 0.18.0 §6.1). Only a `provider_route` row must be exactly `["public"]`; both stay exact-input only.
+
+## [0.12.1]
+
+### Fixed
+
+- Ignore obsolete Swap quotes when leaving the form and request a fresh price when returning after a failed estimate. Keep pending orders and settled receipts intact when the form restores an amount.
+
+## [0.12.0]
+
+### Added
+
+- Wallet-bound high-fee quote review fields, single-attempt token submission, and authenticated preference reset.
+
+### Fixed
+
+- Pending and cached quotes stay scoped to the current wallet session. High-fee review credentials are only returned for executable review envelopes from a firm quote request.
+- Quote errors use client-owned messages for recognized categories and a generic message for unknown declines. Raw error bodies and HTTP reason phrases stay out of quote results and diagnostics.
+
+## [0.11.0]
+
+### Added
+
+- Handle the relay proof challenge for Tron allocations while preserving request authority and the allocation key across retries. Export the proof-aware fetch wrapper for first-party clients.
+
+### Changed
+
+- Require signer `^0.15.0` so consumers resolve the signer source used for release validation.
+
+## [0.10.0] - 2026-12-14
+
+### Added
+
+- `TRUSTED_PULL_RECIPIENTS`: the reviewed per-chain, per-method origin-pull recipients for Riddler production (the XochiPull USDC proxies, the XochiPullPermit2 proxy where deployed, and the solver wallet), with `RIDDLER_SOLVER_WALLET`, `XOCHI_PULL_PERMIT2` and `XOCHI_PULL_USDC`. `trustedPullRecipients(narrowing?)` builds a `pullRecipients` pin from it with an entry for every supported chain; a narrowing keeps only listed addresses and can never add one.
+
+### Changed
+
+- With `MachineConfig.pullRecipients` set, `checkSignableQuote` refuses a pull whose origin chain has no entry in it (`pull_mismatch`, at ingest). It used to be left to `solverPin` at the approval step.
+
+## [0.9.0] - 2026-12-14
+
+### Changed
+
+- `checkSignableQuote` pins the served type lists at ingest, before the escrow, long-tail and direct branches: the `XochiIntent` types must be `XOCHI_TYPES` and a `pull_authorization`'s types one of `PULL_AUTHORIZATION_SCHEMAS` (`@xochi/signer` `assertKnownSchema`), so the browser refuses exactly what the CLI signer refuses. An extra or retyped field is `intent_mismatch` or `pull_mismatch`, and the machine fails the intent with nothing to sign (#438).
+
+## [0.8.1] - 2026-12-14
+
+### Changed
+
+- Requires `@xochi/signer` `^0.14.0` (was `^0.13.0`), so a consumer that pins signer 0.14.0 (`@xochi/widget` 0.13.0) resolves one signer. No source change.
+
 ## [0.8.0] - 2026-12-14
 
 Requires `@xochi/signer` `^0.13.0` (was `^0.12.0`).

@@ -1,18 +1,22 @@
 /* Candidate D quote rows (artboard "Swap Fee", `QuoteDetails` with the
    look): one well holding
-   - the payout ("Receive 9.97 USDT"), t4;
-   - a graded price impact or fee line: a warning icon and words in
-     --cd-warn, never colour alone;
-   - label / value rows (t1 / t3): Swap Fee (a 44 px toggle when the quote
-     serves its layers, which then show indented), Exchange Rate, Market
-     with its DeFi Llama link (the sky link, 44 px tall), Route, Payment;
+   - a headline only when someone else is paid, t4;
+   - at most one line above the rows: the gap to market (graded: a warning
+     icon and words in --cd-warn, never colour alone) or a stablecoin
+     shortfall, its detail (fees, spread, total, rate, market) behind an (i);
+   - label / value rows (t1 / t3), 24 px: Fee (incl. network) with its
+     breakdown (i), graded in place; Exchange Rate (no gap line only), its
+     market reference behind an (i); Payment;
    - "Settled as quoted or fully refunded", a check icon and words, t2. */
 
 :root[data-look="candidate-d"] .trade-card .cd-quote {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 2px;
+  /* Tight under the To side and inside, so the quoted card fits 1280x720
+     under a host's header (review SHOULD 1). */
+  margin-top: 6px;
+  padding: 6px 10px;
   font-family: var(--font-mono);
   color: var(--cd-t3);
   background: var(--cd-well);
@@ -44,7 +48,17 @@
   color: var(--cd-warn);
 }
 
-:root[data-look="candidate-d"] :is(.cd-quote__warn, .cd-quote__settled) > svg {
+:root[data-look="candidate-d"] :is(.cd-quote__warn, .cd-quote__gap) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+:root[data-look="candidate-d"] :is(.cd-quote__warn, .cd-quote__gap) > .cd-info {
+  margin: -4px 0 -4px auto;
+}
+
+:root[data-look="candidate-d"] .cd-quote__warn > svg {
   flex-shrink: 0;
   margin-top: 3px;
 }
@@ -73,7 +87,9 @@
   align-items: center;
   justify-content: space-between;
   column-gap: 12px;
-  min-height: 28px;
+  /* The (i)'s 24 px box; its 44 px tap strip paints over the plain rows
+     beside it (it is positioned, they are not). */
+  min-height: 24px;
   font-size: 11px;
 }
 
@@ -97,6 +113,10 @@
 :root[data-look="candidate-d"] .cd-quote__row--fee dt {
   font-weight: 600;
   color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-quote__row dd.cd-quote__graded {
+  color: var(--cd-warn);
 }
 
 :root[data-look="candidate-d"] .cd-quote__row--fee dd {
@@ -123,8 +143,7 @@
   cursor: pointer;
 }
 
-:root[data-look="candidate-d"] .cd-quote__toggle:focus-visible,
-:root[data-look="candidate-d"] .cd-quote__feed:focus-visible {
+:root[data-look="candidate-d"] .cd-quote__toggle:focus-visible {
   outline: 2px solid var(--cd-ring);
   outline-offset: 1px;
 }
@@ -139,25 +158,6 @@
 }
 
 :root[data-look="candidate-d"] .cd-quote__muted {
-  color: var(--cd-t2);
-}
-
-:root[data-look="candidate-d"] .cd-quote__feed {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin: -8px 0;
-  color: var(--cd-link);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-:root[data-look="candidate-d"] .cd-quote__settled {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  font-size: 11px;
   color: var(--cd-t2);
 }
 

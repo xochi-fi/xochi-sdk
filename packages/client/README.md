@@ -92,12 +92,12 @@ operations permit reconciliation, never execute-again. Usage: [docs/ramp.md](htt
 ## State machine
 
 ```ts
-import { init, update, view, type MsgBody } from "@xochi/client";
+import { init, trustedPullRecipients, update, view, type MsgBody } from "@xochi/client";
 
 let model = init(
   {
     solverPin: { erc3009Allowlist: [...], permit2Allowlist: [...], requirePin: true },
-    pullRecipients: { 8453: { erc3009: "0x...", permit2: "0x..." } }, // your pin
+    pullRecipients: trustedPullRecipients(), // TRUSTED_PULL_RECIPIENTS, optionally narrowed
     depositAttestationSigner: "0x...", // your pin; null refuses every deposit route
   },
   context,
@@ -134,6 +134,8 @@ Lifecycle rules the machine enforces, beyond the signer checks under [Fund safet
 The machine checks every quote against the request (via `@xochi/signer`), the pull against your pins, the payout against what was rendered, and deposit attestations against your signer; claims are checked before signing. All fail closed: a failing quote is never signable, a failing deposit address never shown.
 
 - **Pins are yours.** Never derive `pullRecipients` or `depositAttestationSigner` from `/api/capabilities` (same channel as the quote).
+- **Pin every pull.** `TRUSTED_PULL_RECIPIENTS` is the reviewed per-chain, per-method set of addresses a Riddler production pull may name (`to` or `spender`). `trustedPullRecipients(narrowing?)` returns it with an entry for every supported chain, so no chain goes unchecked; a narrowing can drop addresses, never add one. A chain or method with no entry is refused. Pass it as `pullRecipients`: without one, the machine checks the recipient only against `solverPin`, and only at the approval step.
+- **A firm long-tail quote is signable only through `@xochi/signer`'s `assertLongTailFirmQuote`**, at ingest and again before every wallet prompt: seller windows (`TRUSTED_LONG_TAIL_SELLERS`: only Riddler production's Arbitrum AtomicSeller, so firm long-tail is off on every other deployment and chain), the SPEC 0.18 terms, the proceeds token on `TRUSTED_PROCEEDS_TOKENS` (the registry's inventory symbols; `MachineConfig.longTailProceedsTokens` can only narrow it), the pull deadline within `longTailPullDeadlineBufferCapSeconds` (default 600) and, on `atomic_sale`, the Permit2 witness `orderId` recomputed from the signed intent and the pins. The proceeds token's served decimals must be the registry's, its registry symbol the destination token's, and `min_sale_proceeds` in destination decimals at least the signed payout. The verified terms are held as `intent.longTailTerms` for the confirm surface. Each signed pull is remembered for the session with its Permit2 deadline (`Model.signedPullNonces`), and a quote reusing its nonce is refused until that deadline passes.
 - **A quote with an `escrow` envelope is signable only against your escrow pin** (`MachineConfig.escrows`; [Escrow](#escrow)). With no pin, or one the quote does not bind to, it is refused.
 - **A tag quote is held to its echo.** When the request carried `recipientTag`, the quote is signable only if it echoes that exact tag and names a `recipientAddress`; that address is then the expected intent recipient for the signer check and the sign-time payout pin, read off the held quote and never off the context or the wallet. A request without a tag is checked against the wallet (or its `recipientAddress`) exactly as before.
 - **A deposit address is never revealed with under 60 s of its attested window left.**

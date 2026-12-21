@@ -156,6 +156,7 @@
 :root[data-look="candidate-d"] .cd-sheet__field {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   box-sizing: border-box;
@@ -169,6 +170,29 @@
 :root[data-look="candidate-d"] .cd-sheet__field:focus-within {
   outline: 2px solid var(--cd-ring);
   outline-offset: 1px;
+}
+
+/* One focus outline per field, as on the picker search: the wrapper's outline
+   marks the typed field, so the input drops the global focus ring; the QR
+   scan button keeps its own ring, so the wrapper drops its outline then. */
+:root[data-look="candidate-d"] .cd-sheet__field:focus-within > input:focus-visible {
+  box-shadow: none;
+}
+
+:root[data-look="candidate-d"] .cd-sheet__field:has(> button:focus-visible) {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  :root[data-look="candidate-d"] .cd-sheet__field:focus-within {
+    outline-color: Highlight;
+  }
+
+  /* Forced colours drop the button's box-shadow ring; an outline stands in. */
+  :root[data-look="candidate-d"] .cd-sheet__field > button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 :root[data-look="candidate-d"] .cd-sheet__field input {
@@ -197,6 +221,8 @@
 }
 
 :root[data-look="candidate-d"] .cd-sheet .send-scan {
+  position: static;
+  flex: 1 0 100%;
   overflow: hidden;
   background: var(--cd-ink);
   border: 1px solid var(--cd-edge);

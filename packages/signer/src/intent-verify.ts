@@ -902,10 +902,16 @@ export function assertLongTailSellerWindow(
   return window.seller;
 }
 
-/** Verifies the seller and the bound long-tail Permit2 authorization, independently of discovery. */
+/**
+ * Verifies the seller and the bound long-tail Permit2 authorization, independently of
+ * discovery. The seller binding only: a client signing a firm long-tail quote calls
+ * `assertLongTailFirmQuote` (`long-tail.ts`), which runs this and the SPEC §2.3 terms and
+ * `atomic_sale` orderId checks.
+ */
 export function assertLongTailPermit2Seller(
   quote: Record<string, any>,
   pins: LongTailSellerPins | undefined,
+  now?: number,
 ): string {
   const intent = quote.eip712?.message;
   const pull = quote.pull_authorization;
@@ -928,6 +934,7 @@ export function assertLongTailPermit2Seller(
     pull.message?.spender,
     pull.message?.deadline,
     pins,
+    now,
   );
   assertPullMatchesIntent(quote, {
     expectedPullRecipients: { [chainId]: { permit2: seller } },

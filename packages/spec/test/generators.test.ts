@@ -36,7 +36,12 @@ const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] =
   {
     name: "shielded-terms",
     timeout: 60_000,
-    steps: [{ script: "generate-shielded-terms.ts", files: pair("shielded-terms") }],
+    steps: [
+      {
+        script: "generate-shielded-terms.ts",
+        files: [...pair("shielded-terms"), ...pair("shielded-terms-v2")],
+      },
+    ],
   },
   {
     name: "stealth",
@@ -47,6 +52,16 @@ const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] =
         files: ["stealth", "stealth-7702", "userop-eip7702"].flatMap(pair),
       },
     ],
+  },
+  {
+    name: "claim-sweep",
+    timeout: 60_000,
+    steps: [{ script: "generate-claim-sweep.ts", files: pair("claim-sweep") }],
+  },
+  {
+    name: "stealth-identity",
+    timeout: 60_000,
+    steps: [{ script: "generate-stealth-identity.ts", files: pair("stealth-identity") }],
   },
   {
     name: "sweep",
@@ -60,6 +75,11 @@ const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] =
         ),
       },
     ],
+  },
+  {
+    name: "atomic-sale",
+    timeout: 60_000,
+    steps: [{ script: "generate-atomic-sale.ts", files: pair("atomic-sale-order-id") }],
   },
   {
     name: "route-contract",

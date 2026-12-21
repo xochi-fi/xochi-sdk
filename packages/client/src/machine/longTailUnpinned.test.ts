@@ -1,16 +1,15 @@
 /**
  * A host's own seller pins never make a firm long-tail quote signable: the
- * shipped allowlist is empty, and a seller pinned for one venue deployment is
- * no authorization on another.
+ * shipped allowlist pins no seller on Base (8453), and a seller pinned for one
+ * venue deployment is no authorization on another.
  */
-import { PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
 import { afterEach, expect, it, vi } from "vitest";
 import { TRUSTED_LONG_TAIL_SELLERS } from "../shared/longTailSellers.js";
 
 const PROD = "https://riddler.axol.io";
 const STAGING = "https://riddler-staging.axol.io";
 // Only the staging deployment pins SOLVER; prod pins nobody. The shipped list
-// (empty) is restored after each test.
+// (prod's Arbitrum seller only) is restored after each test.
 const { stagingOnly } = vi.hoisted(() => ({ stagingOnly: { on: false } }));
 vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../shared/longTailSellers.js")>();
@@ -35,16 +34,7 @@ vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
     },
   };
 });
-import {
-  AMOUNT,
-  CONFIG,
-  SOLVER,
-  TO_AMOUNT,
-  ctx,
-  intentTypedData,
-  quote,
-  Session,
-} from "./test/session.js";
+import { CONFIG, SOLVER, ctx, firmLongTailQuote, Session } from "./test/session.js";
 
 afterEach(() => {
   stagingOnly.on = false;
@@ -56,26 +46,7 @@ function quoteFirmLongTail(longTailDeployment: string | undefined) {
   const expiry = start + 60;
   const pullDeadline = expiry + 60;
   vi.spyOn(Date, "now").mockReturnValue(start * 1000);
-  const order = quote({
-    quoteKind: "firm",
-    delivery: "exact",
-    guaranteedToAmount: TO_AMOUNT,
-    expectedToAmount: TO_AMOUNT,
-    expiry: new Date(expiry * 1000).toISOString(),
-    eip712Data: intentTypedData({ quoteId: "xq_1", deadline: expiry }),
-    pullAuthorization: {
-      domain: { name: "Permit2", chainId: 8453, verifyingContract: PERMIT2_ADDRESS },
-      types: PERMIT2_TYPES,
-      primaryType: "PermitWitnessTransferFrom",
-      message: {
-        permitted: { token: ctx().fromToken, amount: AMOUNT },
-        spender: SOLVER,
-        deadline: pullDeadline,
-        nonce: "1",
-        witness: { orderId: `0x${"11".repeat(32)}` },
-      },
-    },
-  });
+  const order = firmLongTailQuote({ expiry, pullDeadline });
   const session = new Session(
     ctx({
       expandedRoute: {
@@ -101,7 +72,9 @@ function quoteFirmLongTail(longTailDeployment: string | undefined) {
 }
 
 it("refuses a firm long-tail quote whose seller only the host pins", () => {
-  expect(TRUSTED_LONG_TAIL_SELLERS).toEqual({ riddler: {} });
+  for (const deployment of Object.values(TRUSTED_LONG_TAIL_SELLERS.riddler)) {
+    expect(deployment[8453]).toBeUndefined();
+  }
   for (const deployment of [PROD, STAGING, undefined]) {
     expect(quoteFirmLongTail(deployment)).not.toBe("quoted");
   }

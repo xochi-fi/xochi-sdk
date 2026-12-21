@@ -6,6 +6,11 @@ import {
   type RampProvider,
   type RampSnapshot,
 } from "@xochi/client";
+import {
+  PEER_CAPTURE_WINDOW_MS,
+  PEER_ENROLL_CAPTURE_WINDOW_MS,
+  peerIdentityAction,
+} from "@xochi/widget-lib";
 import { parseUnits } from "viem";
 import {
   boundedPeerRead,
@@ -25,6 +30,12 @@ export type PeerSetupCode =
   | "peer_extension_update"
   | "peer_identity_enrollment"
   | "peer_contract_wallet";
+/**
+ * Where a checkout is between Confirm and the signaled intent: `sign` (Peer's
+ * request signature), `send` (the intent transaction in the wallet), `confirm`
+ * (waiting for Base, with the public transaction hash).
+ */
+export type PeerCheckoutStage = "sign" | "send" | "confirm";
 export type BuyerPhase =
   | "review"
   | "payment"
@@ -99,7 +110,7 @@ export interface PeerBuyerDriver {
   ): Promise<{
     preview: RampPreview;
     paymentRecipient: string;
-    signal(): Promise<{
+    signal(progress?: (stage: PeerCheckoutStage, transactionHash?: string) => void): Promise<{
       intentHash: string;
       expiresAt: number;
       paymentRecipient?: string;
@@ -158,13 +169,17 @@ interface Operation {
   receiveAtomic: string;
   paymentRecipient: string;
   /** Absent on a resumed operation: a lost runtime can never signal a second intent. */
-  signal?: () => Promise<{
+  signal?: (progress?: (stage: PeerCheckoutStage, transactionHash?: string) => void) => Promise<{
     intentHash: string;
     expiresAt: number;
     paymentRecipient?: string;
     signaledAt?: number;
   }>;
   intentHash?: string;
+  /** The public signalIntent transaction, once the wallet returned it. */
+  signalTransaction?: string;
+  /** The current checkout stage, while approve() is in flight. */
+  checkoutStage?: PeerCheckoutStage;
   expiresAt?: number;
   signaledAt?: number;
   state: RampSnapshot["peer"]["state"];
@@ -172,6 +187,13 @@ interface Operation {
   phase: BuyerPhase;
   submitted: boolean;
   fulfillAttempted?: boolean;
+  /** A resume found this purchase's intent expired (pruned): it was signaled. */
+  intentExpired?: boolean;
+  /**
+   * The buyer saw "Expired. Paid already? Contact Peer support." and closed
+   * the purchase themselves (`recover_peer`): it is final from then on.
+   */
+  closedByBuyer?: boolean;
   failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
@@ -217,6 +239,8 @@ type PeerPresubmitCode =
   | "quote_expired"
   | "quote_changed"
   | "session_conflict"
+  | "approval_rejected"
+  | "provider_timeout"
   | "provider_declined";
 
 /** A definitive checkout failure before the driver requested wallet submission. */
@@ -226,28 +250,7 @@ export class PeerPresubmitFailure extends Error {
   }
 }
 
-/**
- * The standalone identity action Peer's attestation service documents per rail
- * (docs.peer.xyz, v3 attestation service, identity registration). Zelle's is
- * bank-specific, so it has none here.
- */
-const IDENTITY_RAILS = new Set([
-  "venmo",
-  "paypal",
-  "wise",
-  "cashapp",
-  "alipay",
-  "revolut",
-  "chime",
-  "monzo",
-  "xmoney",
-]);
-export function peerIdentityAction(rail: string): string | undefined {
-  return IDENTITY_RAILS.has(rail) ? `register_${rail}` : undefined;
-}
-
-/** How long the extension may take while the buyer signs in to their payment app. */
-const ENROLL_CAPTURE_MS = 300_000;
+export { peerIdentityAction };
 
 /** One transient provider runtime. No credentials, proof sessions or provider handles leave this closure. */
 export function createPeerOnrampProvider(options: PeerBuyerOptions) {
@@ -260,6 +263,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
   let capturing: string | undefined;
   const usedCaptures = new Set<string>();
   const extension = options.extension;
+  const checkoutListeners = new Set<(id: string) => void>();
+  function notifyCheckout(id: string) {
+    for (const listener of checkoutListeners) listener(id);
+  }
+  function finishCheckout(id: string, op: Operation) {
+    op.checkoutStage = undefined;
+    notifyCheckout(id);
+  }
   async function checkReadiness(platform: string): Promise<PeerSetupCode | undefined> {
     const check = ++readinessCheck;
     let code: PeerSetupCode | undefined;
@@ -313,19 +324,28 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       peer: {
         name: "peer",
         state: op.state,
-        recoverable: op.state === "in_doubt",
+        // A purchase that failed after its intent was signaled may have fiat in
+        // flight: the buyer must check it, never start over as if nothing happened.
+        recoverable: op.state === "in_doubt" || signaledFailure(op),
         ...(op.failure ? { failure_code: op.failure } : {}),
         ...(op.payout ? { payout_state: op.payout } : {}),
       },
       allowed_actions:
         op.state === "action_required"
           ? ["interact", "check_status"]
-          : op.state === "processing" || op.state === "in_doubt"
+          : op.state === "processing" || op.state === "in_doubt" || signaledFailure(op)
             ? ["check_status"]
             : [],
-      terminal: op.state === "completed" || op.state === "failed",
+      terminal: op.state === "completed" || (op.state === "failed" && !signaledFailure(op)),
       updated_at: new Date(now()).toISOString(),
     };
+  }
+  function signaledFailure(op: Operation): boolean {
+    return (
+      op.state === "failed" &&
+      !op.closedByBuyer &&
+      (op.intentHash !== undefined || op.intentExpired === true)
+    );
   }
   function failApproval(id: string, op: Operation, code: PeerPresubmitCode): RampSnapshot {
     setup = undefined;
@@ -473,7 +493,11 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       const approvedAfter = now();
       op.state = "in_doubt";
       try {
-        const signaled = await op.signal();
+        const signaled = await op.signal((stage, transactionHash) => {
+          op.checkoutStage = stage;
+          if (transactionHash) op.signalTransaction = transactionHash;
+          notifyCheckout(preview.operation_id);
+        });
         op.paymentRecipient = signaled.paymentRecipient ?? op.paymentRecipient;
         if (!op.paymentRecipient) throw new Error("invalid_request");
         op.intentHash = signaled.intentHash;
@@ -482,8 +506,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.state = "action_required";
         op.phase = "payment";
       } catch (error) {
-        if (error instanceof PeerPresubmitFailure)
+        if (error instanceof PeerPresubmitFailure) {
+          finishCheckout(preview.operation_id, op);
           return failApproval(preview.operation_id, op, error.code);
+        }
         if (error instanceof PeerContractWallet) {
           setup = "peer_contract_wallet";
           op.state = "failed";
@@ -505,6 +531,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           };
         }
       }
+      finishCheckout(preview.operation_id, op);
       return snapshot(preview.operation_id);
     },
     async interact(id) {
@@ -569,7 +596,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       }
       return snapshot(id);
     },
-    recover: (id) => provider.status(id),
+    // `recover_peer` on a purchase that failed after its intent was signaled is
+    // the buyer closing it after the warning (no fiat sent, or taken to Peer
+    // support). Anything else is a status read.
+    recover: (id, action) => {
+      const op = operations.get(id);
+      if (action === "recover_peer" && op && signaledFailure(op)) op.closedByBuyer = true;
+      return provider.status(id);
+    },
   };
   /**
    * Rebind a persisted operation to this runtime after a reload or a lost runtime.
@@ -652,6 +686,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     } else if (found?.kind === "expired") {
       op.state = "failed";
       op.failure = "quote_expired";
+      op.intentExpired = true;
     }
   }
 
@@ -672,6 +707,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       op.payeePending = false;
     },
     checkReadiness,
+    /** Follow a checkout's stage (`checkoutStage`) while Confirm is in flight. */
+    onCheckout(listener: (id: string) => void): () => void {
+      checkoutListeners.add(listener);
+      return () => checkoutListeners.delete(listener);
+    },
+    checkoutStage: (id: string) => operations.get(id)?.checkoutStage,
+    /** The public signalIntent transaction hash, once the wallet returned one. */
+    signalTransaction: (id: string) => operations.get(id)?.signalTransaction,
     setupRequired: () => setup,
     isUnsubmitted: (id: string) => operations.get(id)?.submitted === false,
     setupAvailability: () =>
@@ -708,7 +751,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           const capture = identityCapture(message, op.rail);
           if (capture) finish(capture);
         });
-        const timer = setTimeout(() => finish(undefined), ENROLL_CAPTURE_MS);
+        const timer = setTimeout(() => finish(undefined), PEER_ENROLL_CAPTURE_WINDOW_MS);
         function finish(value: PeerIdentityCapture | undefined) {
           unsubscribe();
           clearTimeout(timer);
@@ -769,7 +812,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           capturing = undefined;
           resolve(accepted);
         }
-        timer = setTimeout(() => stop(false), Math.min(120_000, op.expiresAt! - now()));
+        timer = setTimeout(
+          () => stop(false),
+          Math.min(PEER_CAPTURE_WINDOW_MS, op.expiresAt! - now()),
+        );
         op.stopCapture = () => stop(false);
       });
       try {

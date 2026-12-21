@@ -11,7 +11,7 @@ import { assertFirmPayoutFloor } from "@xochi/signer";
 
 import { z } from "zod";
 import { LIQUIDITY_HINT_BUCKETS_USD } from "../shared/decline.js";
-import { classifyFailure } from "./failure.js";
+import { quoteErrorFields } from "../shared/quoteErrors.js";
 import type {
   ChainId,
   SelectableChainId,
@@ -25,16 +25,22 @@ import type {
   QuotePreviewResponseWire,
   ExecuteResponseWire,
   IntentStatus,
-  PROMO_NOT_APPLIED_NOTE,
-  PROMO_TIER_BETTER_NOTE,
   REFERRAL_NEUTRAL_NOTE,
-  REFERRAL_NOT_APPLIED_NOTE,
 } from "../shared/index.js";
 import {
   BASE_UNIT_PATTERN,
   ExecuteResponseSchema,
+  type ExecutionOrderSchema,
+  type MinSaleProceedsSchema,
+  HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN,
+  PROMO_NOT_APPLIED_NOTE,
+  PROMO_TIER_BETTER_NOTE,
   QuoteExecutableResponseSchema,
   QuotePreviewResponseSchema,
+  QuotePromoSchema,
+  QuoteReferralSchema,
+  REFERRAL_NOT_APPLIED_NOTE,
+  SettlementOptionSchema,
   READ_TOKEN_PATTERN,
   isSettlementType,
   isIntentStatus,
@@ -43,6 +49,11 @@ import {
 // ============================================================
 // Frontend-specific Types
 // ============================================================
+
+/** SPEC 0.18 §2.3 `execution_order`. */
+export type ExecutionOrder = z.infer<typeof ExecutionOrderSchema>;
+/** SPEC 0.18 §3.6 `min_sale_proceeds`, in the wire spelling. */
+export type MinSaleProceedsWire = z.infer<typeof MinSaleProceedsSchema>;
 
 /** Full destination specification */
 export interface IntentDestination {
@@ -76,6 +87,8 @@ export interface QuoteRequest {
   expandedQuote?: true;
   /** Idempotency key for one explicit Tron deposit-route allocation. */
   allocationKey?: string;
+  /** Single-use token from a high-fee review for this wallet and trade. */
+  highFeeAcknowledgementToken?: string;
   // Origin can be non-EVM (Tron deposit route); destination too.
   fromChainId: SelectableChainId;
   toChainId: SelectableChainId;
@@ -207,6 +220,18 @@ interface QuoteResponseFields {
    */
   pullAuthorization?: Eip712TypedData;
   /**
+   * Firm `liquidate_then_pay` only (SPEC 0.18 §2.3): `atomic_sale` or
+   * `solver_fronted`. Read by the long-tail checks, never trusted alone.
+   */
+  executionOrder?: ExecutionOrder;
+  /**
+   * Firm `liquidate_then_pay` only (SPEC 0.18 §3.6): the committed minimum
+   * proceeds, VERBATIM in the wire spelling, for `@xochi/signer`'s
+   * `assertLongTailFirmQuote`. Display only what that check returned (its
+   * decimals are held to the registry's); take the symbol from the registry.
+   */
+  minSaleProceeds?: MinSaleProceedsWire;
+  /**
    * Non-EVM origin (Tron): the per-intent address the user manually sends
    * TRC-20 to. Mutually exclusive with pullAuthorization. Only ever surfaced to
    * the UI after depositAttestation verifies against the pinned signer.
@@ -226,7 +251,7 @@ interface QuoteResponseFields {
    */
   settlementType?: SettlementType;
   /**
-   * The served `escrow` envelope, verbatim, when the quote carried the key.
+   * The served `escrow` envelope, verbatim, on a solvable firm quote.
    * Not modelled here: the `@xochi/signer` escrow binding reads it at ingest
    * (`checkSignableQuote` -> `assertEscrowQuoteMatchesRequest`), against the
    * caller's `MachineConfig.escrows` pin. A quote whose `escrow` is anything but
@@ -254,6 +279,11 @@ interface QuoteResponseFields {
    * says an unrecognized value is a non-retryable decline.
    */
   errorCategory?: string;
+  highFeeAcknowledgementRequired?: true;
+  highFeeAcknowledgementToken?: string;
+  /** Review deadline as Unix seconds. */
+  highFeeAcknowledgementExpiresAt?: number;
+  highFeePolicyVersion?: number;
   /**
    * The referral this trade will credit, not a verdict on the
    * `ref` sent: the wallet's open referral binding wins over a submitted
@@ -479,6 +509,8 @@ export function isQuoteResponseWire(
       "intent_id",
       "quote_id",
       "escrow",
+      // SPEC 0.18 §3.6: a preview carrying it is invalid as a whole.
+      "min_sale_proceeds",
     ];
     return (
       !forbidden.some((key) => key in wire) &&
@@ -545,6 +577,26 @@ export function readResolvedSettlementType(
 const isPreviewWire = (w: QuoteResponseWire): w is QuotePreviewResponseWire =>
   ("preview" in w && w.preview === true) || ("quote_kind" in w && w.quote_kind === "preview");
 
+/** An executable quote envelope may carry review terms, but remains a decline. */
+export function isExecutableHighFeeReview(w: QuoteResponseWire): boolean {
+  return (
+    !isPreviewWire(w) &&
+    w.success &&
+    !w.can_solve &&
+    w.error_category === "amount_too_small" &&
+    w.high_fee_acknowledgement_required === true &&
+    typeof w.intent_id === "string" &&
+    w.intent_id.trim().length > 0 &&
+    typeof w.quote_id === "string" &&
+    w.quote_id.trim().length > 0 &&
+    (w.high_fee_acknowledgement_token === undefined ||
+      (typeof w.high_fee_acknowledgement_token === "string" &&
+        HIGH_FEE_ACKNOWLEDGEMENT_TOKEN_PATTERN.test(w.high_fee_acknowledgement_token) &&
+        w.high_fee_acknowledgement_expires_at !== undefined &&
+        w.high_fee_policy_version !== undefined))
+  );
+}
+
 /** Optional public bucket stays outside the strict quote JSON contract. */
 export const QUOTE_LIQUIDITY_HINT_HEADER = "X-Xochi-Liquidity-Hint-USD";
 
@@ -552,8 +604,8 @@ export function mapQuoteResponse(
   w: QuoteResponseWire & { readonly escrow?: unknown },
   liquidityHintHeader?: string | null,
 ): QuoteResponse {
-  const inventoryRefusal =
-    !w.can_solve && classifyFailure(w.error ?? "", w.error_category).kind === "no_liquidity";
+  const { error, errorCategory } = w.success && w.can_solve ? {} : quoteErrorFields(w);
+  const inventoryRefusal = !w.can_solve && errorCategory === "no_liquidity";
   const fillSeconds = w.route?.expected_fill_seconds;
   // A solvable tag quote must state a deposit amount. The legacy display
   // fallback below cannot turn an omitted amount into a quoted zero.
@@ -564,6 +616,24 @@ export function mapQuoteResponse(
     baseUnitsOrUndefined(w.to_amount) === undefined;
   const expanded = w as QuoteResponseWire & Record<string, unknown>;
   const preview = isPreviewWire(w);
+  const executable = !preview && w.success && w.can_solve && !missingTagPayout;
+  const settlementOptions = (w.settlement_options ?? []).flatMap((option) => {
+    const parsed = SettlementOptionSchema.safeParse(option);
+    if (!parsed.success) return [];
+    const { type, available, reason } = parsed.data;
+    const refusal = !available && reason ? quoteErrorFields({ error_category: reason }) : undefined;
+    return [
+      {
+        type,
+        available,
+        ...(refusal && {
+          reason: refusal.errorCategory
+            ? refusal.error
+            : quoteErrorFields({ error_category: "settlement_type_unavailable" }).error,
+        }),
+      },
+    ];
+  });
   const metric = (value: unknown) => {
     if (value === null || typeof value !== "object") return undefined;
     const { status, bps, prices_observed_at } = value as Record<string, unknown>;
@@ -607,6 +677,14 @@ export function mapQuoteResponse(
     xochiFee: w.xochi_fee ?? "0",
     xochiFeeRate: w.xochi_fee_rate ?? "",
     costBps: w.cost_bps,
+    ...(isExecutableHighFeeReview(w)
+      ? {
+          highFeeAcknowledgementRequired: true as const,
+          highFeeAcknowledgementToken: w.high_fee_acknowledgement_token,
+          highFeeAcknowledgementExpiresAt: w.high_fee_acknowledgement_expires_at,
+          highFeePolicyVersion: w.high_fee_policy_version,
+        }
+      : {}),
     feeBreakdown: w.fee_breakdown
       ? {
           tier: w.fee_breakdown.tier,
@@ -638,38 +716,40 @@ export function mapQuoteResponse(
       Number.isSafeInteger(fillSeconds) &&
       fillSeconds > 0 && { expectedFillSeconds: fillSeconds }),
     // Passed through, never defaulted and never backfilled from intent_id.
-    streamTopic: w.stream_topic,
+    streamTopic: executable ? w.stream_topic : undefined,
     expiry: w.expiry,
     gasless: w.gasless ?? false,
     gaslessFee: w.gasless_fee,
     paymentMethod: w.payment_method,
-    eip712Data: preview ? undefined : w.eip712,
-    pullAuthorization: preview ? undefined : w.pull_authorization,
-    depositAddress: preview ? undefined : w.deposit_address,
-    depositAttestation: preview ? undefined : w.deposit_attestation,
-    depositDeadline: w.deposit_deadline,
+    eip712Data: executable ? w.eip712 : undefined,
+    pullAuthorization: executable ? w.pull_authorization : undefined,
+    executionOrder: executable ? w.execution_order : undefined,
+    minSaleProceeds: executable ? w.min_sale_proceeds : undefined,
+    depositAddress: executable ? w.deposit_address : undefined,
+    depositAttestation: executable ? w.deposit_attestation : undefined,
+    depositDeadline: executable ? w.deposit_deadline : undefined,
     settlementType: readResolvedSettlementType(w.route),
     recipientAddress: w.recipient_address,
     recipientTag: w.recipient_tag,
-    settlementOptions: w.settlement_options ?? [],
+    settlementOptions,
     claimInfo: w.claim_info
       ? { factoryAddress: w.claim_info.factory_address, salt: w.claim_info.salt }
       : undefined,
-    error: missingTagPayout
-      ? "The zk.money quote did not specify a deposit amount."
-      : inventoryRefusal
-        ? "Not enough liquidity for this route."
-        : w.error,
-    errorCategory: w.error_category,
-    referral: w.referral,
-    referralNote: w.referral_note,
-    promo: w.promo,
-    promoNote: w.promo_note,
+    error: missingTagPayout ? "The zk.money quote did not specify a deposit amount." : error,
+    errorCategory,
+    referral: QuoteReferralSchema.safeParse(w.referral).data,
+    referralNote:
+      w.referral_note === REFERRAL_NOT_APPLIED_NOTE ? REFERRAL_NOT_APPLIED_NOTE : undefined,
+    promo: QuotePromoSchema.safeParse(w.promo).data,
+    promoNote:
+      w.promo_note === PROMO_NOT_APPLIED_NOTE || w.promo_note === PROMO_TIER_BETTER_NOTE
+        ? w.promo_note
+        : undefined,
     minimumAmountUsd: w.minimum_amount_usd,
     minFillableUsd: w.min_fillable_usd,
     maxOrderUsd: inventoryRefusal ? undefined : w.max_order_usd,
     liquidityHintUsd:
-      w.success && !w.can_solve && w.error_category === "no_liquidity"
+      w.success && !w.can_solve && errorCategory === "no_liquidity"
         ? LIQUIDITY_HINT_BUCKETS_USD.find((bucket) => String(bucket) === liquidityHintHeader)
         : undefined,
     // Cleaned here, not trusted from the schema: the transport validates with
@@ -680,7 +760,7 @@ export function mapQuoteResponse(
     limitLeg:
       !inventoryRefusal && (w.leg === "origin" || w.leg === "destination") ? w.leg : undefined,
     // Passed through untouched: the signer's escrow binding interprets it.
-    ...(!preview && "escrow" in w ? { escrow: w.escrow } : {}),
+    ...(executable && "escrow" in w ? { escrow: w.escrow } : {}),
   };
 }
 

@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { build, type Plugin } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright";
-import { bytesToHex, hexToBytes, keccak256, numberToBytes, verifyMessage, type Hex } from "viem";
+import { bytesToHex, hexToBytes, keccak256, numberToBytes, verifyTypedData, type Hex } from "viem";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
@@ -32,7 +32,7 @@ import {
   WORLD_ORB_CREDENTIAL_ATTRIBUTE,
   WorldIdCredentialRequestSchema,
   credentialRefusalBody,
-  worldIdCredentialRequestMessage,
+  worldIdCredentialRequestTypedData,
   type CredentialRefusalCode,
 } from "./request.js";
 
@@ -184,15 +184,17 @@ async function startIssuer(page: () => string): Promise<FakeIssuer> {
       if (path === "/world-id/credentials") {
         const request = WorldIdCredentialRequestSchema.parse(body);
         const result = IdkitResultSchema.parse(request.idkitResult);
-        const signed = await verifyMessage({
-          address: request.holder,
-          message: worldIdCredentialRequestMessage({
-            ...request,
-            worldIdAction: result.action,
-            worldIdNonce: result.nonce,
-          }),
-          signature: request.signature,
-        });
+        const signed =
+          request.format === "eip712" &&
+          (await verifyTypedData({
+            address: request.holder,
+            ...worldIdCredentialRequestTypedData({
+              ...request,
+              worldIdAction: result.action,
+              worldIdNonce: result.nonce,
+            }),
+            signature: request.signature,
+          }));
         const [response] = result.responses;
         if (!signed) return refuse(res, 403, "BAD_SIGNATURE");
         if (request.issuer !== origin) return refuse(res, 403, "WRONG_ISSUER");
@@ -329,8 +331,14 @@ describe.skipIf(!available)("World ID connect row", () => {
           })
           .map((element) => element.className),
         scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        // An (i)'s visible mark takes its 44 px tap through its ::after strip.
         small: controls
-          .filter((element) => element.getBoundingClientRect().height < 44)
+          .filter(
+            (element) =>
+              element.getBoundingClientRect().height +
+                (element.classList.contains("cd-info") ? 20 : 0) <
+              44,
+          )
           .map((element) => element.textContent),
       };
     });
@@ -353,17 +361,24 @@ describe.skipIf(!available)("World ID connect row", () => {
     async (viewport) => {
       const page = await open(viewport);
       const row = page.locator(".trust-world");
-      await expect(row.textContent()).resolves.toContain(
+      // One line: who checks and who signs is the name's (i).
+      await page.getByRole("button", { name: "About World ID" }).click();
+      await expect(page.locator(".cd-info-note").textContent()).resolves.toBe(
         "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
       );
+      await page.keyboard.press("Escape");
       await shot(page, "idle");
       await page.getByRole("button", { name: "Connect World ID" }).click();
-      const reveals = await row.textContent();
-      expect(reveals).toContain("this wallet belongs to a verified human");
-      expect(reveals).toContain("public, permanent record on Base Sepolia");
+      // The disclosure: one line, its detail behind its own (i).
+      expect(await row.textContent()).toContain("Adds a permanent public record on Base Sepolia.");
       // Nothing is asked of the issuer before the holder continues.
       expect(issuer.requests).toEqual([]);
-      expect(await focused(page)).toBe("Continue with World ID");
+      expect(await focused(page)).toBe("Continue");
+      await page.getByRole("button", { name: "What the World ID record reveals" }).click();
+      expect(await page.locator(".cd-info-note").textContent()).toContain(
+        "this wallet belongs to a verified human",
+      );
+      await page.keyboard.press("Escape");
       await shot(page, "disclosure");
       await page.getByRole("button", { name: "Cancel" }).click();
       expect(await focused(page)).toBe("Connect");
@@ -374,10 +389,15 @@ describe.skipIf(!available)("World ID connect row", () => {
   it.each([440, 360])("connects, verifies and is verified (%i px)", async (viewport) => {
     const page = await open(viewport);
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    const link = page.getByRole("link", { name: "Open simulator link" });
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    const link = page.getByRole("link", { name: "Open simulator" });
     await link.waitFor();
-    expect(await focused(page)).toBe("Open simulator link");
+    expect(await focused(page)).toBe("Open simulator");
+    const destination = new URL((await link.getAttribute("href")) ?? "");
+    expect(destination.origin).toBe("https://simulator.worldcoin.org");
+    expect(destination.searchParams.get("connect_url")).toMatch(
+      /^https:\/\/world\.org\/verify\?t=wld&i=/,
+    );
     await expect(page.getByRole("img", { name: /QR code/ }).isVisible()).resolves.toBe(true);
     expect(await page.locator(".trust-world__state").textContent()).toBe("connecting");
     await shot(page, "connecting");
@@ -388,7 +408,7 @@ describe.skipIf(!available)("World ID connect row", () => {
     expect(launches[0]?.holder.toLowerCase()).toBe("0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266");
 
     await idkit(page, "awaiting_confirmation");
-    await line(page, "Approve the request in the World ID simulator.").waitFor();
+    await line(page, "Approve in the simulator.").waitFor();
     expect(await page.locator(".trust-world__state").textContent()).toBe("verifying");
     await shot(page, "verifying");
 
@@ -414,15 +434,36 @@ describe.skipIf(!available)("World ID connect row", () => {
   it.each([440, 360])("fails with a retry when World App declines (%i px)", async (viewport) => {
     const page = await open(viewport);
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, { failed: "user_rejected" });
-    await line(page, "World ID was declined in World App.").waitFor();
+    await line(page, "Declined in the simulator. Try again.").waitFor();
     expect(await focused(page)).toBe("Try again");
     await shot(page, "failed");
     await page.getByRole("button", { name: "Try again" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     expect(await page.evaluate(() => window.harness.launches.length)).toBe(2);
+    await page.close();
+  });
+
+  it("sends simulator timeouts back to the simulator, not World App", async () => {
+    const page = await open();
+    await page.getByRole("button", { name: "Connect World ID" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
+    await idkit(page, { failed: "timeout" });
+    await line(page, "No answer. Scan in the simulator, not World App.").waitFor();
+    await page.close();
+  });
+
+  it("explains the simulator's dummy schema answer without signing it", async () => {
+    const page = await open();
+    await page.getByRole("button", { name: "Connect World ID" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
+    await idkit(page, "confirmed_dummy");
+    await line(page, "Simulator test answer. Scan again.").waitFor();
+    expect(await page.evaluate(() => window.harness.signatures())).toBe(0);
     await page.close();
   });
 
@@ -430,8 +471,8 @@ describe.skipIf(!available)("World ID connect row", () => {
     issuer.mode = "invalid";
     const page = await open();
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, "confirmed");
     await line(page, "World ID did not accept this proof.").waitFor();
     await expect(page.getByRole("button", { name: "Try again" }).isEnabled()).resolves.toBe(true);
@@ -444,13 +485,13 @@ describe.skipIf(!available)("World ID connect row", () => {
       issuer.mode = "used";
       const page = await open(viewport);
       await page.getByRole("button", { name: "Connect World ID" }).click();
-      await page.getByRole("button", { name: "Continue with World ID" }).click();
-      await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.getByRole("link", { name: "Open simulator" }).waitFor();
       await idkit(page, "confirmed");
       await line(page, "This World ID already verified a wallet here.").waitFor();
       expect(await page.locator(".trust-world__state").textContent()).toBe("already used");
       // No retry: Close is the only control, and it takes focus.
-      const buttons = page.locator(".trust-world button");
+      const buttons = page.locator(".trust-world button:not(.cd-info)");
       expect(await buttons.allTextContents()).toEqual(["Close"]);
       expect(await focused(page)).toBe("Close");
       await shot(page, "used");
@@ -465,8 +506,8 @@ describe.skipIf(!available)("World ID connect row", () => {
     issuer.mode = "unavailable";
     const page = await open(viewport);
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, "confirmed");
     await line(page, /World ID is not answering\. Try again after /).waitFor();
     const retry = page.getByRole("button", { name: /^Try again after / });
@@ -481,8 +522,8 @@ describe.skipIf(!available)("World ID connect row", () => {
     issuer.mode = "busy";
     const page = await open();
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, "confirmed");
     await line(page, "The credential service is busy; try again in a few seconds.").waitFor();
     const retry = page.getByRole("button", { name: "Try again" });
@@ -496,10 +537,10 @@ describe.skipIf(!available)("World ID connect row", () => {
     issuer.mode = "limited";
     const page = await open();
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, "confirmed");
-    await line(page, /^Too many requests from your network; try again after /).waitFor();
+    await line(page, /^Limit reached on your network\. Try again at /).waitFor();
     await expect(page.getByRole("button", { name: "Try again" }).isDisabled()).resolves.toBe(true);
     expect(await page.locator(".trust-world__state").textContent()).toBe("failed");
     await shot(page, "limited");
@@ -509,10 +550,10 @@ describe.skipIf(!available)("World ID connect row", () => {
   it("resets on a wallet switch and stops asking World", async () => {
     const page = await open();
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, "awaiting_confirmation");
-    await line(page, "Approve the request in the World ID simulator.").waitFor();
+    await line(page, "Approve in the simulator.").waitFor();
     await page.locator(".trust-world").getByRole("button", { name: "Cancel" }).focus();
     await page.evaluate(() => window.harness.wallet(1));
     await page.getByRole("button", { name: "Connect World ID" }).waitFor();
@@ -533,8 +574,8 @@ describe.skipIf(!available)("World ID connect row", () => {
       window.harness.busy = true;
     });
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, "confirmed");
     await line(page, "Another proof is running.").waitFor();
     expect(await page.locator(".trust-world__state").textContent()).toBe("failed");
@@ -545,8 +586,8 @@ describe.skipIf(!available)("World ID connect row", () => {
   it("never signs nor posts a proof when the wallet changes after World approves", async () => {
     const page = await open();
     await page.getByRole("button", { name: "Connect World ID" }).click();
-    await page.getByRole("button", { name: "Continue with World ID" }).click();
-    await page.getByRole("link", { name: "Open simulator link" }).waitFor();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await page.evaluate(() => {
       window.harness.switchOnConfirm = 1;
     });

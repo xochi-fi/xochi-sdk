@@ -27,6 +27,12 @@ import { ARC_CHAIN_ID, CHAIN_NATIVE_CURRENCY, GNOSIS_CHAIN_ID } from "@xochi/cli
 
 const REFRESH = TIMEOUTS.balanceRefresh;
 
+// A failed refresh retains the last success in React Query. Treat only
+// the affected read as unknown, including for Cash out funding choices.
+function currentData<T>(query: { isError: boolean; data: T }): T | undefined {
+  return query.isError ? undefined : query.data;
+}
+
 export function usePublicBalances() {
   const config = useConfig();
   const { address, isConnected } = useAccount();
@@ -108,7 +114,7 @@ export function usePublicBalances() {
         .find((result) => result.status === "failure");
       return {
         balances: queries.flatMap((query, index) =>
-          erc20Balances(discovery.groups[index], enabled ? query.data : undefined),
+          erc20Balances(discovery.groups[index], enabled ? currentData(query) : undefined),
         ),
         error:
           queries.find((query) => query.isError)?.error ??
@@ -152,13 +158,13 @@ export function usePublicBalances() {
 
   const nativeBalances = useMemo<PublicBalance[]>(() => {
     const dataByChain = [
-      { chainId: 1, data: nativeEth.data },
-      { chainId: 10, data: nativeOp.data },
-      { chainId: 137, data: nativePol.data },
-      { chainId: 42161, data: nativeArb.data },
-      { chainId: 8453, data: nativeBase.data },
-      { chainId: 4663, data: nativeRbn.data },
-      ...(GNOSIS_ENABLED ? [{ chainId: GNOSIS_CHAIN_ID, data: nativeGno.data }] : []),
+      { chainId: 1, data: currentData(nativeEth) },
+      { chainId: 10, data: currentData(nativeOp) },
+      { chainId: 137, data: currentData(nativePol) },
+      { chainId: 42161, data: currentData(nativeArb) },
+      { chainId: 8453, data: currentData(nativeBase) },
+      { chainId: 4663, data: currentData(nativeRbn) },
+      ...(GNOSIS_ENABLED ? [{ chainId: GNOSIS_CHAIN_ID, data: currentData(nativeGno) }] : []),
     ];
     return dataByChain.map(({ chainId, data: result }) => {
       const data = enabled ? result : undefined;
@@ -177,13 +183,13 @@ export function usePublicBalances() {
     });
   }, [
     enabled,
-    nativeEth.data,
-    nativeOp.data,
-    nativePol.data,
-    nativeArb.data,
-    nativeBase.data,
-    nativeRbn.data,
-    nativeGno.data,
+    currentData(nativeEth),
+    currentData(nativeOp),
+    currentData(nativePol),
+    currentData(nativeArb),
+    currentData(nativeBase),
+    currentData(nativeRbn),
+    currentData(nativeGno),
   ]);
 
   const balances = useMemo<PublicBalance[]>(

@@ -47,6 +47,7 @@ export {
   EMBED_PARAM,
   EMBED_THEMES,
   EMBED_GROUNDS,
+  EMBED_PRESENTATIONS,
   MAX_EMBED_LIST,
   encodeEmbedParams,
   normalizeEmbedCode,
@@ -59,6 +60,7 @@ export {
   type EmbedSettlement,
   type EmbedTheme,
   type EmbedGround,
+  type EmbedPresentation,
 } from "./params.js";
 export {
   DIAG_AMOUNT_BUCKETS,
@@ -120,6 +122,8 @@ export {
   PEER_EXTENSION_STATES,
   PEER_ATTESTATION_ORIGINS,
   PEER_CAPTURE_WINDOW_MS,
+  PEER_ENROLL_CAPTURE_WINDOW_MS,
+  peerIdentityAction,
   PEER_CONNECT_TIMEOUT_MS,
   MAX_PEER_IN_FLIGHT,
   MAX_PEER_METADATA_LENGTH,

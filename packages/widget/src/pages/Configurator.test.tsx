@@ -1176,7 +1176,7 @@ describe("promo codes (xochi-widget#48)", () => {
     fireEvent.change(field(), { target: { value: "LAUNCH10" } });
 
     const status = await screen.findByText(/no bid on this route/, {}, WAIT);
-    expect(status.textContent).toContain("No solver bid");
+    expect(status.textContent).toContain("This trade could not be quoted.");
     expect(document.body.textContent).not.toMatch(/Not applied|can't be applied/);
   });
 

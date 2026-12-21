@@ -231,7 +231,7 @@ export function AuthorizedAgents({ enabled = false }: { enabled?: boolean }) {
             >
               Cancel
             </button>
-            <button type="button" className="btn btn--sm" onClick={submit}>
+            <button type="button" className="btn btn--secondary btn--sm" onClick={submit}>
               Authorize
             </button>
           </div>

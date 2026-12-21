@@ -21,6 +21,9 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { WalletSheet, type WalletSheetStep } from "./WalletSheet.js";
+import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
+
+export { SETTLEMENT_ICONS };
 
 export type SettlementOption = "public" | "stealth" | "shielded";
 
@@ -29,71 +32,14 @@ interface SegmentOption {
   label: string;
   /** The option's own name for assistive tech: what it hides. */
   description: string;
+  /** Short visible contrast between the three choices. */
+  hint: string;
   icon: ReactNode;
   disabled: boolean;
   /** The reason an unavailable option says, or why it is described. */
   describedBy?: string;
   title?: string;
 }
-
-const EyeIcon = () => (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 12 12"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M1 6s1.8-3.5 5-3.5S11 6 11 6s-1.8 3.5-5 3.5S1 6 1 6Z" />
-    <circle cx="6" cy="6" r="1.5" />
-  </svg>
-);
-
-const StealthIcon = () => (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.4"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M2 11h20" />
-    <path d="M5 11l1.6-6.2a1 1 0 0 1 1.2-.7L12 5l4.2-.9a1 1 0 0 1 1.2.7L19 11" />
-    <circle cx="7" cy="17" r="3" />
-    <circle cx="17" cy="17" r="3" />
-    <path d="M10 17h4" />
-  </svg>
-);
-
-const ShieldIcon = () => (
-  <svg
-    aria-hidden="true"
-    width="12"
-    height="12"
-    viewBox="0 0 12 12"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M6 1.1 2.1 2.6v3c0 2.5 1.6 4.3 3.9 5.3 2.3-1 3.9-2.8 3.9-5.3v-3Z" />
-  </svg>
-);
-
-export const SETTLEMENT_ICONS: Record<SettlementOption, () => ReactNode> = {
-  public: EyeIcon,
-  stealth: StealthIcon,
-  shielded: ShieldIcon,
-};
 
 export function SettlementSegments({
   options,
@@ -166,7 +112,12 @@ export function SettlementSegments({
             }}
           >
             {option.icon}
-            <span>{option.label}</span>
+            <span className="cd-segment__copy">
+              <span>{option.label}</span>
+              <span className="cd-segment__hint" aria-hidden="true">
+                {option.hint}
+              </span>
+            </span>
             <span className="sr-only">, {option.description}</span>
           </button>
         );
@@ -222,12 +173,15 @@ export function WalletChip({
   address,
   hostOwnsWallet,
   balance = null,
+  settings,
 }: {
   address: string | undefined;
-  /** The embedding page owns connect and disconnect: show the address only. */
+  /** The embedding page owns connect and disconnect: no Disconnect here. */
   hostOwnsWallet: boolean;
   /** The From token's balance as the card states it, for the wallet sheet. */
   balance?: string | null;
+  /** Wallet-scoped settings for the sheet (the high-fee reset). */
+  settings?: ReactNode;
 }) {
   const { chain } = useAccount();
   const [sheet, setSheet] = useState<WalletSheetStep | null>(null);
@@ -238,7 +192,8 @@ export function WalletChip({
   const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
   // wagmi leaves `chain` unset on a network outside the config.
   const unsupported = chain === undefined;
-  if (hostOwnsWallet)
+  // A host-owned wallet with nothing to set is the address only.
+  if (hostOwnsWallet && settings === undefined)
     return (
       <span className="cd-wallet cd-wallet--static">
         <WalletIcon />
@@ -270,22 +225,26 @@ export function WalletChip({
         <WalletIcon />
         <span>{short}</span>
       </button>
-      <button
-        ref={disconnectRef}
-        type="button"
-        className="cd-wallet cd-wallet--disconnect"
-        onClick={() => openSheet("confirm", disconnectRef.current)}
-        aria-haspopup="dialog"
-        aria-expanded={sheet === "confirm"}
-        aria-label="Disconnect wallet"
-        title="Disconnect"
-      >
-        <UnplugIcon />
-      </button>
+      {!hostOwnsWallet && (
+        <button
+          ref={disconnectRef}
+          type="button"
+          className="cd-wallet cd-wallet--disconnect"
+          onClick={() => openSheet("confirm", disconnectRef.current)}
+          aria-haspopup="dialog"
+          aria-expanded={sheet === "confirm"}
+          aria-label="Disconnect wallet"
+          title="Disconnect"
+        >
+          <UnplugIcon />
+        </button>
+      )}
       <WalletSheet
         open={sheet !== null}
         step={sheet ?? "details"}
         balance={balance}
+        hostOwnsWallet={hostOwnsWallet}
+        settings={settings}
         onClose={() => {
           setSheet(null);
           // Back to the opener while it is still there (a disconnect removes it).
@@ -342,14 +301,30 @@ export const FIELD_NOTE_TEXT: Record<Exclude<FieldNoteKind, "timer">, string> = 
   balance: "Exceeds balance",
 };
 
+/** An amount's value in dollars, under it (`≈ $99.78`); nothing when no live price. */
+export function UsdNote({ value }: { value: number | null }) {
+  if (value === null || !(value > 0)) return null;
+  return (
+    <span className="cd-note cd-note--usd">
+      {`≈ $${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+    </span>
+  );
+}
+
 /** One inline note: icon and words, never colour alone. */
 export function FieldNote(
   props:
     | { kind: "limits" | "balance"; detail?: string | null }
-    | { kind: "timer"; seconds: number; total: number },
+    | { kind: "timer"; seconds: number; total: number; short?: boolean },
 ) {
   if (props.kind === "timer") {
-    const text = props.seconds > 0 ? `New quote in ${props.seconds}s` : "Updating quote";
+    // Short beside the dollar value: the ring and the seconds (the name says it in full).
+    const text =
+      props.seconds > 0
+        ? props.short === true
+          ? `${props.seconds}s`
+          : `New quote in ${props.seconds}s`
+        : "Updating quote";
     const spoken =
       props.seconds > 0
         ? `New quote in ${props.seconds} ${props.seconds === 1 ? "second" : "seconds"}`

@@ -16,6 +16,15 @@
    .balance-max below). Single-line text entry fields are exempt by
    measurement policy (see a11y-evidence.mjs).
 
+   Owner-approved compact wallet overview exemption (Item 61, 2026-12-13):
+   Candidate D's `.wallet-overview` uses 36 px token rows, with the whole row
+   as the hit area and >= 8 px between neighbouring interactive targets. Its
+   range chips and compact head controls share that dense surface. Do not add
+   hit strips here: they would overlap the approved gaps. The xochi consumer's
+   `scripts/a11y-evidence.mjs` excludes only the element carrying
+   `data-tap-target-exemption="compact-wallet-overview"`; browser tests hold
+   the 36 px row height, 8 px gaps and keyboard focus semantics.
+
    Scope note: imported globally via index.css, and several hosts here are
    shared (.settings-btn, .connect-wallet-btn), so a click anomaly anywhere in
    the widget can originate in this file. Hosts also gain position: relative,

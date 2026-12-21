@@ -18,6 +18,7 @@ import {
   isPeerExtensionMethod,
   MAX_PEER_IN_FLIGHT,
   PEER_CAPTURE_WINDOW_MS,
+  PEER_ENROLL_CAPTURE_WINDOW_MS,
   PEER_CONNECT_TIMEOUT_MS,
   PEER_EXTENSION_STATES,
   PEER_INIT_WAIT_MS,
@@ -181,7 +182,7 @@ export interface XochiWidget {
    */
   updatePreferences(preferences: Preferences): void;
   /** Attach, replace or (with null) detach the host wallet. */
-  updateProvider(provider: Eip1193Provider | null): void;
+  updateProvider(provider: Eip1193Provider | null, presentation?: { mobileMetaMask?: true }): void;
   /** Share a verified Canton MainNet party for recipient fill, or clear it. */
   updateCantonParty(
     party: string | null,
@@ -451,6 +452,7 @@ export function createXochiWidget(
   veil(hostGround);
 
   let provider: Eip1193Provider | null = null;
+  let mobileMetaMask = false;
   let cantonParty: string | null = null;
   let cantonGeneration = 0;
   let cantonNegotiated = false;
@@ -692,6 +694,7 @@ export function createXochiWidget(
       available,
       autoConnect,
       walletUi,
+      ...(available && walletUi === "host" && mobileMetaMask ? { mobileMetaMask: true } : {}),
       ...(options.cantonRecipients && walletUi === "host" ? { cantonRecipients: true } : {}),
       ...(options.cantonRecipients && walletUi === "host" && onCantonConnect
         ? { cantonConnect: true }
@@ -734,10 +737,19 @@ export function createXochiWidget(
     }
   }
 
+  function clearMobileMetaMask(): void {
+    if (!mobileMetaMask) return;
+    mobileMetaMask = false;
+    // A provider packet may already be in the frame. If the event cannot be
+    // forwarded yet, refresh just the presentation without disclosing accounts.
+    if (!destroyed && (ready || handshakeStarted) && (!ready || !connected)) postProvider();
+  }
+
   const providerHandlers: Record<(typeof PROVIDER_EVENTS)[number], (arg: unknown) => void> = {
     accountsChanged: (accounts) => {
-      if (!ready || destroyed || !connected) return;
       if (!Array.isArray(accounts) || !accounts.every((a) => typeof a === "string")) return;
+      clearMobileMetaMask();
+      if (!ready || destroyed || !connected) return;
       post({ type: MESSAGE.providerEvent, event: "accountsChanged", data: [...accounts] });
     },
     chainChanged: (chainId) => {
@@ -745,6 +757,7 @@ export function createXochiWidget(
       post({ type: MESSAGE.providerEvent, event: "chainChanged", data: chainId });
     },
     disconnect: (error) => {
+      clearMobileMetaMask();
       if (!ready || destroyed || !connected) return;
       post({ type: MESSAGE.providerEvent, event: "disconnect", data: toRpcError(error) });
     },
@@ -916,7 +929,11 @@ export function createXochiWidget(
         if (request === null) throw invalid;
         // One open capture at a time: a frame cannot stack extension flows.
         if (peerCapture !== null && Date.now() <= peerCapture.until) throw busy;
-        peerCapture = { platform: request.platform, until: Date.now() + PEER_CAPTURE_WINDOW_MS };
+        const windowMs =
+          request.actionType === `transfer_${request.platform}`
+            ? PEER_CAPTURE_WINDOW_MS
+            : PEER_ENROLL_CAPTURE_WINDOW_MS;
+        peerCapture = { platform: request.platform, until: Date.now() + windowMs };
         ext.authenticate(request);
         return null;
       }
@@ -1330,7 +1347,7 @@ export function createXochiWidget(
       preferences = { country, locale, currency };
       if (ready) postPreferences();
     },
-    updateProvider(next) {
+    updateProvider(next, presentation) {
       if (destroyed) throw new Error("the Xochi widget was destroyed");
       if (next === provider) return;
       const replacing = provider !== null && next !== null;
@@ -1340,6 +1357,8 @@ export function createXochiWidget(
       pending.clear();
       inFlight = 0;
       connected = autoConnect;
+      mobileMetaMask =
+        walletUi === "host" && next !== null && presentation?.mobileMetaMask === true;
       attach(next);
       if (ready || handshakeStarted) postProvider();
     },

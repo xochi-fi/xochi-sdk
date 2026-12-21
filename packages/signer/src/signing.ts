@@ -261,12 +261,21 @@ export async function signPermit2(
   const solverAddress = quote.gasless.to;
   debug(`   Spender: ${solverAddress}`);
 
-  if (config.VALIDATE_SOLVER_ADDRESS && config.TEST_SOLVER_WALLET) {
-    if (solverAddress.toLowerCase() !== config.TEST_SOLVER_WALLET.toLowerCase()) {
-      throw new Error(
-        `Solver address mismatch: quote has ${solverAddress}, expected ${config.TEST_SOLVER_WALLET}`,
-      );
-    }
+  // Fail closed: the witness is an opaque served orderId, so the spender is the only thing
+  // this path can hold to the caller, and it must be pinned.
+  if (!config.VALIDATE_SOLVER_ADDRESS || !config.TEST_SOLVER_WALLET) {
+    throw new Error(
+      "signPermit2: refusing to sign gasless.orderId without a spender pin. Set " +
+        "VALIDATE_SOLVER_ADDRESS and TEST_SOLVER_WALLET (the spender you accept) in config.",
+    );
+  }
+  if (
+    typeof solverAddress !== "string" ||
+    solverAddress.toLowerCase() !== config.TEST_SOLVER_WALLET.toLowerCase()
+  ) {
+    throw new Error(
+      `Solver address mismatch: quote has ${solverAddress}, expected ${config.TEST_SOLVER_WALLET}`,
+    );
   }
 
   const tokenAddress = inputTokenAddress || quote.request?.inputToken || chainConfig.usdc;

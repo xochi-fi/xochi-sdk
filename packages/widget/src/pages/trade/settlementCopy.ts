@@ -34,6 +34,16 @@ export const MODE_META: Record<SettlementType, string> = {
 export const STEALTH_PRIVACY_LIMITS =
   "Stealth hides the recipient from public view. Xochi sees the recipient's meta-address and uses it to derive the one-time address, so it can link the payment to them. Stealth does not hide your funding transaction, amount or timing.";
 
+/**
+ * Shown before the key-derivation signature. The signature is the key seed
+ * (`STEALTH_SIGN_MESSAGE` is fixed and unscoped), so any site that obtains it
+ * can spend the Stealth funds. The message itself is unchanged: changing it
+ * changes every derived key.
+ */
+export const STEALTH_SIGN_WARNING = "Sign only on xochi.fi: it controls Stealth funds.";
+/** The swap button once the first click armed the Stealth key setup: the next click signs. */
+export const STEALTH_SETUP_CONFIRM = "Confirm Stealth setup";
+
 export const SHIELDED_UNAVAILABLE_CAPTION = `Shielded is unavailable. ${ZKMONEY_PRIVACY_COPY}`;
 
 /** The one fix an unavailable mode shows, in place of its meta line. */
@@ -67,3 +77,9 @@ export const payoutHeadline = (payout: string): string =>
 export const PAYOUT_GUARANTEE = "Receive exactly the quoted amount, or a full refund.";
 
 export const SHIELDED_DEPOSIT_NOTE = "Deposit is public on Ethereum.";
+
+/**
+ * The review's line for zk.money's public leg (item 545, owner-chosen): a
+ * fact about the entry, never an offer of Public.
+ */
+export const SHIELDED_ENTRY_NOTE = "Entry visible on Ethereum.";

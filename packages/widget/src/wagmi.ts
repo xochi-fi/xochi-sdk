@@ -498,6 +498,7 @@ export function hostWallet(bridge: HostConnection): Wallet {
           ...base,
           ...walletDetails,
           firstPartyHost: () => isFirstPartyHost(bridge),
+          mobileMetaMask: () => isFirstPartyHost(bridge) && bridge.mobileMetaMask?.() === true,
           isAuthorized() {
             return bridge.autoConnect() ? base.isAuthorized.call(this) : Promise.resolve(false);
           },

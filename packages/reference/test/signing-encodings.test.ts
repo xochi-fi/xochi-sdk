@@ -14,9 +14,13 @@ import { CONFIG } from "../src/config";
 import { signERC3009, signPermit2, type Quote } from "@xochi/signer";
 import type { SignerConfig } from "@xochi/signer";
 
+const SPENDER = "0x1111111111111111111111111111111111111111";
+// signPermit2 signs only for a pinned spender (@xochi/signer 0.16.0).
 const TEST_CONFIG: SignerConfig = {
   ...CONFIG,
   PRIVATE_KEY: "0x0000000000000000000000000000000000000000000000000000000000000001",
+  TEST_SOLVER_WALLET: SPENDER,
+  VALIDATE_SOLVER_ADDRESS: true,
 };
 
 const FULL_NONCE = "0x" + "ab".repeat(32);

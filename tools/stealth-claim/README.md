@@ -7,8 +7,12 @@ this README holds the rules and the test setup.
 ## Rules
 
 - It prints transactions. It sends only with `--broadcast`.
-- Keys come from an env var or a file, never from argv. No private key or signature is ever
-  printed, written or sent. Signed transactions and signed UserOps are printed; they can only
+- There is no default key source. A secret is read only from the source a flag names
+  (`--backup-file` with its recovery code, `--signature-file`, `--signature-env`,
+  `--signature-stdin`, `--wallet-key-env`) or typed at a hidden prompt in a terminal; never
+  from argv. No private key, signature or recovery code is ever printed, written or sent.
+- A v2 identity (seed backup plus recovery code) and a legacy v1 identity (wallet signature)
+  both give scheme 1 keys; every command takes either. Signed transactions and signed UserOps are printed; they can only
   pay the destination you chose.
 - It contacts only the endpoints you pass: `--rpc`, `--bundler`, `--paymaster`, `--l1-rpc`.
 - Pins come from `@xochi/*` packages, never from a server: the EntryPoint v0.8 and announcer

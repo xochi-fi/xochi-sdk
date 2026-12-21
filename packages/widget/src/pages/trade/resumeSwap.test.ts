@@ -61,12 +61,13 @@ describe("planResume (#339)", () => {
       makeRecord({
         fromChainId: 1,
         fromToken: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-        fromAmount: "25000000000000000000",
+        fromAmount: "25000000000000000001",
       }),
     );
     expect(dai?.fromToken.symbol).toBe("DAI");
     expect(dai?.fromToken.decimals).toBe(18);
     expect(dai?.amount).toBe("25");
+    expect(dai?.amountBaseUnits).toBe("25000000000000000000");
 
     const eure = planResume(
       makeRecord({

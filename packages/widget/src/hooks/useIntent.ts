@@ -1,4 +1,5 @@
 import type { AmountSide, ExpandedRoutePolicy } from "@xochi/client";
+import type { VerifiedLongTailQuote } from "@xochi/signer";
 /**
  * useIntent: the React interpreter for @xochi/client.
  *
@@ -16,6 +17,7 @@ import type { AmountSide, ExpandedRoutePolicy } from "@xochi/client";
  *     read, plus `receipt` (`view(model)`).
  */
 
+import { noteSignFailure, watchSignStall } from "../lib/signFailure.js";
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useAccount, useSignTypedData } from "wagmi";
 import {
@@ -36,6 +38,7 @@ import {
   type Model,
   type MsgBody,
   type Receipt,
+  type QuoteRequest,
   type StructuredError,
   type StoredDepositAttestation,
   type TimerName,
@@ -116,10 +119,12 @@ export interface UseIntentParams {
   };
   /** Enable failed-intent support codes in the swap panel. */
   showFailureSupport?: boolean;
+  enableHighFeeAcknowledgement?: boolean;
   /** Report quote stages for the swap panel. Analytics consent is owned by the host. */
   swapFunnel?: boolean;
   /** Pause the pre-expiry quote auto-refresh (e.g. while a confirm modal is open). */
   paused?: boolean;
+  quotesSuspended?: boolean;
   /** Independently reviewed legs keep their held quote until expiry; refresh only on a user action. */
   manualQuoteRefresh?: boolean;
   /** Referral and promo codes the host set on the frame (`ref`, `promo`), sent on every quote. */
@@ -141,6 +146,11 @@ export interface UseIntentReturn {
   // categorize by code and run the retry countdown.
   error: string | StructuredError | null;
   quoteSupportCode?: string;
+  highFeeReview?: HighFeeReview;
+  acknowledgeHighFee: (review: HighFeeReview) => void;
+  signInForHighFeeReview: (review: HighFeeReview) => Promise<boolean>;
+  /** The review card closed without an acknowledgement: input-driven re-quotes resume. */
+  dismissHighFeeReview: (review: HighFeeReview) => void;
   liquidityHintUsd?: number;
   intentSupportCode?: string;
   /** Plain-language refund explanation; non-null only on a `refunded` status. */
@@ -191,6 +201,8 @@ export interface UseIntentReturn {
    * and the lock, never off `status` alone.
    */
   escrow: EscrowStatusData | null;
+  /** The held firm long-tail quote's verified terms (`IntentState.longTailTerms`); null elsewhere. */
+  longTailTerms: VerifiedLongTailQuote | null;
 
   /** What the user is told about this trade: `view(model)`. */
   receipt: Receipt;
@@ -246,6 +258,7 @@ export interface UseIntentReturn {
     status: IntentStatus,
     owner: string,
     depositDeadline?: number | null,
+    input?: { amount: string; side: AmountSide },
   ) => void;
 
   // Two-step signing (deep-link wallets, e.g. mobile WalletConnect)
@@ -278,6 +291,29 @@ export interface UseIntentReturn {
 // Runtime: the effect interpreter (the mutable half the machine does not have)
 // ============================================================
 
+interface HighFeeReview {
+  quote: QuoteResponse;
+  expiresAt?: number;
+  needsSignIn: boolean;
+}
+
+interface WalletHighFeeReview {
+  display: HighFeeReview;
+  token?: string;
+  request: QuoteRequest;
+  generation: number;
+  intent: Model["intent"];
+  quoteKey: string;
+}
+
+type HighFeeReviewReply = Omit<WalletHighFeeReview, "intent">;
+
+function sameReviewRequest(left: QuoteRequest, right: QuoteRequest): boolean {
+  const { deadline: _left, ...terms } = left;
+  const { deadline: _right, ...current } = right;
+  return JSON.stringify(terms) === JSON.stringify(current);
+}
+
 type SignTypedDataAsync = ReturnType<typeof useSignTypedData>["signTypedDataAsync"];
 
 /** What the runtime reads from the latest render. Rebound every render. */
@@ -291,6 +327,7 @@ interface Bindings {
   verifyRecipientAuthority?: (() => Promise<boolean>) | undefined;
   manualQuoteRefresh: boolean;
   showFailureSupport: boolean;
+  enableHighFeeAcknowledgement: boolean;
   swapFunnel: boolean;
   diagnostics: { readonly usd: number | null } | undefined;
   render: (model: Model, failure: Runtime["intentFailure"]) => void;
@@ -317,6 +354,15 @@ interface Runtime {
   intentFailure: { intentId: string; owner: string; code: string } | null;
   quoteFailure: { intent: Model["intent"]; quoteKey: string; code?: string } | null;
   bindings: Bindings | null;
+  highFeeReview: WalletHighFeeReview | null;
+  acknowledgeHighFee: (review: HighFeeReview) => void;
+  signInForHighFeeReview: (review: HighFeeReview) => Promise<boolean>;
+  dismissHighFeeReview: (review: HighFeeReview) => void;
+  /**
+   * An open review holds its terms: each firm quote takes a venue inventory
+   * hold until expiry, so the same trade is not re-quoted until the user acts.
+   */
+  holdsHighFeeReview: (amount: string, side: AmountSide) => boolean;
   dispatch: (body: MsgBody) => void;
   /** A promise for one explicit allocation, settled when the machine reports it. */
   allocate: () => Promise<boolean>;
@@ -324,7 +370,7 @@ interface Runtime {
 }
 
 function createRuntime(initial: Model): Runtime {
-  const queue: { body: MsgBody; supportCode?: string }[] = [];
+  const queue: { body: MsgBody; supportCode?: string; review?: HighFeeReviewReply }[] = [];
   let draining = false;
   const timers = new Map<TimerName, ArmedTimer>();
   const allocations = new Map<string, (ok: boolean) => void>();
@@ -340,6 +386,8 @@ function createRuntime(initial: Model): Runtime {
     }
   };
   let refs = 0;
+  let acknowledged: WalletHighFeeReview | null = null;
+  let dismissed: HighFeeReview | null = null;
 
   const clearTimer = (timer: TimerName): void => {
     const armed = timers.get(timer);
@@ -354,28 +402,28 @@ function createRuntime(initial: Model): Runtime {
   const tradeEvents = createTradeLifecycle();
   const swapQuoteDiagnostics = createSwapQuoteDiagnostics();
 
-  const dispatch = (body: MsgBody, supportCode?: string): void => {
+  const dispatch = (body: MsgBody, supportCode?: string, review?: HighFeeReviewReply): void => {
     if (!rt.live) return;
-    queue.push({ body, supportCode });
+    queue.push({ body, supportCode, review });
     // An effect can answer synchronously (a skipped session check); queue it
     // behind the message being processed rather than re-enter `update`.
     if (draining) return;
     draining = true;
     try {
       let next: (typeof queue)[number] | undefined;
-      while ((next = queue.shift()) !== undefined) step(next.body, next.supportCode);
+      while ((next = queue.shift()) !== undefined) step(next.body, next.supportCode, next.review);
     } finally {
       draining = false;
     }
   };
 
-  const step = (body: MsgBody, supportCode?: string): void => {
+  const step = (body: MsgBody, supportCode?: string, review?: HighFeeReviewReply): void => {
     const io = rt.bindings;
     if (!io || !rt.live) return;
     const stamp = { now: Date.now(), hidden: document.hidden };
     const effects: Effect[] = [];
     let model = rt.model;
-    if (body.type !== "ContextChanged" && JSON.stringify(model.ctx) !== io.ctxKey) {
+    if (body.type !== "ContextChanged" && JSON.stringify(model.ctx) !== JSON.stringify(io.ctx)) {
       const [synced, fx] = update(model, { type: "ContextChanged", ctx: io.ctx, ...stamp });
       model = synced;
       effects.push(...fx);
@@ -394,6 +442,7 @@ function createRuntime(initial: Model): Runtime {
       fetchingQuote
     ) {
       rt.quoteFailure = null;
+      rt.highFeeReview = null;
     }
     // Only a reply the machine applied to the visible trade may supply a code.
     // Keep it outside replayable messages, the model, and host event payloads.
@@ -405,6 +454,13 @@ function createRuntime(initial: Model): Runtime {
       after.intent.error
     ) {
       rt.quoteFailure = { intent: after.intent, quoteKey: io.quoteKey, code: supportCode };
+      if (
+        review &&
+        after.intent.status === "failed" &&
+        after.intent.quote === review.display.quote
+      ) {
+        rt.highFeeReview = { ...review, intent: after.intent };
+      }
     }
     const adoptedOrder =
       body.type === "ResumeRequested" &&
@@ -567,17 +623,90 @@ function createRuntime(initial: Model): Runtime {
             if (quoteFetches.get(call.flight) === controller) quoteFetches.delete(call.flight);
             return !controller.signal.aborted;
           };
+          const generation = getWalletSessionGeneration();
+          const review = acknowledged;
+          const acceptedReview =
+            review?.token &&
+            review.generation === generation &&
+            sameReviewRequest(review.request, call.request)
+              ? review
+              : null;
+          acknowledged = null;
+          const request = acceptedReview
+            ? { ...acceptedReview.request, highFeeAcknowledgementToken: acceptedReview.token }
+            : call.request;
           client
-            .getQuote(call.request, { forceRefresh: call.forceRefresh, signal: controller.signal })
+            .getQuote(request, {
+              // An identical Stealth swap still needs a fresh venue quote for
+              // its one-time payout. Never replay a previous order from cache.
+              forceRefresh:
+                call.forceRefresh ||
+                io.enableHighFeeAcknowledgement ||
+                (io.swapFunnel && !!request.stealthMetaAddress),
+              signal: controller.signal,
+            })
             .then(
               (quote) => {
                 if (settled()) {
-                  dispatch({ ...reply, result: { ok: true, quote } }, supportCode(quote));
+                  // Keep the capability outside the replayable SDK and telemetry.
+                  const { highFeeAcknowledgementToken, ...terms } = quote;
+                  const current = rt.bindings;
+                  const expiresAt = terms.highFeeAcknowledgementExpiresAt;
+                  const walletSession = !!request.wallet && hasWalletSession(request.wallet);
+                  const candidate =
+                    current?.enableHighFeeAcknowledgement &&
+                    current.quoteKey === io.quoteKey &&
+                    generation === getWalletSessionGeneration() &&
+                    !!request.wallet &&
+                    !request.preview &&
+                    !terms.preview &&
+                    !!terms.intentId &&
+                    !!terms.quoteId &&
+                    terms.success &&
+                    !terms.canSolve &&
+                    terms.highFeeAcknowledgementRequired === true &&
+                    (request.swapKind === "exact_output"
+                      ? terms.toAmount === request.outputAmount
+                      : terms.fromAmount === request.fromAmount) &&
+                    (!walletSession ||
+                      (highFeeAcknowledgementToken &&
+                        expiresAt !== undefined &&
+                        terms.highFeePolicyVersion !== undefined))
+                      ? {
+                          display: { quote: terms, expiresAt, needsSignIn: !walletSession },
+                          token: walletSession ? highFeeAcknowledgementToken : undefined,
+                          request: acceptedReview?.request ?? call.request,
+                          generation,
+                          quoteKey: io.quoteKey,
+                        }
+                      : undefined;
+                  dispatch(
+                    { ...reply, result: { ok: true, quote: terms } },
+                    supportCode(quote),
+                    candidate,
+                  );
                 }
               },
               // A cancelled request is not a failed quote: nothing to report.
               (err: unknown) => {
-                if (settled()) dispatch({ ...reply, result: fail(err) }, supportCode(err));
+                if (settled()) {
+                  const result = fail(err);
+                  const previous = rt.model.intent;
+                  dispatch({ ...reply, result }, supportCode(err));
+                  const value = result.error.value;
+                  const category = typeof value === "object" ? value?.errorCategory : undefined;
+                  if (
+                    acceptedReview &&
+                    (category === "high_fee_review_expired" ||
+                      category === "high_fee_review_invalid") &&
+                    rt.bindings?.quoteKey === io.quoteKey &&
+                    rt.model.intent !== previous &&
+                    rt.quoteFailure?.intent === rt.model.intent &&
+                    generation === getWalletSessionGeneration()
+                  ) {
+                    dispatch({ type: "RefreshRequested", forceRefresh: true });
+                  }
+                }
               },
             );
         } else if (call.op === "execute") {
@@ -650,8 +779,12 @@ function createRuntime(initial: Model): Runtime {
             return;
           const reply = { type: "SignReplied" as const, flow: call.flow, purpose: call.purpose };
           const prepared = prepareTypedDataForSigning(call.typedData, call.chainId ?? undefined);
+          // A request the wallet never answers (a relay that lost it) counts as a
+          // failure too, for the mobile signing tip.
+          const settled = watchSignStall();
           io.signTypedDataAsync(prepared).then(
             (signature) => {
+              settled();
               const verify = io.verifyRecipientAuthority;
               const finish = (verified: boolean) => {
                 // A late check belongs only to the signing ceremony that requested it.
@@ -681,6 +814,9 @@ function createRuntime(initial: Model): Runtime {
               }
             },
             (err: unknown) => {
+              settled();
+              // A failure that is not a decline: the mobile signing tip may help.
+              noteSignFailure(err);
               const current = rt.bindings;
               if (current?.settlementAuthorized && current.ctxKey === io.ctxKey) {
                 dispatch({ ...reply, result: fail(err) });
@@ -723,12 +859,71 @@ function createRuntime(initial: Model): Runtime {
     }
   };
 
+  const currentReview = (display: HighFeeReview): WalletHighFeeReview | null => {
+    const review = rt.highFeeReview;
+    const io = rt.bindings;
+    return rt.live &&
+      review?.display === display &&
+      review.intent === rt.model.intent &&
+      io?.enableHighFeeAcknowledgement &&
+      io.settlementAuthorized &&
+      io.quoteKey === review.quoteKey
+      ? review
+      : null;
+  };
+
   const rt: Runtime = {
     model: initial,
     live: true,
     executionIntentId: null,
     failureSubstatus: null,
     quoteFailure: null,
+    highFeeReview: null,
+    acknowledgeHighFee: (display) => {
+      const review = currentReview(display);
+      if (
+        !review?.token ||
+        !review.request.wallet ||
+        review.generation !== getWalletSessionGeneration() ||
+        !hasWalletSession(review.request.wallet)
+      )
+        return;
+      if (display.expiresAt !== undefined && display.expiresAt * 1000 > Date.now()) {
+        acknowledged = review;
+      }
+      dispatch({ type: "RefreshRequested", forceRefresh: true });
+      acknowledged = null;
+    },
+    signInForHighFeeReview: async (display) => {
+      const review = currentReview(display);
+      const io = rt.bindings;
+      if (!review?.display.needsSignIn || !review.request.wallet || !io) return false;
+      const session = await io.ensureSession();
+      if (!session || !hasWalletSession(review.request.wallet) || !currentReview(display))
+        return false;
+      dispatch({ type: "RefreshRequested", forceRefresh: true });
+      return true;
+    },
+    dismissHighFeeReview: (display) => {
+      dismissed = display;
+    },
+    holdsHighFeeReview: (amount, side) => {
+      const review = rt.highFeeReview;
+      // An expired review (or, without one, its expired quote) holds nothing.
+      const expiresMs =
+        review?.display.expiresAt !== undefined
+          ? review.display.expiresAt * 1000
+          : Date.parse(review?.display.quote.expiry ?? "");
+      return (
+        !!review &&
+        !(expiresMs <= Date.now()) &&
+        review.display !== dismissed &&
+        review.generation === getWalletSessionGeneration() &&
+        currentReview(review.display) !== null &&
+        amount === rt.model.amount &&
+        side === rt.model.amountSide
+      );
+    },
     intentFailure: null,
     bindings: null,
     dispatch,
@@ -741,6 +936,7 @@ function createRuntime(initial: Model): Runtime {
       }),
     stop: () => {
       rt.live = false;
+      rt.highFeeReview = null;
       for (const timer of [...timers.keys()]) clearTimer(timer);
       abortSupersededQuotes([]);
     },
@@ -791,6 +987,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     settlementPreference,
     expandedRoute: params.expandedRoute,
     quoteAuthorized: settlementAuthorized,
+    quotesSuspended: params.quotesSuspended,
     trustScore,
     slippageBps,
     recipientAddress: recipientAddress ?? null,
@@ -803,9 +1000,12 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     wallet: { address: address ?? null, chainId: chainId ?? null, stepwise },
   };
   // Share the exact trade identity between input-driven quoting and consent.
-  const { paused: _paused, wallet: _wallet, ...trade } = ctx;
+  // Navigation changes scheduling only. It must not invalidate an outstanding
+  // wallet prompt or change the terms the user accepted.
+  const { quotesSuspended: _suspended, ...walletContext } = ctx;
+  const { paused: _paused, wallet: _wallet, ...trade } = walletContext;
   const quoteKey = JSON.stringify([trade, address, chainId]);
-  const ctxKey = JSON.stringify(ctx);
+  const ctxKey = JSON.stringify(walletContext);
 
   const [rt] = useState(() => {
     const escrows = machineEscrowPins();
@@ -860,20 +1060,6 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     ]),
   });
 
-  // Keep consent across the intentional gap between two wallet signatures,
-  // but never across a refused, cancelled, timed-out or completed ceremony.
-  const previousCeremony = useRef({ sign: model.sign, status: model.intent.status });
-  useEffect(() => {
-    const previous = previousCeremony.current;
-    if (
-      (previous.status === "signing" && model.intent.status !== "signing") ||
-      (previous.sign && !model.sign && (!model.awaitingPull || previous.sign.origin === "pull"))
-    ) {
-      permit.setUnlimitedApproval(false);
-    }
-    previousCeremony.current = { sign: model.sign, status: model.intent.status };
-  }, [model.sign, model.awaitingPull, model.intent.status, permit.setUnlimitedApproval]);
-
   // Rebound every render, like a ref: effects run with the latest wallet and
   // permit functions, and every message is judged against the latest context.
   rt.bindings = {
@@ -884,6 +1070,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     verifyRecipientAuthority: params.verifyRecipientAuthority,
     manualQuoteRefresh: params.manualQuoteRefresh === true,
     showFailureSupport: params.showFailureSupport === true,
+    enableHighFeeAcknowledgement: params.enableHighFeeAcknowledgement === true,
     swapFunnel: params.swapFunnel === true,
     diagnostics: params.diagnostics,
     render: (next, failure) => {
@@ -909,7 +1096,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     dispatch({ type: "ContextChanged", ctx });
     // Keyed by value: callers pass a fresh params object every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctxKey, dispatch]);
+  }, [ctxKey, params.quotesSuspended, dispatch]);
 
   // Tab visibility: a returning tab re-quotes a stale price and snaps an
   // in-flight phase forward (mobile throttles timers while backgrounded).
@@ -955,10 +1142,18 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
   const previousQuoteKey = useRef(quoteKey);
   const requestQuote = useCallback(
     (amount: string, side: AmountSide = "pay"): void => {
-      if (settlementAuthorized) dispatch({ type: "QuoteRequested", amount, side });
-      permit.setUnlimitedApproval(false);
+      if (!settlementAuthorized || params.quotesSuspended) return;
+      if (rt.holdsHighFeeReview(amount, side)) return;
+      if (
+        rt.model.intent.quote?.depositAddress &&
+        holdsCurrentQuote(rt.model) &&
+        amount === rt.model.amount &&
+        side === rt.model.amountSide
+      )
+        return;
+      dispatch({ type: "QuoteRequested", amount, side });
     },
-    [dispatch, quoteKey, ensureSession, settlementAuthorized, permit.setUnlimitedApproval],
+    [dispatch, quoteKey, ensureSession, settlementAuthorized, params.quotesSuspended, rt],
   );
 
   const allocateDepositRoute = useCallback(
@@ -968,29 +1163,25 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
 
   const sign = useCallback((): void => {
     if (settlementAuthorized) dispatch({ type: "SignRequested" });
-    if (rt.model.intent.status !== "signing") permit.setUnlimitedApproval(false);
-  }, [dispatch, settlementAuthorized, rt, permit.setUnlimitedApproval]);
+  }, [dispatch, settlementAuthorized]);
   const cancelSign = useCallback((): boolean => {
     if (rt.model.intent.status !== "signing") return false;
-    permit.setUnlimitedApproval(false);
     dispatch({ type: "CancelSignRequested" });
     return rt.model.intent.status !== "signing";
-  }, [rt, dispatch, permit.setUnlimitedApproval]);
+  }, [rt, dispatch]);
   const signPull = useCallback((): void => {
     if (settlementAuthorized) dispatch({ type: "PullSignRequested" });
   }, [dispatch, settlementAuthorized]);
   const reset = useCallback(() => {
-    permit.setUnlimitedApproval(false);
     dispatch({ type: "ResetRequested" });
-  }, [dispatch, permit.setUnlimitedApproval]);
+  }, [dispatch]);
   const refreshQuote = useCallback(
     (forceRefresh = false): void => {
-      permit.setUnlimitedApproval(false);
       rt.intentFailure = null;
       setIntentFailure(null);
       if (settlementAuthorized) dispatch({ type: "RefreshRequested", forceRefresh });
     },
-    [dispatch, settlementAuthorized, permit.setUnlimitedApproval, rt],
+    [dispatch, settlementAuthorized, rt],
   );
 
   useEffect(() => {
@@ -1024,10 +1215,11 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
       dispatch({ type: "ResetRequested" });
     }
   }, [dispatch, model.intent.status, settlementAuthorized]);
-  const resume = useCallback(
-    (intentId: string, status: IntentStatus, owner: string, depositDeadline?: number | null) =>
+  const resume = useCallback<UseIntentReturn["resume"]>(
+    (intentId, status, owner, depositDeadline, input) =>
       dispatch({
         type: "ResumeRequested",
+        input,
         intentId,
         status,
         owner,
@@ -1057,6 +1249,16 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
         : state.quote,
     error: state.error,
     quoteSupportCode: currentQuoteFailure?.code,
+    highFeeReview:
+      params.enableHighFeeAcknowledgement &&
+      currentQuoteFailure &&
+      rt.highFeeReview?.intent === state &&
+      rt.highFeeReview.generation === getWalletSessionGeneration()
+        ? rt.highFeeReview.display
+        : undefined,
+    acknowledgeHighFee: rt.acknowledgeHighFee,
+    signInForHighFeeReview: rt.signInForHighFeeReview,
+    dismissHighFeeReview: rt.dismissHighFeeReview,
     liquidityHintUsd: currentQuoteFailure ? state.quote?.liquidityHintUsd : undefined,
     intentSupportCode:
       state.status === "failed" &&
@@ -1085,6 +1287,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     pollExhausted: state.pollExhausted,
     legsWithheld: state.legsWithheld,
     escrow: state.escrow,
+    longTailTerms: state.longTailTerms,
     receipt,
     notExecuted:
       state.status === "failed" &&

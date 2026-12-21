@@ -205,9 +205,7 @@ describe.skipIf(!available)("credential section with every choice", () => {
     expect(fit).toEqual({ section: 0, row: 0, menuInHeader: true, rowOneLine: true, page: 0 });
     if (layout === "sepolia-renew-confirm") {
       const text = await page.locator(".credential-proof-notice").innerText();
-      expect(text).toContain(
-        "Adds a permanent public record on Ethereum Sepolia testnet; costs gas.",
-      );
+      expect(text).toContain("New permanent record on Ethereum Sepolia testnet; costs gas.");
     }
     if (SHOTS !== undefined) {
       await page.locator("details.credential-proof-details").evaluateAll((all) => {

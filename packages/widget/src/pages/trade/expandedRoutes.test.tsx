@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { BITCOIN_MAINNET_CHAIN_ID as BTC, SOLANA_MAINNET_CHAIN_ID as SOL } from "@xochi/client";
-import { NATIVE_ETH_ASSET_ID, PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
+import { XOCHI_TYPES, NATIVE_ETH_ASSET_ID, PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
 import { anonymousIntentAPI, intentAPI } from "../../lib/intentAPI.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT } from "../../test/waitBudget.js";
@@ -147,7 +147,7 @@ function firm(request: Record<string, unknown>, fields: Record<string, unknown> 
     market_impact: { status: "ok", bps: 64, prices_observed_at: deadline - 60 },
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: request.from_chain_id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         quoteId: id,
@@ -378,6 +378,14 @@ function longTailFirm(request: Record<string, unknown>, spender = SELLER) {
   return {
     ...offer,
     payment_method: "permit2",
+    // Well-formed SPEC 0.18 terms, so the refusal under test is the seller's.
+    execution_order: "atomic_sale",
+    min_sale_proceeds: {
+      chain_id: BASE,
+      asset_id: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      decimals: 6,
+      amount: "210000",
+    },
     pull_authorization: {
       primaryType: "PermitWitnessTransferFrom",
       types: PERMIT2_TYPES,
@@ -412,8 +420,9 @@ it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
             refusal.mock.calls.some(
               (args) =>
                 args.includes("pull_mismatch") &&
-                // The shipped allowlist (`TRUSTED_LONG_TAIL_SELLERS`) is empty and a
-                // host's pins only narrow it, so every case leaves no trusted seller.
+                // The shipped allowlist (`TRUSTED_LONG_TAIL_SELLERS`) pins no seller
+                // on Base and a host's pins only narrow it, so every case leaves no
+                // trusted seller.
                 args.some((arg) => String(arg).includes("No trusted long-tail seller")),
             ),
           ).toBe(true),

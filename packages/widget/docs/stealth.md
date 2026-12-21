@@ -18,11 +18,28 @@ it. After a stealth swap settles with the keys unlocked, the receipt claims in
 place only the payment that is exactly that swap's payout (chain, token and
 amount); anything else is claimed from the Claims tab.
 
+Once a scan has run, "N claimable" (tab, Activity, assets strip, nudge) counts
+the scan's rows that a sponsored claim can still be tried for
+(`actionableClaims`), not the server's settlement rows: dust below the announced
+amount, already-claimed rows, rows whose balance could not be read and rows the
+service refused for good are not counted. A refusal for good (no record, or a
+permanent `error_category`) is kept per source for the scanner authority
+(`claimBlock`); the row names it and links the standalone claim guide, and claim
+all skips it. Before prepare, the plain Claim path runs the review's checks: a
+source shared with another scanned payment, or a live balance below the
+announced amount, is refused without spending a sponsorship.
+
 A sign-in requested from Claims scans only after explicit authentication has
 produced the current scanner authority. Wallet, chain, connector or session
 changes cancel that requested scan. A connector change or reconnect also cancels
 an in-flight Stealth setup and releases its busy state; deriving replacement keys
 still requires a new explicit wallet signature. Late replies cannot replace newer keys.
+
+With `stealthIdentityV2Live` on (off by default), a wallet with no Stealth identity
+on this device is never asked for that signature: setup creates a random identity
+sealed under a passkey, and later setups unlock it with the passkey alone. A
+wallet this device knows from v1 keeps the signature, for its existing payments.
+Design and open items: [stealth-identity-v2.md](./stealth-identity-v2.md).
 
 Provider teardown revokes pending key setup and zeroes retained secret buffers. Abandoned sign-in callbacks cannot prompt, verify or store a session after their caller loses authority. Effect reactivation does not itself sign; a same-wallet reconnect requires fresh explicit key setup.
 

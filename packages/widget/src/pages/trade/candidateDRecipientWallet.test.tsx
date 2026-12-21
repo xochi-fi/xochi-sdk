@@ -64,14 +64,16 @@ describe("Candidate D recipient menu", () => {
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     const button = trigger();
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
-    expect(button.textContent).toContain("Your wallet");
+    // Public pays the wallet itself: the button and the checked row name it
+    // by the same words, with its address.
+    expect(button.textContent).toContain(`Your wallet (${short})`);
     fireEvent.keyDown(button, { key: "ArrowDown" });
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Enter name or address", "Use From address"]);
+    expect(menuItems()).toEqual([`Your wallet (${short})`, "Enter name or address"]);
     const checked = screen.getByRole("menuitemradio", { checked: true });
-    expect(checked.textContent).toBe("Use From address");
+    expect(checked.textContent).toBe(`Your wallet (${short})`);
     await waitFor(() => expect(document.activeElement).toBe(checked));
-    fireEvent.keyDown(checked, { key: "Home" });
+    fireEvent.keyDown(checked, { key: "End" });
     expect(document.activeElement?.textContent).toBe("Enter name or address");
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
@@ -88,7 +90,33 @@ describe("Candidate D recipient menu", () => {
     );
     fireEvent.click(trigger());
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Generate new stealth address", "Enter stealth-meta-address"]);
+    expect(menuItems()).toEqual(["New Stealth address", "Stealth address or name"]);
+  });
+
+  it("keeps Receive with Stealth secondary to the recipient choices", async () => {
+    const triggerRef = createRef<HTMLButtonElement>();
+    const receive = vi.fn();
+    render(
+      <RecipientMenu
+        label="New Stealth address"
+        mode="stealth"
+        current="self"
+        connected
+        disabled={false}
+        onChoose={() => undefined}
+        onReceiveWithStealth={receive}
+        triggerRef={triggerRef}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /^To:/ });
+    fireEvent.keyDown(button, { key: "ArrowUp" });
+    const action = await screen.findByRole("menuitem", { name: "Receive with Stealth" });
+    expect(menuItems()).toEqual(["New Stealth address", "Stealth address or name"]);
+    await waitFor(() => expect(document.activeElement).toBe(action));
+    fireEvent.click(action);
+    expect(receive).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 
   it("opens the recipient sub-page with Cancel and Done, Done only once checked", async () => {
@@ -139,7 +167,7 @@ describe("Candidate D recipient menu", () => {
     await waitFor(() => expect(document.activeElement).toBe(enter));
   });
 
-  it("offers Use my wallet to clear a chosen recipient while disconnected, as classic can", async () => {
+  it("offers Your wallet to clear a chosen recipient while disconnected, as classic can", async () => {
     // The menu itself, with a recipient set and no wallet. zkMoneyTag's
     // "unpins the pair ... and lets the user reset the recipient" drives it
     // end to end, disconnected, in the Candidate D run.
@@ -160,8 +188,8 @@ describe("Candidate D recipient menu", () => {
     const { rerender } = render(menu(true));
     fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual(["Enter name or address", "Use my wallet"]);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Use my wallet" }));
+    expect(menuItems()).toEqual(["Your wallet", "Enter name or address"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Your wallet" }));
     expect(picked).toEqual(["self"]);
     // Nothing to clear: Enter alone, as before.
     rerender(menu(false));
@@ -205,12 +233,12 @@ describe("Candidate D recipient menu", () => {
     const enter = async (): Promise<HTMLElement> => {
       fireEvent.click(trigger());
       fireEvent.click(
-        await screen.findByRole("menuitemradio", { name: "Enter stealth-meta-address" }),
+        await screen.findByRole("menuitemradio", { name: "Stealth address or name" }),
       );
       return screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
     };
     let page = await enter();
-    fireEvent.change(within(page).getByLabelText("Stealth-meta-address"), {
+    fireEvent.change(within(page).getByLabelText("Stealth address or name"), {
       target: { value: META },
     });
     const done = within(page).getByRole("button", { name: "Done" }) as HTMLButtonElement;
@@ -221,12 +249,15 @@ describe("Candidate D recipient menu", () => {
     expect(chosen).toContain("st:eth:");
 
     page = await enter();
-    fireEvent.change(within(page).getByLabelText("Stealth-meta-address"), {
+    fireEvent.change(within(page).getByLabelText("Stealth address or name"), {
       target: { value: "something else" },
     });
     fireEvent.click(within(page).getAllByRole("button", { name: "Cancel" }).at(-1)!);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(trigger().textContent).toBe(chosen);
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "New Stealth address" }));
+    expect(trigger().textContent).toContain("New Stealth address");
   });
 
   it("wraps Tab inside the sub-page and returns to the recipient on Escape", async () => {

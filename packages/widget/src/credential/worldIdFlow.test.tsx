@@ -3,7 +3,8 @@
  * World ID with the picker's real flow: `useCredentialProof` and
  * `useWorldIdConnect` together in the Trust picker, on a wagmi config whose
  * wallet is wagmi's in-memory `mock` connector (it signs through `eth_sign`
- * on the chain's RPC), against a local JSON-RPC node and two local issuers
+ * and `eth_signTypedData_v4` on the chain's RPC, refusing typed data for
+ * another chain than its active one, as MetaMask does), against a local JSON-RPC node and two local issuers
  * (the deploy's and World ID's), all real HTTP servers. IDKit is a double
  * that implements the launcher contract. No module is mocked.
  *
@@ -27,18 +28,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { useState, type ReactNode } from "react";
-import { getAddress, numberToHex, type Address, type Hex } from "viem";
+import { getAddress, numberToHex, type Address, type Chain, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
+import { baseSepolia, sepolia } from "viem/chains";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createConfig, createConnector, http, useAccount, WagmiProvider, type Config } from "wagmi";
-import { connect } from "wagmi/actions";
+import { connect, getAccount, signTypedData } from "wagmi/actions";
 import { mock } from "wagmi/connectors";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { configureWidget } from "../config.js";
 import { requestWorldIdCredential } from "./flow.js";
-import { credentialRefusalBody, walletSignalHash, type CredentialRefusalCode } from "./request.js";
+import {
+  credentialRefusalBody,
+  credentialRequestTypedData,
+  walletSignalHash,
+  type CredentialRefusalCode,
+} from "./request.js";
 import { parseCredentialProofSettings, type CredentialProofConfig } from "./settings.js";
 import { TrustPicker, TrustRow } from "./TrustRow.js";
 import { useCredentialProof, type CredentialProofState } from "./useCredentialProof.js";
@@ -170,11 +176,41 @@ async function startNode(): Promise<Local> {
         if (wallet === undefined) throw new Error("unknown wallet");
         return answer(await wallet.signMessage({ message: { raw: data } }));
       }
+      case "eth_signTypedData_v4": {
+        const [address, payload] = params as [Address, string];
+        const wallet = WALLETS.find((entry) => entry.address === getAddress(address));
+        if (wallet === undefined) throw new Error("unknown wallet");
+        const { types, ...typed } = JSON.parse(payload) as {
+          types: Record<string, { name: string; type: string }[]>;
+          primaryType: string;
+          domain: Record<string, unknown>;
+          message: Record<string, unknown>;
+        };
+        // As MetaMask: typed data whose domain names another chain than the
+        // wallet's active one is refused, never signed.
+        const active = getAccount(config).chainId;
+        if (Number(typed.domain.chainId) !== active) {
+          return json(res, 200, {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32603,
+              message: `Provided chainId "${String(typed.domain.chainId)}" must match the active chainId "${String(active)}"`,
+            },
+          });
+        }
+        signedOnChain.push(active);
+        const { EIP712Domain: _domain, ...messageTypes } = types;
+        return answer(await wallet.signTypedData({ ...typed, types: messageTypes }));
+      }
       default:
         return json(res, 200, { jsonrpc: "2.0", id, error: { code: -32601, message: method } });
     }
   });
 }
+
+/** The wallet's chain at each signature it made. */
+const signedOnChain: (number | undefined)[] = [];
 
 /** The wallet the mock connector reports. */
 const connected = { accounts: [ALICE.address] as Address[] };
@@ -302,6 +338,7 @@ beforeEach(async () => {
   nodeDown.on = false;
   nextBlockRead.run = null;
   connected.accounts = [ALICE.address];
+  signedOnChain.length = 0;
   modes.deploy = "issue";
   modes.world = "issue";
   for (const local of [node, deployIssuer, worldIssuer]) local.seen.length = 0;
@@ -402,8 +439,8 @@ function refuseConnectedHost(): void {
 /** Connect, continue past the disclosure, and wait for the QR code. */
 async function startWorldId() {
   fireEvent.click(await screen.findByRole("button", { name: "Connect World ID" }));
-  fireEvent.click(screen.getByRole("button", { name: "Continue with World ID" }));
-  await screen.findByRole("link", { name: "Open simulator link" });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByRole("link", { name: "Open simulator" });
 }
 
 const prove = () => screen.getByRole("button", { name: /^Prove/ }) as HTMLButtonElement;
@@ -414,7 +451,7 @@ describe("World ID with the picker's real flow", () => {
     await renderFlow();
     await waitFor(() => expect(prove().disabled).toBe(false));
     fireEvent.click(await screen.findByRole("button", { name: "Connect World ID" }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue with World ID" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByText("Could not reach World ID.");
     expect(worldIssuer.seen).toEqual(["/world-id/rp-context"]);
     expect(idkitLaunches).toBe(0);
@@ -428,21 +465,23 @@ describe("World ID with the picker's real flow", () => {
     act(() => {
       idkit = "awaiting_confirmation";
     });
-    await screen.findByText("Approve the request in the World ID simulator.");
-    // A click here would take the flow from under World's approval.
-    expect(prove().disabled).toBe(true);
-    fireEvent.click(prove());
-    expect(node.seen).not.toContain("eth_sign");
+    await screen.findByText("Approve in the simulator.");
+    // World ID's steps hold the picker's body: no Prove to take the flow
+    // from under World's approval.
+    expect(screen.queryByRole("button", { name: /^Prove/ })).toBeNull();
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
 
     act(() => {
       idkit = "confirmed";
     });
     // The approval ran the real flow: chain time, the wallet's signature, World ID's issuer.
     await screen.findByText(/World ID is not answering/, { selector: ".trust-world__line" });
-    expect(node.seen).toContain("eth_sign");
+    expect(node.seen).toContain("eth_signTypedData_v4");
     expect(worldIssuer.seen).toEqual(["/world-id/rp-context", "/world-id/credentials"]);
     expect(deployIssuer.seen).toEqual([]);
-    expect(prove().disabled).toBe(false);
+    // Close hands the body back to the picker's own Prove.
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(prove().disabled).toBe(false));
   });
 
   it("never signs nor posts a proof once the wallet changed", async () => {
@@ -465,7 +504,7 @@ describe("World ID with the picker's real flow", () => {
     });
     await screen.findByRole("button", { name: "Connect World ID" });
     await new Promise((done) => setTimeout(done, 400));
-    expect(node.seen).not.toContain("eth_sign");
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
     expect(worldIssuer.seen).toEqual(["/world-id/rp-context"]);
   });
 
@@ -505,19 +544,87 @@ describe("World ID with the picker's real flow", () => {
   });
 });
 
+describe("the credential request's network switch", () => {
+  it("switches to the deployment's network before the request signature", async () => {
+    // The wallet sits on Sepolia; the deployment is on Base Sepolia. A smart
+    // wallet's signature is bound to its current chain, and a typed request
+    // names its chain, so the switch comes first.
+    const chains = [sepolia, baseSepolia].map((chain) => ({
+      ...chain,
+      rpcUrls: { default: { http: [node.url] } },
+    })) as unknown as readonly [Chain, ...Chain[]];
+    config = createConfig({
+      chains,
+      connectors: [
+        createConnector((wagmiConfig) =>
+          Object.assign(mock({ accounts: [ALICE.address] })(wagmiConfig), {
+            id: HOST_WALLET_ID,
+            firstPartyHost: () => true,
+          }),
+        ),
+      ],
+      transports: { [sepolia.id]: http(node.url), [baseSepolia.id]: http(node.url) },
+    });
+    modes.deploy = "rate";
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <WagmiProvider config={config} reconnectOnMount={false}>
+        <QueryClientProvider client={queries}>
+          <Flow />
+        </QueryClientProvider>
+      </WagmiProvider>,
+    );
+    const [connector] = config.connectors;
+    if (connector === undefined) throw new Error("no connector");
+    await act(() => connect(config, { connector, chainId: sepolia.id }));
+    await waitFor(() => expect(probe.state?.checkedAt).not.toBeNull());
+
+    const outcome = await act(() => probe.state!.prove());
+    expect(outcome).toMatchObject({ kind: "refused", refusal: { code: "RATE_LIMITED_HOLDER" } });
+    expect(signedOnChain).toEqual([baseSepolia.id]);
+    expect(deployIssuer.seen).toEqual(["/credentials"]);
+    expect(getAccount(config).chainId).toBe(baseSepolia.id);
+  });
+
+  it("has a wallet that refuses a typed request for another chain, as MetaMask does", async () => {
+    // Holds the rule above: without the switch, the request signature fails.
+    config = createConfig({
+      chains: [sepolia, baseSepolia].map((chain) => ({
+        ...chain,
+        rpcUrls: { default: { http: [node.url] } },
+      })) as unknown as readonly [Chain, ...Chain[]],
+      connectors: [mock({ accounts: [ALICE.address] })],
+      transports: { [sepolia.id]: http(node.url), [baseSepolia.id]: http(node.url) },
+    });
+    await connect(config, { connector: config.connectors[0]!, chainId: sepolia.id });
+    const typed = credentialRequestTypedData({
+      issuer: new URL(deployIssuer.url).origin,
+      chainId: baseSepolia.id,
+      oracle: settings.deployment.contracts.ERC8262Oracle,
+      holder: ALICE.address,
+      nonce: `0x${"11".repeat(32)}`,
+      issuedAt: NOW_S,
+    });
+    await expect(signTypedData(config, { account: ALICE.address, ...typed })).rejects.toThrow(
+      /must match the active chainId/,
+    );
+    expect(signedOnChain).toEqual([]);
+  });
+});
+
 describe("World ID host-wallet admission through TrustRow", () => {
   it("refuses a third-party host before every World or proof side effect", async () => {
     hostFirstParty = false;
     await renderTrustRow();
     fireEvent.click(await screen.findByRole("button", { name: /^Trust:/ }));
-    await screen.findByRole("dialog", { name: "Trust · From" });
+    await screen.findByRole("dialog", { name: /^Trust/ });
 
     expect(screen.queryByRole("button", { name: "Connect World ID" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Open simulator link" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open simulator" })).toBeNull();
     expect(worldIssuer.seen).toEqual([]);
     expect(deployIssuer.seen).toEqual([]);
     expect(idkitLaunches).toBe(0);
-    expect(node.seen).not.toContain("eth_sign");
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
   });
 
   it("moves focus to Back when an allowed host becomes refused", async () => {
@@ -536,7 +643,7 @@ describe("World ID host-wallet admission through TrustRow", () => {
     expect(worldIssuer.seen).toEqual([]);
     expect(deployIssuer.seen).toEqual([]);
     expect(idkitLaunches).toBe(0);
-    expect(node.seen).not.toContain("eth_sign");
+    expect(node.seen).not.toContain("eth_signTypedData_v4");
   });
 });
 
@@ -619,9 +726,9 @@ describe("requestWorldIdCredential", () => {
         issuerUrl: worldIssuer.url,
         deployment: settings.deployment,
         holder: ALICE.address,
-        sign: async (message) => {
+        sign: async (typed) => {
           signed += 1;
-          return ALICE.signMessage({ message });
+          return ALICE.signTypedData(typed);
         },
         now: NOW_S,
         idkitResult: result,

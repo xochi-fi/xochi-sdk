@@ -15,7 +15,7 @@ import {
   type PeerExtensionHost,
 } from "@xochi/widget-lib";
 import { buyerHarness, MemoryExtension } from "../../test/buyerPort.js";
-import type { PeerOnrampRuntime } from "./onramp.js";
+import { PeerIdentityRequired, type PeerOnrampRuntime } from "./onramp.js";
 
 const bridge = vi.hoisted(() => ({ current: null as HostConnection | null }));
 vi.mock("../../lib/hostBridge.js", () => ({
@@ -85,10 +85,8 @@ async function lend(hostExtension: PeerExtensionHost, firstParty = true) {
 }
 
 async function checkout() {
-  fireEvent.click(screen.getByRole("button", { name: "Get quote" }));
   await screen.findByText("You pay");
-  fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 }
 
 it("completes Buy in the frame through the host's extension, with no handoff", async () => {
@@ -120,9 +118,7 @@ it("completes Buy in the frame through the host's extension, with no handoff", a
     expect(screen.queryByRole("button", { name: "Connect Peer extension" })).toBeNull(),
   );
   expect(hostReads).toHaveBeenCalled();
-  const accept = screen.getByRole<HTMLInputElement>("checkbox");
-  if (!accept.checked) fireEvent.click(accept);
-  fireEvent.click(screen.getByRole("button", { name: "Confirm purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
 
   fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
   // The capture opened in the HOST's extension, not the frame's.
@@ -131,9 +127,50 @@ it("completes Buy in the frame through the host's extension, with no handoff", a
   await act(async () => {
     host.deliver(h.goodCapture());
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
   await vi.waitFor(() => expect(h.counts()).toEqual({ signals: 1, fulfills: 1 }));
   expect(screen.queryByRole("link", { name: "Open Buy" })).toBeNull();
+});
+
+it("enrolls through the host and requotes in place without repeating checkout", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  h.setSignalError(new PeerIdentityRequired());
+  const host = new MemoryExtension();
+  const authenticate = vi.spyOn(host, "authenticate");
+  const connection = await lend(host);
+  vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+  const runtime = h.createRuntime(
+    undefined,
+    false,
+    undefined,
+    peerBuyerExtension(connection.peerExtension()),
+  );
+  runtimes.push(runtime);
+  const reset = vi.fn();
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={runtime} onReset={reset} />);
+  await checkout();
+  fireEvent.click(await screen.findByRole("button", { name: "Verify in Peer" }));
+  await vi.waitFor(() =>
+    expect(authenticate).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: "wise", actionType: "register_wise" }),
+    ),
+  );
+  await act(async () => {
+    host.deliver({
+      platform: "wise",
+      requestId: "enrollment",
+      expiresAt: Date.now() + 60_000,
+      metadata: [],
+      buyerTeeCapture: { encryptedSessionMaterial: "sealed" },
+    });
+  });
+  // The purchase stays: a fresh quote for the same amount and app, ready to confirm.
+  await screen.findByText("Verified with Peer. Hold to buy.");
+  expect(screen.getByRole("button", { name: "Hold to buy" })).toBeTruthy();
+  expect(reset).not.toHaveBeenCalled();
+  expect(authenticate).toHaveBeenCalledOnce();
+  expect(h.enrollments).toHaveLength(1);
+  expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
 });
 
 it("reads a missing host extension as on the host's own page, with no handoff", async () => {

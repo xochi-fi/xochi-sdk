@@ -531,14 +531,109 @@ describe("Peer's signed service fee", () => {
     ).toThrow("quote_changed");
   });
 
-  it("refuses a top-level fee list that disagrees with the signed intent", () => {
-    expect(() =>
+  it("signals with the signed intentData fees, not a differing top-level list", () => {
+    // Peer signs intentData.referralFees; the top-level list is not what it signs
+    // and may differ (here the request's `[]`). Requiring the two to agree refused
+    // a valid signature after /v3/sign with "Quote changed".
+    expect(
       signedReferralFees(
         signed({ referralFees: [fee("29500000000000000")] }, []),
         quoted,
         5000000n,
       ),
+    ).toEqual([{ recipient: peer, fee: 29500000000000000n }]);
+    // An empty signed list stays empty: a top-level fee is never picked over it.
+    expect(
+      signedReferralFees(
+        signed({ referralFees: [] }, [fee("29500000000000000")]),
+        quoted,
+        5151983n,
+      ),
+    ).toEqual([]);
+    expect(() =>
+      signedReferralFees(
+        signed({ referralFees: [] }, [fee("29500000000000000")]),
+        quoted,
+        5000000n,
+      ),
     ).toThrow("quote_changed");
+  });
+
+  it("reads the top-level fee list only when intentData carries none, as Peer's SDK does", () => {
+    expect(signedReferralFees(signed({}, [fee("29500000000000000")]), quoted, 5000000n)).toEqual([
+      { recipient: peer, fee: 29500000000000000n },
+    ]);
+    // Its key order and address case are Peer's: carried as sent.
+    expect(
+      signedReferralFees(
+        signed({}, [
+          { fee: "29500000000000000", recipient: peer.toUpperCase().replace("0X", "0x") },
+        ]),
+        quoted,
+        5000000n,
+      ),
+    ).toEqual([{ recipient: peer.toUpperCase().replace("0X", "0x"), fee: 29500000000000000n }]);
+    // A top-level fee the reviewed amount does not leave room for is still refused.
+    expect(() =>
+      signedReferralFees(signed({}, [fee("30000000000000000")]), quoted, 5000000n),
+    ).toThrow("quote_changed");
+  });
+
+  it("accepts a signed integer sent as a JSON number; refuses any other spelling", () => {
+    expect(
+      signedReferralFees(
+        signed({
+          referralFees: [fee("29500000000000000")],
+          amount: 5151983,
+          depositId: 7,
+          conversionRate: 1,
+        }),
+        quoted,
+        5000000n,
+      ),
+    ).toEqual([{ recipient: peer, fee: 29500000000000000n }]);
+    // A JSON number past 2^53 was rounded by JSON.parse: never trusted, even when equal.
+    const big = { ...quoted, conversionRate: "1000000000000000000" };
+    expect(() =>
+      signedReferralFees(
+        signed({ referralFees: [fee("29500000000000000")], conversionRate: 1e18 }),
+        big,
+        5000000n,
+      ),
+    ).toThrow("quote_changed");
+    expect(
+      signedReferralFees(
+        signed({ referralFees: [fee("29500000000000000")], conversionRate: "1000000000000000000" }),
+        big,
+        5000000n,
+      ),
+    ).toEqual([{ recipient: peer, fee: 29500000000000000n }]);
+    for (const amount of [5151983.5, -5151983, "05151983", "5151983.0", "0x4e9c6f", "", "-5151983"])
+      expect(() =>
+        signedReferralFees(
+          signed({ referralFees: [fee("29500000000000000")], amount }),
+          quoted,
+          5000000n,
+        ),
+      ).toThrow("quote_changed");
+  });
+
+  it("names the failed check in a bounded log line, never a value", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(() =>
+        signedReferralFees(
+          signed({ referralFees: [fee("29500000000000000")], depositId: "8" }),
+          quoted,
+          5000000n,
+        ),
+      ).toThrow("quote_changed");
+      expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer signed intent refused", {
+        reason: "deposit",
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -554,6 +649,10 @@ describe("Peer request auth in the driver", () => {
     peer?: { status: number; errorCode?: string };
     chainId?: number;
     code?: Hex;
+    /** The wallet's answer to Peer's request signature; resolves by default. */
+    sign?: () => Promise<Hex>;
+    /** A transport failure instead of Peer's answer. */
+    transport?: Error;
   }) {
     const config = peerConfiguration();
     const intent = buildRampIntent({
@@ -597,13 +696,14 @@ describe("Peer request auth in the driver", () => {
       }),
     };
     const { offers } = await fetchPeerCapabilities(intent, { reads });
-    const signMessage = vi.fn(async () => "0xsig" as Hex);
-    const fetch = vi.fn(async () =>
-      Response.json(
+    const signMessage = vi.fn(options.sign ?? (async () => "0xsig" as Hex));
+    const fetch = vi.fn(async () => {
+      if (options.transport) throw options.transport;
+      return Response.json(
         { success: false, errorCode: options.peer?.errorCode },
         { status: options.peer?.status ?? 500 },
-      ),
-    );
+      );
+    });
     vi.stubGlobal("fetch", fetch);
     const driver = createPeerBuyerDriver({
       wallet: {
@@ -620,11 +720,14 @@ describe("Peer request auth in the driver", () => {
       resumeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });
     const quote = await driver.quote(intent, offers[0]!);
-    const error = await quote.signal().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    return { error, signMessage, fetch };
+    const stages: string[] = [];
+    const error = await quote
+      .signal((stage) => stages.push(stage))
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    return { error, signMessage, fetch, stages };
   }
 
   it("asks for enrollment on 403 intent_identity_required, after one Peer signature", async () => {
@@ -647,6 +750,34 @@ describe("Peer request auth in the driver", () => {
   ])("declines on %s", async (_name, peer) => {
     const { error } = await signal({ peer });
     expect(error).toMatchObject({ code: "provider_declined" });
+  });
+
+  it("reads the user's own no to Peer's signature as a decline, before any request", async () => {
+    const { error, fetch, stages } = await signal({
+      sign: async () => {
+        throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+      },
+    });
+    expect(error).toMatchObject({ code: "approval_rejected" });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(stages).toEqual(["sign"]);
+  });
+
+  it("reads an unreachable Peer as a timeout, not a refusal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { error } = await signal({ transport: new TypeError("Failed to fetch") });
+    expect(error).toMatchObject({ code: "provider_timeout" });
+    expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer /v3/sign failed", { kind: "timeout" });
+  });
+
+  it("logs Peer's refusal by status and code only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { error } = await signal({ peer: { status: 401, errorCode: "wallet_auth_invalid" } });
+    expect(error).toMatchObject({ code: "provider_declined" });
+    expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer /v3/sign failed", {
+      status: 401,
+      code: "wallet_auth_invalid",
+    });
   });
 
   it("declines, not enrolls, a rail without a standalone identity action", async () => {

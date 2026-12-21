@@ -8,7 +8,7 @@ import {
   peerVersionSupported,
   type PeerBuyerDriver,
 } from "./onramp.js";
-import { buyerHarness as buildHarness } from "../../test/buyerPort.js";
+import { buyerHarness as buildHarness, SIGNAL_TX } from "../../test/buyerPort.js";
 import type { PeerMetadataMessage } from "@zkp2p/sdk";
 const identity = (platform: string): PeerMetadataMessage => ({
   platform,
@@ -57,6 +57,20 @@ describe("Peer buyer provider", () => {
     });
     expect(await mobile.checkReadiness("wise")).toBe("peer_desktop_extension_or_app");
     expect(h.counts().signals).toBe(0);
+  });
+  it("reports each checkout stage and the intent's transaction, then clears the stage", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    const seen: (string | undefined)[] = [];
+    const stop = h.runtime.onCheckout((changed) => {
+      if (changed === id) seen.push(h.runtime.checkoutStage(id));
+    });
+    const snap = await h.runtime.provider.approve(h.preview, context());
+    stop();
+    expect(snap.peer.state).toBe("action_required");
+    expect(seen).toEqual(["sign", "send", "confirm", undefined]);
+    expect(h.runtime.signalTransaction(id)).toBe(SIGNAL_TX);
   });
   it("quotes without extension setup; approve still requires it and never signals", async () => {
     for (const state of ["needs_install", "needs_connection"] as const) {
@@ -333,6 +347,55 @@ describe("Peer buyer provider", () => {
     h.clock.now += 60_001;
     await runtime.revealPayment(id);
     expect(revealPayee).not.toHaveBeenCalled();
+  });
+  it("keeps a purchase whose signaled intent expired recoverable: fiat may be in flight", async () => {
+    const h = await buyerHarness();
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          throw new Error("unexpected quote");
+        },
+        async fulfill() {},
+        async status() {
+          return "pending";
+        },
+        async resume() {
+          return { kind: "expired" };
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.resume(id, {
+      wallet: h.intent.recipient,
+      rail: h.offer.rail.id,
+      pay: h.preview.pay,
+      receive: h.preview.receive,
+      quoteExpiresAt: h.preview.expires_at,
+      approvedAfter: h.clock.now,
+    });
+    const snapshot = await runtime.provider.status(id);
+    expect(snapshot.peer).toMatchObject({
+      state: "failed",
+      failure_code: "quote_expired",
+      recoverable: true,
+    });
+    expect(snapshot.terminal).toBe(false);
+    expect(snapshot.allowed_actions).toEqual(["check_status"]);
+    // A status check changes nothing: the warning stays until the buyer closes it.
+    const checked = await runtime.provider.recover(id, "check_status", context());
+    expect(checked.peer).toMatchObject({ state: "failed", recoverable: true });
+    // "Didn’t pay. Close": final from then on, so a new purchase can start.
+    const closed = await runtime.provider.recover(id, "recover_peer", context());
+    expect(closed.peer).toMatchObject({
+      state: "failed",
+      failure_code: "quote_expired",
+      recoverable: false,
+    });
+    expect(closed.terminal).toBe(true);
+    expect(closed.allowed_actions).toEqual([]);
   });
   it("runs S4 with persisted sanitized records and frame-minted lifecycle events", async () => {
     // S4 uses the real clock for quote validation; keep the fixture comfortably fresh.

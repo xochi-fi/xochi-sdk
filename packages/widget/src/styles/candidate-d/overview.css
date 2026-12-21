@@ -1,0 +1,499 @@
+/* Candidate D's compact wallet overview. Every rule is look-scoped: classic
+   keeps AssetsStrip and ActivityFeed unchanged. The owner approved 36 px token
+   rows with the whole row as the hit area and an 8 px gap between targets. */
+
+:root[data-look="candidate-d"] .wallet-overview {
+  /* The query container for the narrow rules at the end of this file; without
+     one, no ancestor answers them and they never apply. */
+  container-type: inline-size;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: var(--cd-t3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__head {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__account {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 22px;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__account-mark {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border: 1px solid var(--cd-hairline);
+  border-radius: 2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__account-name {
+  overflow: hidden;
+  color: var(--cd-t4);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] :is(.wallet-overview__address, .wallet-overview__service) {
+  color: var(--cd-t1);
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__service {
+  padding: 1px 4px;
+  border: 1px solid var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--cd-t2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__icon-button:is(:hover, :focus-visible) {
+  color: var(--cd-t4);
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__value-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cd-t4);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__change {
+  color: var(--cd-t1);
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__change--up {
+  color: var(--cd-ok);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__change--down {
+  color: var(--color-negative);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__value-row .info-popover {
+  flex: 0 0 auto;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__value-row .widget-info-button {
+  width: 22px;
+  height: 22px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__value-row .widget-info-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__value-row .info-popover__panel {
+  width: min(320px, calc(100vw - 48px));
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__ranges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__range {
+  box-sizing: border-box;
+  width: 28px;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 5px;
+  color: var(--cd-t1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__range[aria-pressed="true"] {
+  color: var(--cd-t4);
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-sel-bd);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__range:focus-visible,
+:root[data-look="candidate-d"] .wallet-overview__refresh:focus-visible,
+:root[data-look="candidate-d"] .wallet-overview__token-row:focus-visible,
+:root[data-look="candidate-d"] .wallet-overview__unwrap:focus-visible {
+  outline: 2px solid var(--cd-ring);
+  outline-offset: 2px;
+}
+
+:root[data-look="candidate-d"] .overview-graph {
+  display: block;
+  width: 100%;
+  height: 56px;
+  overflow: visible;
+  color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .overview-graph__line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+:root[data-look="candidate-d"] .overview-graph--up {
+  color: var(--cd-ok);
+}
+
+:root[data-look="candidate-d"] .overview-graph--down {
+  color: var(--color-negative);
+}
+
+/* The area under the line fades from the line's colour (the gradient lives in
+   BalanceGraph.tsx), so no CSS fill here: it would override the gradient. */
+:root[data-look="candidate-d"] .overview-graph__fill {
+  stroke: none;
+}
+
+:root[data-look="candidate-d"] :is(.overview-graph--loading, .overview-graph--error) {
+  color: var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+  background: var(--cd-well);
+  border: 1px solid var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-rows: 14px 14px;
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+  padding: 2px 6px;
+  color: var(--cd-t1);
+  /* Two 14 px lines and 2 px padding fill the 32 px well exactly; the
+     inherited 1.7 line height overflowed it and the cell borders with it. */
+  line-height: 14px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell + .wallet-overview__privacy-cell {
+  border-left: 1px solid var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell > svg {
+  grid-row: 1 / 3;
+  align-self: center;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell :is(strong, button, a) {
+  overflow: hidden;
+  color: var(--cd-t3);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__privacy-cell :is(button, a) {
+  width: fit-content;
+  padding: 0;
+  color: var(--cd-link);
+  background: transparent;
+  border: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__section-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 30px;
+  border-bottom: 1px solid var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__tabs {
+  display: flex;
+  align-items: stretch;
+  align-self: flex-end;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  gap: 8px;
+  /* The selected tab's underline lies on the bar's hairline, not beside it. */
+  margin-bottom: -1px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__tabs > .widget-tabs__tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+  min-height: 30px;
+  height: 30px;
+  gap: 5px;
+  padding: 0 2px;
+  color: var(--cd-t1);
+  font: inherit;
+  text-transform: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__tabs > .widget-tabs__tab[aria-selected="true"] {
+  color: var(--cd-t4);
+  border-bottom-color: var(--cd-t3);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__tabs .claims-nudge__count {
+  min-width: 14px;
+  height: 16px;
+  padding: 0 3px;
+  color: var(--cd-t2);
+  font-size: 11px;
+  line-height: 16px;
+  background: var(--cd-well);
+  border-radius: 2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--cd-t2);
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__refresh:disabled {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__panel {
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  gap: 8px;
+  padding: 0 6px;
+  color: var(--cd-t3);
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-row:is(:hover, :focus-visible) {
+  background: var(--cd-sel-bg);
+  border-color: var(--cd-hairline);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-art {
+  position: relative;
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__chain-icon {
+  position: absolute;
+  right: -2px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+:root[data-look="candidate-d"] :is(.wallet-overview__token-name, .wallet-overview__token-amount) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-name :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-name strong,
+:root[data-look="candidate-d"] .wallet-overview__token-amount strong {
+  color: var(--cd-t4);
+  font-weight: 600;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-name span,
+:root[data-look="candidate-d"] .wallet-overview__token-amount span {
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__token-amount {
+  align-items: flex-end;
+  text-align: right;
+}
+
+:root[data-look="candidate-d"] :is(.wallet-overview__notice, .wallet-overview__empty) {
+  min-height: 36px;
+  margin: 0;
+  padding: 10px 6px;
+  color: var(--cd-t1);
+}
+
+:root[data-look="candidate-d"] .wallet-overview__notice button {
+  padding: 0;
+  color: var(--cd-link);
+  font: inherit;
+  background: none;
+  border: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__unwrap {
+  height: 36px;
+  margin-top: 8px;
+  padding: 0 6px;
+  color: var(--cd-link);
+  font: inherit;
+  background: transparent;
+  border: 0;
+}
+
+/* Tokens and History scroll inside the card, so a long list never makes the
+   host page scroll: the card stays about the Swap card's height (item 527). */
+:root[data-look="candidate-d"] .wallet-overview .wallet-overview__panel {
+  max-height: var(--cd-overview-list-max, 236px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-look="candidate-d"] .wallet-overview__panel :focus-visible {
+  outline-offset: -2px;
+}
+
+:root[data-look="candidate-d"] .wallet-overview .activity-feed {
+  max-height: none;
+  overflow: visible;
+}
+
+:root[data-look="candidate-d"] .wallet-overview .activity-strip--embedded {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+:root[data-look="candidate-d"] .wallet-overview .activity-strip--embedded .activity-strip__body {
+  padding: 0;
+}
+
+@container (max-width: 339.98px) {
+  :root[data-look="candidate-d"] .wallet-overview__value {
+    font-size: 17px;
+  }
+
+  :root[data-look="candidate-d"] .wallet-overview__value-row {
+    gap: 5px;
+  }
+
+  /* The chips shrink; the 8 px gap between them stays (tap-targets.css). */
+  :root[data-look="candidate-d"] .wallet-overview__range {
+    width: 24px;
+    min-width: 24px;
+    padding-inline: 3px;
+  }
+
+  /* Three cells leave no room for the icons beside "Shielded"; the labels
+     carry the meaning alone. */
+  :root[data-look="candidate-d"] .wallet-overview__privacy-cell {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 4px;
+  }
+
+  :root[data-look="candidate-d"] .wallet-overview__privacy-cell > svg {
+    display: none;
+  }
+}

@@ -4,6 +4,37 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
+### Added
+
+- `DIAG_CODES` gains the Worker's item 533 stealth-claim refusals: `claim_unsupported`, `claim_record_invalid`, `claim_reverted`, `claim_not_indexed`, `claim_chain_unsupported` and `claim_unavailable`. Hosts that mirror `DIAG_CODES` (xochi `src/lib/analytics/failures.ts`) add them with this release.
+- `DIAG_CODES` gains the item 535 full-balance and sweep refusals: `claim_payout_balance_short`, `claim_sweep_requires_claim`, `claim_sweep_below_minimum`, `claim_sweep_nothing_to_move` and `claim_sweep_unavailable`; hosts mirroring `DIAG_CODES` add them too.
+
+## [0.17.1] - 2026-12-17
+
+### Added
+
+- Export the normalized Peer identity action and enrollment capture window used by the widget bridge.
+
+## [0.17.0]
+
+### Added
+
+- Hosts can pass an optional `{ mobileMetaMask: true }` display hint to `updateProvider` for the current attachment. Older frames ignore it. The bridge clears the hint on account changes, disconnects and provider replacement.
+
+## [0.16.0] - 2026-12-14
+
+### Added
+
+- `EmbedParams.presentation` is a typed per-frame opt-in to `"candidate-d"`. Unknown URL values are dropped and typed encoders refuse them; the parameter changes only presentation, never the API, Peer environment, wallet authority or frame policy.
+
+## [0.15.0] - 2026-12-14
+
+### Added
+
+- EIP-5792 wallet batches over the host bridge: `wallet_getCapabilities`, `wallet_sendCalls` and `wallet_getCallsStatus` join the closed RPC allowlist. The frame can ask whether the connected wallet supports atomic calls, submit a batch and follow its status; the host still validates and forwards only the declared methods (#442).
+
 ## [0.14.1] - 2026-12-14
 
 ### Added

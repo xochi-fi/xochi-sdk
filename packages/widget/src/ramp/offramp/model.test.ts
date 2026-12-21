@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import {
+  approveFailureReport,
   canaryCapError,
   estimateSecondsLeft,
   formatEstimate,
@@ -41,6 +42,8 @@ describe("payee", () => {
     expect(maskPayee("abc")).not.toContain("abc");
     expect(payeeError("  ")).toBeDefined();
     expect(payeeError("x".repeat(257))).toBeDefined();
+    // The app prefix alone is no handle: Peer would get an empty one.
+    expect(payeeError(" @ ")).toBe("Enter your account");
     expect(payeeError("a\u0000b")).toBeDefined();
     expect(payeeError("@me")).toBeUndefined();
   });
@@ -58,6 +61,23 @@ describe("amounts and estimates", () => {
     expect(estimateSecondsLeft({ expires_at }, 9_001)).toBe(1);
     expect(estimateSecondsLeft({ expires_at }, 10_000)).toBe(0);
     expect(estimateSecondsLeft({ expires_at: "nope" }, 0)).toBe(0);
+  });
+});
+
+describe("refused approval", () => {
+  it("reports each cause under its own code, at review", () => {
+    const code = (c: string | undefined, r?: Parameters<typeof approveFailureReport>[1]) =>
+      approveFailureReport(c, r).code;
+    expect(approveFailureReport("quote_expired", undefined)).toEqual({
+      flow: "cashout",
+      stage: "review",
+      code: "estimate_expired",
+    });
+    expect(code("quote_changed")).toBe("estimate_changed");
+    expect(code("capability_unavailable", "setup_required")).toBe("setup_required");
+    expect(code("capability_unavailable")).toBe("capability_unavailable");
+    expect(code("provider_declined")).toBe("provider_declined");
+    expect(code("not_a_ramp_code")).toBe("other");
   });
 });
 

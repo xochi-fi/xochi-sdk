@@ -12,8 +12,8 @@
  * verified human), then:
  *
  * 1. `connecting`: a signed RP context from the World ID issuer, then IDKit
- *    (lazy-loaded, `worldIdKit.ts`): the QR code and link World App opens;
- * 2. `verifying`: the holder approves in World App, the wallet signs the
+ *    (lazy-loaded, `worldIdKit.ts`): the QR code carries its connector URI;
+ * 2. `verifying`: the holder approves in the simulator (staging) or World App, the wallet signs the
  *    World ID credential request and the issuer checks the proof with World;
  * 3. `verified`: the issuer issued the credential; the picker's flow proves
  *    it and asks the holder to confirm the public record, as for any
@@ -30,6 +30,7 @@
  * state's first control (or its message), never to the page.
  */
 
+import { InfoTip } from "../components/InfoTip.js";
 import type { Deployment } from "@xochi/sdk/deployments";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAddress, type Address, type Hex } from "viem";
@@ -42,12 +43,13 @@ import {
   requestWorldIdCredential,
 } from "./flow.js";
 import type { ProviderDisplay } from "./providerCatalog.js";
-import { issuerOrigin, type CredentialRefusal } from "./request.js";
+import { issuerOrigin, type CredentialRefusal, type CredentialSignable } from "./request.js";
 import { credentialRefusalNotice } from "./summary.js";
 import { WORLD_ID_USED_LINE, worldIdRefusalKind } from "./worldIdRefusal.js";
 import type { WorldIdConfig } from "./settings.js";
 import type { CredentialSource, ProveOutcome } from "./useCredentialProof.js";
 import type { IdkitLauncher } from "./worldIdKit.js";
+import { useStalledPrompt } from "../lib/useStalledPrompt.js";
 
 export type WorldIdPhase =
   | { kind: "idle" }
@@ -89,13 +91,24 @@ const POLL_GRACE_MS = 60_000;
 /** How long between IDKit polls. */
 export const WORLD_ID_POLL_MS = 1_500;
 
+const WORLD_ID_SIMULATOR = "https://simulator.worldcoin.org/";
+
+/** The simulator deep link consumes IDKit's connector URI without changing the QR payload. */
+function simulatorHref(connectorUri: string): string {
+  const simulator = new URL(WORLD_ID_SIMULATOR);
+  simulator.searchParams.set("connect_url", connectorUri);
+  return simulator.href;
+}
+
 /** IDKit's error codes as the holder reads them. */
-function idkitFailure(error: string | undefined): string {
+function idkitFailure(error: string | undefined, simulator: boolean): string {
   switch (error) {
     case "user_rejected":
     case "verification_rejected":
     case "cancelled":
-      return "World ID was declined in World App.";
+      return simulator
+        ? "Declined in the simulator. Try again."
+        : "World ID was declined in World App.";
     case "credential_unavailable":
     case "world_id_3_not_available":
       return "This World ID is not Orb-verified.";
@@ -103,7 +116,9 @@ function idkitFailure(error: string | undefined): string {
       return WORLD_ID_USED_LINE;
     case "connection_failed":
     case "timeout":
-      return "World App did not answer.";
+      return simulator
+        ? "No answer. Scan in the simulator, not World App."
+        : "World App did not answer.";
     case "rp_signature_expired":
     case "timestamp_too_old":
       return "The World ID request expired.";
@@ -320,7 +335,10 @@ export function useWorldIdConnect(params: {
           }
           if (status.type === "failed") {
             run.current = null;
-            setPhase({ kind: "failed", message: idkitFailure(status.error) });
+            setPhase({
+              kind: "failed",
+              message: idkitFailure(status.error, world.environment === "staging"),
+            });
             return;
           }
           if (status.type === "awaiting_confirmation") setPhase({ kind: "verifying", step: "app" });
@@ -349,9 +367,9 @@ export function useWorldIdConnect(params: {
                 issuerUrl: world.issuerUrl,
                 deployment,
                 holder: signer,
-                sign: (message: string): Promise<Hex> => {
+                sign: (typed: CredentialSignable): Promise<Hex> => {
                   current(signer);
-                  return sign(message);
+                  return sign(typed);
                 },
                 now,
                 idkitResult: result,
@@ -461,6 +479,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
   const target = useRef<HTMLElement | null>(null);
   const simulator = world.environment === "staging";
   const app = simulator ? "the World ID simulator" : "World App";
+  const stalledPrompt = useStalledPrompt(phase.kind === "verifying" && phase.step === "issuer");
 
   // A control that left with its state hands focus on, never to the page.
   useLayoutEffect(() => {
@@ -491,7 +510,13 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
         return (
           <div className="trust-world__panel">
             <p className="trust-world__line" id="world-id-reveals">
-              {`Proving with World ID adds a public, permanent record on ${network} that shows this wallet belongs to a verified human. Anyone can read it; it cannot be deleted.`}
+              {`Adds a permanent public record on ${network}. `}
+              <InfoTip label="What the World ID record reveals">
+                <p>
+                  It shows this wallet belongs to a verified human. Anyone can read it; it cannot be
+                  deleted.
+                </p>
+              </InfoTip>
             </p>
             <div className="trust-world__actions">
               <button
@@ -501,7 +526,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                 aria-describedby="world-id-reveals"
                 onClick={connect.proceed}
               >
-                Continue with World ID
+                Continue
               </button>
               <button type="button" className="trust-button" onClick={connect.cancel}>
                 Cancel
@@ -518,7 +543,14 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
               </p>
             ) : (
               <>
-                <p className="trust-world__line">{`Scan with ${app}, or open it on this device.`}</p>
+                <p className="trust-world__line">
+                  {simulator ? "Use the simulator, not World App. " : `Scan with ${app}. `}
+                  {simulator && (
+                    <InfoTip label="Why the simulator is required" className="cd-info--inline">
+                      <p>Staging answers only simulator.worldcoin.org. World App cannot.</p>
+                    </InfoTip>
+                  )}
+                </p>
                 {phase.uri !== "" && (
                   <ConnectQr uri={phase.uri} label={`World ID QR code for ${app}`} />
                 )}
@@ -527,11 +559,11 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                     <a
                       ref={focusTarget}
                       className="trust-button trust-world__open"
-                      href={phase.uri}
+                      href={simulator ? simulatorHref(phase.uri) : phase.uri}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      {simulator ? "Open simulator link" : "Open World App"}
+                      {simulator ? "Open simulator" : "Open World App"}
                     </a>
                   )}
                   <button type="button" className="trust-button" onClick={connect.cancel}>
@@ -547,8 +579,12 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
           <div className="trust-world__panel">
             <p className="trust-world__line" ref={focusTarget} tabIndex={-1}>
               {phase.step === "app"
-                ? `Approve the request in ${app}.`
-                : "Checking your World ID proof. Sign the request in your wallet."}
+                ? simulator
+                  ? "Approve in the simulator."
+                  : `Approve the request in ${app}.`
+                : stalledPrompt
+                  ? "No prompt? Turn off other wallet extensions, then retry."
+                  : "Checking your World ID proof. Sign the request in your wallet."}
             </p>
             {phase.step === "app" && (
               <div className="trust-world__actions">
@@ -653,6 +689,10 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                   ? `Try again after ${clock(phase.retryAtMs)}`
                   : "Try again"}
               </button>
+              {/* Back to the picker's own Prove (World ID's steps hold its body). */}
+              <button type="button" className="trust-button" onClick={connect.cancel}>
+                Close
+              </button>
             </div>
           </div>
         );
@@ -681,10 +721,13 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
         <span className="trust-provider__text">
           <span className="trust-provider__nameline">
             <span className="trust-provider__name">{provider.name}</span>
+            {/* Its caption is the (i)'s note: the row stays one line. */}
+            {provider.caption !== null && (
+              <InfoTip label={`About ${provider.name}`}>
+                <p>{provider.caption}</p>
+              </InfoTip>
+            )}
           </span>
-          {provider.caption !== null && (
-            <span className="trust-world__caption">{provider.caption}</span>
-          )}
         </span>
         {phase.kind === "idle" ? (
           <button

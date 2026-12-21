@@ -1,5 +1,5 @@
 // Runner for the SPEC 0.15.0 route-contract sets: every case in V1-V5, the long-tail seller set
-// and the consumer side of H1-H6, graded by the reference evaluator in ./route-contract.ts.
+// and the consumer side of H1-H8, graded by the reference evaluator in ./route-contract.ts.
 
 import { describe, it, expect } from "vitest";
 import fs from "fs";
@@ -471,15 +471,332 @@ describe("long-tail-seller.json", () => {
   });
 });
 
-// --- H1-H6 (consumer side) --------------------------------------------------------------------
+// --- H1-H8, H1b, H1c (consumer side) --------------------------------------------------------------------
 
 type HttpCase = Json & { id: string; runner: string };
 const http = load<{ cases: HttpCase[] }>("http-cases.json");
 const httpCase = (id: string): HttpCase => http.cases.find((c) => c.id === id)!;
 
 describe("http-cases.json", () => {
-  it("lists H1-H6 once each", () => {
-    expect(http.cases.map((c) => c.id)).toEqual(["H1", "H2", "H3", "H4", "H5", "H6"]);
+  it("lists H1-H8, H1b and H1c once each", () => {
+    expect(http.cases.map((c) => c.id)).toEqual([
+      "H1",
+      "H1b",
+      "H1c",
+      "H2",
+      "H7",
+      "H8",
+      "H3",
+      "H4",
+      "H5",
+      "H6",
+    ]);
+  });
+
+  it("H7: no long-tail scenario moves the origin token without a fill", () => {
+    const h7 = httpCase("H7") as HttpCase & {
+      scenarios: { name: string; expect: Json }[];
+      expect: Json;
+    };
+    expect(h7.expect).toEqual({
+      pull_in_separate_tx_from_sale: 0,
+      partial_pulls: 0,
+      pulls_per_intent_max: 1,
+      solver_fronted_pull_before_payout_final: 0,
+      atomic_shielded_funding_before_origin_final: 0,
+      refunds_per_order_max: 1,
+      payout_and_refund_both: 0,
+      refund_before_payout_dead: 0,
+      refund_while_credit_right_live: 0,
+      pull_or_funding_before_signed_terms: 0,
+      terminal_within_seconds_of_pull: 86400,
+    });
+    for (const sc of h7.scenarios) {
+      // A refund is owed only where the token moved; where it did not, nothing is owed.
+      if (sc.expect.origin_token_moved === false)
+        expect(sc.expect.refund_owed ?? false).toBe(false);
+    }
+    const reverted = h7.scenarios.filter((sc) => sc.expect.tx_reverted === true);
+    expect(reverted.map((sc) => sc.name)).toEqual([
+      "atomic-sale-below-minimum-reverts",
+      "atomic-sale-partial-fill-reverts",
+      "solver-fronted-same-chain-one-tx",
+    ]);
+    // A solver_fronted pull never precedes a final payout, never shares a cross-chain tx and
+    // never owes a refund; the only refund is an atomic pull whose payout then failed.
+    const byName = new Map(h7.scenarios.map((sc) => [sc.name, sc] as const));
+    for (const sc of h7.scenarios) {
+      const order = (sc as unknown as { execution_order: string }).execution_order;
+      if (order === "solver_fronted") {
+        expect(sc.expect.refund_owed ?? false).toBe(false);
+        expect(sc.expect.pull_before_payout_final ?? false).toBe(false);
+      }
+    }
+    const crossChain = byName.get("solver-fronted-cross-chain-pull-after-final-payout")!;
+    expect(crossChain.expect.pull_same_tx_as_payout).toBe(false);
+    expect(byName.get("solver-fronted-payout-included-not-final")!.expect).toEqual({
+      origin_token_moved: false,
+      pull_calls: 0,
+    });
+    expect(
+      h7.scenarios.filter((sc) => sc.expect.refund_owed === true).map((sc) => sc.name),
+    ).toEqual([
+      "atomic-sale-payout-fails-after-pull",
+      "atomic-sale-shielded-payout-expires",
+      "atomic-sale-shielded-payout-would-land-after-refund-start",
+      "atomic-sale-shielded-payout-reorged-before-final",
+      "atomic-sale-shielded-portal-deposit-pending-at-deadline",
+    ]);
+    // Per order, not only in total: every scenario owes at most one refund, a refund scenario
+    // exactly one, a no-refund scenario none.
+    for (const sc of h7.scenarios) {
+      const refunds = (sc.expect.refunds ?? 0) as number;
+      expect(refunds).toBeLessThanOrEqual(1);
+      expect(refunds).toBe(sc.expect.refund_owed === true ? 1 : 0);
+    }
+    // SPEC 0.19 §2.3: a refund only ever follows an atomic pull.
+    for (const sc of h7.scenarios.filter((x) => x.expect.refund_owed === true)) {
+      expect((sc as unknown as { execution_order: string }).execution_order).toBe("atomic_sale");
+      expect(sc.expect.terminal_within_seconds_of_pull).toBe(86400);
+    }
+    const shielded = h7.scenarios.filter(
+      (sc) => (sc as unknown as { settlement?: string }).settlement === "shielded",
+    );
+    expect(shielded.map((sc) => sc.name)).toEqual([
+      "atomic-sale-shielded-funds-after-origin-final",
+      "atomic-sale-shielded-origin-reorged-before-final",
+      "atomic-sale-shielded-payout-final-without-ack",
+      "atomic-sale-shielded-payout-expires",
+      "atomic-sale-shielded-payout-would-land-after-refund-start",
+      "atomic-sale-shielded-payout-included-not-final-at-deadline",
+      "atomic-sale-shielded-payout-reorged-before-final",
+      "atomic-sale-shielded-portal-deposit-pending-at-deadline",
+      "atomic-sale-shielded-l1-cancel-leaves-message-consumable",
+      "atomic-sale-shielded-portal-deposit-consumed-before-reclaim",
+      "atomic-sale-shielded-unreclaimable-rail-refused",
+      "atomic-sale-shielded-pull-before-signed-terms",
+      "solver-fronted-shielded-pull-after-aztec-and-l1-final",
+      "solver-fronted-shielded-l2-final-l1-checkpoint-not-final",
+    ]);
+    expect(byName.get("atomic-sale-shielded-funds-after-origin-final")!.expect).toMatchObject({
+      pull_and_sale_same_tx: true,
+      corridor_funded_before_origin_final: false,
+      corridor_funded_by: "sourceFunder",
+    });
+    expect(byName.get("atomic-sale-shielded-origin-reorged-before-final")!.expect).toEqual({
+      corridor_funded: false,
+      origin_token_moved: false,
+      refund_owed: false,
+    });
+    // Delivered is Aztec finality as the venue observes it, never the recipient's ack.
+    expect(byName.get("atomic-sale-shielded-payout-final-without-ack")!.expect).toMatchObject({
+      delivered_on: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+      delivered_requires_recipient_ack: false,
+      status: "completed",
+      refund_owed: false,
+    });
+    // The payout expires by settlementServiceDeadline; the refund waits for it to be dead.
+    expect(byName.get("atomic-sale-shielded-payout-expires")!.expect).toMatchObject({
+      payout_valid_until_at_most: "settlementServiceDeadline",
+      refund_starts_after: "aztec_final_block_past_settlementServiceDeadline_without_payout",
+      refund_to: "origin_wallet",
+      refund_token: "min_sale_proceeds.asset_id",
+      refund_chain: "origin",
+    });
+    expect(
+      byName.get("atomic-sale-shielded-payout-would-land-after-refund-start")!.expect,
+    ).toMatchObject({ payout_included: false, payout_and_refund_both: false });
+    expect(
+      byName.get("atomic-sale-shielded-payout-included-not-final-at-deadline")!.expect,
+    ).toMatchObject({ refund_started_before_payout_final_or_dead: false, status: "completed" });
+    // Every credit right (L2 tx, L1-to-L2 message, claimable note) must be dead, observed
+    // final, before the refund; a consumed right is a delivery.
+    expect(
+      byName.get("atomic-sale-shielded-portal-deposit-pending-at-deadline")!.expect,
+    ).toMatchObject({
+      refund_started_while_credit_right_live: false,
+      credit_right_end: ["expired_by_protocol", "nullified", "reclaimed_by_venue"],
+      credit_right_end_observed_final: true,
+    });
+    expect(byName.get("atomic-sale-shielded-l1-cancel-leaves-message-consumable")!.expect).toEqual({
+      counts_as_reclaim: false,
+      credit_right_live: true,
+      refund_started: false,
+    });
+    expect(
+      byName.get("atomic-sale-shielded-portal-deposit-consumed-before-reclaim")!.expect,
+    ).toEqual({ status: "completed", refund_owed: false, refunds: 0 });
+    expect(byName.get("atomic-sale-shielded-payout-reorged-before-final")!.expect).toMatchObject({
+      payout_reincludable_after_refund_start: false,
+      status: "refunded",
+    });
+    for (const n of [
+      "atomic-sale-shielded-unreclaimable-rail-refused",
+      "atomic-sale-shielded-pull-before-signed-terms",
+    ]) {
+      expect(byName.get(n)!.expect).toEqual({
+        refused_before_pull: true,
+        origin_token_moved: false,
+        refund_owed: false,
+      });
+    }
+    expect(
+      byName.get("solver-fronted-shielded-pull-after-aztec-and-l1-final")!.expect,
+    ).toMatchObject({
+      pull_before_payout_final: false,
+      finality_rule: "aztec_l2_finalized_and_l1_checkpoint_finalized",
+    });
+    expect(byName.get("solver-fronted-shielded-l2-final-l1-checkpoint-not-final")!.expect).toEqual({
+      origin_token_moved: false,
+      pull_calls: 0,
+    });
+  });
+
+  it("H8: a Permit2 nonce another sale spent is a permanent, not-executed refusal", () => {
+    type H8Case = {
+      name: string;
+      other_sale?: { same: string[]; state: string };
+      request: { path: string };
+      expect: Json & { details?: Json };
+      client?: Json;
+    };
+    const h8 = httpCase("H8") as HttpCase & { cases: H8Case[] };
+    const byName = new Map(h8.cases.map((c) => [c.name, c] as const));
+    expect([...byName.keys()]).toEqual([
+      "pull-nonce-spent",
+      "nonce-recheck-after-claim-sale-not-sent",
+      "other-sale-reverted-nonce-not-spent",
+    ]);
+    for (const c of h8.cases) {
+      expect(c.request.path).toBe("/xochi/execute");
+      if (c.other_sale)
+        expect(c.other_sale.same).toEqual(["origin_chain", "owner", "permit2_nonce"]);
+    }
+    // SPEC §3.5: 422 validation_failed, refused before the claim and the pull, so it carries
+    // the not-executed marker; the client re-quotes with a fresh nonce and never resends.
+    const spent = byName.get("pull-nonce-spent")!;
+    expect(spent.other_sale!.state).toBe("landed");
+    expect(spent.expect).toEqual({
+      status: 422,
+      error: "validation_failed",
+      details: { reason: "pull_nonce_spent", funds_moved: false },
+      remedy: "request a new quote and sign it with a fresh Permit2 nonce",
+      claimed: false,
+      pull_calls: 0,
+      origin_token_moved: false,
+    });
+    expect(spent.client).toEqual({
+      resend_same_request: false,
+      next: "requote_with_fresh_permit2_nonce",
+    });
+    // The race: the re-check after the claim carries no marker, so §3.5 reads it as in doubt;
+    // the intent fails, the quote is spent, and the client re-quotes once status is failed.
+    const race = byName.get("nonce-recheck-after-claim-sale-not-sent")!;
+    expect(race.expect).toEqual({
+      status: 503,
+      error: "pull_failed",
+      message: "The origin token's sale was not sent -- request a new quote to retry",
+      details: { reason: "sale_not_sent" },
+      markers_absent: ["funds_moved", "accepted"],
+      claimed: true,
+      pull_calls: 0,
+      origin_token_moved: false,
+      intent_status: "failed",
+      retry_same_quote: { status: 409, error: "already_executed" },
+    });
+    expect(race.expect.details).not.toHaveProperty("funds_moved");
+    expect(race.expect.details).not.toHaveProperty("accepted");
+    expect((race as unknown as { recheck_refusals: string[] }).recheck_refusals).toContain(
+      "pull_nonce_spent",
+    );
+    expect(race.client).toEqual({
+      reads_as: "in_doubt",
+      resend_same_request: false,
+      next: "poll_status_then_requote_on_failed",
+    });
+    // A reverted sale never consumed its Permit2 nonce.
+    const reverted = byName.get("other-sale-reverted-nonce-not-spent")!;
+    expect(reverted.other_sale!.state).toBe("reverted");
+    expect(reverted.expect).toEqual({ reason_never: "pull_nonce_spent" });
+    // The venue's reason is never the client-side one.
+    expect(JSON.stringify(h8)).not.toContain("pull_nonce_reused");
+  });
+
+  it("H1 is provider_route only; H1b pins the SPEC 0.18 §3.3 precedence per deploy state", () => {
+    type Req = { body: { to_chain_id: number; from_token: string; settlement_preference: string } };
+    type Deploy = {
+      offered_settlements: string[];
+      stealth_chains: number[];
+      long_tail_private_settlement: boolean;
+    };
+    const h1 = httpCase("H1") as HttpCase & { requests: Req[]; expect: { details: Json } };
+    const h1b = httpCase("H1b") as HttpCase & {
+      cases: { deploy: Deploy; request: Req; expect: Json & { details?: Json } }[];
+    };
+    expect(new Set(h1.requests.map((r) => r.body.to_chain_id))).toEqual(
+      new Set([8253038, 792703809]),
+    );
+    expect(h1.expect.details.reason).toBe("route_public_only");
+    // The §3.3 order, steps 2-4, evaluated over each pinned deploy state.
+    const verdict = (d: Deploy, r: Req) =>
+      !d.offered_settlements.includes(r.body.settlement_preference)
+        ? "settlement_not_allowed"
+        : r.body.settlement_preference === "stealth" &&
+            !d.stealth_chains.includes(r.body.to_chain_id)
+          ? "stealth_requires_l1_destination"
+          : !d.long_tail_private_settlement
+            ? "route_private_not_enabled"
+            : "accept";
+    for (const c of h1b.cases) {
+      expect(c.deploy.offered_settlements).not.toContain("shielded");
+      const want = (c.expect.details?.reason as string | undefined) ?? c.expect.error;
+      expect(verdict(c.deploy, c.request), JSON.stringify(c.deploy)).toBe(want);
+    }
+    const reasons = h1b.cases.map((c) => c.expect.details?.reason ?? c.expect.error);
+    expect(new Set(reasons)).toEqual(
+      new Set([
+        "route_private_not_enabled",
+        "settlement_not_allowed",
+        "stealth_requires_l1_destination",
+      ]),
+    );
+    const privateOff = h1b.cases.find(
+      (c) => c.expect.details?.reason === "route_private_not_enabled",
+    )!;
+    expect(privateOff.expect).toMatchObject({ outbound_requests: 0, recipient_parsed: false });
+    const longTail = new Set(h1b.cases.map((c) => c.request.body.from_token));
+    expect(h1.requests.some((r) => longTail.has(r.body.from_token))).toBe(false);
+  });
+
+  it("H1c: the stealth keys it sends are the ones the response must not carry", () => {
+    const h1c = httpCase("H1c") as HttpCase & {
+      requests: { body: Json }[];
+      expect: { status: number; response_never_contains: string[] };
+    };
+    const body = h1c.requests[0]!.body;
+    expect(h1c.expect.status).toBe(200);
+    expect(body.preview).toBe(true);
+    expect(h1c.expect.response_never_contains).toEqual([
+      body.stealth_spending_pub_key,
+      body.stealth_viewing_pub_key,
+    ]);
+  });
+
+  it("H1c pins a deploy state that passes every §3.3 refusal step", () => {
+    const h1c = httpCase("H1c") as HttpCase & {
+      requests: { body: Json }[];
+      deploy: {
+        offered_settlements: string[];
+        stealth_chains: number[];
+        long_tail_private_settlement: boolean;
+        long_tail_private_order_cap_usd: number;
+      };
+    };
+    const body = h1c.requests[0]!.body;
+    expect(h1c.deploy.offered_settlements).toContain(body.settlement_preference);
+    expect(h1c.deploy.stealth_chains).toContain(body.to_chain_id);
+    expect(h1c.deploy.long_tail_private_settlement).toBe(true);
+    expect(h1c.deploy.long_tail_private_order_cap_usd).toBeGreaterThan(0);
   });
 
   it("H3: a preview carrying a signable field is refused", () => {

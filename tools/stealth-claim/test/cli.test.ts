@@ -1,15 +1,21 @@
 // Network-free checks. The end-to-end run is test/fork.test.ts.
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ethers } from "ethers";
 import {
   STEALTH_DERIVE_MESSAGE,
   computeStealthAddress,
   decodeErc20TransferExecute,
+  deriveStealthIdentityV2,
   deriveStealthKeys,
+  exportStealthSeedBackup,
+  generateStealthRecoveryCode,
+  sealStealthSeed,
 } from "@xochi/signer";
-import { run } from "../src/cli.js";
+import { run, runCli } from "../src/cli.js";
 import { encodeExecuteTransfer, recoverStealthKey } from "../src/common.js";
 import { FORCE_INCLUSION } from "../src/constants.js";
 import { forceInclusionCalldata } from "../src/force.js";
@@ -48,20 +54,101 @@ function capture() {
 afterEach(() => {
   delete process.env.XOCHI_STEALTH_SIGNATURE;
   delete process.env.TEST_WALLET_KEY;
+  delete process.env.TEST_FUNDER_KEY;
+  delete process.env.TEST_RECOVERY_CODE;
+});
+
+// The first vector of @xochi/spec stealth-identity.json.
+const spec = JSON.parse(
+  readFileSync(
+    new URL("../../../packages/spec/conformance/stealth-identity.json", import.meta.url),
+    "utf8",
+  ),
+) as { vectors: { master_secret: string; spending_pub_key: string; viewing_pub_key: string }[] };
+const V2 = spec.vectors[0]!;
+
+async function v2Backup(): Promise<{ path: string; code: string }> {
+  const code = generateStealthRecoveryCode();
+  const envelope = await sealStealthSeed(ethers.getBytes(V2.master_secret), {
+    kind: "recovery-code",
+    code,
+  });
+  const path = join(mkdtempSync(join(tmpdir(), "xsc-")), "backup.json");
+  writeFileSync(path, exportStealthSeedBackup([envelope]));
+  return { path, code };
+}
+
+describe("private key input errors", () => {
+  const marker = "SYNTHETIC_PRIVATE_INPUT_MUST_NOT_LEAK";
+
+  it.each([
+    ["TEST_WALLET_KEY", ["keys", "--wallet-key-env", "TEST_WALLET_KEY"]],
+    [
+      "TEST_FUNDER_KEY",
+      [
+        "claim",
+        "legacy",
+        "--signature-env",
+        "XOCHI_STEALTH_SIGNATURE",
+        "--chain-id",
+        "8453",
+        "--rpc",
+        "http://127.0.0.1:1",
+        "--ephemeral-pub",
+        generate.expected_ephemeral_pub!,
+        "--stealth-address",
+        generate.expected_stealth_address!,
+        "--token",
+        USDC,
+        "--to",
+        USDC,
+        "--amount",
+        "1",
+        "--account",
+        USDC,
+        "--funder-key-env",
+        "TEST_FUNDER_KEY",
+      ],
+    ],
+  ])("redacts malformed input from %s", async (env, args) => {
+    process.env[env] = marker;
+    process.env.XOCHI_STEALTH_SIGNATURE = sigA.signature;
+    const { io, out, err } = capture();
+    expect(await runCli(args, io)).toBe(2);
+    expect(out).toEqual([]);
+    expect(err[0]).toBe(`error: env ${env} must hold a valid private key`);
+    expect([...out, ...err].join("\n")).not.toContain(marker);
+  });
 });
 
 describe("keys", () => {
-  it("without a key source, prints only the message to sign", async () => {
+  it("without a key source, prints only how to get one", async () => {
     const { io, out } = capture();
-    const result = (await run(["keys"], io)) as { message: string };
-    expect(result.message).toBe(STEALTH_DERIVE_MESSAGE);
+    const result = (await run(["keys"], io)) as Record<string, string>;
+    expect(result.v1_legacy_message).toBe(STEALTH_DERIVE_MESSAGE);
+    expect(result.v2).toMatch(/--backup-file/);
     expect(out.join("")).not.toMatch(/spending/i);
   });
 
-  it("recovers the vector's keys from its signature and prints the public half only", async () => {
+  it("never reads a signature from the environment by default", async () => {
     process.env.XOCHI_STEALTH_SIGNATURE = sigA.signature;
     const { io, out } = capture();
     const result = (await run(["keys"], io)) as Record<string, string>;
+    expect(result.spendingPubKey).toBeUndefined();
+    expect(out.join("")).not.toContain(sigA.spending_pub!.slice(2));
+    await expect(
+      run(["scan", "--chain-id", "8453", "--rpc", "http://127.0.0.1:1"], capture().io),
+    ).rejects.toThrow(/no key source/);
+  });
+
+  it("recovers the vector's keys from a named env var and prints the public half only", async () => {
+    process.env.XOCHI_STEALTH_SIGNATURE = sigA.signature;
+    const { io, out } = capture();
+    const result = (await run(
+      ["keys", "--signature-env", "XOCHI_STEALTH_SIGNATURE"],
+      io,
+    )) as Record<string, string>;
+    expect(result.identity).toBe("v1 (legacy)");
     expect(result.spendingPubKey).toBe(sigA.spending_pub);
     expect(result.viewingPubKey).toBe(sigA.viewing_pub);
     expect(result.metaAddress).toBe(
@@ -71,6 +158,71 @@ describe("keys", () => {
     expect(printed).not.toContain(sigA.spending_priv!.slice(2));
     expect(printed).not.toContain(sigA.viewing_priv!.slice(2));
     expect(printed).not.toContain(sigA.signature!.slice(2));
+  });
+
+  it("asks for the signature at a hidden prompt when run in a terminal", async () => {
+    const { io } = capture();
+    const questions: string[] = [];
+    const prompt = async (q: string) => {
+      questions.push(q);
+      return sigA.signature! + "\n";
+    };
+    const result = (await run(["keys"], { ...io, prompt })) as Record<string, string>;
+    expect(questions).toEqual(["v1 signature (hidden): "]);
+    expect(result.spendingPubKey).toBe(sigA.spending_pub);
+  });
+
+  it("reads the signature from stdin with --signature-stdin", async () => {
+    const { io } = capture();
+    const readStdin = async () => sigA.signature! + "\n";
+    const result = (await run(["keys", "--signature-stdin"], { ...io, readStdin })) as Record<
+      string,
+      string
+    >;
+    expect(result.spendingPubKey).toBe(sigA.spending_pub);
+  });
+
+  it("refuses two key sources", async () => {
+    process.env.XOCHI_STEALTH_SIGNATURE = sigA.signature;
+    await expect(
+      run(
+        ["keys", "--signature-env", "XOCHI_STEALTH_SIGNATURE", "--signature-file", "/dev/null"],
+        capture().io,
+      ),
+    ).rejects.toThrow(/name one key source/);
+  });
+
+  it("v2: opens a seed backup with the recovery code from a named env var", async () => {
+    const { path, code } = await v2Backup();
+    process.env.TEST_RECOVERY_CODE = code;
+    const { io, out } = capture();
+    const result = (await run(
+      ["keys", "--backup-file", path, "--recovery-code-env", "TEST_RECOVERY_CODE"],
+      io,
+    )) as Record<string, string>;
+    expect(result.identity).toBe("v2");
+    expect(result.spendingPubKey).toBe(V2.spending_pub_key);
+    expect(result.viewingPubKey).toBe(V2.viewing_pub_key);
+    const keys = deriveStealthIdentityV2(ethers.getBytes(V2.master_secret)).keys;
+    expect(out.join("\n")).not.toContain(ethers.hexlify(keys.spendingKey).slice(2));
+    expect(out.join("\n")).not.toContain(code);
+  });
+
+  it("v2: asks for the recovery code at a hidden prompt, and refuses a wrong one", async () => {
+    const { path, code } = await v2Backup();
+    const { io } = capture();
+    const result = (await run(["keys", "--backup-file", path], {
+      ...io,
+      prompt: async () => code,
+    })) as Record<string, string>;
+    expect(result.spendingPubKey).toBe(V2.spending_pub_key);
+    await expect(
+      run(["keys", "--backup-file", path], {
+        ...io,
+        prompt: async () => generateStealthRecoveryCode(),
+      }),
+    ).rejects.toThrow(/unwrap_failed/);
+    await expect(run(["keys", "--backup-file", path], io)).rejects.toThrow(/--recovery-code-env/);
   });
 
   it("can sign the message locally from a wallet key in the environment", async () => {
@@ -199,8 +351,11 @@ describe("calldata", () => {
 describe("cli", () => {
   it("refuses a missing argument before touching any network", async () => {
     process.env.XOCHI_STEALTH_SIGNATURE = sigA.signature;
-    await expect(run(["claim", "eoa", "--chain-id", "8453"], capture().io)).rejects.toThrow(
-      /--ephemeral-pub is required/,
-    );
+    await expect(
+      run(
+        ["claim", "eoa", "--chain-id", "8453", "--signature-env", "XOCHI_STEALTH_SIGNATURE"],
+        capture().io,
+      ),
+    ).rejects.toThrow(/--ephemeral-pub is required/);
   });
 });

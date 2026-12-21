@@ -847,57 +847,6 @@
         ],
         "type": "object"
       },
-      "ClaimRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "ephemeral_pub_key": {
-            "$ref": "#/components/schemas/CompressedSecp256k1PubKey"
-          },
-          "intent_id": {
-            "type": "string"
-          },
-          "recipient_address": {
-            "$ref": "#/components/schemas/EthAddress"
-          },
-          "stealth_spending_priv_key": {
-            "pattern": "^0x[a-fA-F0-9]{64}$",
-            "type": "string"
-          },
-          "stealth_viewing_priv_key": {
-            "pattern": "^0x[a-fA-F0-9]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "intent_id",
-          "recipient_address",
-          "ephemeral_pub_key",
-          "stealth_spending_priv_key",
-          "stealth_viewing_priv_key"
-        ],
-        "type": "object"
-      },
-      "ClaimResponse": {
-        "properties": {
-          "intent_id": {
-            "type": "string"
-          },
-          "status": {
-            "example": "submitted",
-            "type": "string"
-          },
-          "tx_hash": {
-            "description": "Bundler-returned UserOperation transaction hash.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "intent_id",
-          "tx_hash",
-          "status"
-        ],
-        "type": "object"
-      },
       "ClaimSubmitRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3569,64 +3518,6 @@
         "summary": "Supported chains (public)",
         "tags": [
           "metadata"
-        ]
-      }
-    },
-    "/xochi/claim": {
-      "post": {
-        "description": "Gasless ERC-4337 claim where Riddler derives the stealth key from\nkeys supplied by the caller, sponsors the UserOp via Pimlico, and\nsubmits.\n\n**This endpoint is OFF in production** (`XOCHI_ALLOW_SERVER_SIGN=false`)\nbecause the recipient's private keys travel in the request body and\nthrough Riddler memory. Public callers must use the two-step\nclient-signed flow:\n  1. `POST /xochi/claim/prepare`\n  2. `POST /xochi/claim/submit`\n\nReturns 410 `server_sign_disabled` while disabled.\n\nRequired scope: `claim`.\n",
-        "operationId": "xochi_claim",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ClaimRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ClaimResponse"
-                }
-              }
-            },
-            "description": "Claim submitted"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "error": "server_sign_disabled",
-                  "message": "Server-side claim is disabled. Use POST /xochi/claim/prepare + POST /xochi/claim/submit (client-signed)."
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server-side claim disabled"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          }
-        },
-        "summary": "Server-side stealth claim (DISABLED by default)",
-        "tags": [
-          "claim"
         ]
       }
     },

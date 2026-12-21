@@ -50,15 +50,17 @@ const SHEETS = JSON.parse(
 const STATES = [
   "menu",
   "menuWallet",
+  "menuStealth",
   "recipient",
   "scan",
+  "scanConsent",
   "network",
   "wallet",
   "confirm",
   "quote",
 ] as const;
 /** In the widget's frame (a card's markup), not a sub-page over it. */
-const FRAMED = new Set(["menu", "menuWallet", "quote"]);
+const FRAMED = new Set(["menu", "menuWallet", "menuStealth", "quote"]);
 
 const TALL = [
   ".cd-picker__back",
@@ -67,8 +69,8 @@ const TALL = [
   ".cd-sheet__field",
   ".cd-sheet .send-icon-button",
   ".cd-menu__item",
-  ".cd-quote__toggle",
-  ".cd-quote__feed",
+  // The fee's (i): an 18 px mark whose ::after strip makes the 44 px tap.
+  ".cd-info",
   ".cd-sheet .cd-picker__row",
 ].join(", ");
 
@@ -93,7 +95,7 @@ describe.skipIf(!available)("Candidate D sheets", () => {
     const html = SHEETS[state] ?? "";
     const body = FRAMED.has(state)
       ? `<main class="launch-screen launch-screen--full"><div class="widget-panel" role="tabpanel">` +
-        (state === "menu" || state === "menuWallet"
+        (state.startsWith("menu")
           ? `<div class="trade-card"><div class="trade-card__body">${html}</div></div>`
           : html) +
         `</div></main>`
@@ -111,7 +113,7 @@ describe.skipIf(!available)("Candidate D sheets", () => {
 
   it.each(
     STATES.flatMap((state) =>
-      [440, 360, 288].flatMap((width) =>
+      (state === "menuStealth" ? [1280, 440, 360, 288] : [440, 360, 288]).flatMap((width) =>
         (["dim", "light", "dark"] as const).map((theme) => ({ state, width, theme })),
       ),
     ),
@@ -122,10 +124,21 @@ describe.skipIf(!available)("Candidate D sheets", () => {
       const targets = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(
         (element) => box(element).width > 0,
       );
+      // The tap: the box, or for an (i) its ::after strip (inset -10 px).
+      const reach = (element: Element) => {
+        if (!element.classList.contains("cd-info")) return box(element);
+        const after = getComputedStyle(element, "::after");
+        const grow = (side: string) => -parseFloat(after.getPropertyValue(side) || "0");
+        return {
+          height: box(element).height + grow("top") + grow("bottom"),
+          width: box(element).width + grow("left") + grow("right"),
+        };
+      };
       const short = targets
         .filter(
           (element) =>
-            box(element).height < 44 || (element.tagName === "BUTTON" && box(element).width < 44),
+            reach(element).height < 44 ||
+            (element.tagName === "BUTTON" && reach(element).width < 44),
         )
         .map(
           (element) =>
@@ -154,9 +167,10 @@ describe.skipIf(!available)("Candidate D sheets", () => {
         addressCut: address !== null && address.scrollWidth > address.clientWidth + 0.5,
         titleCut,
         danger: document.querySelector(".cd-sheet__button--danger")?.textContent ?? null,
-        icons: Array.from(document.querySelectorAll(".cd-quote__warn, .cd-quote__settled")).map(
+        icons: Array.from(document.querySelectorAll(".cd-quote__warn")).map(
           (line) => line.querySelector("svg") !== null,
         ),
+        settled: document.querySelectorAll(".cd-quote__settled").length,
       };
     }, TALL);
     await context.close();
@@ -169,6 +183,68 @@ describe.skipIf(!available)("Candidate D sheets", () => {
     expect(result.titleCut).toBe(false);
     if (state === "confirm") expect(result.danger).toBe("Disconnect");
     expect(result.icons).toEqual(result.icons.map(() => true));
-    if (state === "quote") expect(result.icons.length).toBeGreaterThan(0);
+    // No settlement line under the quote rows (item 527).
+    expect(result.settled).toBe(0);
+  });
+
+  // One focus outline per field, as on the picker search: the recipient field
+  // (Public; Stealth shares its markup) and the zk.money field with its QR
+  // scan button. Counts every outline or box-shadow ring the field, its input
+  // and its button paint.
+  it.each(
+    (["recipient", "scan"] as const).flatMap((state) =>
+      (["dim", "light", "dark"] as const).map((theme) => ({ state, theme })),
+    ),
+  )("draws one focus outline on the recipient field ($state, $theme)", async ({ state, theme }) => {
+    const { tab, context } = await open(360, theme, state);
+    await tab.emulateMedia({ reducedMotion: "no-preference" });
+    const field = tab.locator(".cd-sheet__field");
+    const rings = () =>
+      field.evaluate((wrapper) => {
+        const ring = (element: Element) => {
+          const style = getComputedStyle(element);
+          if (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) {
+            return `outline ${style.outlineWidth} ${style.outlineColor}`;
+          }
+          const spread = style.boxShadow
+            .split(/,(?![^(]*\))/)
+            .filter((layer) => !layer.includes("inset"))
+            .some(
+              (layer) => parseFloat(layer.replace(/rgba?\([^)]*\)/, "").split(/\s+/)[4] ?? "0") > 0,
+            );
+          return spread ? "shadow" : null;
+        };
+        return [wrapper, ...wrapper.querySelectorAll("input, button")].flatMap((element) => {
+          const painted = ring(element);
+          return painted ? [`${element.tagName.toLowerCase()} ${painted}`] : [];
+        });
+      });
+
+    await field.locator("input").click();
+    expect(await rings()).toEqual([expect.stringMatching(/^div outline 2px /)]);
+    if (state === "scan") {
+      await tab.keyboard.press("Tab");
+      expect(await rings()).toEqual(["button shadow"]);
+      await tab.keyboard.press("Shift+Tab");
+    }
+    await tab.keyboard.press("Shift+Tab");
+    expect(await rings()).toEqual([]);
+
+    await tab.emulateMedia({ forcedColors: "active" });
+    const highlight = await field.evaluate((element) => {
+      const sample = element.ownerDocument.createElement("span");
+      sample.style.color = "Highlight";
+      element.ownerDocument.body.append(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    await tab.keyboard.press("Tab");
+    expect(await rings()).toEqual([`div outline 2px ${highlight}`]);
+    if (state === "scan") {
+      await tab.keyboard.press("Tab");
+      expect(await rings()).toEqual([`button outline 2px ${highlight}`]);
+    }
+    await context.close();
   });
 });

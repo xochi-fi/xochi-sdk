@@ -4,7 +4,8 @@
  * current by candidateDSwapDom.test.tsx) inside the look's frame, at 440 and
  * 360 px and a 360 px widget at 125 % (288 CSS px), in the dim, light and
  * dark (high contrast) themes, in every captured state (disconnected, quoted,
- * over the balance, under the minimum, declined over the maximum) and in a
+ * over the balance, under the minimum, declined over the maximum, Stealth
+ * before its key set-up) and in a
  * long one: the quoted form with the longest symbol
  * (PYUSD) and network (Robinhood) the widget names, a long amount and both
  * cards' "Show all" (AmountRevealToggle, which jsdom never measures as
@@ -29,13 +30,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { AmountRevealToggle } from "./AmountRevealToggle.js";
+import { MODE_META, STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
+/**
+ * The shipped stylesheet, its imports inlined and its web fonts as data URIs,
+ * so a measure is the shipped font's, not whichever system font a machine
+ * falls back to (macOS and CI's Linux wrap the same words differently).
+ */
 function stylesheet(file: string): string {
-  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
-    stylesheet(resolve(dirname(file), path)),
-  );
+  return readFileSync(file, "utf8")
+    .replace(/@import\s+"([^"]+)";/g, (_, path: string) => stylesheet(resolve(dirname(file), path)))
+    .replace(/url\("([^"]+\.woff2)(?:\?[^"]*)?"\)/g, (_, path: string) => {
+      const font = readFileSync(resolve(dirname(file), path)).toString("base64");
+      return `url("data:font/woff2;base64,${font}")`;
+    });
 }
 
 const available = await chromium.launch().then(
@@ -52,7 +62,7 @@ if (!available && process.env.CI) {
 const FORMS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-swap-dom.json"), "utf8"),
 ) as Record<string, string>;
-const CAPTURED = ["disconnected", "quoted", "exceeds", "limits", "declined"] as const;
+const CAPTURED = ["disconnected", "quoted", "exceeds", "limits", "declined", "setup"] as const;
 const STATES = [...CAPTURED, "long"] as const;
 
 /** The reveal toggle as SwapPanel renders it beside a truncated amount. */
@@ -118,6 +128,7 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         `<div class="widget-panel" role="tabpanel"><div class="trade-card">` +
         `<div class="trade-card__body">${form}</div></div></div></main></body></html>`,
     );
+    await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     return { tab, context };
   };
 
@@ -128,6 +139,34 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(form("long")).toContain(">Robinhood<");
     expect(form("long").match(/class="amount-reveal"/g)).toHaveLength(2);
   });
+
+  it.each(["classic", "candidate-d"] as const)(
+    "keeps visible text-only settlement captions spaced in %s",
+    async (look) => {
+      const context = await browser.newContext({ viewport: { width: 440, height: 300 } });
+      const tab = await context.newPage();
+      const attr = look === "candidate-d" ? ' data-look="candidate-d"' : "";
+      await tab.setContent(
+        `<!doctype html><html${attr}><head><style>${css}</style></head><body>` +
+          `<div class="settlement-caption" data-case="text">Looking up tag…</div>` +
+          `<div class="settlement-caption" data-case="empty"></div>` +
+          `<div class="settlement-caption" data-case="announcement">` +
+          `<span class="sr-only">Exceeds balance.</span></div></body></html>`,
+      );
+      const margins = await tab.evaluate(() =>
+        Object.fromEntries(
+          Array.from(document.querySelectorAll<HTMLElement>(".settlement-caption"), (caption) => [
+            caption.dataset.case ?? "",
+            Number.parseFloat(getComputedStyle(caption).marginBottom),
+          ]),
+        ),
+      );
+      await context.close();
+      expect(margins.text).toBeGreaterThan(0);
+      expect(margins.empty).toBe(0);
+      expect(margins.announcement).toBe(0);
+    },
+  );
 
   it.each(
     STATES.flatMap((state) =>
@@ -160,15 +199,17 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         if (!down || !across) short.push(`${name} down=${down} across=${across}`);
       }
       const clipped = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          ".cd-segment > span:not(.sr-only), .cd-token__symbol",
-        ),
+        document.querySelectorAll<HTMLElement>(".cd-segment__copy > span, .cd-token__symbol"),
       )
+        .filter((element) => box(element).width > 0)
         .filter((element) => element.scrollWidth > element.clientWidth + 0.5)
         .map((element) => element.textContent);
-      const segmentsOut = Array.from(document.querySelectorAll<HTMLElement>(".cd-segment")).filter(
-        (segment) => segment.scrollWidth > segment.clientWidth + 0.5,
-      ).length;
+      const segmentsOut = Array.from(document.querySelectorAll<HTMLElement>(".cd-segment"))
+        .filter((segment) => segment.scrollWidth > segment.clientWidth + 0.5)
+        .map(
+          (segment) =>
+            `${segment.querySelector(".cd-segment__copy > span")?.textContent ?? ""} ${String(segment.clientWidth)}/${String(segment.scrollWidth)}`,
+        );
       const small = Array.from(
         document.querySelectorAll<HTMLElement>(".cd-field *, .cd-segments *, .trust-order-row *"),
       )
@@ -195,12 +236,48 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(result.count).toBeGreaterThan(6);
     expect(result.short).toEqual([]);
     expect(result.clipped).toEqual([]);
-    expect(result.segmentsOut).toBe(0);
+    expect(result.segmentsOut).toEqual([]);
     expect(result.small).toEqual([]);
     expect(result.notes).toEqual(result.notes.map(() => true));
-    if (state !== "disconnected") expect(result.notes.length).toBeGreaterThan(0);
+    if (state !== "disconnected" && state !== "setup")
+      expect(result.notes.length).toBeGreaterThan(0);
     expect(result.pageOverflow).toBeLessThanOrEqual(0);
   });
+
+  // The Stealth key warning replaces the settlement caption ("Recipient
+  // hidden, amount visible") in the set-up state rather than adding a line.
+  // It is longer, so it may wrap: it costs at most one caption line over the
+  // same form with the plain caption and over the tallest other captured
+  // state, and the page still never scrolls sideways (the fits test above
+  // runs the set-up state too).
+  it.each([440, 360, 288])(
+    "costs at most one caption line in the Stealth set-up state (%i px)",
+    async (width) => {
+      const measure = async (markup: string) => {
+        const { tab, context } = await open(width, "dim", markup);
+        const value = await tab.evaluate(() => ({
+          form: document.querySelector(".trade-card__form")!.getBoundingClientRect().height,
+          line: parseFloat(getComputedStyle(document.querySelector(".type-btn__meta")!).lineHeight),
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        }));
+        await context.close();
+        return value;
+      };
+      const setup = form("setup");
+      expect(setup).toContain(STEALTH_SIGN_WARNING);
+      const warned = await measure(setup);
+      const plain = await measure(setup.replace(STEALTH_SIGN_WARNING, MODE_META.stealth));
+      expect(warned.form - plain.form).toBeLessThanOrEqual(warned.line + 0.5);
+      expect(warned.overflow).toBeLessThanOrEqual(0);
+      // And against the card's other states: never more than one caption line
+      // over the tallest of them, so it adds no scroll the card did not have.
+      const others = await Promise.all(
+        CAPTURED.filter((state) => state !== "setup").map((state) => measure(form(state))),
+      );
+      const tallest = Math.max(...others.map((other) => other.form));
+      expect(warned.form).toBeLessThanOrEqual(tallest + warned.line + 0.5);
+    },
+  );
 
   it("puts the warning notes in words beside their icon, not colour alone", async () => {
     const { tab, context } = await open(440, "dim", FORMS.exceeds ?? "");

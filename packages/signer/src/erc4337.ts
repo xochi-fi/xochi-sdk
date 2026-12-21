@@ -386,6 +386,101 @@ export function decodeErc20TransferExecute(callData: unknown): DecodedErc20Trans
   return { token: dest, value, to, amount };
 }
 
+/** A native payout: `execute(recipient, amount, "")`, the ETH riding as the call's value. */
+export interface DecodedNativeTransferCall {
+  /** `execute()` destination, which is the payout recipient itself. */
+  to: string;
+  /** Wei the account sends to `to`. */
+  amount: bigint;
+}
+
+/**
+ * Decodes `execute(recipient, amount, "")` -- the native-ETH payout Riddler builds
+ * (`UserOperation.build_native_transfer/1`). Fails closed on a non-empty inner call: with
+ * calldata the recipient is no longer a plain payee but code the account invokes.
+ */
+export function decodeNativeTransferExecute(callData: unknown): DecodedNativeTransferCall {
+  const data = toBytes(callData, "callData");
+  const refuse = (why: string): never => {
+    throw new UserOperationError(
+      `UserOperation.callData ${why} -- a native payout is execute(recipient, amount, ""), so ` +
+        "this op does something else with the account holding your settled funds. Refusing to sign.",
+    );
+  };
+  if (!data.toLowerCase().startsWith(SIMPLE_ACCOUNT_EXECUTE_SELECTOR)) {
+    return refuse(`does not call execute(address,uint256,bytes) (selector ${data.slice(0, 10)})`);
+  }
+  let to: string;
+  let amount: bigint;
+  let inner: string;
+  try {
+    const [d, v, i] = coder.decode(["address", "uint256", "bytes"], "0x" + data.slice(10));
+    to = String(d);
+    amount = BigInt(v);
+    inner = String(i);
+  } catch {
+    return refuse("does not decode as execute(address,uint256,bytes)");
+  }
+  if (inner !== "0x") return refuse(`carries an inner call (${inner.slice(0, 10)})`);
+  return { to, amount };
+}
+
+/** `executeBatch((address,uint256,bytes)[])` on SimpleAccount / Simple7702Account v0.8. */
+export const SIMPLE_ACCOUNT_EXECUTE_BATCH_SELECTOR = "0x34fcd5be";
+
+/** One `Call{target, value, data}` of an `executeBatch`. */
+export interface DecodedBatchCall {
+  target: string;
+  value: bigint;
+  /** Lowercase hex; `"0x"` for a plain value transfer. */
+  data: string;
+}
+
+/**
+ * Decodes `executeBatch(Call[])` (`BaseAccount` v0.8, `Call = (address target, uint256 value,
+ * bytes data)`), the shape of a full stealth sweep. Decoding says nothing about whether the
+ * calls are acceptable; the caller judges each one. Trailing bytes are tolerated, as in
+ * {@link decodeErc20TransferExecute}.
+ */
+export function decodeExecuteBatch(callData: unknown): DecodedBatchCall[] {
+  const data = toBytes(callData, "callData");
+  const refuse = (why: string): never => {
+    throw new UserOperationError(
+      `UserOperation.callData ${why} -- a sweep is executeBatch((address,uint256,bytes)[]), so ` +
+        "this op does something else with the account. Refusing to sign.",
+    );
+  };
+  if (!data.toLowerCase().startsWith(SIMPLE_ACCOUNT_EXECUTE_BATCH_SELECTOR)) {
+    return refuse(`does not call executeBatch (selector ${data.slice(0, 10)})`);
+  }
+  try {
+    const [calls] = coder.decode(["(address,uint256,bytes)[]"], "0x" + data.slice(10));
+    return Array.from(calls as ArrayLike<[unknown, unknown, unknown]>, ([t, v, d]) => ({
+      target: String(t),
+      value: BigInt(v as bigint),
+      data: String(d).toLowerCase(),
+    }));
+  } catch {
+    return refuse("does not decode as executeBatch((address,uint256,bytes)[])");
+  }
+}
+
+/**
+ * Decodes an inner `transfer(to, amount)` call's bytes, or null when they are anything else.
+ * Exact length: an inner call carrying more than the two words is not the transfer a sweep
+ * builds.
+ */
+export function decodeErc20TransferData(data: string): { to: string; amount: bigint } | null {
+  const hex = data.toLowerCase();
+  if (!hex.startsWith(ERC20_TRANSFER_SELECTOR) || hex.length !== 10 + 128) return null;
+  try {
+    const [t, a] = coder.decode(["address", "uint256"], "0x" + hex.slice(10));
+    return { to: String(t), amount: BigInt(a) };
+  } catch {
+    return null;
+  }
+}
+
 /** `createAccount(address,uint256)` -- the SimpleAccountFactory call a claim's `factoryData` carries. */
 export const SIMPLE_ACCOUNT_CREATE_ACCOUNT_SELECTOR = "0x5fbfb9cf";
 

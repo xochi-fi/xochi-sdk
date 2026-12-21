@@ -8,6 +8,13 @@
  * (xochi-widget `src/lib/hostBridge.ts` at 9b80e8d) under this same script, so
  * replaying it proves `connectToHost` puts the same bytes on the wire, to the
  * same origins, and settles the same requests the same way.
+ *
+ * Except three steps and their answers, which that bridge never sent: the
+ * EIP-5792 methods (labels `get-capabilities`, `send-calls`,
+ * `get-calls-status`, request ids 9 to 11) were written by hand in the
+ * recorded shape when they joined the allowlist (#442), and the later steps'
+ * ids moved up by 3. Their bytes follow from the same `xochi:rpc` encoding the
+ * recorded requests pin.
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -218,6 +225,32 @@ describe("connectToHost", () => {
     attach(frame);
     expect(connection.available()).toBe(true);
     expect(connection.walletUi()).toBe("widget");
+  });
+
+  it("accepts an older v1 host without a hint and keeps the original acknowledgement", () => {
+    const { frame, connection } = connect();
+    frame.take();
+    const provider = {
+      type: "xochi:provider",
+      protocolVersion: 1,
+      handshakeId: 1,
+      walletUi: "host",
+      available: true,
+      autoConnect: true,
+    };
+    frame.receive(provider);
+    expect(connection.available()).toBe(true);
+    expect(connection.mobileMetaMask?.()).toBe(false);
+    expect(JSON.parse(frame.take()[0]!.message)).toEqual({
+      type: "xochi:provider:ack",
+      protocolVersion: 1,
+      handshakeId: 1,
+      walletUi: "host",
+    });
+    frame.receive({ ...provider, mobileMetaMask: true });
+    expect(connection.mobileMetaMask?.()).toBe(true);
+    frame.receive(provider);
+    expect(connection.mobileMetaMask?.()).toBe(false);
   });
 
   it("reports the pinned host's protocol: pending, then legacy or current", () => {

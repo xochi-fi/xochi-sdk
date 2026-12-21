@@ -31,7 +31,8 @@ export const ERC6538_REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538";
 export const STEALTH_SCHEME_ID = 1;
 
 /**
- * The message a wallet signs to derive its stealth keys.
+ * The message a wallet signs to derive its LEGACY (identity v1) stealth keys. Only for
+ * recovering v1 keys to scan and claim existing payments; never prompt it for a new setup.
  *
  * `deriveStealthKeys` is a pure function of this signature, so the string IS the
  * key namespace: change a character and the same wallet derives a different
@@ -50,7 +51,7 @@ export const STEALTH_DERIVE_MESSAGE =
  * `STEALTH_SIGNER_UNSUPPORTED`.
  */
 export const STEALTH_SIGNER_UNSUPPORTED =
-  "Stealth needs a standard wallet. Smart wallets (Safe, Base Account) can't hold stealth keys yet -- send this one public.";
+  "Stealth needs a standard wallet. Smart wallets can't hold stealth keys yet.";
 
 /**
  * Stealth spending public keys whose PRIVATE keys are public (xochi#679).
@@ -91,7 +92,7 @@ export interface StealthMetaAddress<C extends number = number> {
   chainId: C;
 }
 
-/** Stealth keys derived from a wallet signature. Private keys are never shared or stored. */
+/** Scheme 1 stealth keys: from a v2 identity, or (legacy) a wallet signature. Never shared or stored. */
 export interface StealthKeys {
   /** Private spending key (32 bytes), in [1, n-1]. */
   spendingKey: Uint8Array;
@@ -252,6 +253,11 @@ function isValidCompressedPubKey(hex: string): boolean {
 }
 
 /**
+ * LEGACY (identity v1): read-only. Use it to scan and claim payments already made to a v1
+ * meta-address; a new identity comes from `deriveStealthIdentityV2` (`stealth-identity.ts`),
+ * never from a signature. Anyone who obtains or re-creates this signature holds both keys, and
+ * they cannot be rotated.
+ *
  * Derive stealth keys from the wallet's signature over `STEALTH_DERIVE_MESSAGE`:
  * `keccak256(utf8("stealth:spending:" + sigHex))` and
  * `keccak256(utf8("stealth:viewing:" + sigHex))`, `sigHex` without `0x`.

@@ -11,8 +11,10 @@ import {
   bytesToHex,
   encodeFunctionData,
   getAddress,
+  keccak256,
   parseAbi,
   recoverAddress,
+  toBytes,
   zeroAddress,
   type Hex,
 } from "viem";
@@ -32,9 +34,13 @@ import {
 import { SIMPLE_ACCOUNT_FACTORY, trustedStealthChains } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
+import { readStealthSettled, SETTLED_CONFIRMATIONS } from "../lib/stealthSettled.js";
 import { clearWalletSession } from "../lib/walletSession.js";
 import {
   apiStub,
+  harnessChain,
+  harnessReceipts,
+  harnessTokenBalance,
   makeTestConfig,
   signAsTestAccount,
   TEST_ACCOUNT,
@@ -42,7 +48,14 @@ import {
   type FetchStub,
 } from "../pages/trade/harness.js";
 import { StealthProvider, useStealth } from "./useStealth.js";
-import { useStealthClaim, type ClaimResult } from "./useStealthClaim.js";
+import {
+  CLAIM_BALANCE_SHORT,
+  CLAIM_BALANCE_UNREAD,
+  SWEEP_TRY_AGAIN,
+  useStealthClaim,
+  type ClaimResult,
+  type SweepResult,
+} from "./useStealthClaim.js";
 
 vi.mock("@xochi/signer", { spy: true });
 
@@ -85,6 +98,53 @@ const abi = parseAbi([
   "function createAccount(address owner, uint256 salt)",
 ]);
 
+const batchAbi = parseAbi([
+  "function executeBatch((address target, uint256 value, bytes data)[] calls)",
+]);
+
+/** A sponsored `action: "sweep"` op moving `amount` of TOKEN to `recipient`, and its `sweep`. */
+function preparedSweep(recipient: Hex, amount: bigint, opts: { served?: bigint } = {}) {
+  const userOperation = {
+    sender: zeroAddress,
+    nonce: "0x1",
+    callData: encodeFunctionData({
+      abi: batchAbi,
+      functionName: "executeBatch",
+      args: [
+        [
+          {
+            target: TOKEN,
+            value: 0n,
+            data: encodeFunctionData({ abi, functionName: "transfer", args: [recipient, amount] }),
+          },
+        ],
+      ],
+    }),
+    callGasLimit: "0x30000",
+    verificationGasLimit: "0x30000",
+    preVerificationGas: "0x10000",
+    maxFeePerGas: "0x77359400",
+    maxPriorityFeePerGas: "0x3b9aca00",
+    paymaster: "0x0000000000000039cd5e8ae05257ce51c473ddd1",
+    paymasterVerificationGasLimit: "0xffff",
+    paymasterPostOpGasLimit: "0x1",
+    paymasterData: "0x01000000678122b100000000000000000000aaaaabbbbccccc",
+    signature: "0x",
+  } as UserOperationV08;
+  return {
+    userOperation,
+    userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 1),
+    entryPoint: ENTRYPOINT_V08_ADDRESS,
+    chainId: 1,
+    counterfactualAddress: zeroAddress,
+    action: "sweep",
+    sweep: {
+      calls: [{ token: TOKEN, amount: (opts.served ?? amount).toString() }],
+      valueUsd: "7.00",
+    },
+  };
+}
+
 function preparedClaim(recipient: Hex, amount = 1n, chainId = 1) {
   const payoutOwner = recipient.toLowerCase() === WALLET_B.toLowerCase() ? payoutB.owner : owner;
   const userOperation: UserOperationV08 = {
@@ -123,6 +183,8 @@ function preparedClaim(recipient: Hex, amount = 1n, chainId = 1) {
     chainId,
     stealthAddress: payoutOwner,
     counterfactualAddress: zeroAddress,
+    // Riddler serves it on every transfer (item 533); a full-balance claim requires it.
+    payoutAmount: amount.toString(),
   };
 }
 
@@ -215,12 +277,529 @@ function claimRoutes(submitted: unknown[] = [], prepared: unknown[] = []) {
 
 afterEach(() => {
   cleanup();
+  harnessReceipts.clear();
+  harnessChain.head = 1n;
+  harnessTokenBalance.override = undefined;
   localStorage.clear();
   clearWalletSession();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+describe("full-balance claims (item 533)", () => {
+  /** A prepare that answers an op paying `pay` (default: the request's own reading). */
+  function routes(
+    prepareRequests: Record<string, unknown>[],
+    serve: (request: Record<string, unknown>) => unknown,
+    prepareStatus?: number,
+  ) {
+    const submitted: unknown[] = [];
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        ...(prepareStatus ? { status: prepareStatus } : {}),
+        answer: (request) => {
+          prepareRequests.push(request as Record<string, unknown>);
+          return serve(request as Record<string, unknown>);
+        },
+      },
+      "/api/stealth/claim/submit": {
+        answer: (request) => {
+          submitted.push(request);
+          return { txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` };
+        },
+      },
+    });
+    return { fetch, submitted };
+  }
+
+  async function scanned(fetch: FetchStub) {
+    const rendered = await renderClaims(fetch);
+    await act(() => rendered.result.current.claim.scan());
+    const payment = rendered.result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment).toBeDefined();
+    return { ...rendered, payment };
+  }
+
+  it("moves the whole live balance when it covers the payment, verified against the read", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => ({
+      ...preparedClaim(TEST_ACCOUNT, 5n),
+      payoutAmount: "5",
+    }));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 5n;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(prepareRequests).toEqual([
+      expect.objectContaining({ recipientAddress: TEST_ACCOUNT, fullBalance: true }),
+    ]);
+    expect(outcome).toMatchObject({
+      success: true,
+      payout: { amount: 5n, announcedAmount: 1n, fullBalance: true },
+    });
+    expect(submitted).toHaveLength(1);
+  });
+
+  it.each([
+    ["the announced amount instead of the balance", 1n, "1"],
+    ["more than the balance", 6n, "6"],
+    ["a payoutAmount that disagrees with the op", 5n, "4"],
+    ["no payoutAmount", 5n, undefined],
+  ])("refuses to sign an op paying %s", async (_label, pays, payoutAmount) => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => ({
+      ...preparedClaim(TEST_ACCOUNT, pays),
+      payoutAmount,
+    }));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 5n;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(signUserOpHash).not.toHaveBeenCalled();
+    expect(submitted).toHaveLength(0);
+  });
+
+  it("reviews the whole balance and confirms it unchanged", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => ({
+      ...preparedClaim(TEST_ACCOUNT, 5n),
+      payoutAmount: "5",
+    }));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 5n;
+
+    let review!: Awaited<ReturnType<typeof result.current.claim.preparePayout>>;
+    await act(async () => {
+      review = await result.current.claim.preparePayout(payment, TEST_ACCOUNT);
+    });
+    expect(prepareRequests).toEqual([expect.objectContaining({ fullBalance: true })]);
+    if (!review.success) throw new Error(review.error);
+    const view = review.data;
+    expect(view).toMatchObject({ amount: 5n, fee: 0n });
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.confirmPayout(view, payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true, payout: { amount: 5n, fullBalance: true } });
+    expect(submitted).toHaveLength(1);
+  });
+
+  // Review C finding 4: the review refuses before prepare, as the plain path does.
+  it("refuses a review whose balance read cannot cover the payment, before prepare", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(prepareRequests, () => preparedClaim(TEST_ACCOUNT, 1n));
+    const { result, payment } = await scanned(fetch);
+    harnessTokenBalance.override = 0n;
+
+    let review!: Awaited<ReturnType<typeof result.current.claim.preparePayout>>;
+    await act(async () => {
+      review = await result.current.claim.preparePayout(payment, TEST_ACCOUNT);
+    });
+    expect(review).toMatchObject({ success: false, error: CLAIM_BALANCE_SHORT });
+    expect(prepareRequests).toHaveLength(0);
+  });
+
+  it("passes claim_payout_balance_short through to the row", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(
+      prepareRequests,
+      () => ({
+        success: false,
+        error: "Less is here than this payment's amount. Scan again.",
+        error_category: "claim_payout_balance_short",
+        details: { balance: "0", to_amount: "1" },
+      }),
+      422,
+    );
+    const { result, payment } = await scanned(fetch);
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({
+      success: false,
+      errorCategory: "claim_payout_balance_short",
+    });
+  });
+
+  // Review nit: a failed read is not a short balance.
+  it("says the balance is unavailable when the read fails, and prepares nothing", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(prepareRequests, () => preparedClaim(TEST_ACCOUNT, 1n));
+    const { result, payment } = await scanned(fetch);
+    // The harness RPC fails every balanceOf from here on.
+    Object.defineProperty(harnessTokenBalance, "override", {
+      configurable: true,
+      get: () => {
+        throw new Error("rpc down");
+      },
+    });
+
+    let outcome!: ClaimResult;
+    try {
+      await act(async () => {
+        outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+      });
+    } finally {
+      Object.defineProperty(harnessTokenBalance, "override", {
+        configurable: true,
+        writable: true,
+        enumerable: true,
+        value: undefined,
+      });
+    }
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "Balance unavailable",
+      errorCategory: CLAIM_BALANCE_UNREAD,
+    });
+    expect(prepareRequests).toEqual([]);
+  });
+});
+
+describe("sweep leftovers (item 533)", () => {
+  function routes(
+    prepareRequests: Record<string, unknown>[],
+    serve: (request: Record<string, unknown>) => unknown,
+    prepareStatus?: number,
+  ) {
+    const submitted: unknown[] = [];
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        ...(prepareStatus ? { status: prepareStatus } : {}),
+        answer: (request) => {
+          prepareRequests.push(request as Record<string, unknown>);
+          return serve(request as Record<string, unknown>);
+        },
+      },
+      "/api/stealth/claim/submit": {
+        answer: (request) => {
+          submitted.push(request);
+          return {
+            txHash: `0x${"35".repeat(32)}`,
+            opHash: `0x${"57".repeat(32)}`,
+            claimed: false,
+          };
+        },
+      },
+    });
+    return { fetch, submitted };
+  }
+
+  async function sweepWith(fetch: FetchStub, destination: string = TEST_ACCOUNT) {
+    const rendered = await renderClaims(fetch);
+    await act(() => rendered.result.current.claim.scan());
+    const payment = rendered.result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment).toBeDefined();
+    harnessTokenBalance.override = 7n;
+    let outcome!: SweepResult;
+    await act(async () => {
+      outcome = await rendered.result.current.claim.sweepLeftovers(payment, destination);
+    });
+    return { ...rendered, payment, outcome };
+  }
+
+  it("signs the v2 sweep proof, verifies against the live balance, then submits", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, (request) =>
+      preparedSweep(request.recipientAddress as Hex, 7n),
+    );
+    const { outcome } = await sweepWith(fetch);
+
+    expect(outcome).toMatchObject({ success: true, txHash: `0x${"35".repeat(32)}` });
+    expect(prepareRequests).toHaveLength(1);
+    const [request] = prepareRequests;
+    expect(request).toMatchObject({
+      counterfactualAddress: announcement.stealthAddress,
+      recipientAddress: TEST_ACCOUNT,
+      chainId: 1,
+      action: "sweep",
+    });
+    expect(request).not.toHaveProperty("fullBalance");
+    // The proof is the stealth key's, over Riddler's v2 sweep challenge.
+    const challenge = [
+      "xochi-claim-prepare-v2",
+      "1",
+      announcement.stealthAddress.toLowerCase(),
+      "sweep",
+      TEST_ACCOUNT.toLowerCase(),
+      String(request.proofIssuedAt),
+    ].join(":");
+    expect(
+      await recoverAddress({
+        hash: keccak256(toBytes(challenge)),
+        signature: request.ownershipProof as Hex,
+      }),
+    ).toBe(getAddress(owner));
+    expect(submitted).toHaveLength(1);
+    const [body] = submitted as { userOpHash: Hex; signature: Hex }[];
+    expect(await recoverAddress({ hash: body.userOpHash, signature: body.signature })).toBe(
+      getAddress(owner),
+    );
+  });
+
+  it("pays a private sweep to the same address a private claim would", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(prepareRequests, (request) =>
+      preparedSweep(request.recipientAddress as Hex, 7n),
+    );
+    const { result, payment, outcome } = await sweepWith(fetch, "private");
+    expect(outcome).toMatchObject({ success: true });
+
+    const claimRequests: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/stealth/claim/prepare": {
+          status: 409,
+          answer: (request) => {
+            claimRequests.push(request as Record<string, unknown>);
+            return { success: false, error: "x", error_category: "already_claimed" };
+          },
+        },
+      }),
+    );
+    harnessTokenBalance.override = undefined;
+    await act(async () => {
+      await result.current.claim.claim(payment, "private");
+    });
+    expect(claimRequests).toHaveLength(1);
+    expect(prepareRequests[0]!.recipientAddress).toBe(claimRequests[0]!.recipientAddress);
+    expect(hasStealthClaim(String(prepareRequests[0]!.recipientAddress))).toBe(false);
+  });
+
+  it.each([
+    ["moves less than the live balance", { amount: 6n, served: undefined }],
+    ["lists an amount the op does not move", { amount: 7n, served: 6n }],
+  ] as const)("refuses to sign a sweep that %s", async (_label, { amount, served }) => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, (request) =>
+      preparedSweep(request.recipientAddress as Hex, amount, { served }),
+    );
+    const { outcome } = await sweepWith(fetch);
+    // The verifier's own reason stays out of the row: the existing fixed line instead.
+    expect(outcome).toEqual({
+      success: false,
+      error: "Unable to verify the Stealth funds transfer.",
+      errorCategory: "claim_op_unverified",
+    });
+    expect(signUserOpHash).not.toHaveBeenCalled();
+    expect(submitted).toHaveLength(0);
+  });
+
+  it("refuses a sweep that pays someone else", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(prepareRequests, () => preparedSweep(WALLET_B, 7n));
+    const { outcome } = await sweepWith(fetch);
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_op_unverified" });
+    expect(submitted).toHaveLength(0);
+  });
+
+  it.each([
+    ["claim_sweep_below_minimum", 422, "below_minimum"],
+    ["claim_sweep_nothing_to_move", 422, "nothing_to_move"],
+    ["claim_sweep_requires_claim", 409, "requires_claim"],
+  ] as const)("keeps %s as the row's sweep block", async (category, status, block) => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(
+      prepareRequests,
+      () => ({ success: false, error: "Server prose.", error_category: category }),
+      status,
+    );
+    const { result, payment, outcome } = await sweepWith(fetch);
+    expect(outcome).toEqual({ success: false, error: SWEEP_TRY_AGAIN, errorCategory: category });
+    expect(result.current.claim.sweepBlock(payment)).toBe(block);
+    expect(result.current.claim.error).toBeNull();
+    expect(submitted).toHaveLength(0);
+  });
+
+  it("leaves a retryable refusal unblocked", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch } = routes(
+      prepareRequests,
+      () => ({
+        success: false,
+        error: "Claims are temporarily unavailable. Please try again shortly.",
+        error_category: "claim_sweep_unavailable",
+      }),
+      503,
+    );
+    const { result, payment, outcome } = await sweepWith(fetch);
+    expect(outcome).toMatchObject({ success: false, errorCategory: "claim_sweep_unavailable" });
+    expect(result.current.claim.sweepBlock(payment)).toBeNull();
+  });
+
+  it("never returns a server's raw text for a failed sweep", async () => {
+    const prepareRequests: Record<string, unknown>[] = [];
+    const { fetch, submitted } = routes(
+      prepareRequests,
+      () => ({ success: false, error: "upstream: connect ECONNREFUSED 10.0.0.7:4000" }),
+      502,
+    );
+    const { outcome } = await sweepWith(fetch);
+    expect(outcome).toEqual({ success: false, error: SWEEP_TRY_AGAIN });
+    expect(submitted).toHaveLength(0);
+  });
+});
+
+describe("plain claim pre-checks and permanent refusals (item 533)", () => {
+  /** Announcements and a prepare that counts its calls and answers `prepare`. */
+  function routes(
+    announcements: StealthAnnouncement[],
+    prepareRequests: unknown[],
+    prepare?: { status: number; body: unknown },
+  ) {
+    return apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements, count: announcements.length },
+      },
+      "/api/stealth/claim/prepare": {
+        ...(prepare ? { status: prepare.status } : {}),
+        answer: (request) => {
+          prepareRequests.push(request);
+          if (prepare) return prepare.body;
+          return preparedClaim(TEST_ACCOUNT, 1n, 1);
+        },
+      },
+      "/api/stealth/claim/submit": {
+        answer: () => ({ txHash: `0x${"34".repeat(32)}`, opHash: `0x${"56".repeat(32)}` }),
+      },
+    });
+  }
+
+  it("refuses before prepare when the live balance no longer covers the announced amount", async () => {
+    const prepareRequests: unknown[] = [];
+    const { result } = await renderClaims(routes([announcement], prepareRequests));
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    expect(payment).toBeDefined();
+
+    harnessTokenBalance.override = 0n;
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "The live balance cannot cover the verified payout.",
+    });
+    expect(prepareRequests).toEqual([]);
+
+    // Back to the announced amount: the same row claims.
+    harnessTokenBalance.override = undefined;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ success: true });
+    expect(prepareRequests).toHaveLength(1);
+  });
+
+  it("refuses before prepare when two payments share the account", async () => {
+    const second = payoutFor(TEST_ACCOUNT, `0x${"03".repeat(32)}`, `0x${"14".repeat(32)}`);
+    const prepareRequests: unknown[] = [];
+    const { result } = await renderClaims(
+      routes([announcement, second.announcement], prepareRequests),
+    );
+    await act(() => result.current.claim.scan());
+    const onMainnet = result.current.claim.payments.filter((row) => row.chainId === 1);
+    expect(onMainnet).toHaveLength(2);
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(onMainnet[0], TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "The service cannot distinguish payments at this Stealth account.",
+    });
+    expect(prepareRequests).toEqual([]);
+  });
+
+  it.each([
+    { category: "no_claimable_settlement", status: 404, block: "record_missing" },
+    { category: "claim_unsupported", status: 422, block: "cant_claim" },
+    { category: "claim_record_invalid", status: 409, block: "cant_claim" },
+    { category: "not_claimable", status: 409, block: "cant_claim" },
+  ])(
+    "keeps $category as the row's reason, off the banner, and never prepares it again",
+    async ({ category, status, block }) => {
+      const prepareRequests: unknown[] = [];
+      const { result } = await renderClaims(
+        routes([announcement], prepareRequests, {
+          status,
+          body: { success: false, error: "Server prose.", error_category: category },
+        }),
+      );
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      expect(result.current.claim.claimBlock(payment)).toBeNull();
+
+      let outcome!: ClaimResult;
+      await act(async () => {
+        outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+      });
+      expect(outcome).toMatchObject({ success: false, errorCategory: "claim_cli_required" });
+      expect(result.current.claim.error).toBeNull();
+      expect(result.current.claim.claimBlock(payment)).toBe(block);
+      expect(result.current.claim.requiresClaimCli(payment)).toBe(true);
+
+      // A rescan keeps it for the source; claim-all skips it (the same
+      // announcement on other chains is another source, and is tried).
+      await act(() => result.current.claim.scan());
+      const again = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      expect(result.current.claim.claimBlock(again)).toBe(block);
+      await act(async () => {
+        await result.current.claim.claimAll("private", { now: true });
+      });
+      const onMainnet = prepareRequests.filter(
+        (request) =>
+          typeof request === "object" &&
+          request !== null &&
+          "chainId" in request &&
+          request.chainId === 1,
+      );
+      expect(onMainnet).toHaveLength(1);
+    },
+  );
+
+  it("keeps a retryable refusal on the banner and claimable", async () => {
+    const prepareRequests: unknown[] = [];
+    const { result } = await renderClaims(
+      routes([announcement], prepareRequests, {
+        status: 503,
+        body: {
+          success: false,
+          error: "Claims are temporarily unavailable. Please try again shortly.",
+          error_category: "claim_service_unavailable",
+        },
+      }),
+    );
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    await act(async () => {
+      await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(result.current.claim.claimBlock(payment)).toBeNull();
+    expect(result.current.claim.requiresClaimCli(payment)).toBe(false);
+    expect(result.current.claim.error).toBe(
+      "Claims are temporarily unavailable. Please try again shortly.",
+    );
+  });
 });
 
 describe("stealth claim authority", () => {
@@ -277,6 +856,82 @@ describe("stealth claim authority", () => {
     expect(
       await recoverAddress({ hash: submitted[0].userOpHash, signature: submitted[0].signature }),
     ).toBe(owner);
+  });
+
+  // The Worker's answer (worker-lib CLAIM_FAILURE_STATUS) is what the widget gets;
+  // Riddler's own shape (SPEC §3.2) is accepted in case a Worker passes it through.
+  it.each([
+    {
+      shape: "the Worker's 409 already_claimed",
+      status: 409,
+      body: {
+        success: false,
+        error:
+          "This payment has already been claimed. Any balance still at this address is not part of this payment and can't be claimed here.",
+        error_category: "already_claimed",
+      },
+    },
+    {
+      shape: "Riddler's 400 details.reason",
+      status: 400,
+      body: {
+        error: "Server copy may change independently of this contract.",
+        error_category: "bad_request",
+        details: { reason: "already_claimed" },
+      },
+    },
+  ])("reconciles $shape by source without a retryable error", async ({ status, body }) => {
+    const prepareRequests: unknown[] = [];
+    const fetch = apiStub({
+      "/api/stealth/announcements": {
+        body: { success: true, announcements: [announcement], count: 1 },
+      },
+      "/api/stealth/claim/prepare": {
+        status,
+        answer: (request) => {
+          prepareRequests.push(request);
+          return body;
+        },
+      },
+    });
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+
+    expect(outcome).toMatchObject({
+      success: false,
+      error: "Already claimed",
+      errorCategory: "claim_already_claimed",
+    });
+    expect(result.current.claim.error).toBeNull();
+    expect(result.current.claim.reconciliationRevision).toBe(1);
+    expect(result.current.claim.isAlreadyClaimed(payment)).toBe(true);
+    expect(
+      result.current.claim.isAlreadyClaimed({
+        ...payment,
+        announcement: { ...payment.announcement },
+      }),
+    ).toBe(true);
+
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome).toMatchObject({ errorCategory: "claim_already_claimed" });
+    expect(prepareRequests).toHaveLength(1);
+
+    // Remembered by address, not skipped: the next scan still reads the balance. Here
+    // it holds the full announced amount, which disproves the mark (a reused address
+    // got another payment), so the mark is cleared and the row is listed again.
+    expect(localStorage.getItem(STORAGE_KEYS.stealthSettled)).toMatch(/"ids":\["0x[0-9a-f]{64}"\]/);
+    await act(() => result.current.claim.scan());
+    expect(readStealthSettled().size).toBe(0);
+    expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(true);
+    expect(prepareRequests).toHaveLength(1);
   });
 
   it("unlocks locked keys with one signature, then scans", async () => {
@@ -593,11 +1248,13 @@ describe("reviewed Stealth funds payout", () => {
       amount: 1n,
       fee: 0n,
     });
+    // The live balance (1) covers the announced amount (1): the whole balance is asked for.
     expect(prepared).toEqual([
       {
         counterfactualAddress: announcement.stealthAddress,
         recipientAddress: TEST_ACCOUNT,
         chainId: 1,
+        fullBalance: true,
       },
     ]);
     expect(signUserOpHash).not.toHaveBeenCalled();
@@ -717,5 +1374,114 @@ describe("reviewed Stealth funds payout", () => {
     expect(submitted[0]).toEqual(submitted[1]);
     expect(prepared).toHaveLength(1);
     expect(signUserOpHash).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("settled marks from a claim", () => {
+  const CLAIM_TX = `0x${"34".repeat(32)}`;
+
+  function submitAnswering(answer: () => Response) {
+    const rest = claimRoutes();
+    const submits: unknown[] = [];
+    const fetch: FetchStub = (input, init) => {
+      if (!String(input).includes("/api/stealth/claim/submit")) return rest(input, init);
+      submits.push(init?.body);
+      return Promise.resolve(answer());
+    };
+    return { fetch, submits };
+  }
+
+  it("writes the announcement mark once the claim is final, and the next scan skips it", async () => {
+    harnessReceipts.set(CLAIM_TX, "success");
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { fetch } = submitAnswering(() =>
+      json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    let outcome!: ClaimResult;
+    await act(async () => {
+      outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+    });
+    expect(outcome.success).toBe(true);
+    await waitFor(() => expect(readStealthSettled().size).toBe(1));
+
+    await act(() => result.current.claim.scan());
+    // The harness serves the same announcement on every chain; only chain 1's was claimed.
+    expect(result.current.claim.payments.map((row) => row.chainId)).not.toContain(1);
+    expect(result.current.claim.payments.length).toBeGreaterThan(0);
+  });
+
+  it("writes nothing while the claim is shallower than the confirmation depth", async () => {
+    harnessReceipts.set(CLAIM_TX, "success");
+    const { fetch } = submitAnswering(() =>
+      json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    await act(async () => {
+      expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(true);
+    });
+    // Head 1, receipt in block 1: one confirmation of twelve.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(readStealthSettled().size).toBe(0);
+  });
+
+  it.each([
+    {
+      outcome: "failed",
+      answer: () => json({ error: "Invalid signature", error_category: "bad_request" }, 400),
+    },
+    {
+      outcome: "refused before broadcast (422)",
+      answer: () => json({ error: "Refused", error_category: "claim_op_refused" }, 422),
+    },
+    {
+      outcome: "expired (410)",
+      answer: () => json({ error: "Expired", error_category: "claim_expired" }, 410),
+    },
+  ])("writes no mark when the submit is $outcome", async ({ answer }) => {
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { fetch, submits } = submitAnswering(answer);
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    await act(async () => {
+      expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(false);
+    });
+    expect(submits.length).toBeGreaterThan(0);
+    expect(readStealthSettled().size).toBe(0);
+  });
+
+  it("writes no mark when the claim stays pending until its window closes", async () => {
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { fetch, submits } = submitAnswering(() =>
+      json(
+        {
+          error: "Operation accepted",
+          error_category: "claim_pending",
+          opHash: preparedClaim(TEST_ACCOUNT).userOpHash,
+          retryAfter: 6,
+        },
+        503,
+      ),
+    );
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let outcome!: Promise<ClaimResult>;
+    await act(async () => {
+      outcome = result.current.claim.claim(payment, TEST_ACCOUNT);
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+    });
+    expect(await outcome).toMatchObject({ success: false, pending: true });
+    expect(submits.length).toBeGreaterThan(1);
+    expect(readStealthSettled().size).toBe(0);
   });
 });

@@ -139,6 +139,12 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
         const short = Array.from(document.querySelectorAll<HTMLElement>(selector))
           .filter(visible)
           .filter((element) => element.closest(".sr-only") === null)
+          // Item 61's overview owns a documented compact-target exception.
+          // accountOverview.browser.test.tsx holds its rows at 36px with 8px gaps.
+          .filter(
+            (element) =>
+              element.closest('[data-tap-target-exemption="compact-wallet-overview"]') === null,
+          )
           .filter((element) => {
             const r = box(element);
             const cx = r.left + r.width / 2;
@@ -149,7 +155,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
           })
           .map(
             (element) =>
-              `${element.tagName.toLowerCase()}.${element.className} "${(element.textContent ?? element.getAttribute("aria-label") ?? "").trim().slice(0, 24)}" ${Math.round(box(element).width)}x${Math.round(box(element).height)}`,
+              `${element.tagName.toLowerCase()}.${element.className} "${(element.textContent?.trim() || element.getAttribute("aria-label") || "").slice(0, 24)}" ${Math.round(box(element).width)}x${Math.round(box(element).height)}`,
           );
         const tiny = Array.from(document.querySelectorAll<HTMLElement>("body *"))
           .filter(visible)
@@ -231,7 +237,20 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
           edge: getComputedStyle(toast).borderTopColor,
           mark: getComputedStyle(toast, "::before").content,
         }));
+        // Payment-app marks: 16 px, apart, never overlapped (item 527).
+        const providerFaults = Array.from(
+          document.querySelectorAll<HTMLElement>(".ramp-provider-stack"),
+        ).flatMap((stack) => {
+          const marks = Array.from(stack.querySelectorAll(".ramp-tile__icon-slot"), box);
+          return marks.flatMap((mark, index) => [
+            ...(Math.round(mark.width) === 16 ? [] : [`size ${mark.width}`]),
+            ...(index > 0 && mark.left - marks[index - 1]!.right < 3.5
+              ? [`gap ${mark.left - marks[index - 1]!.right}`]
+              : []),
+          ]);
+        });
         return {
+          providerFaults,
           faint,
           toasts,
           upper,
@@ -249,6 +268,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
       expect(result.short).toEqual([]);
       expect(result.cta).toEqual(result.cta.map(() => result.coral));
       expect(result.faint).toEqual([]);
+      expect(result.providerFaults).toEqual([]);
       if (state === "toast") {
         const edge = (tone: string) => result.toasts.find((t) => t.tone === `toast ${tone}`)?.edge;
         expect(new Set([edge("success"), edge("error"), edge("info")]).size).toBe(3);
@@ -318,4 +338,66 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
     expect(result.found).toBe(true);
     expect(result.diff).toEqual([]);
   });
+
+  // One focus outline per Send field (To and Amount), in both looks, as on the
+  // recipient sub-page and the picker search: the field's outline alone, no
+  // ring on the input inside it, and no inset box at rest. Counts every
+  // outline or box-shadow the field, its input and its buttons paint.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      THEMES.flatMap((theme) =>
+        (["to", "amount"] as const).map((field) => ({ look, theme, field })),
+      ),
+    ),
+  )(
+    "draws one focus outline on Transfer's $field field ($look, $theme)",
+    async ({ look, theme, field }) => {
+      const context = await browser.newContext({ viewport: { width: 440, height: 900 } });
+      const tab = await context.newPage();
+      const attrs =
+        (look === "candidate-d" ? ' data-look="candidate-d"' : "") +
+        (theme === "dim" ? "" : ` data-theme="${theme}"`);
+      await tab.setContent(
+        `<!doctype html><html${attrs}><head><style>${css}</style></head>` +
+          `<body style="margin:0"><main class="launch-screen launch-screen--full">${OTHER.transfer}</main></body></html>`,
+      );
+      const input = tab.locator(`input[id$="-${field}"]`);
+      const wrapper = input.locator("xpath=..");
+      const rings = () =>
+        wrapper.evaluate((element) => {
+          const ring = (node: Element) => {
+            const style = getComputedStyle(node);
+            const painted: string[] = [];
+            if (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) {
+              painted.push(`outline ${style.outlineWidth} ${style.outlineColor}`);
+            }
+            if (style.boxShadow !== "none") painted.push("shadow");
+            return painted;
+          };
+          return [element, ...element.querySelectorAll("input, button")].flatMap((node) =>
+            ring(node).map((painted) => `${node.tagName.toLowerCase()} ${painted}`),
+          );
+        });
+
+      // At rest: no inset box on the input, no ring anywhere.
+      expect(await rings()).toEqual([]);
+      await input.click();
+      expect(await rings()).toEqual([expect.stringMatching(/^div outline 2px /)]);
+      await tab.keyboard.press("Shift+Tab");
+      expect(await rings()).toEqual([]);
+
+      await tab.emulateMedia({ forcedColors: "active" });
+      const highlight = await tab.evaluate(() => {
+        const sample = document.createElement("span");
+        sample.style.color = "Highlight";
+        document.body.append(sample);
+        const color = getComputedStyle(sample).color;
+        sample.remove();
+        return color;
+      });
+      await input.focus();
+      expect(await rings()).toEqual([`div outline 2px ${highlight}`]);
+      await context.close();
+    },
+  );
 });

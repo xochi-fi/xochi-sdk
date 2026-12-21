@@ -24,6 +24,7 @@ export {
   WORLD_ORB_CREDENTIAL_ATTRIBUTE,
   WorldIdCredentialRequestSchema,
   worldIdCredentialRequestMessage,
+  worldIdCredentialRequestTypedData,
   type IdkitResult,
   type WorldIdCredentialRequest,
   type WorldIdRefusalCode,

@@ -37,9 +37,12 @@ function fixedOrderId(seed: string): string {
   return ethers.keccak256(ethers.toUtf8Bytes(`orderId:${seed}`));
 }
 
+// signPermit2 signs only for a pinned spender (@xochi/signer 0.16.0): the fixture solver.
 const FIXTURE_CONFIG: SignerConfig = {
   ...CONFIG,
   PRIVATE_KEY: CANONICAL.PRIVATE_KEY,
+  TEST_SOLVER_WALLET: CANONICAL.SOLVER,
+  VALIDATE_SOLVER_ADDRESS: true,
 };
 
 interface Vector {

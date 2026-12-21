@@ -17,6 +17,8 @@ import { testBudget, WAIT } from "../../test/waitBudget.js";
 import { SwapResult } from "./SwapResult.js";
 import type { SwapActivityItem } from "../../types/activity.js";
 import { candidateD, payLabel, settlementChosen } from "../../test/look.js";
+import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory, showHistoryWhenReady } from "../../test/history.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -91,7 +93,7 @@ const quotes = vi.fn((body) =>
     recipient_address: body.recipient_address,
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: body.from_chain_id },
-      types: { XochiIntent: [{ name: "recipient", type: "address" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: TEST_ACCOUNT,
@@ -133,6 +135,7 @@ afterEach(() => {
 });
 
 async function retry(label: string | RegExp) {
+  await showHistoryWhenReady();
   const action = await screen.findByText(label, { selector: ".activity-action" }, WAIT);
   fireEvent.click(action.closest("button")!);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -157,13 +160,17 @@ it.each([true, false])("reviews a restored swap (other recipient: %s)", async (o
 
   await retry(other ? "Swap · to alice.eth" : "Swap");
   const payout = other ? "alice.eth receives" : "Receive";
-  // Candidate D's quote rows head with the payout; the settlement promise is
-  // its own row.
-  await screen.findByText(
-    candidateD() ? `${payout} 4.99 USDC` : `${payout} 4.99 USDC, paid as quoted or fully refunded.`,
-    {},
-    WAIT,
-  );
+  // Candidate D's quote rows head with the payout only for someone else (the
+  // To side states the wallet's own).
+  if (candidateD() && !other) await screen.findByText("Payment", {}, WAIT);
+  else
+    await screen.findByText(
+      candidateD()
+        ? `${payout} 4.99 USDC`
+        : `${payout} 4.99 USDC, paid as quoted or fully refunded.`,
+      {},
+      WAIT,
+    );
   expect(lookup).toHaveBeenCalledTimes(other ? 1 : 0);
   expect(quotes.mock.lastCall?.[0].recipient_address).toBe(other ? address : undefined);
   expect(quotes.mock.lastCall?.[0].from_amount).toBe(amount);
@@ -221,7 +228,7 @@ it("asks for a raw Stealth payee again before issuing any quote", async () => {
   expect(
     within(dialog).getByRole("textbox", {
       // Candidate D asks for the Stealth kind it restores.
-      name: candidateD() ? "Stealth-meta-address" : "Name or address",
+      name: "Stealth address or name",
     }),
   ).toHaveProperty("value", "");
   expect(screen.getByText("Choose the recipient again.")).toBeTruthy();
@@ -255,6 +262,7 @@ it.each([true, false])(
       screen.getByText(other ? "Sent to alice.eth" : "USDC to USDC swap complete"),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    showHistory();
     expect(
       await screen.findByText(
         other ? "Swap · to alice.eth" : "Swap",
@@ -293,6 +301,7 @@ it("uses the same payee heading and a mode for every Send row", async () => {
     });
   }
   await renderTrade(trade(), { connected: true });
+  await showHistoryWhenReady();
   for (const [label, mode] of [
     ["Send · to 0x2222", "Public"],
     ["Send · to alice.eth", "Stealth"],

@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RampClient, RampSnapshot } from "@xochi/client";
 import { formatRampTime } from "../availability/model.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
+import { TxReceipt } from "./TxReceipt.js";
 
 export interface OnrampStepsProps {
   runtime: PeerOnrampRuntime;
@@ -34,6 +35,8 @@ export interface OnrampStepsProps {
   resumed?: boolean;
   /** The exact amount to pay, every provider decimal (e.g. "25.996971 USD"). Never rounded. */
   pay?: string;
+  /** The public Base transaction that signaled the intent: the shareable receipt. */
+  transaction?: string;
 }
 
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -62,6 +65,7 @@ export function OnrampSteps({
   heldSince,
   resumed,
   pay,
+  transaction,
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -104,6 +108,24 @@ export function OnrampSteps({
     expected_revision: snapshot.revision,
     idempotency_key: crypto.randomUUID(),
   });
+  /**
+   * This view captured the payment: confirming it on Base follows on its own
+   * (the wallet prompt opens without another click). Once per capture; a
+   * failure leaves "Confirm payment" as the way forward.
+   */
+  const autoFinalize = useRef(false);
+  useEffect(() => {
+    if (
+      !autoFinalize.current ||
+      busy ||
+      otherWallet ||
+      peer.state !== "action_required" ||
+      phase !== "finalize"
+    )
+      return;
+    autoFinalize.current = false;
+    void run(async () => onSnapshot(await client.interact(id, {}, context())));
+  });
   const checkStatus = () =>
     void run(async () => {
       // A resumed purchase's instructions: one wallet signature, only from this click.
@@ -117,6 +139,8 @@ export function OnrampSteps({
   const release = heldSince ? new Date(Date.parse(heldSince) + HOLD_MS) : undefined;
   const canAct = !otherWallet && !busy;
 
+  const expiredAfterSignal =
+    peer.state === "failed" && peer.failure_code === "quote_expired" && submitted;
   let status: string;
   if (peer.payout_state === "held")
     status = `Held by Peer up to 14 days. ${
@@ -151,6 +175,7 @@ export function OnrampSteps({
         {title}
       </h4>
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
+      {transaction && <TxReceipt hash={transaction} label="Purchase transaction" />}
       {peer.state === "action_required" && phase === "payment" && (
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
@@ -174,7 +199,15 @@ export function OnrampSteps({
                   setNote("Peer not ready");
                   return;
                 }
-                void run(async () => onSnapshot(await client.interact(id, {}, context())));
+                autoFinalize.current = true;
+                void run(async () => {
+                  try {
+                    onSnapshot(await client.interact(id, {}, context()));
+                  } finally {
+                    // Armed only by a capture Peer accepted: anything else disarms it.
+                    if (runtime.phase(id) !== "finalize") autoFinalize.current = false;
+                  }
+                });
               }}
             >
               Capture payment in Peer
@@ -207,10 +240,17 @@ export function OnrampSteps({
             )
           }
         >
-          Recover
+          {
+            // An expired, signaled purchase: the warning above stays, and only the
+            // buyer can say nothing was paid. That closes it for a new purchase.
+            expiredAfterSignal ? "Didn’t pay. Close" : "Recover"
+          }
         </button>
       )}
-      <p role="status">{status}</p>
+      {/* While a step is asked for, its heading says it: the line is for screen readers. */}
+      <p role="status" className={peer.state === "action_required" ? "sr-only" : undefined}>
+        {status}
+      </p>
       {note && <p role="status">{note}</p>}
     </section>
   );

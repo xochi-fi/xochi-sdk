@@ -38,6 +38,7 @@ import { base, arbitrum } from "wagmi/chains";
 import { useEffect } from "react";
 import { STATUS_POLL_MS, TRON_CHAIN_ID } from "@xochi/client";
 import {
+  XOCHI_TYPES,
   assertPullMatchesIntent,
   computeIntentIdHash,
   PERMIT2_ADDRESS,
@@ -253,27 +254,27 @@ describe("wallet-only trader (connected, no passkey)", () => {
     expect(inputQuoteRequests).toBe(1);
     expect(api.quotes).toHaveLength(1);
 
-    act(() => result.current.setUnlimitedApproval(true));
+    act(() => result.current.setUnlimitedApproval(false));
     rerender();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE_MS);
     });
-    expect(result.current.unlimitedApproval).toBe(true);
+    expect(result.current.unlimitedApproval).toBe(false);
     expect(result.current.requestQuote).toBe(requestQuote);
     expect(inputQuoteRequests).toBe(1);
     expect(api.quotes).toHaveLength(1);
   });
 
   it.each(["requestQuote", "refreshQuote", "reset", "sign"] as const)(
-    "clears unused consent on %s without changing the quoting action",
+    "keeps an exact approval choice on %s without changing the quoting action",
     async (action) => {
       const api = stubApi(() => quoteWire({ payment_method: "permit2" }));
       const rendered = renderIntent(api);
       await connectWallet();
       await quote(rendered);
       const requestQuote = rendered.result.current.requestQuote;
-      act(() => rendered.result.current.setUnlimitedApproval(true));
-      expect(rendered.result.current.unlimitedApproval).toBe(true);
+      act(() => rendered.result.current.setUnlimitedApproval(false));
+      expect(rendered.result.current.unlimitedApproval).toBe(false);
 
       act(() => {
         if (action === "requestQuote") rendered.result.current.requestQuote(nextAmount());
@@ -285,19 +286,20 @@ describe("wallet-only trader (connected, no passkey)", () => {
     },
   );
 
-  it("clears consent when a fresh quote arrives even with the same quote ID", async () => {
+  it("keeps an exact approval choice when a fresh quote arrives with the same quote ID", async () => {
     const { promise: freshQuote, resolve: releaseQuote } = Promise.withResolvers<unknown>();
     let quotes = 0;
     const amount = nextAmount();
     const intentId = "11111111-1111-1111-1111-111111111111";
-    const spender = "0x3333333333333333333333333333333333333333";
+    // The XochiPullPermit2 proxy, as pinned in `TRUSTED_PULL_RECIPIENTS`.
+    const spender = "0xE9B020941015e428876f60C1979B3fc2A38a2f53";
     const executableQuote = () => {
       const deadline = Math.floor(Date.now() / 1_000) + 300;
       const wire = quoteWire({
         payment_method: "permit2",
         eip712: {
           domain: { name: "Xochi", version: "3", chainId: base.id },
-          types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+          types: XOCHI_TYPES,
           primaryType: "XochiIntent",
           message: {
             wallet: TEST_WALLET,
@@ -345,8 +347,8 @@ describe("wallet-only trader (connected, no passkey)", () => {
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE_MS);
     });
     expect(api.quotes).toHaveLength(2);
-    act(() => rendered.result.current.setUnlimitedApproval(true));
-    expect(rendered.result.current.unlimitedApproval).toBe(true);
+    act(() => rendered.result.current.setUnlimitedApproval(false));
+    expect(rendered.result.current.unlimitedApproval).toBe(false);
 
     await act(async () => {
       releaseQuote(executableQuote());
@@ -565,8 +567,8 @@ describe("wallet-only trader (connected, no passkey)", () => {
     await quote(rendered);
 
     expect(rendered.result.current.status).toBe("failed");
-    // The solver's own reason, not a generic string: ErrorDisplay maps these.
-    expect(rendered.result.current.error).toBe("unprofitable");
+    // A legacy decline without a category uses the client-owned fallback.
+    expect(rendered.result.current.error).toBe("This trade could not be quoted.");
     expect(rendered.result.current.canSign).toBe(false);
   });
 });

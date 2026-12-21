@@ -135,7 +135,10 @@ export const SETTLEMENTS = [
   "escrow",
   "quote_through",
 ];
-const PUBLIC_ONLY = ["liquidate_then_pay", "provider_route"];
+// SPEC 0.18 §6.1: only a provider_route row is public-only.
+const PUBLIC_ONLY = ["provider_route"];
+// SPEC §4.7: the settlements that sell through a venue and so carry `market_impact`.
+const VENUE_PRICED = ["liquidate_then_pay", "provider_route"];
 const QUOTE_VALUES = ["firm", "preview", "none"];
 const MODES = ["public", "stealth", "shielded"];
 
@@ -407,12 +410,15 @@ export const PREVIEW_FORBIDDEN = [
   "deposit_attestation",
   "guaranteed_to_amount",
   "delivery",
+  "min_sale_proceeds",
 ];
 
 export const previewVerdict = (response: Json): Verdict =>
   PREVIEW_FORBIDDEN.some((f) => f in response) ? reject("preview_signable") : ACCEPT;
 
 export type QuoteCase = {
+  signed_pull_nonces?: string[];
+  pull_deadline_buffer_cap_seconds?: number;
   negotiated: boolean;
   route_class: "legacy" | "new_corridor";
   request: Json;
@@ -451,6 +457,52 @@ function swapKindVerdict(request: Json, route: Json, q: Json, m: Json, g: bigint
     if (from === null || from !== units(request.from_amount) || uintOf(m.fromAmount) !== from) {
       return reject("from_amount_mismatch");
     }
+  }
+  return null;
+}
+
+export const EXECUTION_ORDERS = ["atomic_sale", "solver_fronted"];
+
+/**
+ * SPEC 0.18 §2.3 "No pull without a fill", the client-checkable part: the execution order, the
+ * committed minimum proceeds on the origin chain, an all-or-nothing pull that covers the quote
+ * and a pull nonce this client has never signed.
+ */
+const DEFAULT_PULL_DEADLINE_BUFFER_CAP = 600;
+
+function longTailVerdict(c: QuoteCase, q: Json, m: Json): Verdict | null {
+  if (!EXECUTION_ORDERS.includes(q.execution_order as string)) {
+    return reject("execution_order_unknown");
+  }
+  const p = q.min_sale_proceeds as Json | undefined;
+  if (
+    p === undefined ||
+    p === null ||
+    typeof p !== "object" ||
+    units(p.amount) === null ||
+    p.chain_id !== Number(m.fromChainId) ||
+    typeof p.asset_id !== "string" ||
+    p.asset_id === "" ||
+    !(Number.isInteger(p.decimals) && (p.decimals as number) >= 0 && (p.decimals as number) <= 255)
+  ) {
+    return reject("min_proceeds_invalid");
+  }
+  const pull = ((q.pull_authorization as Json).message ?? {}) as Json;
+  const permitted = (pull.permitted ?? {}) as Json;
+  if (uintOf(permitted.amount) === null || uintOf(permitted.amount) !== uintOf(m.fromAmount)) {
+    return reject("pull_amount_mismatch");
+  }
+  const deadline = uintOf(pull.deadline);
+  if (deadline === null || deadline < BigInt(q.expires_at as number)) {
+    return reject("pull_deadline_before_expiry");
+  }
+  // SPEC 0.18 §2.3: the client's own cap, from per-venue configuration, else 600 s.
+  const cap = BigInt(c.pull_deadline_buffer_cap_seconds ?? DEFAULT_PULL_DEADLINE_BUFFER_CAP);
+  if (deadline - BigInt(q.expires_at as number) > cap) {
+    return reject("pull_deadline_too_far");
+  }
+  if ((c.signed_pull_nonces ?? []).includes(String(pull.nonce))) {
+    return reject("pull_nonce_reused");
   }
   return null;
 }
@@ -500,6 +552,19 @@ export function checkQuote(c: QuoteCase): Verdict {
   if (m.settlementPreference !== request.settlement_preference) return reject("mode_mismatch");
   if (!(route.privacy_modes as string[]).includes(m.settlementPreference as string)) {
     return reject("mode_not_in_route");
+  }
+  // SPEC 0.18 §3.6: on liquidate_then_pay the declared pull is the built Permit2 pull (MUST);
+  // elsewhere it is a SHOULD and never a refusal.
+  if (
+    route.settlement === "liquidate_then_pay" &&
+    (q.payment_method !== "permit2" ||
+      (q.pull_authorization as Json | undefined)?.primaryType !== "PermitWitnessTransferFrom")
+  ) {
+    return reject("payment_method_mismatch");
+  }
+  if (route.settlement === "liquidate_then_pay") {
+    const longTail = longTailVerdict(c, q, m);
+    if (longTail !== null) return longTail;
   }
   if (uintOf(q.expires_at) === null || uintOf(q.expires_at) !== uintOf(m.deadline)) {
     return reject("expiry_mismatch");
@@ -864,7 +929,7 @@ export function routeMetrics(i: CostInput): { route_cost: Metric; market_impact:
     ),
   );
   const venue = i.venue;
-  const marketImpact: Metric = !PUBLIC_ONLY.includes(i.settlement)
+  const marketImpact: Metric = !VENUE_PRICED.includes(i.settlement)
     ? { status: "not_applicable" }
     : venue === null
       ? { status: "unavailable", reason: "no_venue_estimate" }

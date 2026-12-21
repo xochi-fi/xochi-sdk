@@ -8,7 +8,9 @@
  * with `UPDATE_FIXTURES=1 npx vitest run src/pages/trade/candidateDSwapDom.test.tsx`.
  *
  * States: disconnected; quoted (timer, balances, All); over the balance;
- * under the route's minimum; declined over the route's maximum (Max on To).
+ * under the route's minimum; declined over the route's maximum (Max on To);
+ * Stealth before its key set-up (the swap action asks for the key signature,
+ * and the settlement caption carries the warning that goes with it).
  * `UPDATE_FIXTURES=1` rewrites the
  * states that ran and keeps the others.
  * The timer's seconds are normalised, the only part that moves.
@@ -23,13 +25,15 @@ import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { TOKENS } from "./config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-swap-dom.json");
-const SWAP_STATES = ["disconnected", "quoted", "exceeds", "limits", "declined"] as const;
+const SWAP_STATES = ["disconnected", "quoted", "exceeds", "limits", "declined", "setup"] as const;
 type State = (typeof SWAP_STATES)[number];
 
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<State, string>;
@@ -47,10 +51,14 @@ const quoted = () =>
 const form = (): string => {
   const element = document.querySelector(".trade-card__form");
   if (!element) throw new Error("no form");
-  return element.outerHTML
-    .replace(/New quote in \d+s/g, "New quote in 30s")
-    .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
-    .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"');
+  return (
+    element.outerHTML
+      .replace(/New quote in \d+s/g, "New quote in 30s")
+      // The short form beside the ring (the dollar value takes the line).
+      .replace(/<span aria-hidden="true">\d+s<\/span>/g, '<span aria-hidden="true">30s</span>')
+      .replace(/New quote in \d+ seconds?/g, "New quote in 30 seconds")
+      .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"')
+  );
 };
 
 const payAmount = (): HTMLInputElement => {
@@ -141,6 +149,33 @@ describe("Candidate D swap card fixture", () => {
     await waitFor(() => expect(document.querySelector(".cd-note--warn")).not.toBeNull(), WAIT);
     await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
     check("limits");
+  });
+
+  it("matches Stealth before its key set-up", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
+    const baseUsdc = TOKENS[8453].find((token) => token.symbol === "USDC");
+    const ethereumUsdc = TOKENS[1].find((token) => token.symbol === "USDC");
+    if (!baseUsdc || !ethereumUsdc) throw new Error("USDC fixture missing");
+    await renderTrade(
+      <SwapPanel
+        look="candidate-d"
+        onTransfer={() => undefined}
+        prefill={{
+          nonce: 1,
+          fromChainId: 8453,
+          toChainId: 1,
+          fromToken: baseUsdc.address,
+          toToken: ethereumUsdc.address,
+          fromAmount: "",
+          settlement: "stealth",
+        }}
+      />,
+      { connected: true, walletChainId: 8453, tokenBalance: 125_430_000n },
+    );
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await screen.findByText(STEALTH_SIGN_WARNING, undefined, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
+    check("setup");
   });
 
   it("matches a quote declined over the route's maximum", async () => {

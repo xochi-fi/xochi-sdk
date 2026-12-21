@@ -12,10 +12,11 @@
 import { describe, it, expect } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildDepositAttestationMessage, type DepositAttestationFields } from "@xochi/signer";
-import { TRON_CHAIN_ID } from "../shared/index.js";
+import { TRON_CHAIN_ID, trustedPullRecipients } from "../shared/index.js";
 import type { Context, Effect, MachineConfig } from "./machine.js";
 import { verifyStoredDeposit } from "./deposit.js";
-import type { QuoteResponse } from "./wire.js";
+import { checkSignableQuote } from "./quoteChecks.js";
+import type { QuoteRequest, QuoteResponse } from "./wire.js";
 import {
   AMOUNT,
   ATTACKER,
@@ -135,6 +136,82 @@ function tagQuote(over: Partial<QuoteResponse> = {}, recipient = BOUND): QuoteRe
     ...over,
   });
 }
+
+describe("served EIP-712 schemas pinned at ingest, as the CLI signer pins them", () => {
+  const intent = intentTypedData();
+  const pull = erc3009Pull();
+
+  it.each([
+    [
+      "an extra intent field",
+      {
+        ...intent,
+        types: {
+          ...intent.types,
+          XochiIntent: [...intent.types.XochiIntent!, { name: "spender", type: "address" }],
+        },
+      },
+    ],
+    [
+      "a retyped intent field",
+      {
+        ...intent,
+        types: {
+          ...intent.types,
+          XochiIntent: intent.types.XochiIntent!.map((f) =>
+            f.name === "fromToken" ? { ...f, type: "address" } : f,
+          ),
+        },
+      },
+    ],
+    [
+      "an extra struct type",
+      { ...intent, types: { ...intent.types, Permit: [{ name: "spender", type: "address" }] } },
+    ],
+  ])("refuses %s before any prompt", (_case, eip712Data) => {
+    const s = new Session();
+    const fx = s.quoteWith(quote({ eip712Data }));
+    expect(s.intent.status).toBe("failed");
+    expect(s.intent.error).toBe(REFUSED_QUOTE);
+    expect(JSON.stringify(fx)).toContain("intent_mismatch");
+    expect(JSON.stringify(fx)).toContain("unrecognised EIP-712 schema");
+    expect(walletCalls(s.send({ type: "SignRequested" }), "signTypedData")).toHaveLength(0);
+  });
+
+  it("refuses a pull whose type list is not ERC-3009 or Permit2", () => {
+    const s = new Session();
+    const fx = s.quoteWith(
+      quote({
+        pullAuthorization: {
+          ...pull,
+          types: {
+            ReceiveWithAuthorization: [
+              ...pull.types.ReceiveWithAuthorization!,
+              { name: "data", type: "bytes" },
+            ],
+          },
+        },
+      }),
+    );
+    expect(s.intent.status).toBe("failed");
+    expect(JSON.stringify(fx)).toContain("pull_mismatch");
+    expect(JSON.stringify(fx)).toContain("unrecognised EIP-712 schema");
+  });
+
+  it("accepts the served schemas with their EIP712Domain entry", () => {
+    const s = new Session();
+    s.quoteWith(
+      quote({
+        eip712Data: {
+          ...intent,
+          types: { EIP712Domain: [{ name: "name", type: "string" }], ...intent.types },
+        },
+        pullAuthorization: pull,
+      }),
+    );
+    expect(s.intent.status).toBe("quoted");
+  });
+});
 
 describe("tag request bound to the resolved address at ingest", () => {
   it("accepts a quote that echoes the tag and binds its address, and signs that address", () => {
@@ -283,6 +360,36 @@ describe("origin pull checked against the intent at ingest", () => {
     const fx = s.quoteWith(quote({ pullAuthorization: erc3009Pull(ATTACKER) }));
     expect(s.intent.status).toBe("failed");
     expect(JSON.stringify(fx)).toContain("pull_mismatch");
+  });
+
+  it("refuses a pull on an origin chain the pin has no entry for, at ingest", () => {
+    const s = new Session(ctx(), { ...CONFIG, pullRecipients: { 10: { erc3009: SOLVER } } });
+    const fx = s.quoteWith(quote({ pullAuthorization: erc3009Pull() }));
+    expect(s.intent.status).toBe("failed");
+    expect(s.intent.error).toBe(REFUSED_QUOTE);
+    expect(JSON.stringify(fx)).toContain("pull_mismatch");
+    expect(JSON.stringify(fx)).toContain("not for origin chain 8453");
+  });
+
+  it("refuses a pull on a chain outside the trusted pin, at ingest", () => {
+    // The machine never requests a quote on an unsupported chain; the ingest
+    // check refuses one regardless of how the request was built.
+    const chain = 31337;
+    const request = {
+      ...new Session().requestQuote().request,
+      fromChainId: chain as QuoteRequest["fromChainId"],
+    };
+    const pull = erc3009Pull();
+    const check = checkSignableQuote(
+      request,
+      quote({
+        eip712Data: intentTypedData({ fromChainId: chain }),
+        pullAuthorization: { ...pull, domain: { ...pull.domain, chainId: chain } },
+      }),
+      trustedPullRecipients(),
+    );
+    expect(check).toMatchObject({ ok: false, kind: "pull_mismatch" });
+    expect(JSON.stringify(check)).toContain("not for origin chain 31337");
   });
 
   it("refuses a pinned chain that names no pin for the method served", () => {

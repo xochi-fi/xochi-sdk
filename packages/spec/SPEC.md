@@ -1,6 +1,6 @@
 # Riddler Xochi Protocol — SPEC
 
-- **Spec version:** `0.16.0`
+- **Spec version:** `0.19.0`
 - **Status:** Draft (signature and fee layers are substantive and
   conformance-tested; transport defers to the server OpenAPI; the escrow
   envelope (§5.2) and its §2.3 pull binding are live on advertised corridors;
@@ -40,7 +40,7 @@
 
 | SPEC | XochiIntent domain.version |
 |---|---|
-| `0.1.0-draft` to `0.16.0` | `3` |
+| `0.1.0-draft` to `0.19.0` | `3` |
 
 History: [CHANGELOG.md](CHANGELOG.md).
 
@@ -177,7 +177,9 @@ with the offset pointer stripped.
 > direct-pull route, and the binding only decides whether it may.
 
 > **Long-tail seller binding (0.15).** On a `liquidate_then_pay` route (§6.1)
-> the origin pull is Permit2 only, for exactly `from_amount`, never escrow, and
+> the origin pull is Permit2 only, for exactly `from_amount`, never escrow,
+> whatever the settlement mode (0.18: a `stealth` or `shielded` long-tail quote
+> pulls the same way, never through a sponsored or `pimlico` path), and
 > its `spender` is the venue's isolated seller wallet for the origin chain: not
 > the solver, not the `pull_recipients` proxy. The firm quote's
 > `pull_authorization` `spender` is the only place a client takes it from. A
@@ -226,6 +228,256 @@ with the offset pointer stripped.
 > boundaries, stale and rotated pins, a live quote whose pull deadline is past,
 > unpinned chain, and a substituted spender whose digest no longer recovers the
 > taker).
+
+**No pull without a fill (0.18).** A `liquidate_then_pay` order moves the
+taker's origin token only when the fill is assured. Every firm long-tail quote
+names its `execution_order` and its committed minimum proceeds
+(`min_sale_proceeds`, §3.6), and the venue executes it in exactly one of two
+orders. No other order exists: in particular, a flow that pulls in one
+transaction and sells in a later one is forbidden.
+
+- **`atomic_sale`** (the taker's pull funds the fill). The Permit2
+  `permitWitnessTransferFrom` of the long-tail token and its sale MUST run in
+  one transaction on the origin chain, with the sale's minimum output equal to
+  `min_sale_proceeds.amount` of the proceeds token `min_sale_proceeds.asset_id`
+  (0.19). The seller holds nothing at rest: a same-chain `public` order's
+  payout leg (G to the signed recipient) is paid inside the sale, and the rest
+  of the proceeds go to the venue's inventory on the origin chain; every other
+  order pays all of them there. The Permit2 witness binds these terms (the
+  `atomic_sale` order id, below). If the sale cannot
+  fill at that minimum, or fills only in part, the whole transaction reverts
+  and nothing is pulled, so nothing is owed. The payout then follows from the
+  proceeds; a refund is owed only if that payout fails after the atomic pull
+  and sale succeeded (§5.1 refunds).
+- **`solver_fronted`** (the venue fronts the payout from its own funds). When
+  the payout is on another chain than the origin pull, the venue MAY pull the
+  taker's token only after the payout is final on the destination chain
+  (payout finality, below); inclusion is not enough, and a pull before
+  finality is a pull without a fill. Only when the payout and the pull are on
+  the same chain MAY they run in one transaction, so that a reverted payout
+  reverts the pull; otherwise that chain's finality rule applies too. If the
+  payout fails or is reorged out before it is final, nothing is pulled and
+  nothing is owed. So a `solver_fronted` order never owes a refund: its V2
+  refund members (§5.1) name what the venue owes the taker only if it breaks
+  this rule.
+
+A long-tail `shielded` order (its V2 terms carry `sourceKind:
+"solver_funded"`, §5.1) MAY use either order (0.19). Under `atomic_sale` the
+atomic pull and sale above pay the realized proceeds to the venue's origin
+inventory (an order that is not same-chain `public` has no payout leg), and
+the shielded payout follows from the venue's funds:
+
+- **Origin finality first.** The venue MUST NOT fund the corridor (the
+  `sourceFunder` transfer to the collector, §5.1) before the pull-and-sale
+  transaction is final on the origin chain, under the payout finality rule
+  below applied to the origin chain. A pull reorged out before that funds
+  nothing. An origin chain whose node serves no `finalized` tag is not an
+  `atomic_sale` origin for a `shielded` order: the venue quotes it
+  `solver_fronted` or not at all.
+- **The venue carries every move after the sale.** The proceeds are the
+  venue's to convert, bridge or hold; the corridor's `source.amount` and the
+  signed `destination.amount` do not depend on them. A loss after the sale
+  (price, bridge, gas) is the venue's: it never re-prices, tops up, asks for
+  a second pull or pays out less.
+- **Delivered.** The shielded payout is delivered when the recipient's credit
+  (the note or balance the corridor operation gives
+  `destination.aztecRecipient`) is final under the Aztec payout finality row
+  below, as the venue observes on its own node. Delivery never depends on the
+  recipient: a withheld or missing `PaymentReceiptAck`, or any other
+  recipient acknowledgement, neither delays it nor turns it into a failure.
+  A payout final before the refund starts completes the order (`completed`),
+  and no refund is owed.
+- **Failed, deterministically.** A credit right is anything the corridor
+  operation creates that can still credit the recipient: an Aztec L2
+  transaction, an L1-to-L2 message or portal deposit (its message leaf, to an
+  `l2Recipient`), a claimable or pending note. Every credit right MUST expire
+  by `settlementServiceDeadline` (an L2 transaction's inclusion expiry,
+  `validUntil`, enforced by the Aztec protocol) or be reclaimable by the
+  venue. The payout has failed only when every credit right of the operation
+  can no longer credit the recipient, each observed final under the Aztec
+  row (and, for an L1 action, L1's `finalized` tag): expired by protocol (an
+  Aztec block past its expiry is final with the credit in no final block
+  before it), nullified, or reclaimed by the venue. A reclaim counts only if
+  the protocol excludes any later consumption of that right (for example, it
+  spends the same message nullifier the recipient's claim would spend); a
+  refund or cancellation on L1 that leaves the L2 message consumable is not a
+  reclaim, and the right stays live. Only then MAY the refund
+  start; before that the venue waits, reclaiming at or after the deadline any
+  right that does not expire by itself. A payout included before the
+  deadline and reorged out before finality is failed only once it can no
+  longer be included (its expiry is past in a final block). A credit right
+  the recipient consumes before the venue's reclaim is final is a delivery:
+  the order completes with no refund. A rail whose credit right can neither
+  be made to expire nor be reclaimed before the refund (a portal deposit only
+  the recipient can consume, without a cancellation path) MUST NOT be used
+  for a shielded `atomic_sale` order, nor for any shielded payout that could
+  owe a refund. Payout and refund can therefore never both happen.
+- **Signed terms first.** The venue MUST NOT pull the taker's token
+  (`atomic_sale`) or fund the corridor (`solver_fronted`) before it holds the
+  taker's signed V2 terms (§5.1) for the intent: until then neither
+  `settlementServiceDeadline` nor the refund members bind it.
+- **Refund in time.** The refund is the realized proceeds (§5.1 refunds),
+  sent once to the origin wallet and confirmed within the 24-hour bound
+  (below). The venue MUST choose `settlementServiceDeadline` so that this
+  holds for the earliest possible pull: at most the firm quote's issue time
+  plus 86400 seconds, less its refund margin, the most time it needs from
+  `settlementServiceDeadline` to a confirmed refund: Aztec finality of a
+  block past the deadline; on a reclaimable rail, since the venue reclaims
+  only at or after the deadline, the reclaim transaction and its finality
+  (L1's `finalized` tag or the Aztec row); then the refund's own confirmation
+  on the origin chain. Every pull follows the quote's issue, so the bound holds whenever
+  the pull lands. The taker's §2.3 refund is the only refund the order owes:
+  the corridor's collected funds came from `sourceFunder`, and returning them
+  to the venue is not a refund to the taker.
+- **What the taker signs.** `execution_order` is a quote member, not a signed
+  one, on every long-tail route. The V2 terms bind the refund floor
+  (`refundToken`, `refundTokenDecimals`, `refundAmount` =
+  `min_sale_proceeds`) and `settlementServiceDeadline`, whose expiry rule
+  above holds under either order. An atomic pull on a `solver_fronted` quote
+  is a pull before the payout is final, owing at least the same refund floor
+  within the same bound. A client additionally applies a sanity cap to
+  `settlementServiceDeadline` (§5.1); the cap catches terms that are plainly
+  too late, while the venue MUST above is what binds.
+
+**Payout finality.** A payout is final when the block that includes it is
+final under the destination chain's rule; a deploy MAY require more, never
+less:
+
+- EVM chains: the block is at or below the chain's `finalized` block tag
+  (on an L2, the tag its node reports, which follows the L1 finality of its
+  batch); a chain whose node serves no `finalized` tag is not a
+  `solver_fronted` destination.
+- Tron: the block is solidified.
+- Solana: the slot is at `finalized` commitment.
+- Bitcoin: six confirmations.
+- Aztec (`shielded`): the L2 block is `finalized`, and the L1 block that
+  includes its checkpoint is at or below L1's `finalized` tag.
+
+The loopholes, closed:
+
+- **No pull without a matching fill.** One pull per intent, always paired
+  with that intent's sale (`atomic_sale`) or its payout (`solver_fronted`) as
+  above. A reverted `atomic_sale` attempt ends the order (`failed`); the venue
+  MUST NOT resubmit it, and its unconsumed Permit2 signature lapses at its
+  `deadline`. Until then the seller could still consume it, so a client
+  SHOULD invalidate that nonce (Permit2 `invalidateUnorderedNonces` on the
+  origin chain) before it signs a re-quote of the same pair while the old
+  deadline is live.
+- **No partial fill.** The Permit2 `permitted.amount` is the whole signed
+  `fromAmount`, the venue requests exactly that amount, and the sale sells all
+  of it or reverts. A route that returns an unsold remainder reverts. A
+  client refuses a long-tail quote whose `permitted.amount` is not the signed
+  `fromAmount` (`pull_amount_mismatch`).
+- **Expiry.** The quote expires no later than the Permit2 deadline
+  (`expires_at <= deadline`, `pull_deadline_before_expiry`), and the deadline
+  is at most `expires_at` plus the venue's `pull_deadline_buffer_seconds`. A
+  client enforces that cap itself: it refuses a long-tail quote whose
+  `deadline - expires_at` exceeds the maximum buffer it holds for the venue,
+  from the venue's authenticated per-venue configuration beside its seller
+  pins, or 600 seconds when that configuration names none
+  (`pull_deadline_too_far`); it never takes the cap from the quote or
+  capabilities. The venue MUST NOT start an `atomic_sale` transaction, or a
+  `solver_fronted` payout, after `expires_at`; a `solver_fronted` pull that
+  follows its final payout may land after `expires_at`, never after the
+  deadline, so a payout not final in time ends without a pull.
+- **Time bound.** An order whose pull succeeded MUST reach a terminal status
+  (`completed` or `refunded`, §3.4) within 24 hours of the pull: a payout not
+  delivered by then is failed, and the refund it owes MUST be confirmed
+  within that bound. A long-tail `shielded` payout fails only as above
+  ("Failed, deterministically"), by a deadline the venue sets inside this
+  bound; it is never declared failed while it can still land. Past it the
+  venue is in breach, and the taker's claim is the refund this section
+  defines.
+- **Single use and replay.** Each intent has its own Permit2 nonce, and the
+  pull's witness binds the intent's order id (`atomic_sale`: the order id
+  below), so one signature can fund one intent only and a reused signature
+  reverts. A second `/xochi/execute` of the
+  same intent answers `409 already_executed` and pulls nothing (§3.5). A
+  client refuses a quote whose pull nonce (per origin chain and owner) it
+  already signed in a pull whose Permit2 deadline has not passed, the
+  deadline itself included (`pull_nonce_reused`). Once that deadline has
+  passed the earlier signature can never be spent, and the venue MAY quote
+  the same unused nonce again (0.19; for example after a reverted
+  `atomic_sale`): a client accepts it.
+- **Price moves between quote and execution.** `atomic_sale`: if the sale
+  would yield less than `min_sale_proceeds`, the transaction reverts (above);
+  if more, the taker still receives exactly G (`delivery: "exact"`) and a
+  refund, if one is owed, is the realized proceeds. `solver_fronted`: the
+  venue carries the price risk; G is fixed by the signed `toAmount` and the
+  pull by the signed Permit2 amount, and the venue never re-prices, tops up or
+  asks for a second pull.
+
+**The `atomic_sale` order id (0.19).** Under `atomic_sale` the Permit2
+witness `OriginPullWitness.orderId` is the venue's sale order, which the
+seller contract recomputes on chain from the sale's arguments:
+
+```
+orderId = keccak256(abi.encode(
+    keccak256("riddler.atomic-seller.order.v1"),
+    chainId, seller, keccak256(utf8(intentId)), tokenOut, minOut, recipient, payout))
+```
+
+`abi.encode`: eight 32-byte words (`bytes32`, `uint256`, `address`,
+`bytes32`, `address`, `uint256`, `address`, `uint256`), addresses
+left-padded. A client MUST recompute it before signing either struct and
+refuse a quote whose witness differs, compared as hex without regard to case
+(`order_id_mismatch`). It MUST derive every word itself, from signed or
+pinned values, never from a served preimage; no signed struct changes:
+
+| Word | Source |
+|---|---|
+| `chainId` | the signed `fromChainId` (the Permit2 domain's `chainId` equals it) |
+| `seller` | the client's seller pin that the Permit2 `spender` matched (above), never a served value |
+| `intentId` | `keccak256` of the signed `intentId`'s UTF-8 bytes; a served `intent_id` equals it |
+| `tokenOut` | `min_sale_proceeds.asset_id` |
+| `minOut` | `min_sale_proceeds.amount` |
+| `recipient`, `payout` | a same-chain `public` order (`toChainId == fromChainId`, `settlementPreference` `public`): the signed `recipient` (the signed `wallet` when it is empty) and the signed `toAmount` (G). Every other order: `address(0)` and `0` |
+
+A client refuses, before the recompute, terms the seller contract would
+refuse or that contradict the signed intent (`atomic_sale_terms_invalid`):
+`tokenOut` equal to the token sold; on a same-chain `public` order, `tokenOut`
+other than the signed `toToken` (the in-sale payout is paid in `tokenOut`),
+a zero or non-EVM recipient, `payout` zero or above `minOut`; a served
+`intent_id` other than the signed one. It also holds `tokenOut` to its own
+per-origin-chain **proceeds-token allowlist**, a caller-held pin like the
+seller pin, under either execution order, since `min_sale_proceeds` is also
+the refund floor (§5.1): a chain with no entry, or a token not on it, refuses
+(`proceeds_token_unlisted`). Each entry carries the token's decimals from the
+client's own registry, and `min_sale_proceeds.decimals` MUST equal them
+(`min_proceeds_invalid`), so the floor a client shows is never scaled by a
+served value. A self-consistent quote whose proceeds token is
+worthless (a pool of the taker's token against a junk token, with any
+`minOut`) is therefore refused, though its order id recomputes. Vectors:
+`conformance/atomic-sale-order-id.json`, anchored on the seller contract's own
+values.
+
+**Proceeds floor (0.19).** The venue sells for the destination token's
+symbol on the origin chain (on a same-chain order, the destination token
+itself) and sizes G from the sale's guaranteed output: `minOut` less fees in
+the proportion the fee schedule takes them from the origin, rescaled to the
+destination token's decimals, each step rounding down. G therefore never
+exceeds `minOut` in destination units. A client SHOULD, under either
+execution order, refuse a firm long-tail quote whose `tokenOut` symbol in its
+own registry on the origin chain is not the signed `toToken`'s symbol on the
+signed `toChainId`, or names a token its registry does not list
+(`proceeds_symbol_mismatch`), and one whose `minOut`, rescaled from the
+allowlisted decimals to the registry decimals of the signed `toToken` and
+rounded down, is less than the signed `toAmount` (`proceeds_below_payout`):
+its sale cannot cover the payout it promises.
+
+A client accepts a firm long-tail quote only if `execution_order` is
+`atomic_sale` or `solver_fronted` (`execution_order_unknown`),
+`min_sale_proceeds` is well formed on the origin chain
+(`min_proceeds_invalid`), its proceeds token is on the client's allowlist
+(`proceeds_token_unlisted`), the pull deadline is within its cap
+(`pull_deadline_too_far`), under `atomic_sale` the witness is the order
+id above (`atomic_sale_terms_invalid`, `order_id_mismatch`), and (SHOULD) the
+proceeds floor covers G (`proceeds_symbol_mismatch`, `proceeds_below_payout`),
+besides the
+checks above, in every settlement mode (`shielded` included, under either
+order). Vectors: the `long-tail-*` cases of `conformance/quote-guarantee.json`
+and `conformance/atomic-sale-order-id.json` (client), and H7 of
+`conformance/http-cases.json` (producer).
 
 ### 2.4 Stealth (ERC-5564)
 
@@ -522,13 +774,48 @@ testnet `tb1` address is refused. Solana recipients compare by the decoded 32
 bytes. The signed `recipient` is the server's canonical spelling; a client
 compares it to its own under these rules. Vectors: `conformance/asset-ids.json`.
 
-**Public-only routes (0.15).** `stealth` or `shielded` on a
-`liquidate_then_pay` or `provider_route` route answers `422 validation_failed`,
-`details.reason: route_public_only`, field `settlement_preference`, before any
-source, provider or screener call and before the recipient is parsed. `403
+**Public-only routes (0.15; narrowed in 0.18).** The public-only class is
+`provider_route` destinations only. `stealth` or `shielded` on a
+`provider_route` route answers `422 validation_failed`, `details.reason:
+route_public_only`, field `settlement_preference`, before any source, provider
+or screener call and before the recipient is parsed. `403
 settlement_not_allowed` keeps meaning "mode not offered on this deploy". A
 long-tail execute switched off answers `422 origin_not_enabled`,
 `details.reason: long_tail_execute_not_enabled`.
+
+**Private settlement on long-tail origins (0.18).** A `liquidate_then_pay`
+origin MAY settle `public`, `stealth` or `shielded`, subject to the deploy's
+offered modes.
+
+**Refusal precedence (0.18).** A `stealth` or `shielded` quote request is
+checked in this order, and the first matching step answers; every step answers
+before any source, provider or screener call:
+
+1. The destination is a `provider_route` destination: `422 validation_failed`,
+   `details.reason: route_public_only`, field `settlement_preference`, before
+   the recipient is parsed, whatever the deploy offers or enables.
+2. The deploy does not offer the mode at all: `403 settlement_not_allowed`, as
+   on any route. `shielded` is never offered while §5.1 holds it reserved, so a
+   long-tail `shielded` request answers here today.
+3. The mode is `stealth` and the destination is not in `stealth_chains` (§6):
+   `422 stealth_requires_l1_destination`, as on any route.
+4. The origin is `liquidate_then_pay`, the deploy offers the mode, and
+   private settlement is switched off for long-tail origins: `422
+   validation_failed`, `details.reason: route_private_not_enabled`, field
+   `settlement_preference`, before the recipient is parsed.
+
+Vectors: H1 (step 1, for any deploy state) and H1b (steps 2-4, one pinned
+deploy state per case); H1c is the accepted case.
+
+`route_private_not_enabled` is a permanent reason, distinct from
+`route_public_only`: the first means "this deploy has not enabled it", the
+second "the spec forbids it on this route". A server MUST NOT answer either
+with the other's reason, and a client MUST NOT read one as the other (a client
+may offer the mode again on another deploy, never on a `route_public_only`
+route). On a private long-tail quote the sale request a source sees (LI.FI or
+any other) is built from the venue's seller wallet (§2.3), the wallet the
+taker's Permit2 pull pays and the only wallet that sells: it carries no recipient,
+stealth key or other private material of the taker (vector H2).
 
 ### 3.4 Status
 
@@ -635,6 +922,33 @@ execution of this intent already in progress — may have moved funds or claimed
 the intent: the client MUST poll `GET /xochi/status/:intent_id` and MUST NOT
 resend.
 
+**A spent pull nonce (long-tail execute).** `POST /xochi/execute` of a
+`liquidate_then_pay` quote (§2.3) answers `422 validation_failed`,
+`details.reason: pull_nonce_spent` ("request a new quote and sign it with a
+fresh Permit2 nonce"), when another of the same owner's sales has already
+landed on this quote's Permit2 nonce (per origin chain and owner). Permit2
+consumed that nonce, so the quote can never execute and its pull signature can
+never be spent. The venue answers it before the intent's claim and before any
+origin pull, with `details.funds_moved: false`. It is permanent for the quote:
+the client MUST NOT resend the request, and re-quotes, signing the new pull with
+a fresh Permit2 nonce. A sale that reverted never spends its nonce and never
+causes this answer. It is the venue's refusal, distinct from the client-side
+`pull_nonce_reused` (§2.3), which a client applies before signing to a nonce it
+signed itself in a pull that is still live.
+
+The venue checks the nonce again inside the sale's create, after the claim, to
+close the race with a concurrent request. When that re-check refuses
+(`pull_nonce_spent`, `pull_nonce_held`, an unreadable origin-pull record) or the
+sale's send fails in any other way that is definitely not broadcast, the answer
+is `503 pull_failed`, `details.reason: sale_not_sent` ("The origin token's sale
+was not sent -- request a new quote to retry"), with neither marker
+(`funds_moved`, `accepted`). The client reads it as in doubt, like every
+unmarked `503` on execute (below): it MUST NOT resend, and polls
+`GET /xochi/status/:intent_id`. The intent is `failed` and nothing was pulled;
+the quote is spent, so a retry of it answers `409 already_executed`. Once the
+status reads `failed`, the client re-quotes (§3.4). Vectors: H8 of
+`conformance/http-cases.json`.
+
 **Sole caller.** Only the `kid` that requested a quote may execute it; another
 `kid` gets the unknown quote's `404 not_found` ("Quote not found or expired")
 without `details.funds_moved`. `funds_moved: false` covers only claims made up
@@ -725,7 +1039,13 @@ gas floor, haircut).
   "expires_at": 1796000000,           // == eip712.message.deadline
   "expiry_basis": "riddler_ttl",      // "riddler_ttl" | "source_quote"
   "route_cost": { … }, "market_impact": { … },   // §4.7
-  "eip712": { … }, "pull_authorization": { … } }
+  "eip712": { … }, "pull_authorization": { … },
+  // liquidate_then_pay only (0.18, §2.3): the execution order and the committed
+  // minimum proceeds every refund is based on
+  "execution_order": "atomic_sale",   // "atomic_sale" | "solver_fronted"
+  "min_sale_proceeds": { "chain_id": 42161,
+    "asset_id": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+    "decimals": 6, "amount": "1004713" } }
 // preview
 { "quote_kind": "preview",
   "expected_to_amount": "4183920", "to_amount": "4183920",
@@ -737,7 +1057,8 @@ gas floor, haircut).
 **Preview.** Indicative only: no guarantee, nothing to sign, no spend, never
 executable, and no `quote_id` a mandate can bind. A consumer that finds
 `eip712`, `pull_authorization`, `deposit_address`, `deposit_attestation`,
-`guaranteed_to_amount` or `delivery` on a `quote_kind: "preview"` response MUST
+`guaranteed_to_amount`, `delivery` or `min_sale_proceeds` on a `quote_kind:
+"preview"` response MUST
 treat the whole response as invalid. `/xochi/execute` with a preview's id
 answers 404 or 422 and pulls nothing.
 
@@ -771,6 +1092,44 @@ is refused.
    `max_from_amount`, which the taker MUST hold (`from_amount_above_max`).
    On `exact_input`, a served `from_amount` equals the requested and the
    signed `fromAmount` (`from_amount_mismatch`).
+8. On a `liquidate_then_pay` route (0.18): `payment_method` is `permit2` over
+   a Permit2 pull (below), `execution_order` and `min_sale_proceeds` are
+   present and well formed, the proceeds token is on the client's allowlist
+   with its decimals, the pull is whole, covers `expires_at` without
+   exceeding the client's deadline cap, and uses a nonce not signed in a
+   still-live pull, and (0.19) an `atomic_sale` pull's
+   witness is the order id the client recomputes (§2.3 "No pull without a
+   fill", "The `atomic_sale` order id"); a client SHOULD also hold the
+   proceeds floor to G (§2.3 "Proceeds floor").
+
+**Committed minimum proceeds (0.18).** A firm `liquidate_then_pay` quote MUST
+carry `min_sale_proceeds`: `{ chain_id, asset_id, decimals, amount }`, the
+minimum the sale of the taker's origin pull yields, in the proceeds token on
+the origin chain (`chain_id` equals `from_chain_id`; `amount` a positive
+decimal string of its base units). It is shown to the taker before signing:
+it is the `atomic_sale` minimum output, and every refund the order can owe is
+based on it (§5.1). A preview never carries it.
+
+**Declared pull method (0.18).** A quote's `payment_method` names the origin
+pull the venue actually built for that quote: `erc3009` when
+`pull_authorization` is ERC-3009 `ReceiveWithAuthorization`, `permit2` when it
+is Permit2 `PermitWitnessTransferFrom`.
+
+- On a `liquidate_then_pay` route this is a MUST, in every settlement mode: a
+  `stealth` long-tail quote declares `permit2` (the §2.3 Permit2 pull to the
+  seller), never `pimlico`. A client MUST refuse, before signing, a long-tail
+  quote whose `payment_method` is not `permit2` or disagrees with its
+  `pull_authorization`.
+- On every other route it is a SHOULD. Known deviations, to be fixed in the
+  producer before this becomes a MUST: a non-long-tail `stealth` quote
+  declares `pimlico` beside an ERC-3009 or Permit2 `pull_authorization`, and a
+  Tron deposit quote declares its token's pull label (`permit2`) beside a
+  `deposit_address`. A client MUST NOT refuse a non-long-tail quote on this
+  basis; it reads the pull from `pull_authorization` (or `deposit_address`),
+  as today.
+
+Vectors: the `long-tail-*` and `non-long-tail-stealth-pimlico-accepted` cases
+of `conformance/quote-guarantee.json` (reason `payment_method_mismatch`).
 
 **Receive amounts on the Xochi Worker.** `/api/intent/quote` takes the same
 `swap_kind` with exactly one of `from_amount` / `output_amount`, forwards both
@@ -952,8 +1311,10 @@ starting from item 314's own signed vector (raxol_payments
 - `GET /xochi/routes` stays at its 0.14 shape permanently: it has no asset ids
   and cannot express the new settlement kinds. Use `routes[]`.
 
-Public HTTP cases H1-H6 (`conformance/http-cases.json`) are run end to end by
-the producer; this package runs their consumer side.
+Public HTTP cases H1-H7, H1b and H1c (`conformance/http-cases.json`) are run end to end by
+the producer. H8 (`pull_nonce_spent`) is not yet in the producer's end-to-end runner: Riddler
+covers it with unit tests until it re-vendors the file. This package runs the consumer side
+of every case.
 
 ### 3.9 Gasless StealthSweeper claims
 
@@ -1280,6 +1641,126 @@ note, so it is not the nullifier for the note the taker receives. A
 transaction-centric receipt replaces these scalars, with no scalar aliases, when
 Riddler serves it; it is written here then, not before.
 
+**Solver-funded shielded sources (0.18).** A shielded settlement of a
+long-tail origin (§3.3) is funded by the venue, not pulled from the taker on
+the corridor's source chain: the taker's Permit2 pull to the venue's seller
+wallet (§2.3) happens on the origin chain, the seller wallet sells it, and the
+venue's funder wallet pays the corridor's collector on the source chain. The
+shielded terms and manifest name that source. Under `atomic_sale` the funder
+pays only once the origin pull and sale are final; under `solver_fronted` it
+pays first and the pull waits for the shielded payout to be final (§2.3).
+
+- **`ShieldedTermsV2`** is `ShieldedTermsV1`'s members, in order, then
+  `string sourceKind` (`"user_pull"` | `"solver_funded"`), `address
+  sourceFunder`, `uint256 originChainId`, `bytes32 originRef`, `address
+  refundToken` and `uint8 refundTokenDecimals`. `originRef` is an execution
+  member, so `ShieldedPreviewV2` is the V2 terms without it and the V1
+  execution members.
+- **`CorridorManifestV2`** is `CorridorManifestV1`'s members, in order, then
+  `string sourceKind` and `address sourceFunder`, and is used from manifest
+  revision 3; `originChainId`, `originRef` and the refund members are per
+  intent and live only in the terms. Revisions 1 and 2 stay
+  `CorridorManifestV1`, and their digests (the OXDAI revision 2
+  `manifestDigest` among them) do not move. A `CorridorManifestV2` below
+  revision 3, or a `CorridorManifestV1` at 3 or above, is refused
+  (`manifest_type_mismatch`).
+
+What each member means, for both kinds:
+
+- **`source.wallet`** is the taker, the origin wallet: the wallet that signs
+  the terms, the binding's `sourceWallet`, and `refundAddress`
+  (`refundAddress` MUST equal `source.wallet` in V2).
+- **`sourceAuthorizationDigest`** is the EIP-712 digest of the taker's own
+  pull: the source pull for `user_pull`; the origin Permit2 pull to the seller
+  wallet, on `originChainId`, for `solver_funded`.
+- **`sourceKind` and `sourceFunder`** equal the manifest's. `sourceFunder` is
+  the zero address for `user_pull` and the venue's funder wallet (nonzero) for
+  `solver_funded`.
+- **`originChainId`** is the chain of the taker's own pull: `source.chainId`
+  for `user_pull`; the firm quote's `from_chain_id` for `solver_funded`.
+- **Collector matching.** The collector credits a transfer of `source.amount`
+  of `source.token` on `source.chainId` to `collector` from `source.wallet` for
+  `user_pull`, and from `sourceFunder` for `solver_funded`. A watcher that
+  matches `source.wallet` on a `solver_funded` order never sees its funding.
+- **`originRef`** is `keccak256(abi.encode(bytes32 sourceAuthorizationDigest,
+  bytes32 keccak256(bytes(saleId)), bytes32 originSalt))`. `saleId` is the
+  venue's sale id (`""` for `user_pull`). `originSalt` is 32 bytes the venue
+  draws at random for each intent and never discloses: without it nobody can
+  link `originRef` to the public origin pull, and the venue MUST NOT reuse a
+  salt across intents. The venue MUST store `originSalt` only encrypted at
+  rest, with the intent record, and MUST delete it when the order's refund
+  window closes: when the order is terminal (§3.4) and any refund it owes is
+  confirmed. It is never logged and never returned by any endpoint.
+  `originRef` and its preimage never leave the signed terms: no wire
+  response, status read, receipt, log, Aztec note or memo carries them beyond
+  the signed terms the taker and the venue hold. A client
+  cannot recompute `originRef`; it checks only that it is a nonzero `bytes32`.
+
+**Refunds (owner decision D6).** A refund is owed only for a payout that
+failed after a successful atomic pull: under §2.3 "No pull without a fill"
+every other failure moves nothing, and a `solver_fronted` order pulls only
+after its payout is final, so it never owes one. An owed refund is confirmed
+within §2.3's 24-hour bound. A V2 refund goes to the origin wallet, `refundAddress` =
+`source.wallet`, in `refundToken`, whose decimals the terms carry as
+`refundTokenDecimals`:
+
+- `user_pull` (the taker funds the corridor source itself): `refundToken` is
+  `source.token` on `source.chainId`, `refundTokenDecimals` is the manifest's
+  `sourceDecimals`, and `refundAmount` is `source.amount`, as in V1 (design A
+  refunds the collected principal in full when the settlement fails after the
+  collection).
+- `solver_funded` (a long-tail order, `atomic_sale` or `solver_fronted`,
+  §2.3): `refundToken`, `refundTokenDecimals` and `refundAmount` are the firm
+  quote's `min_sale_proceeds` (§3.6): its `asset_id`, `decimals` and
+  `amount`, the proceeds token on `originChainId` that the taker saw before
+  signing (`refund_token_mismatch`, `refund_amount_mismatch`). `refundAmount`
+  is a floor: an `atomic_sale` refund is the realized proceeds of the sale,
+  never less than `refundAmount`; a `solver_fronted` order owes
+  `refundAmount` only if the venue breaks §2.3 by pulling before the payout
+  is final. The refund is never in the corridor's source token and never a
+  number in source units.
+- **Settlement deadline (0.19).** The venue sets `settlementServiceDeadline`
+  on `solver_funded` terms by §2.3 "Refund in time", and every credit right
+  of the payout expires by it or is reclaimed before the refund (§2.3
+  "Failed, deterministically"); those venue MUSTs are what make payout and
+  refund exclusive. A client cannot see the
+  quote's issue time or the venue's margin, so it applies only a sanity cap
+  before signing: it refuses `solver_funded` terms whose
+  `settlementServiceDeadline` is later than its own clock at signing plus
+  86400 seconds less the refund margin it holds for the venue, from the
+  venue's authenticated per-venue configuration beside its seller pins, or
+  14400 seconds when that configuration names none
+  (`settlement_deadline_too_far`). The pull cannot precede the taker's
+  signature, so terms past the cap could not meet the 24-hour bound for an
+  early pull. The cap applies under either order, since the order is not
+  signed; passing it does not show that the venue chose its deadline
+  correctly. The venue MUST NOT pull (`atomic_sale`) or fund the corridor
+  (`solver_fronted`) for a `solver_funded` order before it holds these terms
+  signed by the taker (§2.3 "Signed terms first").
+
+For a public or stealth long-tail order the same rule holds without V2
+terms: an `atomic_sale` refund is the realized proceeds of the sale (never
+less than `min_sale_proceeds.amount`), in the proceeds token on the origin
+chain to the origin wallet; a `solver_fronted` order owes none (if the venue
+breaks §2.3, it owes `min_sale_proceeds.amount` the same way).
+
+**One signing chain.** The V2 domain is V1's (name, version, salt) except that
+`chainId` is `originChainId`, for the terms, the preview and the V2
+`RecipientBinding` (V1's type; its `sourceChainId` member stays the
+manifest's). A taker on a `solver_funded` order therefore signs every message
+(origin pull, binding, terms) on the one chain its wallet is on; a wallet
+refuses typed data for another chain. For `user_pull` `originChainId` is
+`source.chainId`, which is V1's rule. A verifier of a V2 binding takes the
+chain id from the terms' `originChainId`, not from the manifest.
+
+V1 is unchanged, and a client that pins `ShieldedTermsV1` keeps refusing V2
+terms. A client checks V2 terms in this order and refuses with the first
+failure (0.19): `protocolVersion`, the V1 member checks, `sourceKind`,
+`sourceFunder`, `originChainId`, `originRef`, `refundAddress`, `refundToken`
+and `refundTokenDecimals`, `refundAmount`, then the `settlementServiceDeadline`
+cap. Vectors: `conformance/shielded-terms-v2.json` (approved by the owner,
+xochi-sdk#507; still inert while §5.1 holds shielded reserved), with refusals for every rule above.
+
 ### 5.2 Non-custodial escrow envelope
 
 On a corridor the venue advertises (§6 `escrow.corridors`), quote, execute and
@@ -1563,8 +2044,8 @@ the list in served order, when:
 - `settlement` is missing or unknown; `quote` is missing or unknown; `execute`
   is missing or not a boolean; either endpoint lacks a non-empty `asset_id`;
 - `quote != "firm"` and `execute == true`;
-- a `liquidate_then_pay` or `provider_route` row's `privacy_modes` is not
-  exactly `["public"]`;
+- a `provider_route` row's `privacy_modes` is not exactly `["public"]`
+  (0.18: a `liquidate_then_pay` row is no longer public-only);
 - one `(chain_id, symbol)` appears with two asset ids anywhere in the document
   (every row naming it goes; the producer fails closed the same way), or an
   `asset_id` disagrees with `tokens[].addresses[chain_id]` for its symbol.
@@ -1620,6 +2101,17 @@ may be the chainless `zk_money` kind, which resolves when its symbol is in
 whose chain or asset does not resolve, atomically, keeping the rest; it never
 guesses an address or a chain. A chain's native asset is a `tokens[]` row with
 `native: true` whose address is EIP-7528 on EVM and `"native"` elsewhere.
+
+**Long-tail privacy modes (0.18).** A `liquidate_then_pay` row's
+`privacy_modes` is drawn from `["public", "stealth", "shielded"]`, filtered by
+the deploy: `stealth` only when the deploy offers stealth, has private
+settlement enabled for long-tail origins and the destination is in
+`stealth_chains`; `shielded` only under the same conditions and once shielded
+settlement is live (§5.1, §6). A deploy with long-tail private settlement off
+serves `["public"]`. A consumer reads the list as served, like any row's, and
+discards nothing for a private mode on a long-tail row. A consumer built for
+0.15 to 0.17 discards such a row (the old public-only rule), so it sees the
+long-tail pair as unavailable rather than misreading it.
 
 **Long-tail sellers.** A 0.15 document MAY carry `long_tail_sellers`,
 `{ "<chain_id>": [{ "seller", "valid_from", "valid_until" }] }`: discovery for
@@ -1694,7 +2186,8 @@ provider-protocol conformance is separate, with its own vectors (§10.8).
 
 `conformance/capability-routes-v2.json` (§6.1), `quote-guarantee.json` (§3.6),
 `mandate-binding.json` (§3.7), `asset-ids.json` (§3.3), `route-cost.json`
-(§4.7), `long-tail-seller.json` (§2.3) and `http-cases.json` (H1-H6, §3.8), each
+(§4.7), `long-tail-seller.json` (§2.3) and `http-cases.json` (H1-H8 plus
+H1b and H1c, §3.3, §3.5 and §3.8), each
 with its `.schema.json`. Each case carries its input and the expected verdict,
 reason or number; a compliant consumer reproduces every one. The reference
 runner is `packages/spec/test/route-contract.test.ts`.

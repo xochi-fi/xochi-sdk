@@ -30,12 +30,15 @@ The recipient pin:
 On an escrow corridor (SPEC.md §5.2) the origin pull opens a `RiddlerEscrow` lock: its `to`/`spender` is the escrow and its ERC-3009 `nonce` / Permit2 witness is the order's `orderId`. `assertEscrowQuoteMatchesRequest(request, quote, opts)` is the only check that admits such a quote. It returns the `VerifiedEscrowOrder` (orderId, terms, opening, fill deadline, OpenAuth signer); keep it as recovery evidence.
 
 ```ts
+const expectedEscrows = { 8453: "0x4438a8b3EE5AAf58343B18629040a4BCB8b0feCb" }; // your reviewed manifest
 const order = assertEscrowQuoteMatchesRequest(request, quote, {
-  expectedEscrows: { 8453: "0x4438a8b3EE5AAf58343B18629040a4BCB8b0feCb" }, // your reviewed manifest
+  expectedEscrows,
   minOut, // your own floor: the signed toAmount less your slippage, never min_to_amount
   expectedOpenAuthSigners, // optional
 });
-const pullSignature = await signPullAuthorization(quote.pull_authorization, privateKey);
+const pullSignature = await signPullAuthorization(quote.pull_authorization, privateKey, {
+  permit2Spenders: expectedEscrows[8453], // a Permit2 pull signs only against a pin
+});
 ```
 
 - **The escrow is a pin, never a quoted value.** `expectedEscrows` comes from a deployment manifest you reviewed (the example is Base MainNet's `RiddlerEscrow` proxy), never from `escrow.address`, `order_terms.escrow` or `/xochi/capabilities`. An absent pin, or an origin chain it does not cover, refuses.
@@ -48,6 +51,30 @@ const pullSignature = await signPullAuthorization(quote.pull_authorization, priv
   - a 65-byte `open_auth` recovering over the pinned escrow's domain, to one of `expectedOpenAuthSigners` when given.
 - **Canton is reached through its synthetic chain id only** (`CANTON_MAINNET_CHAIN_ID`, 253340876), with a party recipient (`isCantonPartyId`, never case-folded) and that network's instrument (`CANTON_INSTRUMENTS`; Canton Coin today). A party or instrument on any other chain id refuses, and the gateway facade ids 31337 and 30337 are named as such (`assertCantonDestination`).
 - **A refund needs no one.** Without an attested delivery, anyone may call `refund(orderId)` once `refundableAt = fillDeadline + claimWindow` passes; the principal returns to the depositor.
+
+## Long-tail quotes
+
+A firm `liquidate_then_pay` quote (SPEC.md §2.3) pulls the taker's long-tail token by Permit2 to the venue's seller. `assertLongTailFirmQuote(quote, opts)` is the check before either signature (`signXochiIntent` / `signPullAuthorization` run it when given `longTail`); a throw is a refusal whose message leads with the spec reason. It returns the `VerifiedLongTailQuote` (seller, execution order, minimum proceeds with the allowlisted token's decimals, the proceeds floor with the registry symbol, the pull record and, on `atomic_sale`, the verified sale terms); display those, not raw quote fields.
+
+```ts
+const verified = assertLongTailFirmQuote(quote, {
+  sellerPins, // your reviewed seller windows per origin chain
+  proceedsTokens, // your allowlist per origin chain: [{ address, decimals }] from your registry
+  tokenRegistry, // (chainId, address) => { symbol, decimals } | undefined, your registry
+  signedPullNonces, // a Map of pullNonceKey -> Permit2 deadline of each pull you signed
+  pullDeadlineBufferCapSeconds, // optional, from the venue's per-venue configuration; default 600
+});
+```
+
+- **What it runs, in order:**
+  - the SPEC 0.18 terms (`assertLongTailQuoteTerms`): `execution_order` (`execution_order_unknown`), `payment_method` `permit2` beside a Permit2 pull (`payment_method_mismatch`), `min_sale_proceeds` on the origin chain (`min_proceeds_invalid`), the whole `fromAmount` (`pull_amount_mismatch`), the Permit2 deadline at or after the signed deadline (`pull_deadline_before_expiry`) and within your cap of it (`pull_deadline_too_far`), no nonce you signed in a pull whose Permit2 deadline has not passed, inclusive (`pull_nonce_reused`; a lapsed one can never be spent and the venue reissues it);
+  - the pinned seller window (`assertLongTailPermit2Seller`: `seller_unpinned_chain`, `seller_unlisted`, `seller_window`);
+  - `min_sale_proceeds.asset_id` on your allowlist for the origin chain, under either order (`proceeds_token_unlisted`), with its served `decimals` the listed token's (`min_proceeds_invalid`): a pool of your token against a junk token is genuine, and the refund floor is that token;
+  - on `atomic_sale`, `assertAtomicSaleOrderId`: the witness equals `keccak256(abi.encode(keccak256("riddler.atomic-seller.order.v1"), fromChainId, seller, keccak256(utf8(intentId)), tokenOut, minOut, recipient, payout))` (`order_id_mismatch`), after refusing terms the contract refuses or the intent contradicts (`atomic_sale_terms_invalid`);
+  - the proceeds floor (`assertProceedsCoverPayout`), under either order: `tokenOut`'s symbol in your registry on the origin chain is the signed `toToken`'s on the destination (`proceeds_symbol_mismatch`; unregistered refuses), and `minOut` rescaled to the destination's registry decimals, rounded down, is at least the signed `toAmount` G (`proceeds_below_payout`). The venue sizes G from `minOut` less fees, rounding down, so an honest quote always passes.
+- **Every orderId word is derived, never served.** `chainId` and `intentId` are the signed ones, `seller` your pin, `tokenOut`/`minOut` `min_sale_proceeds`, and the payout leg is the signed `recipient` and `toAmount` on a same-chain `public` order, else `address(0)` and `0`.
+- **Record each pull you sign**: `signedPullRecord(quote)` (also `VerifiedLongTailQuote.pull`) gives the key and Permit2 deadline the check looks up; keep them in a `Map` and pass it back. The check cannot remember for you.
+- Vectors: `@xochi/spec` `conformance/atomic-sale-order-id.json`; byte anchor: Riddler's Solidity-authored `order-id-vectors.json` (`test/vectors/riddler-atomic-seller`).
 
 ## Deposit-address routes
 
@@ -99,6 +126,26 @@ Deployment remains default-off. Passkey claims MUST NOT be enabled until every `
 ## Stealth receive
 
 The receive side of stealth (`stealth-receive.ts`) derives a wallet's keys from its signature over `STEALTH_DERIVE_MESSAGE` (`deriveStealthKeys`), its ERC-6538 meta-address (`computeMetaAddressFromKeys`, `encodeMetaAddress`), and filters and derives announcements (`checkViewTag`, `deriveStealthOwner`, `decodeAnnouncementMetadata`, `decodeStandardAnnouncementMetadata`). A standard scheme-1 payment announces `address(P')` itself: it matches when `deriveStealthOwner(...).stealthEOA` equals the announced address, and its metadata is the 57-byte ERC-5564 layout. A legacy Xochi payment announces the counterfactual account that EOA owns, with the 109-byte layout; matching it is a `getAddress(owner, salt)` read on a factory you trust, so it stays with the caller. Decode with the layout of the address that matched (`announcedPayout`), not by length. An `address(P')` payment is claimed with an EIP-7702 UserOp: check it with `verifyEip7702ClaimUserOp` against your own pinned delegates, and sign only the authorization it returns. `deriveStealthKeys` accepts only a 65-byte signature: a smart account's answer (`0x` from a Safe, an ERC-6492 or ERC-1271 envelope) is not a stable seed, and `0x` gives every such wallet the same public keys. Check a meta-address you did not just derive with `isCompromisedStealthSpendingPubKey`.
+
+## Stealth identity v2
+
+`deriveStealthKeys(signature)` is **legacy (identity v1)**: use it only to recover v1 keys for scanning and claiming payments already made to a v1 meta-address. Never prompt `STEALTH_DERIVE_MESSAGE` for a new setup: anyone who obtains or re-creates that signature holds both keys, and they cannot be rotated.
+
+A new identity is a 32-byte master secret from `generateStealthMasterSecret()` (the platform CSPRNG). `deriveStealthIdentityV2(master)` returns its scheme 1 keys (`keys`, a `StealthKeys` every scheme 1 path takes unchanged) and its ERC-8441 scheme 3 keys (`pq`: `kemSeed`, `encapsulationKey`, `trackingKey`, the meta-address) using separate HKDF labels for each scheme. The widget and claim tool use `deriveStealthScheme1Keys(master)`, which preserves scheme 1 keys from existing v2 backups. The master-to-seed derivation is Xochi's own (ERC-8441 fixes only the seed); it is in the `stealth-identity.ts` header and pinned by `@xochi/spec` `stealth-identity.json`. `erc8441Keygen(seed)` is ERC-8441 §2.1 keygen and refuses a seed of the wrong length, an out-of-range scalar (never reduced) and a spending seed equal to the viewing seed, `d` or `z`. The ML-KEM parameter set is `STEALTH_V2_ML_KEM`, whatever ERC-8441 names at `ERC8441_REVISION`; nothing else hardcodes it.
+
+- **Store the master secret only sealed.** `sealStealthSeed(master, { kind: "passkey", prf })` seals it under the passkey's PRF output (eval input `stealthSeedPrfInputBytes()`, the 32 raw bytes; RP ID `PASSKEY_RP_ID`), `{ kind: "recovery-code", code }` under a `generateStealthRecoveryCode()` code. Offer both at setup: the passkey envelope for daily unlock, the recovery-code envelope (in a backup from `exportStealthSeedBackup`) for a lost passkey. Show the code once; never store it beside the backup.
+- **Confirm a new passkey's PRF with a second ceremony** before sealing, as for passkey recipients: a PRF that changes per ceremony seals a secret no later ceremony opens. Keep the recovery-code envelope regardless.
+- **A refusal opens nothing.** `openStealthSeed` and `restoreStealthSeed` refuse (`StealthSeedStoreError`) a wrong secret and any altered byte alike (`unwrap_failed`), another kind (`wrong_kind`), another version (`unsupported_version`) and a secret whose identity id is not the envelope's (`identity_mismatch`). Never fall back to a signature on a refusal.
+- **Zero what you derive.** `zeroStealthIdentity` clears both schemes’ secret arrays. Errors never carry a secret byte.
+
+### ERC-8499 phrase root
+
+The internal `erc8499-root.ts` primitive implements the draft’s English BIP-39 phrase-to-root
+step and matches all three published mnemonic-root vectors. Stealth setup, backup and claim
+continue to use the v2 master-secret format above. The phrase profile still needs decisions on
+derivation labels and account numbering, scheme-specific seed and scalar handling, and how
+phrase restores coexist with existing backups. The ERC-8499 and ERC-8441 drafts leave this
+mapping to the implementation.
 
 ## StealthSweeper claims
 

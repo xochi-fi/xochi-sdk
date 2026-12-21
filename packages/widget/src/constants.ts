@@ -43,6 +43,8 @@ export const STORAGE_KEYS = {
   localOfframpsPrefix: "xochi_local_offramps:",
   /** Sanitized Peer onramp summaries; the S4 operation store keeps snapshots under `xochi:ramp/1:` */
   localRamps: "xochi_local_ramps",
+  /** The payment app last used for Buy or Cash out (prefix; direction appended). A rail id only. */
+  lastRampRailPrefix: "xochi_last_ramp_rail:",
   /** Intent ids whose flow modal the user closed, so it never auto-reopens (prefix; per-wallet) */
   resumeDismissedPrefix: "xochi_resume_dismissed:",
   /** Authorized-agent registry + per-agent stream capability (prefix; per-wallet) */
@@ -52,6 +54,11 @@ export const STORAGE_KEYS = {
    * claim day; purged after 90 days (src/lib/stealthClaimMarks.ts).
    */
   stealthClaimMarks: "xochi_stealth_claim_marks",
+  /**
+   * Viewing-key-keyed hashes of Stealth announcements known settled, so scans skip
+   * them; at most 1000 (src/lib/stealthSettled.ts).
+   */
+  stealthSettled: "xochi_stealth_settled",
   /**
    * Country, language and currency saved in the widget's own picker, written
    * only when the widget is opened directly (src/hooks/usePreferences.ts).

@@ -126,7 +126,7 @@ describe("TokenPicker", () => {
     const dialog = screen.getByRole("dialog", { name: "Select Token, From" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(search());
-    expect(search().placeholder).toBe("Symbol, name or address");
+    expect(search().placeholder).toBe("Search or paste address");
     expect(
       options().map((option) => option.querySelector(".cd-picker__symbol")?.textContent),
     ).toEqual(["USDC", "USDT", "DAI"]);
@@ -198,66 +198,57 @@ describe("TokenPicker", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("picks from Popular in one tap", () => {
+  it("narrows the list by network: All first and chosen, a chip per network, More for the rest", () => {
     const onSelect = vi.fn();
     render(<TokenPicker {...props({ onSelect })} />);
-    const popular = screen.getByRole("group", { name: "Popular" });
-    const chips = within(popular).getAllByRole("button");
-    // The current network's deployment where it has one.
-    expect(chips[0]?.getAttribute("aria-label")).toBe("USDC on Base");
-    expect(chips[0]?.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(popular).getByRole("button", { name: "USDT on Ethereum" }));
+    const networks = screen.getByRole("group", { name: "Network" });
+    const chips = within(networks).getAllByRole("button");
+    // All, then each network's mark (named for the network), in the served order.
+    expect(chips.map((chip) => chip.getAttribute("aria-label") ?? chip.textContent)).toEqual([
+      "All",
+      "Ethereum",
+      "Base",
+      "Arbitrum",
+    ]);
+    expect(within(networks).getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    fireEvent.click(within(networks).getByRole("button", { name: "Ethereum" }));
+    expect(
+      within(networks).getByRole("button", { name: "Ethereum" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    // One network: each symbol is one deployment there, picked at once.
+    expect(
+      options().every((option) => /on Ethereum$/.test(option.getAttribute("aria-label") ?? "")),
+    ).toBe(true);
+    expect(options()).toHaveLength(3);
+    fireEvent.click(options().find((option) => option.textContent?.startsWith("USDT"))!);
     expect(onSelect).toHaveBeenCalledWith(token(1, "USDT"));
   });
 
-  it("caps Popular at four contextual choices, keeps holdings first, stores nothing", () => {
-    const expanded = new Map<SelectableChainId, readonly Token[]>([
-      [
-        ETHEREUM,
-        ["USDC", "USDT", "DAI", "EURC", "ZCHF", "PYUSD"].map((symbol) => token(ETHEREUM, symbol)),
-      ],
-      [BASE, [token(BASE, "USDC")]],
-      [ARBITRUM, [token(ARBITRUM, "USDC"), token(ARBITRUM, "USDT")]],
-    ]);
-    render(
-      <TokenPicker
-        {...props({
-          tokensByChain: expanded,
-          wallet: walletWith({ "1-USDT": 1_000_000n }),
-        })}
-      />,
+  it("opens the networks past four with More, and picks nothing by itself", () => {
+    const many = new Map<SelectableChainId, readonly Token[]>(
+      ([8453, 1, 42161, 10, 137] as SelectableChainId[]).map((chainId) => [
+        chainId,
+        [token(chainId, "USDC")],
+      ]),
     );
-    const popular = screen.getByRole("group", { name: "Popular" });
-    const chips = within(popular).getAllByRole("button");
-    expect(chips).toHaveLength(4);
-    expect(chips[0]?.getAttribute("aria-label")).toBe("USDT on Ethereum");
-    // The full list keeps its holdings ranking: the held token leads it too.
-    expect(options()[0]?.textContent).toMatch(/^USDT/);
-    // Picking a token never writes the user's token history to storage.
-    const before = window.localStorage.length;
-    fireEvent.click(chips[1]!);
-    expect(window.localStorage.length).toBe(before);
-    expect(Object.keys(window.localStorage).some((key) => /recent/i.test(key))).toBe(false);
-  });
-
-  it("ranks a symbol picked earlier in this page into Popular, by symbol", () => {
-    const expanded = new Map<SelectableChainId, readonly Token[]>([
-      [ETHEREUM, ["USDC", "USDT", "DAI", "EURC", "ZCHF"].map((s) => token(ETHEREUM, s))],
-    ]);
-    const { unmount } = render(<TokenPicker {...props({ tokensByChain: expanded })} />);
-    const before = within(screen.getByRole("group", { name: "Popular" }))
-      .getAllByRole("button")
-      .map((chip) => chip.getAttribute("aria-label"));
-    expect(before).not.toContain("ZCHF on Ethereum");
-    fireEvent.click(options().find((option) => option.textContent?.startsWith("ZCHF"))!);
-    unmount();
-    render(<TokenPicker {...props({ tokensByChain: expanded })} />);
-    // Recency is kept per symbol (Popular ranks symbols), in memory only.
+    render(
+      <TokenPicker {...props({ tokensByChain: many, chainIds: [8453, 1, 42161, 10, 137] })} />,
+    );
+    const networks = screen.getByRole("group", { name: "Network" });
+    const more = within(networks).getByRole("button", { name: "More" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(within(networks).getAllByRole("button")).toHaveLength(6);
+    fireEvent.click(more);
+    expect(within(networks).getAllByRole("button")).toHaveLength(7);
     expect(
-      within(screen.getByRole("group", { name: "Popular" }))
-        .getAllByRole("button")[0]
-        ?.getAttribute("aria-label"),
-    ).toBe("ZCHF on Ethereum");
+      within(networks).getByRole("button", { name: "Less" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    // Picking a network stores nothing.
+    const before = window.localStorage.length;
+    fireEvent.click(within(networks).getByRole("button", { name: "Polygon" }));
+    expect(window.localStorage.length).toBe(before);
   });
 
   it("says why a row can't be picked, and does not pick it", () => {
@@ -304,7 +295,7 @@ describe("TokenPicker", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("changes only the network when opened for it, zk.money included", () => {
+  it("changes only the network when opened for it, never offering zk.money (item 545)", () => {
     const onChainSelect = vi.fn();
     render(
       <TokenPicker
@@ -312,7 +303,6 @@ describe("TokenPicker", () => {
           mode: "chain",
           side: "To",
           onChainSelect,
-          zkMoney: { selected: false },
           chainBlockedReason: (chainId) => (chainId === ETHEREUM ? "Not from here." : null),
         })}
       />,
@@ -320,15 +310,14 @@ describe("TokenPicker", () => {
     expect(screen.getByRole("dialog", { name: "Select Network, To" })).toBeTruthy();
     expect(
       options().map((option) => option.querySelector(".cd-picker__symbol")?.textContent),
-    ).toEqual(["zk.money", "Ethereum", "Base", "Arbitrum"]);
-    const ethereum = options()[1]!;
+    ).toEqual(["Ethereum", "Base", "Arbitrum"]);
+    expect(screen.queryByText(/zk\.money|Aztec/)).toBeNull();
+    const ethereum = options()[0]!;
     expect(ethereum.getAttribute("aria-disabled")).toBe("true");
     expect(ethereum.textContent).toContain("Not from here.");
     fireEvent.click(ethereum);
     expect(onChainSelect).not.toHaveBeenCalled();
-    fireEvent.click(options()[0]!);
-    expect(onChainSelect).toHaveBeenCalledWith({ kind: "zk.money" });
-    fireEvent.click(options()[3]!);
+    fireEvent.click(options()[2]!);
     expect(onChainSelect).toHaveBeenLastCalledWith({ kind: "chain", chainId: ARBITRUM });
     // Back closes: there is no token step to return to.
     expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
@@ -375,11 +364,10 @@ describe("TokenPicker", () => {
     expect(document.activeElement).toBe(options()[1]);
   });
 
-  it("hides Popular while searching", () => {
+  it("keeps the network chips while searching, so a search can be narrowed", () => {
     render(<TokenPicker {...props()} />);
-    expect(screen.getByRole("group", { name: "Popular" })).toBeTruthy();
     fireEvent.change(search(), { target: { value: "us" } });
-    expect(screen.queryByRole("group", { name: "Popular" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Network" })).toBeTruthy();
   });
 
   it("says when nothing matches, outside the listbox", () => {
@@ -459,13 +447,12 @@ describe("TokenPicker", () => {
     document.body.appendChild(outside);
     try {
       render(<TokenPicker {...props()} />);
-      const back = screen.getByRole("button", { name: "Back" });
       const active = options().find((option) => option.tabIndex === 0)!;
       active.focus();
-      // The last tab stop is the list's; Tab from it wraps to Back.
+      // The last tab stop is the list's; Tab from it wraps to the search.
       fireEvent.keyDown(active, { key: "Tab" });
-      expect(document.activeElement).toBe(back);
-      fireEvent.keyDown(back, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(search());
+      fireEvent.keyDown(search(), { key: "Tab", shiftKey: true });
       expect(document.activeElement).toBe(active);
       // Focus that reaches something behind the picker comes back to it.
       act(() => outside.focus());

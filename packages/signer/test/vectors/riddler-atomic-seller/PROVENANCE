@@ -1,0 +1,18 @@
+axol-io/Riddler e5bdba1ffff243e82397335e09d90b2f95836870 (local branch DROOdotFOO/item516-fixes)
+contracts/atomic-seller/snapshots/{order-id-vectors,elixir-vectors}.json, copied verbatim.
+
+Direction: Riddler -> this repo. Both files are written by Riddler's Foundry suite
+against AtomicSeller.sol (`orderIdOf`): order-id-vectors.json by
+`test_writeOrderIdVectors` (test/Vectors.t.sol, last changed c7d19784f),
+elixir-vectors.json's `order_ids` by the same contract (last changed 52e98828b).
+This repo cannot edit them, so `atomic-sale-vectors.test.ts` holding
+`computeAtomicSaleOrderId` to them is an equality with a value from outside
+(riddler-sdk#92). The two Arbitrum cases of order-id-vectors.json equal
+elixir-vectors.json `order_ids.{cross_chain,same_chain}`.
+
+sha256:
+ab935637fcb55f48dab5e071f40f3cd7a082a855a3ed04f2ca6d991450c3ecfe  order-id-vectors.json
+f881f86cf167f1bbfc2b001dbdf73b9cd7f82d929776dd4490da3d39783ddd29  elixir-vectors.json
+
+Refresh only with a deliberate change to the AtomicSeller order encoding on both sides
+(a new ORDER_TAG version).

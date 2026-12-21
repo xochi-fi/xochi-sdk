@@ -216,6 +216,15 @@ describe("scanAnnouncements: standard address(P') and legacy counterfactual", ()
     expect(payments.map((p) => p.announcement.logIndex)).toEqual([1]);
   });
 
+  it("keeps native ETH held below its announced amount", async () => {
+    // A stealth EOA that paid its own gas out of the payout holds less than
+    // announced; the remainder is still the user's. Only ERC-20 payouts, which the
+    // sponsored claim moves at exactly the announced amount, drop below it.
+    const { client } = stubClient({ [ETH.stealth_address.toLowerCase()]: 1n });
+    const payments = await scan(client, [standardEth]);
+    expect(payments.map((p) => p.amount)).toEqual(["1"]);
+  });
+
   it("keeps a standard payment whose balance read fails", async () => {
     const stub = stubClient(FUNDED);
     stub.balanceOf.mockRejectedValue(new Error("RPC down"));

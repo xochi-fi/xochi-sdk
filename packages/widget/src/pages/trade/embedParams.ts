@@ -1102,3 +1102,58 @@ export function swapToBaseUsdcHref(search: string, full: EmbedOffer): string | u
   if (!current.locks.includes("amount")) params.delete(EMBED_PARAM.amount);
   return `?${params}`;
 }
+
+/** A funding suggestion must be backed by both a held token and a live public route. */
+export function cashOutFundingRoutes(
+  search: string,
+  full: EmbedOffer,
+  readBalance: (chain: number, address: string) => bigint | null,
+) {
+  const params = parseEmbedParams(search);
+  if (
+    !full.live ||
+    params.settlement === "stealth" ||
+    (params.toChains && !params.toChains.includes(8453)) ||
+    (params.buyTokens && !params.buyTokens.some((s) => s.toUpperCase() === "USDC"))
+  )
+    return [];
+  const opened = resolveEmbedDefaults(params, full);
+  const { offer } = restrictOffer(full, params);
+  const toToken = requestedToken(offer, 8453, "buy", "USDC");
+  if (!toToken || !offer.destinationChainIds.includes(8453)) return [];
+  return offer.sourceChainIds
+    .flatMap((fromChainId) => {
+      if (fromChainId === 8453 || (params.fromChains && !params.fromChains.includes(fromChainId)))
+        return [];
+      return legTokens(offer, fromChainId, "sell").flatMap((fromToken) => {
+        if (
+          params.sellTokens &&
+          !params.sellTokens.some((s) => s.toUpperCase() === fromToken.symbol.toUpperCase())
+        )
+          return [];
+        if (
+          !policyHolds(
+            opened,
+            { fromChainId, fromSymbol: fromToken.symbol, toChainId: 8453, toSymbol: "USDC" },
+            null,
+          )
+        )
+          return [];
+        const balance = readBalance(fromChainId, fromToken.address);
+        if (balance === null || balance <= 0n) return [];
+        const route: Route = { fromChainId, fromToken, toChainId: 8453, toToken };
+        const availability = routeAvailability(offer, route);
+        if (availability.status !== "available" || !availability.privacyModes.includes("public"))
+          return [];
+        return [
+          {
+            ...route,
+            balance,
+            exactOutput: availability.exactOutput,
+            network: chainName(fromChainId),
+          },
+        ];
+      });
+    })
+    .sort((a, b) => Number(b.fromToken.symbol === "USDC") - Number(a.fromToken.symbol === "USDC"));
+}

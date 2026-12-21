@@ -28,6 +28,7 @@ import {
   WETH_ARBITRUM,
   type ApiCall,
 } from "../test/intentHarness.js";
+import { ERC3009_TYPES, XOCHI_TYPES } from "@xochi/signer";
 
 vi.mock("../lib/hostBridge.js", () => ({ hostBridge: { emit: vi.fn() } }));
 
@@ -35,7 +36,8 @@ const INTENT_ID = "66666666-6666-6666-6666-666666666666";
 const REPLACEMENT_INTENT_ID = "77777777-7777-7777-7777-777777777777";
 const REPLACEMENT_QUOTE_ID = "88888888-8888-8888-8888-888888888888";
 const SIGNATURE = `0x${"11".repeat(65)}`;
-const PULL_RECIPIENT = "0x3333333333333333333333333333333333333333";
+// Base's XochiPull USDC proxy, as pinned in `TRUSTED_PULL_RECIPIENTS`.
+const PULL_RECIPIENT = "0xaA8FDA73906293A0A3Cd8e057Db97670944A46F8";
 const PAST_DEBOUNCE_MS = 600;
 let quoteSequence = 0;
 let servePull = false;
@@ -73,7 +75,7 @@ const signableQuote = (request: Record<string, unknown>) => {
     payment_method: "erc3009",
     eip712: {
       domain: { name: "Xochi", version: "3", chainId: base.id },
-      types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+      types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
         wallet: TEST_WALLET,
@@ -97,7 +99,7 @@ const signableQuote = (request: Record<string, unknown>) => {
               chainId: base.id,
               verifyingContract: USDC_BASE,
             },
-            types: { ReceiveWithAuthorization: [{ name: "to", type: "address" }] },
+            types: ERC3009_TYPES,
             primaryType: "ReceiveWithAuthorization",
             message: {
               from: TEST_WALLET,
@@ -105,6 +107,7 @@ const signableQuote = (request: Record<string, unknown>) => {
               value: request.from_amount,
               validAfter: 0,
               validBefore: deadline + 300,
+              nonce: `0x${"00".repeat(32)}`,
             },
           },
         }
@@ -124,7 +127,7 @@ async function confirmWith(
     stepwise?: boolean;
     withPull?: boolean;
     swapFunnel?: boolean;
-    unlimitedApproval?: boolean;
+    exactApproval?: boolean;
     verifyRecipientAuthority?: () => Promise<boolean>;
   } = {},
 ) {
@@ -179,9 +182,9 @@ async function confirmWith(
   act(() => result.current.requestQuote(nextAmount()));
   await advance(PAST_DEBOUNCE_MS);
   expect(result.current.status).toBe("quoted");
-  if (options.unlimitedApproval) {
-    act(() => result.current.setUnlimitedApproval(true));
-    expect(result.current.unlimitedApproval).toBe(true);
+  if (options.exactApproval) {
+    act(() => result.current.setUnlimitedApproval(false));
+    expect(result.current.unlimitedApproval).toBe(false);
   }
   act(() => result.current.sign());
   const executeCalls = () => api.calls.filter((c) => c.url.endsWith("/api/intent/execute"));
@@ -290,7 +293,7 @@ describe("cancelSign", () => {
         new Promise((resolve) => {
           answer = (signature) => resolve({ jsonrpc: "2.0", id: call.body?.id, result: signature });
         }),
-      { unlimitedApproval: true },
+      { exactApproval: true },
     );
     for (let i = 0; i < 10 && !api.calls.some((c) => c.body?.method); i++) await advance(0);
     expect(result.current.status).toBe("signing");
@@ -427,12 +430,12 @@ describe("cancelSign", () => {
   it("invalidates WalletConnect step two when route authority changes", async () => {
     const { result, rerender, executeCalls } = await confirmWith(
       (call) => ({ jsonrpc: "2.0", id: call.body?.id, result: SIGNATURE }),
-      { stepwise: true, withPull: true, unlimitedApproval: true },
+      { stepwise: true, withPull: true, exactApproval: true },
     );
     for (let i = 0; i < 10 && !result.current.awaitingPull; i++) await advance(0);
     expect(result.current.status).toBe("signing");
     expect(result.current.awaitingPull).toBe(true);
-    expect(result.current.unlimitedApproval).toBe(true);
+    expect(result.current.unlimitedApproval).toBe(false);
     expect(executeCalls()).toHaveLength(0);
 
     rerender({ authorized: false, settlement: "public", paused: false });
@@ -456,7 +459,7 @@ describe("cancelSign", () => {
         id: call.body?.id,
         result: SIGNATURE,
       }),
-      { unlimitedApproval: true },
+      { exactApproval: true },
     );
     for (let i = 0; i < 10 && executeCalls().length === 0; i++) await advance(0);
     expect(executeCalls()).toHaveLength(1);

@@ -8,7 +8,7 @@
  *   getState            "needs_install" | "needs_connection" | "ready"
  *   getVersion          the extension's version string
  *   requestConnection   the extension's connect prompt; boolean
- *   authenticate        open one buyer-TEE payment capture (fixed shape, below)
+ *   authenticate        open one buyer-TEE capture (fixed shape, below)
  *   watchMetadata /     receive that capture's result as `xochi:peer:metadata`,
  *   unwatchMetadata     only while it is open, only for its platform
  *
@@ -44,8 +44,10 @@ export type PeerExtensionState = (typeof PEER_EXTENSION_STATES)[number];
 export const PEER_READ_TIMEOUT_MS = 10_000;
 /** How long the host waits for the extension's connect prompt (the frame, a read longer). */
 export const PEER_CONNECT_TIMEOUT_MS = 180_000;
-/** How long a capture stays open on the host after `authenticate`. */
+/** How long a transfer capture stays open on the host after `authenticate`. */
 export const PEER_CAPTURE_WINDOW_MS = 120_000;
+/** Allow time for the buyer to sign in during identity enrollment. */
+export const PEER_ENROLL_CAPTURE_WINDOW_MS = 300_000;
 /** How long the host waits for a late `peer#initialized` before reading state. */
 export const PEER_INIT_WAIT_MS = 1_000;
 /** Most `xochi:peer` calls the host runs at once for one frame. */
@@ -65,7 +67,27 @@ const SHORT = 256;
 const MAX_ROWS = 100;
 const MAX_PARAMS = 32;
 
-/** The one `authenticate` call Buy makes: a buyer-TEE capture of a transfer. */
+/**
+ * The standalone identity action Peer's attestation service documents per rail
+ * (docs.peer.xyz, v3 attestation service, identity registration). Zelle's is
+ * bank-specific, so it has none here.
+ */
+const IDENTITY_RAILS = new Set([
+  "venmo",
+  "paypal",
+  "wise",
+  "cashapp",
+  "alipay",
+  "revolut",
+  "chime",
+  "monzo",
+  "xmoney",
+]);
+export function peerIdentityAction(rail: string): string | undefined {
+  return IDENTITY_RAILS.has(rail) ? `register_${rail}` : undefined;
+}
+
+/** A buyer-TEE transfer or identity capture. */
 export interface PeerAuthenticate {
   platform: string;
   actionType: string;
@@ -80,7 +102,8 @@ export function toPeerAuthenticate(value: unknown): PeerAuthenticate | null {
   if (
     typeof platform !== "string" ||
     !PLATFORM.test(platform) ||
-    actionType !== `transfer_${platform}` ||
+    typeof actionType !== "string" ||
+    (actionType !== `transfer_${platform}` && actionType !== peerIdentityAction(platform)) ||
     captureMode !== "buyerTee" ||
     !PEER_ATTESTATION_ORIGINS.some((origin) => origin === attestationServiceUrl) ||
     typeof callerAddress !== "string" ||

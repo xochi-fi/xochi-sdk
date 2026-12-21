@@ -25,12 +25,12 @@
   max-width: 600px;
 }
 
-.send-metatarz {
+.send-canton-receipt {
   border-bottom: 1px solid var(--line-subtle);
   padding-bottom: 0.375rem;
 }
 
-.send-metatarz .send-metatarz__toggle {
+.send-canton-receipt .send-canton-receipt__toggle {
   display: flex;
   align-items: center;
   width: 100%;
@@ -40,12 +40,12 @@
   text-align: left;
 }
 
-.send-metatarz__toggle span {
+.send-canton-receipt__toggle span {
   color: var(--text-secondary);
   font-weight: 400;
 }
 
-.send-metatarz__toggle::after {
+.send-canton-receipt__toggle::after {
   content: "";
   width: 0.4rem;
   height: 0.4rem;
@@ -55,7 +55,7 @@
   transform: rotate(45deg);
 }
 
-.send-metatarz__toggle[aria-expanded="true"]::after {
+.send-canton-receipt__toggle[aria-expanded="true"]::after {
   transform: rotate(225deg);
 }
 
@@ -188,6 +188,10 @@
   font-size: 0.7rem;
   color: var(--color-error);
   padding: 0 0.25rem;
+}
+
+.send-card .stealth-claims-waiting {
+  font-size: 0.8rem;
 }
 
 .send-note {
@@ -471,7 +475,7 @@
   :is(button, input, select, textarea, summary):not(
     .amount-input,
     .input-row input,
-    .send-input--recipient > input
+    .send-input > input
   ):focus-visible,
 .send-destination:has(:focus-visible),
 .ramp-tile:has(:focus-visible) {
@@ -484,7 +488,7 @@
     :is(button, input, select, textarea, summary):not(
       .amount-input,
       .input-row input,
-      .send-input--recipient > input
+      .send-input > input
     ):focus-visible,
   .send-destination:has(:focus-visible),
   .ramp-tile:has(:focus-visible) {
@@ -523,9 +527,13 @@
   padding: 0.25rem;
 }
 
+/* The field's border and outline (trade-layout.css) mark the field, so the
+   input inside it paints no box of its own: no inset shadow at rest and no
+   focus ring on focus. */
 .send-input > input.send-field__control {
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
   flex: 1;
   width: 0;
   min-width: 0;
@@ -562,6 +570,37 @@
   gap: 0.5rem;
 }
 
+.send-receive__kind {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  background: var(--inset-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+}
+
+.send-receive__kind > button {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  cursor: pointer;
+}
+
+.send-receive__kind > button[aria-checked="true"] {
+  color: var(--text-emphasis);
+  background: var(--panel-bg-subtle);
+}
+
+.send-receive__kind > button:focus-visible {
+  outline: 2px solid var(--muted-gold);
+  outline-offset: -2px;
+}
+
 .send-scan {
   position: absolute;
   inset: 100% 0 auto;
@@ -594,6 +633,40 @@
   place-items: center;
   padding: 0;
   border: 0;
+}
+
+.send-camera-button {
+  flex-basis: auto;
+  grid-auto-flow: column;
+  gap: 0.375rem;
+  padding-inline: 0.625rem;
+  white-space: nowrap;
+}
+
+.send-scan__panel {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  color: var(--text-secondary);
+  background: var(--panel-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+}
+
+.send-scan__panel > p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.send-scan__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.send-scan__actions > .send-secondary {
+  flex: 1 1 auto;
 }
 
 .send-recipient-announcement {
@@ -730,23 +803,9 @@
 }
 
 @media (max-width: 300px) {
-  .swap-flow-modal.swap-flow-modal--send {
-    max-height: calc(100dvh - 1rem);
-    overflow-y: auto;
-  }
-
-  .swap-flow-modal--send .tx-preview-detail {
-    order: 1;
-    flex-basis: 100%;
-  }
-
   .swap-flow-modal--send .modal-actions {
     flex-direction: column-reverse;
   }
-}
-
-.send-input--recipient > input.send-field__control:focus-visible {
-  box-shadow: none;
 }
 
 .send-stealth-help {
@@ -798,4 +857,45 @@
 .recent-recipients__pick small {
   color: var(--text-secondary);
   font-size: inherit;
+}
+
+/* Press and hold to confirm (components/HoldButton.tsx): the fill grows over
+   the hold, in the button's own ink, so every look and theme keeps its CTA. */
+.hold-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.hold-btn__fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: currentColor;
+  opacity: 0.18;
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.hold-btn--holding .hold-btn__fill {
+  transform: scaleX(1);
+  transition: transform var(--hold-ms, 1000ms) linear;
+}
+
+.hold-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No sweep: the label ("Keep holding…") carries the hold instead. */
+  .hold-btn--holding .hold-btn__fill {
+    transition: none;
+    transform: scaleX(0);
+  }
 }

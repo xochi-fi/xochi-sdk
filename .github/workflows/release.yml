@@ -96,7 +96,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # @xochi/sdk's checks against the undeployed XIP-1 target ERC-8262 commit (target ABIs,
+  # gas snapshot, anvil registry suite), in a job without id-token, so the job that holds
+  # the OIDC token builds only the pinned commit. publish needs this job to pass.
+  sdk-target:
+    if: startsWith(github.ref_name, 'sdk-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Foundry and ERC-8262 at the pinned and XIP-1 target commits
+        uses: ./.github/actions/erc8262
+        with:
+          target: "true"
+
+      - name: Target ABI, gas and anvil checks
+        working-directory: packages/sdk
+        run: |
+          npx vitest run test/abi-target-drift.test.ts test/settlement-gas-drift.test.ts
+          npx vitest run --config vitest.integration.config.ts test/integration-settlement-target.test.ts
+
   publish:
+    needs: sdk-target
+    # Every tag; an sdk-v* tag only after sdk-target passed (skipped for the others).
+    if: ${{ !cancelled() && (needs.sdk-target.result == 'success' || needs.sdk-target.result == 'skipped') }}
     runs-on: ubuntu-latest
     # The gate this file cannot enforce on itself (header, "Why the
     # environment"): npm issues a credential only to a job in this environment,
@@ -105,6 +138,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      # sdk-target ran @xochi/sdk's target-commit checks in this run; its
+      # prepublishOnly tests skip them here instead of failing without the checkout.
+      ERC_8262_TARGET_CHECKED: "1"
     steps:
       # Actions are pinned to full commit SHAs: this job holds id-token: write,
       # so a moved tag would run someone else's code with publish rights.
@@ -288,6 +325,7 @@ jobs:
           node scripts/verify-widget-consumer.mjs --published-dependencies
 
       # --- @xochi/sdk: the ci.yml `check` gate (drift tests need ERC-8262) ----
+      # The pinned commit only: sdk-target checked the XIP-1 target commit.
 
       - name: Foundry and ERC-8262 at the pinned commit
         if: steps.pkg.outputs.name == '@xochi/sdk'

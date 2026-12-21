@@ -11,6 +11,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { mapQuoteResponse } from "../machine/wire.js";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   ApiError,
@@ -34,7 +35,13 @@ import {
   feeBreakdownReconcilable,
 } from "../fee.js";
 import { isQuoteResponseWire, type QuoteRequest } from "../machine/wire.js";
-import { PROMO_NOT_APPLIED_NOTE, REFERRAL_NEUTRAL_NOTE } from "../shared/index.js";
+import {
+  PROMO_NOT_APPLIED_NOTE,
+  PROMO_TIER_BETTER_NOTE,
+  REFERRAL_NEUTRAL_NOTE,
+  REFERRAL_NOT_APPLIED_NOTE,
+  type QuoteResponseWire,
+} from "../shared/index.js";
 import {
   Session,
   T0,
@@ -45,6 +52,18 @@ import {
   only,
   walletCalls,
 } from "../machine/test/session.js";
+
+vi.mock("viem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("viem")>();
+  return {
+    ...actual,
+    sha256: (value: Uint8Array | `0x${string}`, output?: "bytes" | "hex") =>
+      typeof value !== "string" &&
+      /^\d{10}\.[a-f0-9]{32}\.[a-f0-9]{64}:00000000$/.test(new TextDecoder().decode(value))
+        ? new Uint8Array(32)
+        : actual.sha256(value, output),
+  };
+});
 
 interface Recorded {
   url: string;
@@ -132,6 +151,409 @@ const okQuote = (extra: Record<string, unknown> = {}) =>
   });
 
 const execRequest = { intentId: "intent-1", quoteId: "quote-1", signature: "0xsig", nonce: 1 };
+
+describe("high-fee preference transport", () => {
+  const token = "A".repeat(43);
+
+  const review = {
+    success: true,
+    can_solve: false,
+    error_category: "amount_too_small",
+    expiry: "2027-01-01T00:00:30.000Z",
+    from_amount: "2000000",
+    to_amount: "1950000000000000000",
+    min_to_amount: "1940250000000000000",
+    high_fee_acknowledgement_required: true,
+    high_fee_acknowledgement_token: token,
+    high_fee_acknowledgement_expires_at: 1798761900,
+    high_fee_policy_version: 1,
+    intent_id: "xi_review",
+    quote_id: "xq_review",
+  };
+
+  it.each([false, true])(
+    "discards a pending review across logout or switch-back (switch-back=%s)",
+    async (switchBack) => {
+      let bearer: string | null = "wallet-session";
+      let generation = 1;
+      const original = Promise.withResolvers<Response>();
+      const calls: RequestInit[] = [];
+      const log = vi.fn();
+      const c = createXochiClient({
+        baseUrl: "https://api.example.test",
+        getAuthToken: () => bearer,
+        getAuthGeneration: () => generation,
+        fetch: async (url, init) => {
+          calls.push(init);
+          return fetched(
+            calls.length === 1 ? await original.promise : okQuote({ quote_id: "fresh" }),
+            url,
+          );
+        },
+        log,
+      });
+      const first = rejection(c.getQuote(req));
+      const sameSession = rejection(c.getQuote(req));
+      bearer = null;
+      generation++;
+      if (switchBack) {
+        bearer = "wallet-session";
+        generation++;
+      }
+      const current = c.getQuote(req);
+      original.resolve(json(review));
+      expect(await first).toMatchObject({ name: "AbortError" });
+      expect(await sameSession).toMatchObject({ name: "AbortError" });
+      expect(await current).toMatchObject({ quoteId: "fresh" });
+      expect(await c.getQuote(req)).toBe(await current);
+      expect(calls.map((init) => new Headers(init.headers).get("Authorization"))).toEqual([
+        "Bearer wallet-session",
+        switchBack ? "Bearer wallet-session" : null,
+      ]);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+    },
+  );
+
+  it("partitions ordinary cached quotes on bearer changes without an auth generation hook", async () => {
+    let bearer: string | null = "wallet-session";
+    const { c, calls } = client((i) => okQuote({ quote_id: `q${i}` }), {
+      getAuthToken: () => bearer,
+    });
+    const signedIn = await c.getQuote(req);
+    expect(await c.getQuote(req)).toBe(signedIn);
+    bearer = null;
+    expect((await c.getQuote(req)).quoteId).toBe("q2");
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    { preview: true, patch: {} },
+    { preview: false, patch: { intent_id: "" } },
+    { preview: false, patch: { quote_id: "   " } },
+    { preview: false, patch: { quote_id: undefined } },
+    { preview: false, patch: { high_fee_policy_version: undefined } },
+    { preview: false, patch: { can_solve: true } },
+  ])(
+    "rejects a token-bearing review without executable authority (%j)",
+    async ({ preview, patch }) => {
+      const log = vi.fn();
+      const { c } = client(() => json({ ...review, ...patch, error: token }), {
+        getAuthToken: () => "wallet-session",
+        retry: { maxAttempts: 1 },
+        log,
+      });
+      expect(await rejection(c.getQuote({ ...req, preview }))).toMatchObject({
+        message: "Invalid response format",
+      });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+    },
+  );
+
+  it("does not include a malformed quote body in diagnostics", async () => {
+    const log = vi.fn();
+    const { c } = client(() => new Response(`{"high_fee_acknowledgement_token":"${token}"`), {
+      retry: { maxAttempts: 1 },
+      log,
+    });
+    expect(await rejection(c.getQuote(req))).toMatchObject({ message: "Invalid response format" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+  });
+
+  it("sends a fresh, independent POST for every token submission and leaves the ordinary cache alone", async () => {
+    const { c, calls } = client((call) => okQuote({ quote_id: `q${call}` }));
+    const first = await c.getQuote(req);
+    const results = await Promise.all([
+      c.getQuote({ ...req, highFeeAcknowledgementToken: token }),
+      c.getQuote({ ...req, highFeeAcknowledgementToken: token }),
+    ]);
+    expect(results.map((result) => result.quoteId)).toEqual(["q2", "q3"]);
+    expect(await c.getQuote(req)).toBe(first);
+    expect(JSON.parse(String(calls[0].init.body))).not.toHaveProperty(
+      "high_fee_acknowledgement_token",
+    );
+    expect(
+      calls
+        .slice(1)
+        .map(({ init }) => JSON.parse(String(init.body)).high_fee_acknowledgement_token),
+    ).toEqual([token, token]);
+  });
+
+  it("maps a final API preview without challenge fields alongside an executable decline", async () => {
+    const {
+      intent_id,
+      quote_id,
+      high_fee_acknowledgement_token,
+      high_fee_acknowledgement_expires_at,
+      high_fee_policy_version,
+      ...economics
+    } = review;
+    const { c, calls } = client(
+      (_call, request) =>
+        json(
+          JSON.parse(String(request.init.body)).preview
+            ? { ...economics, preview: true, estimated_gas_cost: "0.05", cost_bps: 250 }
+            : review,
+        ),
+      { getAuthToken: () => "wallet-session" },
+    );
+    const request = { ...req, preview: true };
+    const preview = await c.getQuote(request);
+    expect(preview).toMatchObject({
+      success: true,
+      canSolve: false,
+      preview: true,
+      fromAmount: "2000000",
+      toAmount: "1950000000000000000",
+      minToAmount: "1940250000000000000",
+      estimatedGasCost: "0.05",
+      costBps: 250,
+      errorCategory: "amount_too_small",
+    });
+    for (const key of [
+      "intentId",
+      "quoteId",
+      "highFeeAcknowledgementToken",
+      "highFeeAcknowledgementExpiresAt",
+      "highFeePolicyVersion",
+    ]) {
+      expect(preview).not.toHaveProperty(key);
+    }
+    await c.getQuote(request);
+    expect(calls).toHaveLength(2);
+    expect(new Headers(calls[0].init.headers).get("Authorization")).toBe("Bearer wallet-session");
+    expect(await c.getQuote(req)).toMatchObject({
+      canSolve: false,
+      intentId: intent_id,
+      quoteId: quote_id,
+      highFeeAcknowledgementRequired: true,
+      highFeeAcknowledgementToken: high_fee_acknowledgement_token,
+      highFeeAcknowledgementExpiresAt: high_fee_acknowledgement_expires_at,
+      highFeePolicyVersion: high_fee_policy_version,
+    });
+  });
+
+  it("maps executable declines and withholds legacy authenticated-preview challenges", async () => {
+    const { intent_id, quote_id, ...previewFields } = review;
+    const { c } = client(
+      (call) => json(call === 1 ? review : { ...previewFields, preview: true, error: token }),
+      { getAuthToken: () => "wallet-session" },
+    );
+    expect(await c.getQuote({ ...req, expandedQuote: true })).toMatchObject({
+      canSolve: false,
+      highFeeAcknowledgementRequired: true,
+      highFeeAcknowledgementToken: token,
+      highFeeAcknowledgementExpiresAt: 1798761900,
+      highFeePolicyVersion: 1,
+      minToAmount: "1940250000000000000",
+    });
+    const preview = await c.getQuote({ ...req, preview: true });
+    expect(preview.preview).toBe(true);
+    expect(preview.highFeeAcknowledgementToken).toBeUndefined();
+    expect(JSON.stringify(preview)).not.toContain(token);
+  });
+
+  it("discards replacement terms when the wallet generation changes during acknowledgement", async () => {
+    let generation = 1;
+    const { c, calls } = client(
+      () => {
+        generation++;
+        return json({ ...review, high_fee_acknowledgement_token: "B".repeat(43) });
+      },
+      { getAuthToken: () => "wallet-session", getAuthGeneration: () => generation },
+    );
+    expect(
+      await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
+    ).toMatchObject({
+      name: "AbortError",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("rejects malformed replacement terms even when the submitted token had authority", async () => {
+    const { c, calls } = client(
+      () => json({ ...review, intent_id: "", high_fee_acknowledgement_token: "B".repeat(43) }),
+      { getAuthToken: () => "wallet-session" },
+    );
+    expect(
+      await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
+    ).toMatchObject({
+      message: "High-fee review request failed",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each(["k".repeat(43), "a".repeat(43), "short_challenge", "constructor"])(
+    "suppresses an unkeyed review token from the quote error category",
+    async (misplaced) => {
+      const log = vi.fn();
+      const { c } = client(() => json({ error: misplaced, error_category: misplaced }, 409), {
+        log,
+      });
+      const error = (await rejection(c.getQuote(req))) as ApiError;
+      expect(error.code).toBe(409);
+      expect(error.errorCategory).toBeUndefined();
+      expect(error.message).not.toContain(misplaced);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(misplaced);
+    },
+  );
+
+  it("rejects a malformed submitted review token before fetch or logging", async () => {
+    const malformed = "short_challenge";
+    const log = vi.fn();
+    const { c, calls } = client(() => json({ error_category: malformed }, 409), { log });
+    const error = (await rejection(
+      c.getQuote({ ...req, highFeeAcknowledgementToken: malformed }),
+    )) as Error;
+    expect(error.message).toBe("Invalid high-fee acknowledgement token");
+    expect(calls).toHaveLength(0);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes an echoed challenge in a preview mapped without the transport", () => {
+    const { intent_id, quote_id, ...preview } = review;
+    const mapped = mapQuoteResponse({
+      ...preview,
+      preview: true,
+      error: token,
+      error_category: token,
+      high_fee_acknowledgement_required: true,
+    });
+    expect(mapped.preview).toBe(true);
+    expect(mapped.highFeeAcknowledgementToken).toBeUndefined();
+    expect(mapped.errorCategory).toBeUndefined();
+    expect(mapped.error).toBe("This trade could not be quoted.");
+    expect(JSON.stringify(mapped)).not.toContain(token);
+  });
+
+  it.each([
+    ["high_fee_review_invalid", "High-fee review is no longer valid. Get a new quote."],
+    ["high_fee_review_expired", "High-fee review expired. Get a new quote."],
+  ])("keeps the legitimate %s category on acknowledgement failures", async (category, copy) => {
+    const { c } = client(() => json({ error: token, error_category: category }, 409));
+    expect(
+      await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token })),
+    ).toMatchObject({
+      code: 409,
+      errorCategory: category,
+      message: `HTTP 409: ${copy}`,
+    });
+  });
+
+  it("sanitizes an empty quote error body fallback reason phrase", async () => {
+    const { c } = client(() => new Response(null, { status: 400, statusText: token }));
+    expect(await rejection(c.getQuote(req))).toMatchObject({
+      message: "HTTP 400: This trade could not be quoted.",
+    });
+  });
+
+  it("sanitizes an all-hex token misplaced in ordinary quote error prose", async () => {
+    const { c } = client(() => okQuote({ can_solve: false, error: "a".repeat(43) }));
+    expect(await c.getQuote(req)).toMatchObject({ error: "This trade could not be quoted." });
+  });
+
+  it.each(["\\u0061".repeat(43), "%61".repeat(43), "0x" + "a".repeat(43)])(
+    "discards quote error prose carrying an encoded or prefixed capability",
+    async (echo) => {
+      const log = vi.fn();
+      const { c } = client(() => json({ error: echo, error_category: "amount_too_small" }, 400), {
+        log,
+      });
+      const error = (await rejection(c.getQuote(req))) as ApiError;
+      expect(error).toMatchObject({
+        errorCategory: "amount_too_small",
+        message: "HTTP 400: Amount too small for this route.",
+      });
+      for (const secret of [echo, "a".repeat(43)]) {
+        expect(error.message).not.toContain(secret);
+        expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+      }
+    },
+  );
+
+  it("never caches error prose on a solvable legacy quote", async () => {
+    const echo = "0x" + "a".repeat(43);
+    const log = vi.fn();
+    const { c, calls } = client(() => okQuote({ error: echo, error_category: echo }), { log });
+    const result = await c.getQuote(req);
+    expect(result.canSolve).toBe(true);
+    expect(result.error).toBeUndefined();
+    expect(result.errorCategory).toBeUndefined();
+    expect(await c.getQuote(req)).toBe(result);
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(echo);
+  });
+
+  it("discards short keyed echoes on direct previews without a dedicated token", () => {
+    const { intent_id, quote_id, high_fee_acknowledgement_token, ...preview } = review;
+    const result = mapQuoteResponse({
+      ...preview,
+      preview: true,
+      high_fee_acknowledgement_required: true,
+      error: "high_fee_acknowledgement_token=short_challenge",
+      error_category: "short_challenge",
+    });
+    expect(result.error).toBe("This trade could not be quoted.");
+    expect(result.errorCategory).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("short_challenge");
+  });
+
+  it.each([undefined, "A".repeat(43)])(
+    "never exposes an injected fetch error object",
+    async (reviewToken) => {
+      const log = vi.fn();
+      const c = createXochiClient({
+        baseUrl: "https://api.example.test",
+        fetch: async () => {
+          throw new ApiError(token, 429, undefined, false, false, token);
+        },
+        log,
+        retry: { maxAttempts: 1 },
+      });
+      const error = (await rejection(
+        c.getQuote({ ...req, highFeeAcknowledgementToken: reviewToken }),
+      )) as Error;
+      expect(error).not.toBeInstanceOf(ApiError);
+      expect(error.message).not.toContain(token);
+      expect(log).toHaveBeenCalledWith("error", expect.any(String), error.message);
+    },
+  );
+
+  it("makes a single attempt and keeps the token out of errors and logs", async () => {
+    const log = vi.fn();
+    const { c, calls } = client(
+      () => json({ error: token, high_fee_acknowledgement_token: token }, 503),
+      { log },
+    );
+    const error = await rejection(c.getQuote({ ...req, highFeeAcknowledgementToken: token }));
+    expect(error).toMatchObject({
+      code: 503,
+      message: "HTTP 503: The quote service is busy. Try again shortly.",
+    });
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+  });
+
+  it("resets the authenticated wallet preference and drops the stale cached quote", async () => {
+    const { c, calls } = client(
+      (call, request) =>
+        request.init.method === "DELETE"
+          ? json({ success: true, reset: true, policy_version: 1 })
+          : okQuote({ quote_id: `q${call}` }),
+      { getAuthToken: () => "wallet-session" },
+    );
+    expect((await c.getQuote(req)).quoteId).toBe("q1");
+    expect(await c.resetHighFeeAcknowledgement()).toEqual({
+      success: true,
+      reset: true,
+      policyVersion: 1,
+    });
+    expect(calls[1].url).toBe("https://api.example.test/api/user/high-fee-acknowledgement");
+    expect(calls[1].init.method).toBe("DELETE");
+    expect(new Headers(calls[1].init.headers).get("Authorization")).toBe("Bearer wallet-session");
+    expect(calls[1].init.body).toBeUndefined();
+    expect((await c.getQuote(req)).quoteId).toBe("q3");
+  });
+});
 
 describe("quote support code", () => {
   const code = "0123456789abcdef0123456789abcdef";
@@ -1046,6 +1468,48 @@ describe("quote retries only a transient gateway status", () => {
     expect(((await rejection(bad.getQuote(req))) as Error).message).toBe("Invalid response format");
   });
 
+  it("omits signer-only envelopes and nested error prose on declined quotes", async () => {
+    const marker = "high_fee_acknowledgement_token=short_challenge";
+    const raw = {
+      success: true,
+      can_solve: false,
+      intent_id: "xi_test",
+      quote_id: "xq_test",
+      expiry: "x",
+      error_category: "escrow_refused",
+      eip712: { ...intentTypedData(), message: { error: { reason: marker } } },
+      escrow: {
+        address: "0x4438a8b3EE5AAf58343B18629040a4BCB8b0feCb",
+        order_id: "0xabc",
+        fill_deadline: "1790000000",
+        error: { reason: marker, high_fee_acknowledgement_token: "short_challenge" },
+      },
+      settlement_options: [
+        { type: "public", available: false, reason: marker, detail: { reason: marker } },
+        { type: "stealth", available: false, reason: "route_unsupported" },
+      ] as const,
+    };
+    const wire = { ...raw, settlement_options: [...raw.settlement_options] };
+    const { c, calls } = client(() => json(wire));
+    const quote = await c.getQuote(req);
+    for (const result of [quote, mapQuoteResponse(wire)]) {
+      expect(result).not.toHaveProperty("escrow");
+      expect(result.eip712Data).toBeUndefined();
+      expect(result).toMatchObject({
+        canSolve: false,
+        errorCategory: "escrow_refused",
+        error: "This route is not available right now.",
+      });
+      expect(result.settlementOptions).toEqual([
+        { type: "public", available: false, reason: "This settlement mode is unavailable." },
+        { type: "stealth", available: false, reason: "This route is not available right now." },
+      ]);
+      expect(JSON.stringify(result)).not.toContain("short_challenge");
+    }
+    await c.getQuote(req);
+    expect(calls).toHaveLength(2);
+  });
+
   it("hands back a fee breakdown that passes the fee reconciliation as-is", async () => {
     const core = computeFeeBreakdown({ input_amount: req.fromAmount ?? "", asset_class: "stable" });
     const { c } = client(() =>
@@ -1104,6 +1568,33 @@ describe("quote retries only a transient gateway status", () => {
     expect(quote.promo).toBeUndefined();
     expect(quote.promoNote).toBe(PROMO_NOT_APPLIED_NOTE);
   });
+
+  it.each([
+    [{ error: "synthetic nested referral marker" }, "synthetic promo marker"],
+    ["synthetic referral marker", { error: "synthetic nested promo marker" }],
+    [PROMO_NOT_APPLIED_NOTE, REFERRAL_NOT_APPLIED_NOTE],
+  ])("omits unrecognized attribution notes when mapping a raw quote", async (referral, promo) => {
+    const raw = await okQuote({ referral_note: referral, promo_note: promo }).json();
+    expect(isQuoteResponseWire(raw)).toBe(false);
+    const mapped = mapQuoteResponse(raw as QuoteResponseWire);
+    expect(mapped.referralNote).toBeUndefined();
+    expect(mapped.promoNote).toBeUndefined();
+  });
+
+  it.each([PROMO_NOT_APPLIED_NOTE, PROMO_TIER_BETTER_NOTE])(
+    "preserves the valid attribution notes when mapping a raw quote",
+    async (promo) => {
+      const raw: unknown = await okQuote({
+        referral_note: REFERRAL_NOT_APPLIED_NOTE,
+        promo_note: promo,
+      }).json();
+      if (!isQuoteResponseWire(raw)) throw new Error("Invalid quote fixture");
+      expect(mapQuoteResponse(raw)).toMatchObject({
+        referralNote: REFERRAL_NOT_APPLIED_NOTE,
+        promoNote: promo,
+      });
+    },
+  );
 
   it("sends the referral and promo codes as `ref` and `promo`, and neither when unset", async () => {
     const { c, calls } = client(() => okQuote());
@@ -1520,9 +2011,49 @@ describe("quote previews carry no intent or quote ID", () => {
       "deposit_attestation",
       "guaranteed_to_amount",
       "quote_id",
+      "min_sale_proceeds",
     ]) {
       expect(isQuoteResponseWire({ ...offer, [field]: null })).toBe(false);
     }
+  });
+
+  it("maps a firm long-tail quote's execution order and minimum proceeds verbatim", async () => {
+    const expires = Math.floor(Date.now() / 1000) + 60;
+    const proceeds = {
+      chain_id: 8453,
+      asset_id: "0x4200000000000000000000000000000000000006",
+      decimals: 18,
+      amount: "600000000000000",
+    };
+    const firm = {
+      quote_kind: "firm",
+      delivery: "exact",
+      to_amount: TO_AMOUNT,
+      expected_to_amount: TO_AMOUNT,
+      guaranteed_to_amount: TO_AMOUNT,
+      expires_at: expires,
+      expiry: new Date(expires * 1000).toISOString(),
+      eip712: intentTypedData({ toAmount: TO_AMOUNT, deadline: expires }),
+      execution_order: "atomic_sale",
+      min_sale_proceeds: proceeds,
+    };
+    const { c } = client(() => okQuote(firm));
+    const served = await c.getQuote({ ...req, expandedQuote: true });
+    expect(served).toMatchObject({ executionOrder: "atomic_sale", minSaleProceeds: proceeds });
+    const wire = {
+      success: true,
+      intent_id: "xi_test",
+      quote_id: "xq_test",
+      can_solve: true,
+      ...firm,
+    };
+    expect(isQuoteResponseWire(wire)).toBe(true);
+    for (const changed of [
+      { execution_order: "pull_then_sell" },
+      { min_sale_proceeds: { ...proceeds, preimage: "0x" } },
+      { min_sale_proceeds: { ...proceeds, decimals: 256 } },
+    ])
+      expect(isQuoteResponseWire({ ...wire, ...changed })).toBe(false);
   });
 
   it.each([false, true])(
@@ -2531,7 +3062,7 @@ describe("a real read token through the real error path", () => {
     }
   });
 
-  it("redacts a split token no read-token key names, on every retry's log line", async () => {
+  it("drops the entire quote error body on every retry", async () => {
     for (const [shape, echo] of Object.entries(splits)) {
       const { c, logged } = loggingClient(
         () => new Response(`<pre>upstream rejected ${echo} for intent-1</pre>`, { status: 502 }),
@@ -2542,7 +3073,7 @@ describe("a real read token through the real error path", () => {
       expect(rejoinable(err.message), shape).toBeUndefined();
       expect(rejoinable(JSON.stringify(logged)), shape).toBeUndefined();
       for (const piece of pieces) expect(err.message, shape).not.toContain(piece);
-      expect(err.message, shape).toContain("upstream rejected");
+      expect(err.message, shape).toBe("HTTP 502: This trade could not be quoted.");
     }
   });
 
@@ -3141,5 +3672,140 @@ describe("a reason phrase the Response constructor rejects", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).code).toBe(400);
     expect((err as ApiError).message).toBe("HTTP 400: Bad\nRequest");
+  });
+});
+
+describe("relay proof for executable Tron quotes", () => {
+  const tron: QuoteRequest = {
+    ...req,
+    fromChainId: 728_126_428,
+    allocationKey: "c727f641-3ef9-4c54-9fcc-b41ce66254aa",
+  };
+  const makeChallenge = () => {
+    const expires = Math.floor(Date.now() / 1000) + 3600;
+    const challenge = `${expires}.${"a".repeat(32)}.${"b".repeat(64)}`;
+    return { challenge, reply: { relay_proof: { challenge, expires, difficulty: 19 } } };
+  };
+
+  it("uses one exact resend and retains the authenticated body, key, and Retry-After", async () => {
+    const { challenge, reply } = makeChallenge();
+    const h = client(
+      (i) => (i === 1 ? json(reply, 428) : json({ error: "limited" }, 429, { "Retry-After": "9" })),
+      {
+        getAuthToken: () => "wallet-token",
+      },
+    );
+    const before = Math.floor(Date.now() / 1000);
+    const error = (await rejection(h.c.getQuote(tron))) as ApiError;
+    expect(error.code).toBe(429);
+    expect(error.retryAfter).toBeGreaterThanOrEqual(before + 9);
+    expect(error.retryAfter).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + 9);
+    expect(h.calls).toHaveLength(2);
+    const [first, second] = h.calls;
+    expect(second?.url).toBe(first?.url);
+    expect(second?.init.body).toBe(first?.init.body);
+    expect(second?.init.redirect).toBe("manual");
+    expect(new Headers(second?.init.headers).get("Authorization")).toBe("Bearer wallet-token");
+    expect(new Headers(second?.init.headers).get("X-Xochi-Relay-Proof")).toBe(
+      `${challenge}:00000000`,
+    );
+  });
+
+  it.each([req, { ...tron, preview: true }, { ...tron, allocationKey: undefined }])(
+    "does not solve an unsolicited challenge for a quote that doesn't allocate",
+    async (quote) => {
+      const { reply } = makeChallenge();
+      const h = client(() => json(reply, 428));
+      expect(await rejection(h.c.getQuote(quote))).toMatchObject({ code: 428 });
+      expect(h.calls).toHaveLength(1);
+    },
+  );
+
+  it("keeps the proof and idempotency key through an existing transient retry", async () => {
+    const { challenge, reply } = makeChallenge();
+    const h = client((i) =>
+      i === 1 ? json(reply, 428) : i === 2 ? json({ error: "busy" }, 503) : okQuote(),
+    );
+    await h.c.getQuote(tron);
+    expect(h.calls).toHaveLength(3);
+    const [first, ...retries] = h.calls;
+    for (const { init } of retries) {
+      expect(init.body).toBe(first?.init.body);
+      expect(new Headers(init.headers).get("X-Xochi-Relay-Proof")).toBe(`${challenge}:00000000`);
+    }
+  });
+
+  it("does not resend after a redirected challenge", async () => {
+    const { reply } = makeChallenge();
+    const response = json(reply, 428);
+    Object.defineProperty(response, "redirected", { value: true });
+    const h = client(() => response);
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ code: 428 });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("does not resend a quote when the caller's wallet authority changed", async () => {
+    const { reply } = makeChallenge();
+    let generation = 1;
+    const h = client(
+      () => {
+        generation += 1;
+        return json(reply, 428);
+      },
+      {
+        getAuthToken: () => "wallet-token",
+        getAuthGeneration: () => generation,
+      },
+    );
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("does not adopt new authority during backoff after sending a proof", async () => {
+    const { reply } = makeChallenge();
+    let token = "original";
+    const h = client((i) => (i === 1 ? json(reply, 428) : json({ error: "busy" }, 503)), {
+      getAuthToken: () => token,
+      log: (_level, message) => {
+        if (message.startsWith("[xochi-client] Retry ")) token = "new-wallet";
+      },
+    });
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls.map(({ init }) => new Headers(init.headers).get("Authorization"))).toEqual([
+      "Bearer original",
+      "Bearer original",
+    ]);
+  });
+
+  it("discards a successful allocation response when wallet authority changed in flight", async () => {
+    let generation = 1;
+    const h = client(
+      () => {
+        generation += 1;
+        return okQuote();
+      },
+      { getAuthGeneration: () => generation },
+    );
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ name: "AbortError" });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("gets authenticated server replay instead of reusing a prior generation's cached allocation", async () => {
+    let token = "original";
+    const h = client(() => okQuote(), { getAuthToken: () => token });
+    await h.c.getQuote(tron);
+    token = "new-wallet";
+    await h.c.getQuote(tron);
+    expect(h.calls).toHaveLength(2);
+    expect(new Headers(h.calls[1]?.init.headers).get("Authorization")).toBe("Bearer new-wallet");
+    expect(h.calls[1]?.init.body).toBe(h.calls[0]?.init.body);
+  });
+
+  it("returns a repeated 428 without a third request", async () => {
+    const { reply } = makeChallenge();
+    const h = client(() => json(reply, 428));
+    expect(await rejection(h.c.getQuote(tron))).toMatchObject({ code: 428 });
+    expect(h.calls).toHaveLength(2);
   });
 });

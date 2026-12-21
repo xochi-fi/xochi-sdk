@@ -14,8 +14,9 @@
  *   }
  */
 
-import type { Abi, Hex } from "viem";
-import { BaseError, ContractFunctionRevertedError } from "viem";
+import type { Abi, Address, Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, decodeErrorResult } from "viem";
+import { MIN_MULTI_PROVIDER_THRESHOLDS } from "./constants.js";
 
 /** Base class for all decoded contract errors. */
 export class ERC8262ContractError extends Error {
@@ -335,6 +336,22 @@ export class MultiProviderRequiredError extends ERC8262ContractError {
 }
 
 /**
+ * Refuse a single-provider compliance proof (0x01, 0x07) for a jurisdiction
+ * whose multi-provider floor is above 1 (US, SG, UAE): the v2 Oracle reverts
+ * `MultiProviderRequired` there (0x01 first `SignedSignalsRequired`), and only
+ * 0x09 with `threshold_m >= floor` can attest. Thrown as the same
+ * `MultiProviderRequiredError` the Oracle's revert decodes to, before any
+ * proving or sending.
+ */
+export function assertSingleProviderAllowed(jurisdictionId: number, proofType: number): void {
+  const floor =
+    MIN_MULTI_PROVIDER_THRESHOLDS[jurisdictionId as keyof typeof MIN_MULTI_PROVIDER_THRESHOLDS];
+  if (floor !== undefined && floor > 1) {
+    throw new MultiProviderRequiredError(jurisdictionId, proofType, floor);
+  }
+}
+
+/**
  * The proof's `provider_set_hash` is not bound to its `config_hash` on the
  * Oracle (`registerProviderSetHash`), or is zero. A 0x09 proof carries the
  * config's canonical set (`canonicalProviderSetHash`) whichever providers sign.
@@ -444,6 +461,21 @@ export class VersionRevokedError extends ERC8262ContractError {
   }
 }
 
+/** `verifyProofAtVersion`: the version's verifier address was revoked under some version. */
+export class VerifierAddressRevokedError extends ERC8262ContractError {
+  readonly proofType: number;
+  readonly verifier: Address;
+  constructor(proofType: number, verifier: Address) {
+    super(
+      "VerifierAddressRevoked",
+      [proofType, verifier],
+      `Verifier ${verifier} for proofType ${String(proofType)} has been revoked`,
+    );
+    this.proofType = proofType;
+    this.verifier = verifier;
+  }
+}
+
 export class TimelockNotElapsedError extends ERC8262ContractError {
   readonly proofType: number;
   readonly readyAt: bigint;
@@ -523,6 +555,99 @@ export class PatternProofPredatesTradeError extends ERC8262ContractError {
   }
 }
 
+/**
+ * ERC-8262 main registry, `recordSubSettlement`: an XIP-1 L7 cause holds
+ * (`UNPROVABLE_CAUSE`), so no leg records. Submit no further leg's value; call
+ * `markBlocked` (XIP-1 L8 keeper duty) and wait for the cause to lift, or abandon once
+ * `canAbandon` is open.
+ */
+export class TradeUnprovableError extends ERC8262ContractError {
+  readonly tradeId: string;
+  readonly cause: number;
+  constructor(tradeId: string, cause: number) {
+    super(
+      "TradeUnprovable",
+      [tradeId, cause],
+      `trade ${tradeId} cannot record legs: XIP-1 L7 cause ${String(cause)} holds`,
+    );
+    this.tradeId = tradeId;
+    this.cause = cause;
+  }
+}
+
+/**
+ * ERC-8262 main registry, `abandonTrade`: a transient L7 cause (2 or 3) holds
+ * but does not yet open the abandon. It opens past `expiresAt` once the block
+ * `markBlocked` recorded at least a day before `expiresAt` held unbroken, or
+ * after a seal; check `canAbandon`.
+ */
+export class ClosingBlockedTransientlyError extends ERC8262ContractError {
+  readonly tradeId: string;
+  readonly cause: number;
+  constructor(tradeId: string, cause: number) {
+    super(
+      "ClosingBlockedTransiently",
+      [tradeId, cause],
+      `trade ${tradeId}: cause ${String(cause)} may still lift, so the abandon is not open yet`,
+    );
+    this.tradeId = tradeId;
+    this.cause = cause;
+  }
+}
+
+/**
+ * ERC-8262 main registry, `abandonTrade` or `markBlocked` before `expiresAt`:
+ * no XIP-1 L7 cause holds (and, for the abandon, none was sealed).
+ */
+export class ClosingNotBlockedError extends ERC8262ContractError {
+  readonly tradeId: string;
+  constructor(tradeId: string) {
+    super("ClosingNotBlocked", [tradeId], `trade ${tradeId}: no XIP-1 L7 cause blocks closing`);
+    this.tradeId = tradeId;
+  }
+}
+
+/**
+ * A transaction the SDK waited for was mined but reverted (receipt `status`
+ * `"reverted"`): its effect did not happen. `revert` is the registry error a
+ * re-run of the call at the mined block decodes to, when it reproduces (for a
+ * `markBlocked` that crossed `expiresAt`, `TradeExpiredError`). The re-run
+ * reads the state after that block, so `revert` is `undefined` both when the
+ * transaction ran out of gas and when a later transaction in the same block
+ * changed the outcome; it never names a revert that did not happen.
+ */
+export class TransactionRevertedError extends Error {
+  readonly functionName: string;
+  readonly txHash: Hex;
+  readonly revert?: ERC8262ContractError;
+  constructor(functionName: string, txHash: Hex, revert?: ERC8262ContractError) {
+    super(`${functionName} transaction ${txHash} reverted${revert ? `: ${revert.errorName}` : ""}`);
+    this.name = this.constructor.name;
+    this.functionName = functionName;
+    this.txHash = txHash;
+    this.revert = revert;
+  }
+}
+
+/**
+ * The call exists only on an ERC-8262 main registry (`abandonTrade`,
+ * `markBlocked`), and this registry returns the nine-field `Settlement` of
+ * one without it (the published testnet deployments). Refused before sending:
+ * the transaction would revert without data.
+ */
+export class UnsupportedRegistryError extends Error {
+  readonly functionName: string;
+  readonly registry: string;
+  constructor(functionName: string, registry: string) {
+    super(
+      `${functionName} requires an ERC-8262 main registry; ${registry} has no XIP-1 L7 calls (nine-field Settlement)`,
+    );
+    this.name = this.constructor.name;
+    this.functionName = functionName;
+    this.registry = registry;
+  }
+}
+
 // ============================================================
 // Decoder
 // ============================================================
@@ -534,6 +659,18 @@ export class PatternProofPredatesTradeError extends ERC8262ContractError {
  * Returns `null` if the error is not a contract revert (e.g., network issue,
  * gas estimation failure with no revert data) so callers can rethrow.
  */
+function decodeRaw(
+  raw: Hex | undefined,
+  abi: Abi,
+): { errorName: string; args?: readonly unknown[] } | undefined {
+  if (!raw || raw === "0x") return undefined;
+  try {
+    return decodeErrorResult({ abi, data: raw });
+  } catch {
+    return undefined;
+  }
+}
+
 export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractError | null {
   if (!(err instanceof BaseError)) return null;
 
@@ -542,7 +679,11 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
     | undefined;
   if (!revertError) return null;
 
-  const data = revertError.data;
+  // viem decodes the revert only against the ABI the call was made with; an
+  // error that ABI lacks (a target registry error raised by a call sent with
+  // the pinned ABI, e.g. TradeUnprovable from recordSubSettlement) arrives
+  // undecoded with its raw data, so decode that against the caller's `abi`.
+  const data = revertError.data ?? decodeRaw(revertError.raw, abi);
   if (!data) {
     return new ERC8262ContractError("UnknownRevert", [], revertError.shortMessage);
   }
@@ -611,6 +752,8 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
       return new SettlementRootMismatchError(args[0] as string, args[1] as string);
     case "VersionRevoked":
       return new VersionRevokedError(Number(args[0]), args[1] as bigint);
+    case "VerifierAddressRevoked":
+      return new VerifierAddressRevokedError(Number(args[0]), args[1] as Address);
     case "TimelockNotElapsed":
       return new TimelockNotElapsedError(Number(args[0]), args[1] as bigint);
     case "TradeAlreadyExists":
@@ -619,6 +762,12 @@ export function decodeContractError(err: unknown, abi: Abi): ERC8262ContractErro
       return new TradeNotFoundError(args[0] as string);
     case "AttestationNotFound":
       return new AttestationNotFoundError(args[0] as string);
+    case "TradeUnprovable":
+      return new TradeUnprovableError(args[0] as string, Number(args[1]));
+    case "ClosingBlockedTransiently":
+      return new ClosingBlockedTransientlyError(args[0] as string, Number(args[1]));
+    case "ClosingNotBlocked":
+      return new ClosingNotBlockedError(args[0] as string);
     case "PatternProofPredatesTrade":
       return new PatternProofPredatesTradeError(
         args[0] as string,

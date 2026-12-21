@@ -20,7 +20,7 @@
 import { useId, useState } from "react";
 import type { SettlementType } from "../../types/index.js";
 import { Chevron } from "../../components/Chevron.js";
-import { PrivacyBars } from "../../components/PrivacyBars.js";
+import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
 import { formatTokenAmount, safeBigInt } from "../../utils/format.js";
 import { isSettlementAvailable, type StructuredError } from "@xochi/client";
 import { quoteCost } from "../../lib/quoteCost.js";
@@ -48,10 +48,10 @@ import { useCountdown } from "../../components/ErrorDisplay.js";
  */
 export const SEES_COLUMN_MEDIA = "(min-width: 1280px)";
 
-const MODES: readonly { mode: SettlementType; name: string; bars: number }[] = [
-  { mode: "public", name: "Public", bars: 1 },
-  { mode: "stealth", name: "Stealth", bars: 2 },
-  { mode: "shielded", name: "Shielded", bars: 3 },
+const MODES: readonly { mode: SettlementType; name: string }[] = [
+  { mode: "public", name: "Public" },
+  { mode: "stealth", name: "Stealth" },
+  { mode: "shielded", name: "Shielded" },
 ];
 
 interface WhatUsersSeeProps {
@@ -112,9 +112,13 @@ export function WhatUsersSee({ config }: WhatUsersSeeProps) {
         <section className="config-sees__part" aria-label="Privacy">
           <h3 className="config-sees__head">Privacy</h3>
           <ul className="config-sees__modes">
-            {MODES.map(({ mode, name, bars }) => (
-              <li key={mode} className="config-sees__mode" data-mode={mode}>
-                <PrivacyBars count={bars} active={mode === config.settlement} />
+            {MODES.map(({ mode, name }) => (
+              <li
+                key={mode}
+                className={`config-sees__mode${mode === config.settlement ? " config-sees__mode--current" : ""}`}
+                data-mode={mode}
+              >
+                {SETTLEMENT_ICONS[mode]()}
                 <span className="config-sees__mode-text">
                   {name}: {MODE_META[mode]}
                   <ModeStatus

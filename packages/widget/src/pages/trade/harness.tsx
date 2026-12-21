@@ -190,6 +190,19 @@ const callData = (params: unknown): string | undefined => {
  */
 export const harnessReceipts = new Map<string, "success" | "reverted">();
 
+/**
+ * The block every chain reports as its head (`eth_blockNumber`). Receipts are mined
+ * in block 1, so a test that needs N confirmations sets `head` to N and puts it
+ * back to 1n after.
+ */
+export const harnessChain = { head: 1n };
+
+/**
+ * When set, what every ERC-20 `balanceOf` answers instead of the config's
+ * `tokenBalance`: a balance that moves after a scan. Put it back to undefined after.
+ */
+export const harnessTokenBalance: { override: bigint | undefined } = { override: undefined };
+
 const receiptFor = (chain: Chain, params: unknown) => {
   const hash: unknown = Array.isArray(params) ? params[0] : undefined;
   const status = typeof hash === "string" ? harnessReceipts.get(hash) : undefined;
@@ -234,16 +247,19 @@ const testTransport = (chain: Chain, tokenBalance: bigint) =>
               if (!call.callData.startsWith(BALANCE_OF_SELECTOR)) {
                 throw new Error(`harness: no multicall RPC for ${call.callData.slice(0, 10)}`);
               }
-              return { success: true, returnData: toHex(tokenBalance, { size: 32 }) };
+              return {
+                success: true,
+                returnData: toHex(harnessTokenBalance.override ?? tokenBalance, { size: 32 }),
+              };
             }),
           });
         }
         return data?.startsWith(BALANCE_OF_SELECTOR)
-          ? toHex(tokenBalance, { size: 32 })
+          ? toHex(harnessTokenBalance.override ?? tokenBalance, { size: 32 })
           : ZERO_WORD;
       }
       if (method === "eth_getBalance") return "0x0";
-      if (method === "eth_blockNumber") return "0x1";
+      if (method === "eth_blockNumber") return numberToHex(harnessChain.head);
       // Every account is fresh: the restealth walk (item 416) stops at its first hop.
       if (method === "eth_getTransactionCount") return "0x0";
       throw new Error(`harness: no RPC for ${method}`);
@@ -622,19 +638,22 @@ export interface ApiStubOptions {
    * method (e.g. the hash an approved `eth_sendTransaction` returns).
    */
   walletResults?: Readonly<Record<string, unknown>>;
+  /** A JSON-RPC error the mock wallet answers with instead (e.g. 4001, the user's decline). */
+  walletError?: (method: string) => { code: number; message: string } | undefined;
   /** Serve the typed default matrix when the test does not override capabilities. */
   serveDefaultCapabilities?: boolean;
 }
 
 export function apiStub(
   routes: Record<string, StubbedRoute>,
-  { onWalletRpc, walletResults, serveDefaultCapabilities = true }: ApiStubOptions = {},
+  { onWalletRpc, walletResults, walletError, serveDefaultCapabilities = true }: ApiStubOptions = {},
 ): FetchStub {
   return (input, init) => {
     // Narrowed rather than cast: `fetch` takes a string, a URL or a Request, and
     // only the last has `.url`.
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url === HARNESS_RPC) return Promise.resolve(walletRpc(init, onWalletRpc, walletResults));
+    if (url === HARNESS_RPC)
+      return Promise.resolve(walletRpc(init, onWalletRpc, walletResults, walletError));
     for (const [match, route] of Object.entries(routes)) {
       if (url.includes(match)) {
         const body = route.answer
@@ -677,6 +696,7 @@ function walletRpc(
   init: RequestInit | undefined,
   onWalletRpc: ((method: string) => void) | undefined,
   walletResults: Readonly<Record<string, unknown>> = {},
+  walletError?: ApiStubOptions["walletError"],
 ): Response {
   const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
   const method =
@@ -698,8 +718,10 @@ function walletRpc(
           : method === "eth_chainId"
             ? numberToHex(mainnet.id)
             : undefined;
-  const payload =
-    result !== undefined
+  const refusal = walletError?.(method);
+  const payload = refusal
+    ? { id, jsonrpc: "2.0", error: refusal }
+    : result !== undefined
       ? { id, jsonrpc: "2.0", result }
       : {
           id,

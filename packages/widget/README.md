@@ -52,11 +52,8 @@ import "@xochi/widget/styles.css";
 configureWidget({
   apiUrl: "http://localhost:8788",
   development: true,
-  solverPin: {
-    erc3009Allowlist: [],
-    permit2Allowlist: [],
-    requirePin: true,
-  },
+  // Optional: narrow the built-in pull-recipient pins (never widen them).
+  // solverPin: { erc3009Allowlist: ["0x..."], permit2Allowlist: ["0x..."] },
   depositAttestationSigner: "",
   // Optional, off unless exactly true: offer Canton as a destination. Turn it on
   // per deploy (staging), never from capabilities.
@@ -67,6 +64,9 @@ configureWidget({
   // Optional, off when unset: Canton receipt check after delivery, and
   // Trade recipient autofill for a Canton destination on the same network.
   // metatarz: { network: "canton:mainnet" },
+  // Optional, off unless exactly true: Stealth identity v2 (passkey, no wallet
+  // signature). Design only; its strings await approval (docs/stealth-identity-v2.md).
+  // stealthIdentityV2Live: true,
 });
 applyInitialWidgetTheme(window.location.search);
 createRoot(document.getElementById("root")!).render(
@@ -76,7 +76,7 @@ createRoot(document.getElementById("root")!).render(
 );
 ```
 
-These empty development pins deliberately fail closed. Provision real security pins independently of quotes and capabilities before trading. Never copy discovery data into a trust anchor.
+Every origin pull is held to `@xochi/client`'s `TRUSTED_PULL_RECIPIENTS` (per chain and method) before any wallet prompt; a quote naming any other `to` or `spender` is refused. `solverPin` only narrows that list: an address it names that the list does not hold is dropped, and a list left empty refuses that method. The empty deposit-attestation signer fails closed. Provision pins independently of quotes and capabilities. Never copy discovery data into a trust anchor.
 
 Serve the configurator at `/` and the widget at `/embed`. Apply the initial frame theme only on `/embed`; do not apply a preview's theme to the configurator document. Unknown hosted routes should retain the host's redirect to `/`.
 
@@ -95,7 +95,7 @@ The published `@xochi/widget-lib@0.5.0` host's `updateTheme` changes the visual 
 
 ## Runtime settings
 
-`WidgetSettings` accepts API/auth URLs, app version/site metadata, WalletConnect project ID, browser RPC overrides, Arc/Gnosis launch flags, recipient-receipt availability, independent ERC-3009 and Permit2 allowlists, the ERC-3009 pin requirement, and the deposit-attestation signer. Values are copied; signing allowlists cannot be changed by mutating the caller's arrays. A second configuration call is refused.
+`WidgetSettings` accepts API/auth URLs, app version/site metadata, WalletConnect project ID, browser RPC overrides, Arc/Gnosis launch flags, recipient-receipt availability, ERC-3009 and Permit2 allowlists that narrow the built-in pull-recipient pins, and the deposit-attestation signer. Values are copied; signing allowlists cannot be changed by mutating the caller's arrays. A second configuration call is refused.
 
 The host supplies settings, never alternate trading algorithms. Exact route authorization, stale/fallback refusal, privacy preferences, signing checks and recovery live in public code. No Vite environment reads or import-time bridge handshake exist in this package. Mounting the widget owns the bridge; unmounting destroys it and rejects pending requests. Wallet signatures still require the existing explicit user actions.
 
@@ -105,6 +105,11 @@ them in deployment configuration and out of embed URLs and snippet defaults.
 - `peerEnvironment`: `production` (default), `preproduction` or `staging`.
   These select Peer endpoints. Peer has no testnet, so staging still uses Base
   mainnet funds. Live transaction checks require explicit approval.
+- `deployment`: `"production"` or `"staging"`. A staging build admits the
+  staging-only surfaces (the deployment `look`, World ID in `credentialProof`)
+  whatever `peerEnvironment` it trades on. Unset, a build counts as staging
+  only when `peerEnvironment` is `"staging"`.
+  `widgetLook()` returns the look the settings resolved to.
 
 - `peerReferralCode`: six ASCII alphanumeric characters. Unset sends no referral code. Set it only after legal
   sign-off on Peer referral income and a check against Peer's referral terms.
@@ -113,7 +118,8 @@ them in deployment configuration and out of embed URLs and snippet defaults.
   or one purchase may receive. Each setting accepts a positive string of up to 31 digits without leading zeroes. Unset applies no extra deployment cap.
   An amount over a set cap shows the limit and reads no rails.
 - `look`: `"classic"` (default) or `"candidate-d"`, the Candidate D v2.1 look
-  for staging review. Staging only; see [Look](#look-candidate-d-staging-only).
+  for a staging deployment. A reviewed frame can opt in independently through
+  `EmbedParams.presentation`; see [Look](#look-candidate-d).
 
 Browser RPC URLs and WalletConnect identifiers are public bundle settings, not a place for secret provider keys. Preserve wallet telemetry opt-outs. The widget never builds Reown AppKit, which reports to pulse.walletconnect.org whatever its analytics option says (`WALLETCONNECT_QR_WALLET_ID` in `src/wagmi.ts`), so a host bundler may replace `@reown/appkit/core` with a module whose `createAppKit` throws. Existing storage namespaces and history/session formats remain unchanged; signing keys are not persisted.
 
@@ -121,28 +127,33 @@ Stealth secret keys live only in memory, scoped to one address on one connector,
 explicit wallet signature and zeroed when locked; key lifecycle, Claims sign-in and live Stealth
 destination rules, and the Tron USDT to zk.money rail: [docs/stealth.md](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/widget/docs/stealth.md).
 
-### Look: Candidate D (staging only)
+### Look: Candidate D
 
-`look: "candidate-d"` renders the whole widget in the Candidate D v2.1 look for
-staging review. It is for a build that is already on Peer staging
-(`peerEnvironment: "staging"`, above). It is a deploy setting the shell passes
-to `configureWidget`, like the Peer settings; an embed URL, a snippet or
-`@xochi/widget-lib` cannot set it (the frame's own `look` options, `layout`,
-`theme`, `howItWorks` and `height`, are unrelated and work in either look):
+`look: "candidate-d"` renders the whole staging deployment in the Candidate D
+v2.1 look. A reviewed host can instead pass
+`params: { presentation: "candidate-d" }`; the shell must explicitly allow
+that closed value in its deployment settings. The choice is document-local:
 
 ```ts
-// In a staging deploy, whose settings already carry peerEnvironment: "staging".
+// In a staging deploy, whose settings already carry deployment: "staging".
 configureWidget({ ...settings, look: "candidate-d" });
+
+// The /embed URL still must ask for presentation=candidate-d.
+configureWidget({ ...settings, embedPresentations: ["candidate-d"] });
 ```
 
-- **Staging-only gate.** The look is honoured only when `peerEnvironment` is
-  `"staging"`. Do not switch a build to staging for the look:
-  `peerEnvironment` also points Ramp (Buy and Cash out) at Peer's staging
-  endpoints, which still move Base mainnet funds. A production or
-  preproduction build that asks for the look renders classic and sets
-  nothing; the look's rules ship in its stylesheet but are scoped to
+- **Two narrow gates.** The deployment `look` is honoured only in a staging
+  build (`deployment: "staging"`, or `peerEnvironment: "staging"` when
+  `deployment` is unset). A typed `presentation: "candidate-d"`
+  selects it only for that frame document and only when `embedPresentations`
+  admits it. Do not mark a production build as staging. A staging build may
+  trade on Peer production (`peerEnvironment: "production"`); Peer has no
+  testnet, so either environment moves Base mainnet funds. A production
+  build with only the deployment look renders classic. The look's rules ship in its stylesheet but are scoped to
   `data-look` and stay inert. Any value other than `"classic"` or
-  `"candidate-d"` fails configuration (`src/look.ts`).
+  `"candidate-d"` fails configuration (`src/look.ts`). An unknown frame
+  presentation is dropped by `parseEmbedParams`, so it renders classic in
+  production.
 - **What changes.** The widget puts `data-look="candidate-d"` on `<html>`
   beside `data-theme`, and every rule of the look's sheets
   (`src/styles/candidate-d/`) is scoped to that attribute, so classic renders
@@ -230,13 +241,13 @@ An issuer must refuse a request that names another origin, chain or Oracle, or i
 
 When the issuer refuses, the section shows one short sentence (what happened, and when to retry) and a small support line with a short label and the issuer's code (`Rate limit · RATE_LIMITED_IP · HTTP 429`). A wait is yellow: while its retry time is pending the prove action stays, disabled (at full opacity, so the time reads 4.5:1) and naming the time (`Prove credential after 3:06 PM`, with the date when it is not today, as the 24 h new-holder limit can be). The support line is 11 px. A refusal no retry can fix (bad signature, wrong deployment, origin not allowed, wrong issuer address, no client address, malformed request) is red and hides the action. A retry clock time is rounded up to the next minute, so it is never early; the refusal and the lock belong to the wallet that asked and clear when the address changes. For example:
 
-| Code                               | Shown                                                                      |
-| ---------------------------------- | -------------------------------------------------------------------------- |
-| `RATE_LIMITED_IP_DAILY_NEW_HOLDER` | Too many new credentials from your network today; try again after 3:06 PM. |
-| `RATE_LIMITED_HOLDER`              | Too many requests for this wallet; try again after 3:06 PM.                |
-| `ISSUER_BUSY`                      | The credential service is busy; try again in a few seconds.                |
-| `ISSUER_FULL`                      | The credential service has no room for new wallets; try again later.       |
-| `REQUEST_EXPIRED`                  | The request expired before it arrived; try again.                          |
+| Code                               | Shown                                                                |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| `RATE_LIMITED_IP_DAILY_NEW_HOLDER` | Daily limit reached on your network. Try again tomorrow.             |
+| `RATE_LIMITED_HOLDER`              | Too many requests for this wallet; try again after 3:06 PM.          |
+| `ISSUER_BUSY`                      | The credential service is busy; try again in a few seconds.          |
+| `ISSUER_FULL`                      | The credential service has no room for new wallets; try again later. |
+| `REQUEST_EXPIRED`                  | The request expired before it arrived; try again.                    |
 
 Every code and its copy: `credentialRefusalNotice` in `src/credential/summary.ts`. Refusals are version 1 of the refusal body in `src/credential/request.ts` (`{ version, code, message, retryAfterSeconds?, error }`, plus `Retry-After` for rate limits and a busy queue, exposed to CORS). The widget also reads an issuer older than version 1 (`{ "error": "<reason>" }`) by its known reasons, else by HTTP status, and keeps a code it does not know verbatim in the support line.
 
@@ -283,6 +294,18 @@ A test issuer for development and the testnets is `src/test/credentialIssuer.ts`
 
 Source availability does not grant access to a production API, solver or iframe origin. Obtain the required API-origin and service permissions independently. Preserve explicit `frame-ancestors` origins and the existing parent-window/origin/RPC validation. Never add wildcards or loosen validation to make an example work. The deployment host owns security headers and keeps versioned loader files available.
 
+### Account avatars: network egress
+
+The wallet overview (Activity) and the recipient chip draw an account's jazzicon, generated in the page, and over it the avatar of its verified ENS, GNS or WNS name. Lookup rules: `src/lib/recipient/avatar.ts` header. What leaves the page:
+
+| Who                                               | Reads                                                                | Loads (`img-src`, `connect-src`)                                                                                                                                                                                                                    |
+| ------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The connected account (overview)                  | its `avatar` text record and any NFT ownership, over the mainnet RPC | the record's own https host, or `https://ipfs.filebase.io` / `https://arweave.net` for IPFS and Arweave; for an NFT, its metadata (`connect-src`, no credentials or referrer, 256 KiB cap) and image; then, for ENS, `https://metadata.ens.domains` |
+| A recipient just resolved (Send, recipient sheet) | the same record and NFT ownership, over the mainnet RPC              | ENS names only: `https://metadata.ens.domains`. No host the payee chooses is contacted, so a payee cannot log senders' IPs. GNS and WNS recipients get the jazzicon                                                                                 |
+| Recent recipients                                 | nothing                                                              | nothing (jazzicon only)                                                                                                                                                                                                                             |
+
+So the page needs `img-src https: data:` and, for the account's NFT metadata, `connect-src https:`; xochi-widget's checked-in headers (`img-src 'self' data: https: blob:`, `connect-src 'self' https: wss:`) allow both. A stricter host may narrow `img-src` to the fixed hosts above, at the cost of the connected account's own record host; whatever it blocks falls back to the jazzicon. Images load without cookies (`crossorigin="anonymous"`) or referrer. Records naming http:, IP literals, localhost, single-label or local-suffix hosts are refused. The IPFS gateway and ENS metadata fallback are `AVATAR_HOSTS` in `avatar.ts`.
+
 ## Styles, assets and licenses
 
 Import `@xochi/widget/styles.css` explicitly. The tarball ships its CSS, relative hashed image/font assets and declarations; no private asset checkout is needed. CSS and browser compatibility initialization are declared side effects. Styles preserve the hosted appearance rather than introducing a new design.
@@ -310,3 +333,18 @@ included. A
 downstream suite on an older vitest whose jsdom storage is shadowed by Node
 25+'s experimental global `localStorage` (the private deploy shell, for one)
 needs `NODE_OPTIONS=--no-experimental-webstorage`.
+
+### Private bug reports
+
+The widget offers **Report a bug** below the active controls and in failed
+swap dialogs. Only a click sends a report. The request to the configured
+API includes a random retry ID, the current screen or failure class, widget
+look, a width range and any displayed failure support code. It omits cookies,
+referrer, raw error messages, screenshots, balances, addresses and URL
+parameters. A retry reuses the submission ID. Confirmation means the API
+saved the report.
+
+The frame origin must be allowed by the API for `POST /api/bug-reports`.
+Hosted embeds use the frame's API configuration. The embedding page does
+not need a token or a Telegram destination. Deploy the structured intake
+and database migration before releasing the widget.

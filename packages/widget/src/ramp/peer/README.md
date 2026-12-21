@@ -138,14 +138,19 @@ as the safe `orderStatus().reason`; no exception text escapes.
 
 The separate `createSDKMakerIO` port accepts only registration and unsigned SDK
 preparation methods. Registration uses the SDK's `POST /v2/makers/create` path;
-creation reuses its private payee hash. Approval encodes an exact Base USDC ERC-20
-allowance for the environment's escrow. Partial withdrawal uses `removeFunds.prepare`;
-full withdrawal uses `withdrawDeposit.prepare`. Execution terms (live intent bounds
-and the SDK's 18-decimal conversion rate) must come from the trusted provider/oracle
-read layer, with an explicit expiry. No catalog limit or buyer rate authorizes a
-maker transaction. Current effective rates can include ARM oracle pricing; a stale
-feed pauses execution. This port never configures a guessed ARM policy or Autopilot
-workaround.
+creation reuses its private payee hash. The handle is sent as Peer hashes it
+(`peerPayeeId`). Revolut and X Money: without a leading `@`, lowercased (Peer
+answers a Revolut `@name` with `revolut_profile_not_found_for_name`, 404, and
+`/v2/makers/validate` refuses `NAME`; X Money's connect step hashes the bare
+lowercase username). PayPal: the email lowercased, as its seller credential
+hashes it. Other rails: as typed, trimmed. Approval encodes an exact Base USDC
+ERC-20 allowance for the environment's escrow. Partial withdrawal uses
+`removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
+terms (live intent bounds and the SDK's 18-decimal conversion rate) must come from
+the trusted provider/oracle read layer, with an explicit expiry. No catalog limit or
+buyer rate authorizes a maker transaction. Current effective rates can include ARM
+oracle pricing; a stale feed pauses execution. This port never configures a guessed
+ARM policy or Autopilot workaround.
 
 `createLivePeerOfframpProvider({publicClient, sdk, wallet, environment})` supplies
 production read implementations using the existing runtime's Base 8453 viem
@@ -163,9 +168,17 @@ rate blocks execution, and a changed pricing config changes the capability revis
 Call `setupOwnAccount(rail, account, "own_account")` as an explicit trusted setup
 interaction before the first executable preview. It registers with the curator and
 keeps the account/hash in provider-private memory. Successful registration is
-required; an explicit Autopilot refusal stays `setup_required`. The default
-transport also keeps unresolved Venmo/Cash App/PayPal/X Money Autopilot eligibility
-closed at `setup_required`; registration alone never enables those deposits. Identity-attestation
+required; an explicit Autopilot refusal stays `setup_required`. Venmo, Cash App,
+PayPal and X Money also need Seller Autopilot: the default transport reads Peer's
+public status for the registered payee hash (`GET
+/v2/makers/{rail}/{hash}/seller-credential/status`) and is ready only on `active`
+(`inactive`/`missing` stay `setup_required`; an unreadable answer is `unknown`, i.e.
+temporarily unavailable), so registration alone never enables those deposits.
+Identity-attestation rails (Wise, PayPal, Alipay) report `identitySetupAvailable:
+false` in the default transport and read as unavailable, not as setup. `sellerSetup(rail)` then names the step left: `connect` (Venmo and X
+Money on production: `connectSeller` opens Peer's hosted mailbox connect page from
+the user's click) or `peer_app` (finish in app.peer.xyz; the UI rechecks on
+return). Identity-attestation
 rails remain `setup_required` in the default transport rather than fabricating an
 attestation. Re-enter account setup for a new cash-out after a runtime reload;
 existing deposits resume entirely from their chain mapping without any payee input.
@@ -203,9 +216,21 @@ The trusted UI/wallet sequence is:
    No method broadcasts, signs or receives a private key. Wallet calldata is
    wallet-only material; never forward it through host callbacks or bridge events.
    The wallet must match the plan's public `account` sender before signing.
+   After approval every `interact` and `takeUnsignedPlan` reads the estimate
+   again, lapsed or not. The same `capability_revision` (rate, bounds, fees,
+   seller) continues under the new window with no prompt. Changed terms park
+   the order in `action_required` with no plan: `takeUnsignedPlan` throws
+   `MakerEstimateChanged`, `orderStatus().estimate` carries the new public
+   figures and their `capability_revision`, and
+   `acceptEstimate(operationId, capabilityRevision)` adopts exactly those
+   figures after the user confirms (another pending estimate is refused). The next step is then prepared on them. An estimate that lapses
+   before approval still fails `quote_expired`, because the review redoes it.
 4. Report the public transaction hash with `recordSubmission`, then reconcile
-   `check_status`. A confirmed allowance requests another explicit `interact` for
-   deposit creation. If the wallet definitively rejected before broadcast, call
+   `check_status`. A confirmed allowance requests another `interact` for deposit
+   creation: the widget chains it after the same hold that approved the allowance
+   (the deposit's preparation simulates against the confirmed allowance, so the two
+   cannot be one batch), until the wallet declines a prompt; a resumed order never
+   prompts unasked. If the wallet definitively rejected before broadcast, call
    `recordWalletRejection`; a missing hash alone is never evidence of rejection.
 5. Poll `orderStatus` to rebuild `awaiting_buyer`, `matched`, `delivering`,
    `delivered`, or `returned`. Pending phases map to `processing`, verified complete
@@ -308,9 +333,13 @@ Peer environment setting. Chrome/Brave desktop readiness comes from extension
 after the exact quote is shown. In a frame, a first-party host's extension serves
 readiness, connect and capture over the frame bridge (`@xochi/widget-lib`
 `peerExtension`); otherwise a missing extension offers "Open Buy" in a new tab
-(`buyHandoff.ts`). Mobile web cannot signal an intent. Installing, connecting, signaling, capture, and fulfillment each
-require their own named user action; the extension opens synchronously from the
-capture button, before asynchronous S4 reservation work.
+(`buyHandoff.ts`). Mobile web cannot signal an intent. Installing, connecting, signaling
+(the "Hold to buy" hold) and capture each require their own named user action; the
+extension opens synchronously from the capture button, before asynchronous S4
+reservation work. Fulfillment follows the capture it confirms without another click
+(its wallet prompt is the user's confirmation, and the review's steps name it); only a
+capture this view started arms it, and a failed or unaccepted capture disarms it, so a
+resumed purchase or a later "Check status" never prompts the wallet unasked.
 
 Review binds the quote, exact economics, expiry, rail, currency and recipient.
 Changing a bound field clears the review and approval; expiration also clears
@@ -391,10 +420,15 @@ must carry them exactly as signed. Production quotes show it as `fees.zkp2pFee`
 (2.95% on 2026-12-14), with `signalIntentAmount` less that fee equal to `tokenAmount`.
 `signedReferralFees` accepts the signed list only when it leaves the buyer exactly the
 reviewed USDC (the amount fulfillment checks), with well-formed non-zero recipients,
-at most four entries, a top-level list (if any) equal to the signed one, and signed
-amount, rate, deposit and recipient matching the quote. A third party's fee, a larger
-fee, or a split whose per-entry rounding moves the delivered amount is refused before
-the wallet transaction (`quote_changed`).
+at most four entries, and signed amount, rate, deposit and recipient matching the
+quote. Signed integers are compared as numbers: a JSON number agrees only while it
+is a safe integer (a larger one was already rounded by `JSON.parse`). The signed
+list is `intentData.referralFees`; the top-level `referralFees` is not what Peer
+signs (a list the request sends is "checked but never signed") and is read only
+when `intentData` has none, as Peer's SDK does. A third party's fee, a larger fee,
+or a split whose per-entry rounding moves the delivered amount is refused before
+the wallet transaction (`quote_changed`), and the console names the failed check
+(`Peer signed intent refused`, `{ reason }`).
 
 Enrollment covers rails with a documented standalone identity action (`venmo`,
 `paypal`, `wise`, `cashapp`, `alipay`, `revolut`, `chime`, `monzo`, `xmoney`). Zelle's

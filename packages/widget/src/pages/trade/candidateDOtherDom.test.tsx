@@ -45,6 +45,8 @@ import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
 import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { XOCHI_TYPES } from "@xochi/signer";
+import { showHistory } from "../../test/history.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
@@ -222,6 +224,9 @@ describe("Candidate D other tabs fixture", () => {
   it("matches Activity", async () => {
     await open("Activity", true);
     await screen.findByRole("tab", { name: "Activity", selected: true }, WAIT);
+    // The account's jazzicon, not the comp's crossed-box placeholder.
+    const mark = document.querySelector<HTMLElement>(".wallet-overview__account-mark");
+    expect(mark?.querySelectorAll("svg.address-mark__jazzicon rect")).toHaveLength(4);
     check("activity", shownPanel());
   });
 
@@ -277,6 +282,7 @@ describe("Candidate D other tabs fixture", () => {
       JSON.stringify(statuses.map(([status, intent], i) => row(i, status, intent))),
     );
     await open("Activity", true);
+    showHistory();
     const rows = await screen.findAllByRole("button", { name: /USDC/ }, WAIT);
     await waitFor(
       () => expect(document.querySelectorAll(".activity-feed .activity-row")).toHaveLength(12),
@@ -349,7 +355,7 @@ describe("Candidate D other tabs fixture", () => {
               settlement_options: [{ type: "stealth", available: true }],
               eip712: {
                 domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
-                types: { XochiIntent: [{ name: "toAmount", type: "uint256" }] },
+                types: XOCHI_TYPES,
                 primaryType: "XochiIntent",
                 message: {
                   wallet: r.wallet,
@@ -387,13 +393,13 @@ describe("Candidate D other tabs fixture", () => {
     check("sendQuote", shownPanel());
   });
 
-  it("opens Candidate D's picker from Transfer's Pay from and Asset", async () => {
+  it("opens Candidate D's picker from Transfer's Network and Asset", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, walletChainId: 8453 });
     await act(async () => {
       fireEvent.click(within(bar()).getByRole("tab", { name: "Transfer" }));
     });
     const form = within(screen.getByRole("form", { name: "Send" }));
-    fireEvent.click(await form.findByRole("button", { name: /^Pay from / }, WAIT));
+    fireEvent.click(await form.findByRole("button", { name: /^Network / }, WAIT));
     const networks = await screen.findByRole("dialog", { name: "Select Network, From" }, WAIT);
     expect(networks.classList.contains("cd-picker")).toBe(true);
     fireEvent.keyDown(networks, { key: "Escape" });

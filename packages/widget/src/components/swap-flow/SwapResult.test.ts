@@ -132,7 +132,6 @@ describe("SwapResult pending (in-doubt downgrade)", () => {
       }),
     );
     expect(out).toContain("Funds delivered");
-    expect(out).toContain("Funds arrived");
     expect(out).not.toContain("Still confirming");
     expect(out).toContain("Safe to close this");
   });

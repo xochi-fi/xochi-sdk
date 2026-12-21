@@ -11,7 +11,7 @@
  * (it would drop the WebSocket subscription); reset only on a terminal phase.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import type {
   IntentStatus,
@@ -24,6 +24,7 @@ import type {
 } from "../types/intent.js";
 import { EXTENDED_CHAIN_NAMES, isCantonDestinationChainId } from "@xochi/client";
 import type { EscrowStatusData } from "@xochi/client";
+import type { VerifiedLongTailQuote } from "@xochi/signer";
 import {
   type Receipt,
   type SignRefusal,
@@ -123,6 +124,8 @@ export interface IntentView {
    */
   escrow?: EscrowStatusData | null;
   quote: QuoteResponse | null;
+  /** The held firm long-tail quote's verified terms; shown on the confirm surface. */
+  longTailTerms?: VerifiedLongTailQuote | null;
   permitType: PermitType;
   /** Whether the pull needs an approval transaction first; the confirm copy states it. */
   approval: OriginApproval;
@@ -212,10 +215,12 @@ interface SwapFlowModalProps {
    * (pass-1 4.6, "Claim your payment"). Absent on public routes.
    */
   onGoToClaims?: () => void;
+  /** This review follows the one-time Stealth key signature. */
+  firstStealthSwap?: boolean;
 }
 
 export function SwapFlowModal(props: SwapFlowModalProps) {
-  const { open, intent, onClose: closeFlow } = props;
+  const { open, intent, onClose } = props;
   const tabsShown = useWidgetTabsShown();
   const {
     status,
@@ -244,10 +249,6 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
   } = intent;
   const trapRef = useFocusTrap<HTMLDivElement>();
   const { originTokens } = useCapabilities();
-  const onClose = useCallback((): void => {
-    setUnlimitedApproval(false);
-    closeFlow();
-  }, [setUnlimitedApproval, closeFlow]);
 
   // Both derived from the intent rather than passed in beside it. They were
   // `isSigning={intent.status === "signing"}` and
@@ -531,12 +532,14 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               onConfirm={props.onConfirm}
               onCancel={onClose}
               isLoading={isSigning}
+              signingLabel={props.firstStealthSwap ? "Sign 2 of 2 in your wallet" : undefined}
               permitType={permitType}
               approval={approval}
               approvalMayNeedReset={intent.approvalMayNeedReset}
               unlimitedApproval={unlimitedApproval}
               setUnlimitedApproval={setUnlimitedApproval}
               quoteExpiresIn={quoteExpiresIn}
+              longTailTerms={intent.longTailTerms ?? null}
             />
           </>
         )}

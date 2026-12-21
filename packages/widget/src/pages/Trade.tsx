@@ -1,3 +1,4 @@
+import { BugReport } from "../components/BugReport.js";
 /**
  * Trade -- the widget.
  *
@@ -47,16 +48,18 @@ import { useWalletSession } from "../hooks/useWalletSession.js";
 import { useLocalActivity } from "../hooks/useLocalActivity.js";
 import { useAgentRegistry } from "../hooks/useAgentRegistry.js";
 import { useAgentStream } from "../hooks/useAgentStream.js";
-import { useStealthClaim } from "../hooks/useStealthClaim.js";
+import { actionableClaims, useStealthClaim } from "../hooks/useStealthClaim.js";
 import { useTrustScore } from "../hooks/useTrustScore.js";
 import { useSettlements } from "../hooks/useSettlements.js";
 import { useCapabilities } from "../hooks/useCapabilities.js";
 import { useToast } from "../components/Toast.js";
 import { AssetsStrip } from "../components/AssetsStrip.js";
+import { AccountOverview } from "../components/AccountOverview.js";
 import { MobileSigningBanner } from "../components/MobileSigningBanner.js";
 import { ActivityFeed } from "../components/ActivityFeed.js";
 import { PrivacyPanel } from "../components/PrivacyPanel.js";
 import { StealthClaims, type ClaimsAction, type ClaimsBusy } from "../components/StealthClaims.js";
+import { StealthIdentityControls } from "../components/StealthIdentityControls.js";
 import {
   StealthCompletionContext,
   type StealthCompletion,
@@ -64,11 +67,10 @@ import {
 import { describeWaiting, waitingPayouts } from "../lib/waitingPayouts.js";
 import { AccountChip } from "../components/AccountChip.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
-import { usePreferences } from "../hooks/usePreferences.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
 import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
 import { useRampSummaries } from "../hooks/useRampSummaries.js";
-import { SwapPanel, type SwapPrefill } from "./trade/SwapPanel.js";
+import { SwapPanel, type SwapPrefill, type TrustRowGuideControls } from "./trade/SwapPanel.js";
 import { PaymentAppSend } from "../ramp/offramp/PaymentAppSend.js";
 import { RAMP_HOST_GATE_COPY, useRampHostGate } from "../lib/rampHostGate.js";
 import { useDiagOnce } from "../lib/diagnostics.js";
@@ -92,7 +94,15 @@ import {
   type WidgetTab,
   type WidgetTabId,
 } from "./trade/WidgetTabs.js";
-import { SHIELDED_ACCOUNTS_LIVE, STEALTH_CLAIM_LIVE } from "./trade/config.js";
+import {
+  DEFAULT_CHAIN_ID,
+  DEFAULT_FROM_TOKEN,
+  DEFAULT_TO_CHAIN_ID,
+  DEFAULT_TO_TOKEN,
+  findTokenBySymbol,
+  SHIELDED_ACCOUNTS_LIVE,
+  STEALTH_CLAIM_LIVE,
+} from "./trade/config.js";
 import {
   CLAIMS_HASH,
   claimsPath,
@@ -112,13 +122,14 @@ import { HOST_WALLET_ID } from "../wagmi.js";
 import { reportSwapFailure } from "../lib/reportClient.js";
 import { buildHistoryFailureRef } from "../lib/swapFlowPhase.js";
 import { mergeHistorySwap } from "../lib/localActivity.js";
+import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
 import {
   getWalletSessionAddress,
   getWalletSessionGeneration,
   getWalletToken,
   hasWalletSession,
 } from "../lib/walletSession.js";
-import { getTokenInfoForChain } from "@xochi/client";
+import { getTokenInfoForChain, isChainId } from "@xochi/client";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
 import {
@@ -131,12 +142,15 @@ import {
 
 import {
   APP_VERSION,
+  HIGH_FEE_ACKNOWLEDGEMENT_LIVE,
   CREDENTIAL_PROOF,
+  EMBED_PRESENTATIONS,
   WIDGET_LOOK,
   WORLD_ID_LAUNCHER,
   readWidgetEmbedConfig,
   type WidgetEmbedConfig,
 } from "../config.js";
+import { resolveEmbedWidgetLook } from "../look.js";
 
 function legacyClaimsRequest(initialTab: WidgetTabId | undefined): boolean {
   return (
@@ -176,6 +190,8 @@ interface TradeProps {
   embed?: WidgetEmbedConfig;
   /** Show agent authorization even when this wallet has no agents yet. */
   enableAgents?: boolean;
+  /** Enable review of server-offered high-fee preferences. Off by default. */
+  enableHighFeeAcknowledgement?: boolean;
 }
 
 function useWalletUi(connection: WalletUiConnection | null): WalletUi {
@@ -201,6 +217,7 @@ export function Trade({
   look,
   hostConnection = hostBridge,
   embed,
+  enableHighFeeAcknowledgement = HIGH_FEE_ACKNOWLEDGEMENT_LIVE,
   enableAgents = typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("agents") === "1",
 }: TradeProps) {
@@ -216,7 +233,7 @@ export function Trade({
   );
   const connectHostCanton =
     hostCantonConnect && hostConnection?.connectCanton ? hostConnection.connectCanton : undefined;
-  const { isConnected, address, connector } = useAccount();
+  const { isConnected, address, connector, chainId } = useAccount();
   const config = useConfig();
   const { showToast } = useToast();
   const tabsShown = look.layout === "full";
@@ -257,7 +274,14 @@ export function Trade({
   // Claimable settlements, shared by the assets strip chip and the stealth panel
   // badge. Lifted here (rather than a second useSettlements inside each) so a
   // settle can refresh it once and every surface updates together.
-  const { claimableCount, claimable, refresh: refreshSettlements } = useSettlements();
+  const {
+    claimableCount: serverClaimableCount,
+    claimable,
+    refresh: refreshSettlements,
+  } = useSettlements();
+  useEffect(() => {
+    if (stealthClaim.reconciliationRevision > 0) refreshSettlements();
+  }, [stealthClaim.reconciliationRevision, refreshSettlements]);
   const handleActivitySignIn = useCallback(async (): Promise<void> => {
     const token = await ensureSession();
     if (token) refreshOrders();
@@ -361,9 +385,19 @@ export function Trade({
       waitingPayouts(claimable, new Map(activities.map((item) => [item.id, item.data.toChainId]))),
     [claimable, activities],
   );
-  const waitingAmounts = waiting.every((payout) => payout.kind === "known")
-    ? describeWaiting(waiting)
+  // Once this session has scanned, the scan is what is claimable (item 533): the
+  // server's rows cannot see dust, already-claimed or refused payments.
+  const heldPayments = stealthClaim.payments.filter(
+    (payment) => !stealthClaim.settledPayments.has(payment),
+  );
+  const scannedClaimable = stealthClaim.hasScanned
+    ? actionableClaims(heldPayments, stealthClaim).length
     : null;
+  const claimableCount = scannedClaimable ?? serverClaimableCount;
+  const waitingAmounts =
+    scannedClaimable === null && waiting.every((payout) => payout.kind === "known")
+      ? describeWaiting(waiting)
+      : null;
 
   // Drive the refresh-button spinner from the action itself, not from the
   // server hook's incidental loading flag: that flag never turns on for the
@@ -384,14 +418,16 @@ export function Trade({
   const rampGate = useRampHostGate();
   const tabsBaseId = useId();
   const modesBaseId = useId();
-  // The reader's currency defaults Cash out's payout currency (USD-only Buy keeps USD).
-  const { preferences } = usePreferences();
-  const [{ surfaces, fiatCurrency, fromChainId }] = useState(() => {
+  const [{ surfaces, fiatCurrency, fromChainId, widgetLook }] = useState(() => {
     const config = tabsShown ? (embed ?? readWidgetEmbedConfig()) : {};
     return {
       surfaces: widgetSurfaces(config),
       fiatCurrency: config.fiatCurrency,
       fromChainId: parseEmbedParams(window.location.search).fromChainId,
+      widgetLook: resolveEmbedWidgetLook(config.presentation, {
+        allowed: EMBED_PRESENTATIONS,
+        defaultLook: WIDGET_LOOK,
+      }),
     };
   });
   const tabShown = (tab: WidgetTabId): boolean => !tabsShown || surfaces.tabs.includes(tab);
@@ -405,7 +441,11 @@ export function Trade({
   );
   const fallbackTab = surfaces.tabs.find((t) => t !== "claims");
   const claimsAvailable = tabsShown && STEALTH_CLAIM_LIVE && isConnected && tabShown("claims");
-  const fundsInReceive = tabsShown && STEALTH_CLAIM_LIVE && tabShown("send");
+  // Candidate D keeps claims in Claim. Transfer's Receive surface stays compact
+  // and exposes the receiving addresses, while classic retains its established
+  // combined Receive + Stealth funds layout.
+  const fundsInReceive =
+    tabsShown && STEALTH_CLAIM_LIVE && tabShown("send") && widgetLook !== "candidate-d";
   const [requestedTab, setRequestedTab] = useState<WidgetTabId>(() => {
     const { initialTab } = parseEmbedParams(window.location.search);
     if (
@@ -570,8 +610,31 @@ export function Trade({
   // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
   // Buy | Cash out as Ramp's own choice when both are offered.
   // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
-  const widgetLook = WIDGET_LOOK;
   const candidateD = widgetLook === "candidate-d";
+  // Candidate D: Activity keeps the swap card's height (owner rule), read
+  // from the Trade panel whenever it shows the swap card. Swap carries its
+  // "Report a bug" row inside the card; Activity's sits under it, so that row
+  // is left out of the height Activity holds, or Activity outgrows Swap by it
+  // and the host page scrolls (item 527).
+  const [swapPanelHeight, setSwapPanelHeight] = useState<number | null>(null);
+  const swapPanelObserver = useRef<ResizeObserver | null>(null);
+  const receiveButton = useRef<HTMLButtonElement>(null);
+  const tradePanelRef = useCallback((panel: HTMLDivElement | null) => {
+    swapPanelObserver.current?.disconnect();
+    swapPanelObserver.current = null;
+    if (panel === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (panel.hidden || panel.querySelector(".trade-card:not(.widget-panel[hidden] *)") === null)
+        return;
+      const report = panel.querySelector(".trade-card__actions .widget-report");
+      const height = Math.round(
+        panel.getBoundingClientRect().height - (report?.getBoundingClientRect().height ?? 0),
+      );
+      if (height > 0) setSwapPanelHeight(height);
+    });
+    observer.observe(panel);
+    swapPanelObserver.current = observer;
+  }, []);
   const surfaceMounted = (surface: string): boolean =>
     !candidateD ||
     visitedSurfaces.has(surface) ||
@@ -636,6 +699,31 @@ export function Trade({
   // distinct so re-clicking the same row re-applies (SwapPanel keys off it).
   const [retryPrefill, setRetryPrefill] = useState<SwapPrefill | null>(null);
   const retryNonce = useRef(0);
+  const handleOverviewToken = useCallback(
+    (chainId: number, symbol: string): void => {
+      if (!isChainId(chainId)) {
+        showToast("This network is unavailable for trading.", "error");
+        return;
+      }
+      const fromToken = findTokenBySymbol(chainId, symbol);
+      if (!fromToken) {
+        showToast(`${symbol} is unavailable for trading on this network.`, "error");
+        return;
+      }
+      retryNonce.current += 1;
+      const fromDefaultDestination = chainId === DEFAULT_TO_CHAIN_ID;
+      setRetryPrefill({
+        nonce: retryNonce.current,
+        fromChainId: chainId,
+        toChainId: fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID,
+        fromToken: fromToken.address,
+        toToken: (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN).address,
+        fromAmount: "0",
+      });
+      selectNavigation({ tab: "trade", mode: "swap" });
+    },
+    [selectNavigation, showToast],
+  );
   const recipientDeps = useRecipientDeps();
   const [sendRetry, setSendRetry] = useState<SendRetryDraft>();
   useEffect(() => cancelSendRetry, [address, cancelSendRetry]);
@@ -772,31 +860,42 @@ export function Trade({
       : firstSetup
         ? "set-up"
         : "unlock";
-  const heldPayments = stealthClaim.payments.filter(
-    (payment) => !stealthClaim.settledPayments.has(payment),
-  );
   const stealthFunds =
     STEALTH_CLAIM_LIVE && isConnected && !claimInXochiApp ? (
-      <StealthClaims
-        payments={heldPayments}
-        isClaiming={stealthClaim.isClaiming}
-        isConfirming={stealthClaim.isConfirming}
-        action={claimsAction}
-        busy={claimsBusy}
-        onAction={handleClaimsAction}
-        walletAddress={address}
-        error={stealthClaim.error}
-        scanError={stealthClaim.scanError}
-        authority={stealthClaim.authority}
-        hasScanned={stealthClaim.hasScanned}
-        waiting={waiting}
-        onClaim={stealthClaim.claim}
-        onClaimAll={stealthClaim.claimAll}
-        held={stealthClaim.held}
-        arriving={stealthClaim.arriving}
-        claimAllProgress={stealthClaim.claimAllProgress}
-        onStopClaimAll={stealthClaim.stopClaimAll}
-      />
+      <>
+        <StealthIdentityControls
+          key={`${address}:${connector?.uid}`}
+          allowHistorical
+          chainId={chainId}
+          onScanHistory={stealthClaim.scanHistory}
+          scanning={stealthClaim.isScanning}
+        />
+        <StealthClaims
+          payments={heldPayments}
+          isClaiming={stealthClaim.isClaiming}
+          isConfirming={stealthClaim.isConfirming}
+          action={claimsAction}
+          busy={claimsBusy}
+          onAction={handleClaimsAction}
+          walletAddress={address}
+          error={stealthClaim.error}
+          scanError={stealthClaim.scanError}
+          authority={stealthClaim.authority}
+          hasScanned={stealthClaim.hasScanned}
+          waiting={waiting}
+          onClaim={stealthClaim.claim}
+          onClaimAll={stealthClaim.claimAll}
+          held={stealthClaim.held}
+          arriving={stealthClaim.arriving}
+          claimAllProgress={stealthClaim.claimAllProgress}
+          requiresClaimCli={stealthClaim.requiresClaimCli}
+          claimBlock={stealthClaim.claimBlock}
+          onSweepLeftovers={stealthClaim.sweepLeftovers}
+          sweepBlock={stealthClaim.sweepBlock}
+          isAlreadyClaimed={stealthClaim.isAlreadyClaimed}
+          onStopClaimAll={stealthClaim.stopClaimAll}
+        />
+      </>
     ) : null;
   const stealthCompletion: StealthCompletion | null =
     STEALTH_CLAIM_LIVE &&
@@ -805,7 +904,7 @@ export function Trade({
     stealthClaim.keysReady &&
     !stealthNeedsSignIn
       ? {
-          payments: heldPayments,
+          payments: heldPayments.filter((payment) => !stealthClaim.isAlreadyClaimed(payment)),
           isScanning: stealthClaim.isScanning,
           scan: () => void stealthClaim.scan(),
           claim: (payment) => stealthClaim.claim(payment, address),
@@ -983,8 +1082,9 @@ export function Trade({
                   chip and wallet sheet, D6): no second chip above it. */}
               {!hostOwnsWalletUi &&
                 !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
-              {/* Opened directly only: a host owns the picker when framed. */}
-              <PreferencesChip />
+              {/* Opened directly only: a host owns the picker when framed.
+                  Candidate D's high-fee reset lives in the wallet sheet. */}
+              <PreferencesChip walletSettings={enableHighFeeAcknowledgement && !candidateD} />
             </div>
 
             {tabsShown && tabs.length === 0 && (
@@ -994,7 +1094,7 @@ export function Trade({
             )}
 
             {tabShown("trade") && (
-              <div {...panelProps("trade")}>
+              <div {...panelProps("trade")} ref={candidateD ? tradePanelRef : undefined}>
                 {tabsShown && (!candidateD || shownModeTabs.length > 0) && (
                   <div className="widget-bar">
                     <WidgetTabs
@@ -1027,9 +1127,17 @@ export function Trade({
                         {rampGate === "ready" ? (
                           <PaymentAppSend
                             active={selectedTab === "trade" && tradeMode === "offramp"}
-                            fiatCurrency={fiatCurrency ?? preferences.currency}
+                            fiatCurrency={fiatCurrency}
                             stealthClaimedTo={stealthClaim.claimedTo}
                             swapToBaseUsdcHref={cashOutSwapHref}
+                            onFund={
+                              swapShown
+                                ? (prefill) => {
+                                    selectNavigation({ tab: "trade", mode: "swap" });
+                                    setRetryPrefill({ ...prefill, nonce: ++retryNonce.current });
+                                  }
+                                : undefined
+                            }
                             onConnectRequest={
                               hostOwnsWalletUi ? requestHostConnect : openConnectModal
                             }
@@ -1100,6 +1208,7 @@ export function Trade({
                 {surfaceMounted("send") && (
                   <SendPanel
                     active={selectedTab === "send"}
+                    receiveButton={receiveButton}
                     receive={receive}
                     receiveFunds={fundsInReceive ? stealthFunds : null}
                     receiveReviewRequested={receiveReviewRequested}
@@ -1135,15 +1244,41 @@ export function Trade({
             {(swapShown || retryPrefill) &&
               createPortal(
                 <SwapPanel
+                  quotesSuspended={
+                    !(
+                      (selectedTab === "trade" && tradeMode === "swap") ||
+                      (selectedTab === "send" && showSendQuote && !receive)
+                    )
+                  }
+                  enableHighFeeAcknowledgement={enableHighFeeAcknowledgement}
                   hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
                   connectHostCanton={tradeMode === "swap" ? connectHostCanton : undefined}
                   prefill={retryPrefill}
                   sendRecipient={selectedTab === "send" ? sendQuoteRecipient : undefined}
                   onStealthSettled={handleStealthSettled}
+                  onStealthReceive={
+                    tabsShown && tabShown("send") && selectedTab === "trade" && !claimInXochiApp
+                      ? () => {
+                          selectNavigation({ tab: "send", receive: true });
+                          requestAnimationFrame(() => receiveButton.current?.focus());
+                        }
+                      : undefined
+                  }
                   onGoToClaims={tabsShown || claimInXochiApp ? undefined : openClaims}
                   howItWorks={look.howItWorks && !(selectedTab === "send" && showSendQuote)}
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
                   look={widgetLook}
+                  guideActivity={{
+                    swapped: localSwaps.length > 0,
+                    received:
+                      localSwaps.some(
+                        (swap) =>
+                          swap.status === "completed" &&
+                          (swap.data.settlementType === undefined ||
+                            swap.data.settlementType === "public"),
+                      ) ||
+                      (address !== undefined && hasStealthClaim(address)),
+                  }}
                   onTransfer={
                     // Send's own transfer form, never Receive: selectTab would
                     // keep the remembered receive flag.
@@ -1169,7 +1304,7 @@ export function Trade({
                         : undefined;
                     return settings === undefined
                       ? undefined
-                      : (quote: OrderQuote | null) => (
+                      : (quote: OrderQuote | null, guide: TrustRowGuideControls) => (
                           <Suspense fallback={null}>
                             <TrustRow
                               settings={settings}
@@ -1177,6 +1312,8 @@ export function Trade({
                               trustEconomicsLive={features.trustEconomicsLive}
                               quote={quote}
                               launchIdkit={WORLD_ID_LAUNCHER}
+                              openRequest={guide.openRequest}
+                              onProvenChange={guide.onProvenChange}
                             />
                           </Suspense>
                         );
@@ -1186,13 +1323,20 @@ export function Trade({
               )}
 
             {tabsShown && tabShown("activity") && (
-              <div {...panelProps("activity")}>
+              <div
+                {...panelProps("activity")}
+                style={
+                  candidateD && swapPanelHeight !== null
+                    ? { minHeight: `${String(swapPanelHeight)}px` }
+                    : undefined
+                }
+              >
                 {surfaceMounted("activity") && (
                   <>
                     {/* Holdings breakdown. Disconnected visitors already see balance context
               inline in the pay field ("--"), so the strip's old connect prompt
               would be a second wallet ask; render nothing instead. */}
-                    {isConnected && <AssetsStrip />}
+                    {isConnected && !candidateD && <AssetsStrip claimableCount={claimableCount} />}
 
                     {/* ERC-8262 credential proof (0x04), only while the deploy turns it on;
                   in the Candidate D look it is the Swap panel's Trust row instead. */}
@@ -1227,6 +1371,50 @@ export function Trade({
                             Connect wallet
                           </button>
                         </div>
+                      ) : candidateD ? (
+                        selectedTab === "activity" ? (
+                          <AccountOverview
+                            historyCount={
+                              activities.length +
+                              localSends.length +
+                              localRamps.length +
+                              localOfframps.length
+                            }
+                            historyLoading={ordersLoading || isRefreshing}
+                            onRefreshHistory={refreshActivity}
+                            onSelectToken={handleOverviewToken}
+                            onShowStealth={handleClaimNudge}
+                            stealthScanned={stealthClaim.hasScanned}
+                            history={
+                              <ActivityFeed
+                                activities={activities}
+                                localHistory={{
+                                  sends: localSends,
+                                  purchases: localRamps,
+                                  cashOuts: localOfframps,
+                                }}
+                                isLoading={ordersLoading || isRefreshing}
+                                error={ordersError}
+                                hasMore={hasMoreOrders}
+                                isConnected={isConnected}
+                                enableAgents={enableAgents}
+                                connectedWallet={address}
+                                sessionWallet={sessionWallet}
+                                needsSignIn={historyNeedsSignIn}
+                                isSigningIn={sessionState === "signing"}
+                                onSignIn={handleActivitySignIn}
+                                onRefresh={refreshActivity}
+                                onLoadMore={loadMoreOrders}
+                                onReportSwap={handleReportSwap}
+                                onRetrySwap={swapShown ? handleRetrySwap : undefined}
+                                onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
+                                claimWaiting={waitingAmounts}
+                                claimableCount={claimableCount}
+                                embedded
+                              />
+                            }
+                          />
+                        ) : null
                       ) : (
                         <ActivityFeed
                           activities={activities}
@@ -1251,6 +1439,7 @@ export function Trade({
                           onRetrySwap={swapShown ? handleRetrySwap : undefined}
                           onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
                           claimWaiting={waitingAmounts}
+                          claimableCount={claimableCount}
                         />
                       )}
                     </section>
@@ -1270,6 +1459,7 @@ export function Trade({
                 {surfaceMounted("claims") && (
                   <section className="launch-stealth" aria-label="Stealth receiving">
                     <PrivacyPanel
+                      candidateD={candidateD}
                       trustScore={trustScore}
                       disclosuresLive={features.verificationBetaLive}
                       shieldedAccountsLive={SHIELDED_ACCOUNTS_LIVE}
@@ -1304,6 +1494,21 @@ export function Trade({
                 )}
               </div>
             )}
+            {tabsShown &&
+              !(selectedTab === "trade" && tradeMode === "swap") &&
+              !(selectedTab === "send" && showSendQuote) && (
+                <BugReport
+                  key={selectedTab + tradeMode + receive}
+                  candidateD={candidateD}
+                  screen={
+                    selectedTab === "trade"
+                      ? tradeMode
+                      : selectedTab === "send" && receive
+                        ? "receive"
+                        : selectedTab
+                  }
+                />
+              )}
           </main>
         </StealthCompletionContext>
       </ClaimInXochiAppContext>

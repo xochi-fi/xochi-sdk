@@ -33,6 +33,7 @@ import {
 import { formatUnits } from "viem";
 import { emitSnapshot, resumeRampEmitter } from "../../lib/rampLifecycle.js";
 import { useDiagOnce } from "../../lib/diagnostics.js";
+import { TxReceipt } from "../peer/TxReceipt.js";
 
 export interface ResumeOnrampProps {
   summary: RampOperationSummary;
@@ -200,12 +201,16 @@ export function ResumeOnramp({
           submitted={summary.submitted}
           heldSince={summary.held_since}
           pay={money(summary.pay)}
+          transaction={summary.signal_tx}
           resumed
         />
       ) : failed ? (
         <p role="status">Can’t load. Check in Peer. Don’t pay again.</p>
       ) : (
         <p role="status">Resuming…</p>
+      )}
+      {!(runtime && client && snapshot) && summary.signal_tx && (
+        <TxReceipt hash={summary.signal_tx} label="Purchase transaction" />
       )}
       {snapshot?.peer.state === "completed" && snapshot.peer.payout_state !== "held" && runtime && (
         <OnrampRoute

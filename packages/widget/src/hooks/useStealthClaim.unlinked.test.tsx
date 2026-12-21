@@ -102,6 +102,7 @@ function preparedClaim(sender: Hex, recipient: Hex) {
     chainId: 1,
     stealthAddress: sender,
     counterfactualAddress: sender,
+    payoutAmount: "1",
   };
 }
 
@@ -187,6 +188,35 @@ describe("unlinked claims (item 416)", () => {
     expect(result.current.claim.claimedTo.size).toBe(0);
   });
 
+  // Stealth claims switched off is the deployment's answer for every payment:
+  // claim all stops instead of spending a rate-limit token per row (item 533 review).
+  it("claim-all stops at claim_unavailable", async () => {
+    const prepared: unknown[] = [];
+    const { result } = await renderClaims(routes([], []));
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/stealth/claim/prepare": {
+          status: 503,
+          answer: (request) => {
+            prepared.push(request);
+            return {
+              success: false,
+              error: "Stealth claims are not available",
+              error_category: "claim_unavailable",
+            };
+          },
+        },
+      }),
+    );
+    let outcome!: { claimed: number; failed: number; pending: number };
+    await act(async () => {
+      outcome = await result.current.claim.claimAll("private", { now: true });
+    });
+    expect(outcome).toEqual({ claimed: 0, failed: 1, pending: 0 });
+    expect(prepared).toHaveLength(1);
+  });
+
   it("claim-all: one request per payment, each to its own destination, never the multi form, spaced", async () => {
     const prepared: PrepareBody[] = [];
     const submitted: unknown[] = [];
@@ -208,9 +238,11 @@ describe("unlinked claims (item 416)", () => {
     expect(prepared).toHaveLength(2);
     for (const body of prepared) {
       // The single form only: no `counterfactualAddresses` / `signatures` / proofs.
+      // `fullBalance`: the live balance covers the payment (item 533).
       expect(Object.keys(body).sort()).toEqual([
         "chainId",
         "counterfactualAddress",
+        "fullBalance",
         "recipientAddress",
       ]);
     }
@@ -221,6 +253,52 @@ describe("unlinked claims (item 416)", () => {
       expect(Object.keys(body).sort()).toEqual(["authorization", "signature", "userOpHash"]);
     }
     expect(result.current.claim.claimAllProgress).toBeNull();
+  });
+
+  it("remembers only explicit bulk sponsor refusals and skips that source on retry", async () => {
+    const prepared: string[] = [];
+    const submit = vi.fn();
+    const fallback = routes([], []);
+    const { result } = await renderClaims((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/stealth/claim/submit")) submit();
+      if (!url.includes("/api/stealth/claim/prepare")) return fallback(input, init);
+      const account = (JSON.parse(String(init?.body)) as PrepareBody).counterfactualAddress;
+      prepared.push(account);
+      const refused = account.toLowerCase() === A.stealthAddress.toLowerCase();
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            error: refused ? "No sponsored settlement" : "Try again",
+            error_category: refused ? "no_claimable_settlement" : "claim_service_unavailable",
+          }),
+          {
+            status: refused ? 404 : 503,
+            headers: { "content-type": "application/json" },
+          },
+        ),
+      );
+    });
+    const paymentFor = (address: string) =>
+      result.current.claim.payments.find(
+        (payment) => payment.announcement.stealthAddress.toLowerCase() === address.toLowerCase(),
+      )!;
+    const batch = async () => {
+      await act(async () => {
+        await result.current.claim.claimAll("private", { now: true });
+      });
+    };
+    await batch();
+    expect(result.current.claim.requiresClaimCli(paymentFor(A.stealthAddress))).toBe(true);
+    expect(result.current.claim.requiresClaimCli(paymentFor(B.stealthAddress))).toBe(false);
+    await act(() => result.current.claim.scan());
+    await batch();
+    expect(prepared.map((account) => account.toLowerCase())).toEqual(
+      [A.stealthAddress, B.stealthAddress, B.stealthAddress].map((account) =>
+        account.toLowerCase(),
+      ),
+    );
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("Claim all now: no gaps", async () => {

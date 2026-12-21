@@ -51,11 +51,43 @@ describe("zk.money route labeling", () => {
       />,
     );
 
-    const route = screen.getByText(/arrives in/).textContent ?? "";
-    expect(route).toContain("arrives in Stealth");
-    expect(route).toContain("on zk.money");
-    expect(route).not.toContain("Shielded");
+    const route = screen.getByText(/zk\.money/).textContent ?? "";
+    expect(route).toBe("zk.money · Stealth");
+    expect(screen.getByText(/You pay/)).toBeTruthy();
+    expect(screen.getByText(/You get/)).toBeTruthy();
   });
+});
+
+it("states zk.money's public entry as a fact on the review (item 545)", async () => {
+  await renderTrade(
+    <TransactionPreview
+      quote={quote}
+      fromAmount="1000000000000000000"
+      fromSymbol="USDC"
+      fromDecimals={18}
+      toSymbol="DAI"
+      toDecimals={18}
+      fromChainId={8453}
+      toChainId={1}
+      destination={{ type: "chain", shielded: false, recipientTag: "alice" }}
+      onConfirm={() => {}}
+      onCancel={() => {}}
+      isLoading={false}
+      permitType="none"
+      approval="none"
+      approvalMayNeedReset={false}
+      unlimitedApproval={false}
+      setUnlimitedApproval={() => {}}
+      quoteExpiresIn={null}
+    />,
+  );
+
+  const note = document.querySelector(".tx-preview-claim-note")?.textContent ?? "";
+  expect(note).toContain("Amounts and participants hidden inside zk.money.");
+  expect(note).toContain("Entry visible on Ethereum.");
+  expect(note).toContain("zk.money charges about $0.40 on arrival");
+  expect(note).not.toContain("Deposit is public on Ethereum.");
+  expect(note).not.toMatch(/Public/);
 });
 
 it("keeps the own-wallet claim disclosure for a Stealth swap", async () => {
@@ -92,7 +124,7 @@ describe("Permit2 approval choice", () => {
     approval?: "required" | "unknown" | "covered";
     approvalMayNeedReset?: boolean;
   }) {
-    const [unlimitedApproval, setUnlimitedApproval] = useState(false);
+    const [unlimitedApproval, setUnlimitedApproval] = useState(true);
     return (
       <TransactionPreview
         quote={{ ...quote, paymentMethod: "permit2" }}
@@ -116,16 +148,20 @@ describe("Permit2 approval choice", () => {
     );
   }
 
-  it("starts exact and requires an explicit checkbox action for unlimited", async () => {
+  it("starts approve-once and offers exact as an untick", async () => {
     await renderTrade(<Preview />);
     const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: "Unlimited approval" });
+    expect(checkbox.checked).toBe(true);
+    expect(
+      screen.getByText(
+        "Approve DAI for Permit2 once; it stays approved, and each later swap still needs your signature.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
     expect(screen.getByText(/Later transactions may need approval gas again/)).toBeTruthy();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
-    expect(screen.getByText(/permission remains after this swap/)).toBeTruthy();
-    fireEvent.click(checkbox);
-    expect(checkbox.checked).toBe(false);
   });
 
   it("offers the choice when allowance is unknown, without claiming no gas", async () => {
@@ -148,5 +184,133 @@ describe("Permit2 approval choice", () => {
     await renderTrade(<Preview approval="covered" />);
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getByText(/existing unlimited approval stays active/)).toBeTruthy();
+  });
+});
+
+describe("the two-signature note", () => {
+  const preview = (pull: boolean) => (
+    <TransactionPreview
+      quote={
+        pull
+          ? {
+              ...quote,
+              paymentMethod: "erc3009",
+              pullAuthorization: {
+                domain: { name: "USD Coin", version: "2", chainId: 8453 },
+                types: {},
+                primaryType: "ReceiveWithAuthorization",
+                message: {},
+              },
+            }
+          : { ...quote, paymentMethod: "erc3009" }
+      }
+      fromAmount="5000000"
+      fromSymbol="USDC"
+      fromDecimals={6}
+      toSymbol="USDC"
+      toDecimals={6}
+      fromChainId={8453}
+      toChainId={1}
+      destination={{ type: "chain", shielded: false }}
+      onConfirm={() => {}}
+      onCancel={() => {}}
+      isLoading={false}
+      permitType="erc3009"
+      approval="none"
+      approvalMayNeedReset={false}
+      unlimitedApproval
+      setUnlimitedApproval={() => {}}
+    />
+  );
+
+  it("counts a pull quote's two signatures on the Payment row, with no note", async () => {
+    await renderTrade(preview(true));
+    expect(screen.getByText(/sign twice/).className).toContain("tx-preview-payment-value");
+    expect(document.querySelector(".modal-note")).toBeNull();
+  });
+
+  it("keeps the one-signature line for a quote without a pull", async () => {
+    await renderTrade(preview(false));
+    expect(screen.queryByText(/sign twice/)).toBeNull();
+    expect(screen.getByText(/Next: sign once in the wallet\./)).toBeTruthy();
+  });
+});
+
+describe("firm long-tail terms", () => {
+  const SELLER = "0x2e234DAe75C793f67A35089C9d99245E1C58470b";
+  const RECIPIENT = "0x00000000000000000000000000000000BEeFbEef";
+  const terms = (atomic: boolean) => ({
+    seller: SELLER,
+    executionOrder: atomic ? ("atomic_sale" as const) : ("solver_fronted" as const),
+    minSaleProceeds: {
+      chain_id: 42161,
+      asset_id: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+      decimals: 18,
+      amount: "2100000000000000",
+    },
+    proceedsFloor: {
+      symbol: "WETH",
+      payout: "2000000000000000",
+      payoutDecimals: 18,
+      minOutInPayoutUnits: "2100000000000000",
+    },
+    pull: { key: "42161:0xabc:1", deadline: 1_900_000_000 },
+    ...(atomic
+      ? {
+          atomicSale: {
+            orderId: `0x${"11".repeat(32)}` as const,
+            seller: SELLER,
+            tokenOut: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+            minOut: "2100000000000000",
+            recipient: RECIPIENT,
+            payout: "2000000000000000",
+          },
+        }
+      : {}),
+  });
+  const render = (longTailTerms: ReturnType<typeof terms> | null) =>
+    renderTrade(
+      <TransactionPreview
+        quote={quote}
+        fromAmount="1000000000000000000"
+        fromSymbol="DAI"
+        fromDecimals={18}
+        toSymbol="WETH"
+        toDecimals={18}
+        fromChainId={1}
+        toChainId={1}
+        destination={{ type: "chain", shielded: false }}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+        isLoading={false}
+        approval="none"
+        approvalMayNeedReset={false}
+        unlimitedApproval={false}
+        setUnlimitedApproval={() => {}}
+        longTailTerms={longTailTerms}
+      />,
+    );
+  const row = (label: string) =>
+    screen.getByText(label, { selector: ".tx-preview-fee-row > span:first-child" }).nextSibling
+      ?.textContent;
+
+  it("shows the verified sale floor and the in-sale payout, nothing else", async () => {
+    await render(terms(true));
+    expect(row("Sale")).toBe("At least 0.0021 WETH");
+    expect(row("Paid in sale")).toBe("0.002 WETH to 0x0000…bEef");
+    for (const gone of ["Order", "Atomic sale", "Seller", "Permit2 expires"])
+      expect(screen.queryByText(gone)).toBeNull();
+  });
+
+  it("shows no in-sale payout row when the sale has no payout leg", async () => {
+    await render(terms(false));
+    expect(row("Sale")).toBe("At least 0.0021 WETH");
+    expect(screen.queryByText("Paid in sale")).toBeNull();
+  });
+
+  it("shows nothing on any other quote", async () => {
+    await render(null);
+    expect(screen.queryByText("Sale")).toBeNull();
+    expect(screen.queryByText("Paid in sale")).toBeNull();
   });
 });

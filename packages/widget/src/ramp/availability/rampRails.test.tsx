@@ -6,7 +6,7 @@
  *
  * What must stay true:
  *   - the critical facts are on screen before any rail can be chosen;
- *   - only fresh `available` offers are radios; every other rail stays
+ *   - only fresh `available` offers are choice buttons; every other rail stays
  *     readable with its state, reason and next step as text;
  *   - an offer past `valid_until` stops being selectable without a reload;
  *   - an amount change refetches, and a stale response never repaints;
@@ -15,6 +15,7 @@
  *     selected: one read in flight, spaced reads, no loop after a failure.
  */
 
+import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -46,11 +47,17 @@ const amountInput = (): HTMLInputElement => screen.getByLabelText<HTMLInputEleme
 const typeAmount = (value: string): void => {
   fireEvent.change(amountInput(), { target: { value } });
 };
-const radios = (): HTMLInputElement[] => screen.queryAllByRole<HTMLInputElement>("radio");
-const radioNames = (): string[] => radios().map((r) => r.getAttribute("aria-label") ?? "");
+const choices = () =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>("[role=dialog] button.ramp-tile"));
+const choiceNames = (): string[] => {
+  const picker = screen.getByRole("button", { name: /^Payment app/ });
+  if (picker.getAttribute("aria-expanded") !== "true") fireEvent.click(picker);
+  return choices().map((r) => r.getAttribute("aria-label") ?? "");
+};
 const blockedList = (): HTMLElement =>
   screen.getByRole("region", { name: "Unavailable apps" }) as HTMLElement;
 const blockedCard = (name: string): HTMLElement => {
+  expandUnavailableApps(screen.getByRole("dialog", { name: "Payment app" }));
   const card = within(blockedList()).getByText(name).closest("details");
   if (!card) throw new Error(`no blocked card for ${name}`);
   return card;
@@ -79,17 +86,17 @@ describe("Buy rails", () => {
     const first = mount();
     expect(amountInput().value).toBe("25");
     expect(review).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.getByRole<HTMLInputElement>("radio", { name: "Wise" }).checked).toBe(true),
-    );
+    await screen.findByRole("button", { name: /Payment app Wise/ });
+    await openRampPicker("Payment app");
+    expect(screen.getByRole("button", { name: "Wise" }).getAttribute("aria-pressed")).toBe("true");
     first.unmount();
     review.mockClear();
     mount();
     expect(amountInput().value).toBe("25");
     expect(review).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.getByRole<HTMLInputElement>("radio", { name: "Wise" }).checked).toBe(true),
-    );
+    await screen.findByRole("button", { name: /Payment app Wise/ });
+    await openRampPicker("Payment app");
+    expect(screen.getByRole("button", { name: "Wise" }).getAttribute("aria-pressed")).toBe("true");
     expect(port.calls).toEqual(["25000000", "25000000"]);
   });
 
@@ -116,7 +123,7 @@ describe("Buy rails", () => {
     );
     typeAmount("25");
     await screen.findByText("No payment apps for this amount");
-    expect(radios()).toHaveLength(0);
+    expect(choices()).toHaveLength(0);
     expect(renderSelected).not.toHaveBeenCalled();
     expect(screen.queryByRole("link")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -139,7 +146,7 @@ describe("Buy rails", () => {
     expect(facts.textContent).toMatch(/sees your name and payment info/);
     expect(facts.textContent).toMatch(/Peer handles your payment data and must be online\./);
     expect(facts.textContent).toMatch(/No refund for expired or unverifiable payments\./);
-    expect(radios()).toHaveLength(0);
+    expect(choices()).toHaveLength(0);
     expect(port.calls).toEqual([]);
   });
 
@@ -150,8 +157,8 @@ describe("Buy rails", () => {
       renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
       expect(screen.queryByText(/desktop Chrome or Brave/)).toBeNull();
       typeAmount("25");
-      await screen.findAllByRole("radio");
-      expect(radioNames()).toContain("Wise");
+      await openRampPicker("Payment app");
+      expect(choiceNames()).toContain("Wise");
       expect(port.calls).toEqual(["25000000"]);
     } finally {
       ua.mockRestore();
@@ -179,12 +186,12 @@ describe("Buy rails", () => {
     const port = recordedPort({ account: ACCOUNT, clock, stakeRails: ["revolut"] });
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
-    await screen.findAllByRole("radio");
+    await openRampPicker("Payment app");
     expect(port.calls).toEqual(["25000000"]);
 
-    expect(radioNames()).toContain("Wise");
-    expect(radioNames()).not.toContain("Revolut");
-    expect(new Set(radios().map((r) => r.name)).size).toBe(1);
+    expect(choiceNames()).toContain("Wise");
+    expect(choiceNames()).not.toContain("Revolut");
+    expect(choices().every((choice) => choice.type === "button")).toBe(true);
 
     expect(blockedCard("Venmo").textContent).toMatch(/Unavailable/);
     expect(blockedCard("Venmo").textContent).toMatch(/No offer right now/);
@@ -200,9 +207,36 @@ describe("Buy rails", () => {
     expect(blockedList().querySelectorAll("input, button, select, a")).toHaveLength(0);
 
     fireEvent.click(
-      within(screen.getByRole("group", { name: "Payment apps" })).getByLabelText(/Wise/),
+      within(screen.getByRole("group", { name: "Payment app" })).getByRole("button", {
+        name: "Wise",
+      }),
     );
     expect(screen.getByRole("note").textContent).toMatch(/Wise selected.*Not charged yet/);
+    const trigger = screen.getByRole("button", { name: /^Payment app Wise/ });
+    expect(document.activeElement).toBe(trigger);
+    await openRampPicker("Payment app");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("browses choices with arrows and commits only on explicit activation", async () => {
+    const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
+    renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
+    typeAmount("25");
+    await openRampPicker("Payment app");
+    const [first, second] = choices();
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.click(second);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: `Payment app ${second.getAttribute("aria-label")}` }),
+    );
   });
 
   it("stops offering a rail once its offer passes valid_until, without a reload", async () => {
@@ -212,24 +246,53 @@ describe("Buy rails", () => {
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(radioNames()).toContain("Wise");
+    expect(choiceNames()).toContain("Wise");
     expect(blockedCard("Venmo").textContent).toMatch(/No offer right now/);
     fireEvent.click(
-      within(screen.getByRole("group", { name: "Payment apps" })).getByLabelText(/Wise/),
+      within(screen.getByRole("group", { name: "Payment app" })).getByRole("button", {
+        name: "Wise",
+      }),
     );
 
     clock.t += 21_000;
     await act(() => vi.advanceTimersByTimeAsync(21_000));
-    expect(radios()).toHaveLength(0);
+    expect(choices()).toHaveLength(0);
     // Expiry is said once: one status line, one retry, no per-row "Expired".
     expect(screen.getByRole("status").textContent).toBe("Offers expired");
     expect(screen.queryByRole("region", { name: "Unavailable apps" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Payment apps" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Payment app" })).toBeNull();
     expect(screen.queryByRole("note")).toBeNull();
     expect(screen.queryAllByText(/Expired|No payment apps/)).toHaveLength(0);
     expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
     expect(screen.queryByText(/App unavailable/)).toBeNull();
     expect(port.calls).toHaveLength(1);
+  });
+
+  it("refuses a click after expiry even before the picker has repainted", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = recordedPort({ account: ACCOUNT, clock });
+    const renderSelected = vi.fn(() => null);
+    renderRails(
+      port,
+      <RampRails direction="onramp" account={ACCOUNT} active renderSelected={renderSelected} />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    // The best app is preselected and its review rendered (a read only).
+    expect(renderSelected).toHaveBeenCalled();
+    const trigger = screen.getByRole("button", { name: /^Payment app/ });
+    fireEvent.click(trigger);
+    const wise = screen.getByRole("button", { name: "Wise" });
+
+    clock.t += 21_000;
+    renderSelected.mockClear();
+    fireEvent.click(wise);
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    // Lapsed: neither the click nor the preselection keeps an expired offer.
+    expect(renderSelected).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Wise" })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("shows only the purchase once it is locked, even after discovery expires", async () => {
@@ -251,7 +314,8 @@ describe("Buy rails", () => {
     );
     typeAmount("25");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    fireEvent.click(screen.getByRole("radio", { name: "Wise" }));
+    choiceNames();
+    fireEvent.click(screen.getByRole("button", { name: "Wise" }));
     fireEvent.click(screen.getByRole("button", { name: "Quote via wise" }));
 
     clock.t += 60_000;
@@ -259,11 +323,72 @@ describe("Buy rails", () => {
     expect(screen.getByRole("button", { name: "Quote via wise" })).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("note")).toBeNull();
-    expect(screen.queryByRole("group", { name: "Payment apps" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Payment app" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect(screen.queryAllByText(/Expired|No payment apps/)).toHaveLength(0);
     expect(amountInput().disabled).toBe(true);
     expect(port.calls).toHaveLength(1);
+  });
+
+  it("drops Check again once an app is chosen: its quote renews on its own", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = recordedPort({ account: ACCOUNT, clock });
+    renderRails(
+      port,
+      <RampRails
+        direction="onramp"
+        account={ACCOUNT}
+        active
+        renderSelected={(_intent, offer) => <p>{`Quote via ${offer.rail.id}`}</p>}
+      />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText(/^Quote via /)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+
+    // The chosen offer lapses with nothing locked: no choice left, so it is back.
+    clock.t += 21_000;
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    expect(screen.queryByText(/^Quote via /)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
+  });
+
+  it("unlocks a lapsed, unsent purchase for a fresh read of the same app", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock: Clock = { t: RECORDED_AT };
+    const port = recordedPort({ account: ACCOUNT, clock });
+    renderRails(
+      port,
+      <RampRails
+        direction="onramp"
+        account={ACCOUNT}
+        active
+        renderSelected={(_intent, offer, lock, renew) => (
+          <>
+            <button type="button" onClick={() => lock()}>
+              {`Quote via ${offer.rail.id}`}
+            </button>
+            <button type="button" onClick={renew}>
+              Renew
+            </button>
+          </>
+        )}
+      />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByRole("button", { name: /^Quote via / }));
+    expect(amountInput().disabled).toBe(true);
+    const app = screen.getByRole("button", { name: /^Quote via / }).textContent;
+
+    // The view says its offer lapsed with nothing sent: the rails read again.
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(amountInput().disabled).toBe(false);
+    expect(port.calls).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /^Quote via / }).textContent).toBe(app);
   });
 
   it("refetches on an amount change and ignores the superseded response", async () => {
@@ -300,11 +425,8 @@ describe("Buy rails", () => {
         availability: { state: "temporarily_unavailable", reason_code: "capability_unavailable" },
       }),
     );
-    const note = screen
-      .getAllByRole("note")
-      .map((n) => n.textContent)
-      .join(" ");
-    expect(note).toMatch(/Not supported/);
+    const note = screen.getByRole("status").textContent;
+    expect(note).toMatch(/Unsupported for this amount/);
     expect(note).not.toMatch(/Unavailable/);
   });
 
@@ -325,9 +447,8 @@ describe("Buy rails", () => {
     };
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
-    const card = await screen.findByText(/Buy on desktop/);
-    expect(card.closest("[role=note]")?.textContent).toMatch(/Desktop only/);
-    expect(radios()).toHaveLength(0);
+    expect(await screen.findByText(/Buy on desktop/)).toBeTruthy();
+    expect(choices()).toHaveLength(0);
   });
 
   it("shows when to retry a temporarily unavailable Peer", async () => {
@@ -348,9 +469,7 @@ describe("Buy rails", () => {
     };
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
-    const card = (await screen.findByText(/Unavailable/)).closest("[role=note]");
-    expect(card?.textContent).toMatch(/Lookup failed/);
-    expect(card?.textContent).toMatch(/Retry after/);
+    expect(await screen.findByText(/Lookup failed. Retry after/)).toBeTruthy();
   });
 
   it("distinguishes an unsupported currency, no offers and a failed lookup", async () => {
@@ -370,11 +489,11 @@ describe("Buy rails", () => {
     expect(screen.getByRole("status").textContent).toBe("USD only");
     expect(discover).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Pay in"), { target: { value: "USD" } });
-    expect((await screen.findByRole("note")).textContent).toMatch(
-      /No offers for this amount.*Try another amount/,
-    );
+    expect(await screen.findByText("No offers for this amount")).toBeTruthy();
     typeAmount("55");
-    expect((await screen.findByRole("note")).textContent).toMatch(/Lookup failed/);
+    expect((await screen.findByText("Couldn’t reach Peer")).textContent).toMatch(
+      /Couldn’t reach Peer/,
+    );
     expect(screen.getAllByText(/Check again/)).toHaveLength(1);
     expect(discover.mock.calls.map(([intent]) => intent.exact.money.atomic)).toEqual([
       "5000000",
@@ -405,24 +524,32 @@ describe("Buy rails", () => {
 
     renderRails({ ...port, discover }, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
-    fireEvent.click(await screen.findByRole("radio", { name: "Wise" }));
+    await openRampPicker("Payment app");
+    fireEvent.click(screen.getByRole("button", { name: "Wise" }));
 
     const retry = screen.getByRole("button", { name: "Check again" });
-    for (const status of ["No offers for this amount", "Not supported", "Lookup failed"]) {
+    for (const status of [
+      "No offers for this amount",
+      "Unsupported for this amount",
+      "Couldn’t reach Peer",
+    ]) {
       fireEvent.click(retry);
-      await waitFor(() => expect(screen.getByRole("note").textContent).toContain(status));
+      await waitFor(() => expect(screen.getByRole("status").textContent).toContain(status));
       expect(screen.queryByText(/App unavailable/)).toBeNull();
       expect(amountInput().value).toBe("25");
     }
 
     fireEvent.click(retry);
     await screen.findByText("App unavailable. Pick another.");
-    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Revolut" }).checked).toBe(false);
+    await openRampPicker("Payment app");
+    expect(screen.getByRole("button", { name: "Revolut" }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
 
     fireEvent.click(retry);
-    await waitFor(() =>
-      expect(screen.getByRole<HTMLInputElement>("radio", { name: "Wise" }).checked).toBe(true),
-    );
+    await screen.findByRole("button", { name: /Payment app Wise/ });
+    await openRampPicker("Payment app");
+    expect(screen.getByRole("button", { name: "Wise" }).getAttribute("aria-pressed")).toBe("true");
     expect(discover.mock.calls.map(([intent]) => intent.exact.money.atomic)).toEqual(
       Array(6).fill("25000000"),
     );
@@ -439,7 +566,7 @@ describe("Buy rails", () => {
       <RampRails direction="onramp" account={ACCOUNT} active />,
     );
     typeAmount("5");
-    await screen.findByText("Lookup failed");
+    await screen.findByText("Couldn’t reach Peer");
     const retry = screen.getByRole("button", { name: "Check again" });
     retry.focus();
     fireEvent.click(retry);
@@ -478,7 +605,7 @@ describe("Buy rails", () => {
     );
     typeAmount("5");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByRole("note").textContent).toMatch(/No offers for this amount/);
+    expect(screen.getByRole("status").textContent).toMatch(/No offers for this amount/);
     now += 501;
     await act(() => vi.advanceTimersByTimeAsync(501));
     expect(screen.queryByRole("note")).toBeNull();
@@ -518,7 +645,7 @@ describe("Buy rails", () => {
     typeAmount("25");
     await act(async () => {});
     expect(screen.getByRole("status").textContent).toMatch(/Limit: 5(\.0+)? USDC/);
-    expect(radios()).toHaveLength(0);
+    expect(choices()).toHaveLength(0);
     expect(port.calls).toEqual([]);
     typeAmount("5");
     await waitFor(() => expect(port.calls).toEqual(["5000000"]));
@@ -529,7 +656,7 @@ describe("Buy rails", () => {
     const port = { ...recordedPort({ account: ACCOUNT, clock }), onrampCanaryCap: () => undefined };
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
-    await screen.findAllByRole("radio");
+    await openRampPicker("Payment app");
     expect(port.calls).toEqual(["25000000"]);
   });
 });
@@ -576,10 +703,10 @@ describe("Buy rails auto-refresh", () => {
     renderRails(port, <RampRails direction="onramp" account={ACCOUNT} active />);
     typeAmount("25");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(radioNames()).toContain("Wise");
+    expect(choiceNames()).toContain("Wise");
     for (let second = 0; second < 95; second++) {
       await elapse(clock, 1_000);
-      expect(radioNames()).toContain("Wise");
+      expect(choiceNames()).toContain("Wise");
       expect(expiredNote()).toBeNull();
     }
     // 30 s freshness, re-read 3 s early: 1 + one per 27 s.
@@ -617,13 +744,13 @@ describe("Buy rails auto-refresh", () => {
     fail = true;
     await elapse(clock, 120_000);
     expect(port.calls).toHaveLength(2);
-    expect(radios()).toHaveLength(0);
-    expect(screen.getByRole("note").textContent).toMatch(/Lookup failed/);
+    expect(choices()).toHaveLength(0);
+    expect(screen.getByRole("status").textContent).toMatch(/Couldn’t reach Peer/);
     expect(screen.getAllByText(/Check again/)).toHaveLength(1);
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(radioNames()).toContain("Wise");
+    expect(choiceNames()).toContain("Wise");
     expect(port.calls).toHaveLength(3);
   });
 
@@ -668,11 +795,11 @@ describe("Buy rails auto-refresh", () => {
     setVisibility("hidden");
     await elapse(clock, 90_000);
     expect(port.calls).toHaveLength(1);
-    expect(radios()).toHaveLength(0);
+    expect(choices()).toHaveLength(0);
     setVisibility("visible");
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(port.calls).toHaveLength(2);
-    expect(radioNames()).toContain("Wise");
+    expect(choiceNames()).toContain("Wise");
     expect(expiredNote()).toBeNull();
   });
 
@@ -687,7 +814,8 @@ describe("Buy rails auto-refresh", () => {
     );
     typeAmount("25");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    fireEvent.click(screen.getByLabelText(/Wise/));
+    choiceNames();
+    fireEvent.click(screen.getByRole("button", { name: "Wise" }));
     const offer = review.mock.calls.at(-1)![1].offer_id;
     await elapse(clock, 60_000);
     expect(port.calls).toHaveLength(1);
@@ -706,13 +834,14 @@ describe("Send to a payment app rails", () => {
     expect(facts).toMatch(/Transfers, amounts and addresses are public\./);
 
     typeAmount("25");
-    await screen.findAllByRole("radio");
-    expect(radioNames()).toEqual(["Wise"]);
+    await openRampPicker("Payment app");
+    expect(choiceNames()).toEqual(["Wise"]);
     const unconfirmed = blockedCard("Revolut");
     expect(unconfirmed.querySelector("summary")?.textContent).toMatch(/^Unconfirmed:.*Revolut/);
     expect(blockedCard("Cash App")).toBe(unconfirmed);
     expect(blockedCard("Revolut").textContent).toMatch(/Not confirmed by Peer/);
-    fireEvent.click(screen.getByLabelText(/Wise/));
+    choiceNames();
+    fireEvent.click(screen.getByRole("button", { name: "Wise" }));
     expect(screen.getByRole("note").textContent).toMatch(/Nothing sent yet/);
   });
 });

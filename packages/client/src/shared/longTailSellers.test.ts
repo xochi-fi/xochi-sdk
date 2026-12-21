@@ -1,3 +1,8 @@
+import {
+  assertLongTailSellerWindow as signerSellerWindow,
+  type LongTailSellerPins,
+} from "@xochi/signer";
+import { getAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import {
   TRUSTED_LONG_TAIL_SELLERS,
@@ -23,17 +28,86 @@ const BY_DEPLOYMENT = {
   riddler: { [PROD]: { 42161: [PINNED] }, [STAGING]: { 42161: [STAGING_SELLER] } },
 };
 
+const ARB_SELLER = "0x8Cb3C058Ba992e0A0E1e3Ea2AeE821aE1979206D";
+const ARB_FROM = 1797751773;
+const ARB_PIN = { seller: ARB_SELLER, valid_from: ARB_FROM, valid_until: Number.MAX_SAFE_INTEGER };
+
 describe("TRUSTED_LONG_TAIL_SELLERS", () => {
   // Golden: the shipped allowlist, as literals. Adding a seller is a reviewed
   // change to this test as well (values from the venue's operator, out of band).
-  it("ships empty for every deployment, so firm long-tail stays off", () => {
-    expect(TRUSTED_LONG_TAIL_SELLERS).toEqual({ riddler: {} });
+  it("pins only Riddler production's Arbitrum AtomicSeller", () => {
+    expect(TRUSTED_LONG_TAIL_SELLERS).toEqual({ riddler: { [PROD]: { 42161: [ARB_PIN] } } });
     expect(Object.isFrozen(TRUSTED_LONG_TAIL_SELLERS)).toBe(true);
     expect(Object.isFrozen(TRUSTED_LONG_TAIL_SELLERS.riddler)).toBe(true);
+    const prod = TRUSTED_LONG_TAIL_SELLERS.riddler[PROD]!;
+    expect(Object.isFrozen(prod)).toBe(true);
+    expect(Object.isFrozen(prod[42161])).toBe(true);
+    expect(Object.isFrozen(prod[42161]![0])).toBe(true);
   });
 
-  it("trusts nothing on any deployment by default", () => {
-    for (const deployment of [PROD, STAGING, undefined]) {
+  it("pins the seller in its EIP-55 checksum form", () => {
+    const [pin] = TRUSTED_LONG_TAIL_SELLERS.riddler[PROD]![42161]!;
+    expect(pin!.seller).toBe(getAddress(pin!.seller.toLowerCase()));
+    expect(pin!.seller).toBe(ARB_SELLER);
+  });
+
+  it("admits a pull from that origin, chain and seller inside the window", () => {
+    const pins = longTailSellerPinsFor(PROD);
+    const now = ARB_FROM + 3_600;
+    // expires_at + pull_deadline_buffer_seconds (Riddler default 300).
+    const deadline = now + 60 + 300;
+    expect(pinnedLongTailSeller(ARB_SELLER, deadline, 42161, pins, now)).toEqual(ARB_PIN);
+    expect(
+      pinnedLongTailSeller(ARB_SELLER.toLowerCase(), String(deadline), 42161, pins, now),
+    ).toEqual(ARB_PIN);
+    // The window opens at the deploy block, inclusive.
+    expect(pinnedLongTailSeller(ARB_SELLER, ARB_FROM + 360, 42161, pins, ARB_FROM)).toEqual(
+      ARB_PIN,
+    );
+    // A far-future quote is still covered: the window has no practical end.
+    const later = ARB_FROM + 100 * 365 * 86_400;
+    expect(pinnedLongTailSeller(ARB_SELLER, later + 360, 42161, pins, later)).toEqual(ARB_PIN);
+    expect(advertisedLongTailSellersPinned({ 42161: [ARB_PIN] }, 42161, pins)).toBe(true);
+    expect(
+      signerSellerWindow(42161, ARB_SELLER, String(deadline), pins as LongTailSellerPins, now),
+    ).toBe(ARB_SELLER);
+  });
+
+  it("refuses another seller, chain or origin, or a time before valid_from", () => {
+    const prod = longTailSellerPinsFor(PROD);
+    const now = ARB_FROM + 3_600;
+    const deadline = now + 360;
+    expect(pinnedLongTailSeller(OTHER, deadline, 42161, prod, now)).toBeNull();
+    for (const chainId of [1, 10, 8453, 42170, 421614]) {
+      expect(pinnedLongTailSeller(ARB_SELLER, deadline, chainId, prod, now)).toBeNull();
+    }
+    for (const origin of [
+      STAGING,
+      "https://riddler-testnet.axol.io",
+      "http://riddler.axol.io",
+      undefined,
+    ]) {
+      const pins = longTailSellerPinsFor(origin);
+      expect(pins).toEqual({});
+      expect(pinnedLongTailSeller(ARB_SELLER, deadline, 42161, pins, now)).toBeNull();
+    }
+    expect(pinnedLongTailSeller(ARB_SELLER, ARB_FROM + 359, 42161, prod, ARB_FROM - 1)).toBeNull();
+    // An advertised window starting before the deploy block is not inside the pin.
+    expect(
+      advertisedLongTailSellersPinned(
+        { 42161: [{ ...ARB_PIN, valid_from: ARB_FROM - 1 }] },
+        42161,
+        prod,
+      ),
+    ).toBe(false);
+    // A host can narrow to the pin, never add a seller beside it.
+    expect(
+      trustedLongTailSellerPins({ 42161: [ARB_PIN, { ...ARB_PIN, seller: OTHER }] }, prod),
+    ).toEqual({ 42161: [ARB_PIN] });
+  });
+
+  it("trusts nothing on any other deployment", () => {
+    for (const deployment of [STAGING, undefined]) {
       const pins = longTailSellerPinsFor(deployment);
       expect(pins).toEqual({});
       expect(advertisedLongTailSellersPinned({ 42161: [PINNED] }, 42161, pins)).toBe(false);

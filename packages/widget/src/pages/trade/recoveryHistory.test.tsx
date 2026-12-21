@@ -32,7 +32,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { quoteWire, statusWire } from "../../test/intentHarness.js";
 import { SwapPanel } from "./SwapPanel.js";
@@ -130,6 +131,56 @@ afterEach(() => {
 });
 
 describe("an in-flight swap survives losing the tab", () => {
+  it.each(["completed", "refunded"] as const)(
+    "keeps the %s receipt on return after closing a hidden resumed swap",
+    async (status) => {
+      function HiddenSwap() {
+        const [hidden, setHidden] = useState(true);
+        return (
+          <>
+            <button onClick={() => setHidden(false)}>Return to Swap</button>
+            <SwapPanel quotesSuspended={hidden} />
+          </>
+        );
+      }
+      const closed = Promise.withResolvers<void>();
+      let reads = 0;
+      const quote = vi.fn(() => quoteWire());
+      const stub = apiStub({
+        "/status": { body: statusWire({ intent_id: RESUMED_ID, status, terminal: true }) },
+        "/api/intent/quote": { answer: quote },
+      });
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith("/status")) {
+          // Allow the existence probe, then hold the adoption poll until Close.
+          if (++reads === 1)
+            return Response.json(statusWire({ intent_id: RESUMED_ID, status: "settling" }));
+          await closed.promise;
+        }
+        return stub(input, init);
+      });
+      seed(record());
+      await renderTrade(<HiddenSwap />, { connected: true });
+      fireEvent.click(await screen.findByRole("button", { name: "Close" }, WAIT));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      const cta = () => document.querySelector(".submit-btn")?.textContent;
+      expect(cta()).toContain("View order progress");
+      closed.resolve();
+      await waitFor(() => expect(cta()).not.toContain("View order progress"), WAIT);
+      fireEvent.click(screen.getByRole("button", { name: "Return to Swap" }));
+      const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount")!;
+      expect(pay.value).toBe("5");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      });
+      expect(quote).not.toHaveBeenCalled();
+      fireEvent.change(pay, { target: { value: "6" } });
+      await waitFor(() => expect(quote).toHaveBeenCalled(), WAIT);
+    },
+  );
+
   it("restores the flow modal over the persisted record", async () => {
     seed(record());
     await renderTrade(<SwapPanel />, { connected: true });
@@ -371,12 +422,17 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
         );
       }
       const stub = apiStub({ "/api/report": { body: { success: true } } });
+      const reports: unknown[] = [];
       const started = Promise.withResolvers<{ url: URL; authorization: string | null }>();
       // A factory, not one Response: the resume's status probe and the status
       // poll both read it, and a body can be read only once.
       const status = Promise.withResolvers<() => Response>();
       vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input));
+        if (url.pathname === "/api/bug-reports") {
+          reports.push(JSON.parse(String(init?.body)));
+          return Promise.resolve(Response.json({ success: true }, { status: 201 }));
+        }
         if (!url.pathname.endsWith("/status")) {
           return stub(input, init);
         }
@@ -406,11 +462,24 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
 
       await screen.findByRole("heading", { name: "Swap failed" }, WAIT);
       const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "Support code" });
+      expect(reports).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+      expect(reports).toEqual([]);
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: "Report a bug" })).getByRole("button", {
+          name: "Send",
+        }),
+      );
+      await screen.findByText("Report received.");
+      expect(reports).toEqual([
+        {
+          submission_id: expect.any(String),
+          widget: { screen: "intent_failed", look: "classic", viewport: "regular" },
+          ...(session === "owner" ? { support_code: code } : {}),
+        },
+      ]);
       if (session === "owner") {
         expect(field?.value).toBe(code);
-        expect(screen.getByRole("link", { name: "Report a problem" }).getAttribute("href")).toBe(
-          "https://xochi.fi/report",
-        );
         fireEvent.click(screen.getByRole("button", { name: "New quote" }));
         expect(screen.queryByRole("textbox", { name: "Support code" })).toBeNull();
       } else {

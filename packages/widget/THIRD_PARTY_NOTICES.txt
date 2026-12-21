@@ -46,6 +46,19 @@ not bundle their JavaScript. RainbowKit's imported stylesheet is emitted
 with widget CSS and retains its upstream license obligations (MIT;
 Copyright (c) 2024 Rainbow; see licenses/rainbowkit-MIT.txt).
 
+Jazzicon
+
+src/lib/jazzicon.ts ports @metamask/jazzicon 2.0.0 (ISC License,
+Copyright (c) 2020 MetaMask; licenses/jazzicon-ISC.txt): its palette, hue
+shift and shape layout. Its random numbers come from MT19937, which
+jazzicon draws through the mersenne-twister 1.1.0 package (MIT package
+metadata, no license file). The generator here is written afresh from
+Makoto Matsumoto and Takuji Nishimura's reference algorithm, not copied from
+that package's JavaScript; the reference code's BSD-3-Clause notice,
+Copyright (C) 1997 - 2002, is reproduced in licenses/mt19937-BSD-3-Clause.txt.
+Neither package is a dependency. scripts/record-jazzicon-fixture.mjs records
+upstream's output for the parity test.
+
 Payment rail logos
 
 Payment rail logos under src/assets/rails are third-party brand artwork.

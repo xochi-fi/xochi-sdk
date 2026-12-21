@@ -14,9 +14,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
       - uses: ./.github/actions/erc8262
+        with:
+          target: "true"
 
       # Same gates as prepublishOnly, so a green CI means `npm publish` passes.
-      # Drift tests run against the pinned ERC-8262 and fail (not skip) when it is missing.
+      # Drift tests run against the pinned ERC-8262 (and the XIP-1 target one) and fail
+      # (not skip) when either is missing.
       - name: Format
         run: npm run format:check -w @xochi/sdk
 
@@ -459,6 +462,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
       - uses: ./.github/actions/erc8262
+        with:
+          target: "true"
 
       - name: Integration tests
         run: npm run test:integration -w @xochi/sdk

@@ -6,34 +6,38 @@
  * reaches the wallet and a swap can never be signed. Safari works, and Coinbase
  * Wallet is relay-free, so this banner points relay-bound mobile users at a path
  * that actually signs. Shown only on a mobile browser that is not already a wallet
- * in-app browser; dismissible and remembered.
- *
- * (An "Open in MetaMask" one-tap deep link is the nicer fix, but MetaMask's in-app
- * browser currently crashes to a blank page; see the mobile signing issue. Until
- * that is fixed we guide to Safari / Coinbase, which work today.)
+ * in-app browser, only once a signature has failed for a reason other than a
+ * decline or stalled unanswered (`lib/signFailure.ts`), and never in the
+ * browser it would name (Safari on iOS, Chrome on Android); one line,
+ * dismissible and remembered.
  */
 
 import { useState } from "react";
 import { STORAGE_KEYS } from "../constants.js";
-import { shouldOfferInAppBrowser } from "../lib/mobileWallet.js";
+import { shouldOfferInAppBrowser, signingBrowserToTry } from "../lib/mobileWallet.js";
+import { useSignFailed } from "../lib/signFailure.js";
 import "../styles/mobile-signing-banner.css";
 
 export function MobileSigningBanner() {
-  // Seed synchronously so it does not flash in; never render if dismissed or if we
-  // are not on a relay-bound mobile browser.
-  const [visible, setVisible] = useState(
+  // Seed synchronously so it does not flash in; never render if dismissed, if we
+  // are not on a relay-bound mobile browser, or if we are already in the browser
+  // the tip would name (Safari on iOS, Chrome on Android).
+  const [browser] = useState(() => (typeof window !== "undefined" ? signingBrowserToTry() : null));
+  const [eligible, setEligible] = useState(
     () =>
       typeof window !== "undefined" &&
+      browser !== null &&
       shouldOfferInAppBrowser() &&
       localStorage.getItem(STORAGE_KEYS.mobileSigningHintDismissed) !== "1",
   );
+  const signFailed = useSignFailed();
   const [copied, setCopied] = useState(false);
 
-  if (!visible) return null;
+  if (!eligible || !signFailed) return null;
 
   const dismiss = (): void => {
     localStorage.setItem(STORAGE_KEYS.mobileSigningHintDismissed, "1");
-    setVisible(false);
+    setEligible(false);
   };
 
   const copyLink = (): void => {
@@ -50,26 +54,25 @@ export function MobileSigningBanner() {
 
   return (
     <section className="mobile-signing-banner" role="note" aria-label="Mobile signing tip">
-      <div className="mobile-signing-banner__body">
-        <p className="mobile-signing-banner__title">Trouble signing on mobile?</p>
-        <p className="mobile-signing-banner__text">
-          Some browsers (such as DuckDuckGo) block the wallet connection. Open Xochi in Safari, or
-          connect with Coinbase Wallet. Both sign reliably.
-        </p>
-      </div>
-      <div className="mobile-signing-banner__actions">
-        <button type="button" className="btn btn--primary btn--sm" onClick={copyLink}>
-          {copied ? "Link copied" : "Copy link for Safari"}
-        </button>
-        <button
-          type="button"
-          className="mobile-signing-banner__dismiss"
-          onClick={dismiss}
-          aria-label="Dismiss"
-        >
-          Dismiss
-        </button>
-      </div>
+      <p className="mobile-signing-banner__text">{`Wallet not answering? Try ${browser ?? "another browser"}.`}</p>
+      <button type="button" className="mobile-signing-banner__copy" onClick={copyLink}>
+        {copied ? "Copied" : "Copy link"}
+      </button>
+      <button
+        type="button"
+        className="mobile-signing-banner__dismiss"
+        onClick={dismiss}
+        aria-label="Dismiss"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M6 6l12 12M18 6 6 18"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
     </section>
   );
 }

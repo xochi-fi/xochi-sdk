@@ -39,6 +39,7 @@ import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
+import SEPOLIA_DEPLOYMENT from "../../../sdk/test/fixtures/erc8262-deployment-11155111.anvil.json";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SHOTS = process.env.CREDENTIAL_SCREENSHOTS;
@@ -123,21 +124,47 @@ async function serve(
   return { origin: `http://localhost:${String(port)}`, server };
 }
 
+/** World ID on a chain, as staging sets it (its own issuer, the simulator). */
+const worldId = (chainId: number) => ({
+  appId: "app_staging_harness",
+  rpId: "rp_staging_harness",
+  action: `xochi-personhood-${String(chainId)}`,
+  environment: "staging",
+  issuerUrl: "https://issuer-world.example.test/",
+});
+/** Staging's providers on a chain: three test signers, and World ID outside the config. */
+const STAGING_NAMES = {
+  "1": { catalog: "human-passport", testSigner: true },
+  "2": { catalog: "zkpassport", testSigner: true },
+  "3": { catalog: "humanity-protocol", testSigner: true },
+  "4": { catalog: "world-id" },
+};
+/**
+ * As staging deploys it (xochi-widget `.env.staging`): Base Sepolia and
+ * Ethereum Sepolia (the network menu), World ID on both, both proofs and both
+ * rules: the longest picker the owner sees.
+ */
 const SETTINGS = {
   live: true,
-  chainId: 84532,
-  rpcUrl: "https://sepolia.base.org",
-  issuerUrl: "https://issuer.example.test/",
-  deployment: DEPLOYMENT,
+  chains: [
+    {
+      chainId: 84532,
+      rpcUrl: "https://sepolia.base.org",
+      issuerUrl: "https://issuer.example.test/",
+      deployment: DEPLOYMENT,
+      worldId: worldId(84532),
+    },
+    {
+      chainId: 11155111,
+      rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+      issuerUrl: "https://issuer.example.test/",
+      deployment: SEPOLIA_DEPLOYMENT,
+      worldId: worldId(11155111),
+    },
+  ],
   proofTypes: [4, 9],
   jurisdictionIds: [0, 1],
-  providerNames: {
-    "84532": {
-      "1": { catalog: "human-passport", testSigner: true },
-      "2": { catalog: "zkpassport", testSigner: true },
-      "3": { catalog: "world-id", testSigner: true },
-    },
-  },
+  providerNames: { "84532": STAGING_NAMES, "11155111": STAGING_NAMES },
 };
 
 /**
@@ -146,37 +173,50 @@ const SETTINGS = {
  * reported height.
  */
 const SIZES = [
-  // As the real host (xochi #1000): the frame is told its visible part.
+  // The owner's sizes (item 53: nothing scrolls inside the widget at any
+  // step). As the real host (xochi #1000): the frame is told its visible part,
+  // and a phone host opts in to room under the frame.
   {
     name: "1280x720",
     width: 1280,
     height: 720,
     header: 68,
     frame: 800,
-    card: 615,
+    card: 531,
     desktop: true,
     viewport: true,
   },
   {
-    name: "1440x900",
+    name: "1440x760",
     width: 1440,
-    height: 900,
+    height: 760,
     header: 68,
     frame: 800,
-    card: 615,
+    card: 531,
     desktop: true,
     viewport: true,
   },
-  // A host without the viewport option: the frame grows to the content.
+  {
+    name: "390x720",
+    width: 390,
+    height: 720,
+    header: 52,
+    frame: 390,
+    card: 542,
+    desktop: false,
+    viewport: true,
+    room: true,
+  },
   {
     name: "390x844",
     width: 390,
     height: 844,
     header: 52,
     frame: 390,
-    card: 623,
+    card: 542,
     desktop: false,
-    viewport: false,
+    viewport: true,
+    room: true,
   },
 ] as const;
 /** A short phone (iPhone SE with Safari's bars) on a host passing the viewport option. */
@@ -284,6 +324,8 @@ type Size =
   | (typeof HOSTS)[number];
 
 type Step =
+  | "world-disclose"
+  | "world-qr"
   | "choose"
   | "signing"
   | "proving"
@@ -298,6 +340,8 @@ type Step =
 /** A first proof through to saved, then a Renew on it: confirm, and a failed send. */
 const STEPS: readonly Step[] = [
   "choose",
+  "world-disclose",
+  "world-qr",
   "signing",
   "proving",
   "confirm",
@@ -368,6 +412,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       viewport: { width: size.width, height: size.height },
       reducedMotion: "reduce",
     });
+
     await page.goto(hostOrigin);
     await page.evaluate(
       ({ origin, header, frame, viewport, room, footer, layout, below, bar }) => {
@@ -517,7 +562,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     retry: /^Not enough ETH on Base Sepolia to pay the gas/,
     "renew-retry": /^Not enough ETH on Base Sepolia to pay the gas/,
     error: /^Not enough ETH on Base Sepolia to pay the gas/,
-    refused: /^Too many new credentials from your network today/,
+    refused: /^Daily limit reached on your network\. Try again tomorrow\./,
   };
   const expectError = async (page: Page, frame: Frame, step: Step, label: string) => {
     const error = await errorInSight(page, frame);
@@ -554,11 +599,54 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     let tallest = 0;
     const check = async (label: string, step: Step) => {
       const height = await settle(page, frame);
-      // Held at the tallest step: the action at the foot never moves up.
+      // The frame is held at the tallest step (never shrinks while open).
       expect.soft(height, `${label}: frame shrank between steps`).toBeGreaterThanOrEqual(tallest);
       tallest = Math.max(tallest, height);
       const box = await picker(frame);
       if (box === null) throw new Error(`${label}: no picker`);
+      // No band (owner rule, review round 3 SHOULD 1): the panel is its
+      // content's height at every step, and the action sits right under the
+      // content above it, never at the foot of an empty stretch.
+      const band = await frame.evaluate(() => {
+        const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
+        if (panel === null) return null;
+        const style = getComputedStyle(panel);
+        const px = (value: string) => Number.parseFloat(value) || 0;
+        const items = Array.from(panel.children).filter((child) => {
+          const s = getComputedStyle(child);
+          return s.display !== "none" && s.position !== "absolute" && s.position !== "fixed";
+        }) as HTMLElement[];
+        const content =
+          px(style.paddingTop) +
+          px(style.paddingBottom) +
+          px(style.borderTopWidth) +
+          px(style.borderBottomWidth) +
+          px(style.rowGap) * Math.max(0, items.length - 1) +
+          items.reduce(
+            (sum, item) =>
+              sum +
+              item.getBoundingClientRect().height +
+              px(getComputedStyle(item).marginTop) +
+              px(getComputedStyle(item).marginBottom),
+            0,
+          );
+        const action = panel.querySelector<HTMLElement>(
+          ":scope > .trust-cta, :scope > .credential-proof-actions",
+        );
+        const above = action?.previousElementSibling ?? null;
+        return {
+          extra: panel.getBoundingClientRect().height - content,
+          gap:
+            action === null || above === null
+              ? 0
+              : action.getBoundingClientRect().top -
+                above.getBoundingClientRect().bottom -
+                px(style.rowGap),
+        };
+      });
+      if (band === null) throw new Error(`${label}: no panel`);
+      expect.soft(band.extra, `${label}: empty band in the panel`).toBeLessThanOrEqual(1);
+      expect.soft(band.gap, `${label}: band above the action`).toBeLessThanOrEqual(1);
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({
@@ -566,9 +654,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
           fullPage: true,
         });
       }
+      // Owner rule (item 53): nothing scrolls inside the widget, at any step.
       expect
         .soft(box.scrollHeight, `${label}: picker scrolls inside the frame`)
-        .toBe(box.clientHeight);
+        .toBeLessThanOrEqual(box.clientHeight);
       expect
         .soft(box.lastBottom, `${label}: content below the frame`)
         .toBeLessThanOrEqual(box.frameHeight);
@@ -578,7 +667,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
       const choices = await frame.locator(".trust-confirm-choice").count();
       expect
         .soft(choices, `${label}: choice summary`)
-        .toBe(step === "confirm" || step === "retry" ? 1 : 0);
+        .toBe(step === "confirm" || step === "retry" || step === "sending" ? 1 : 0);
       if (size.desktop) {
         expect.soft(height, `${label}: frame grew on desktop`).toBe(size.card);
         // Nothing scrolls under the pinned block on desktop: no edge over empty panel.
@@ -605,13 +694,24 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     for (const [index, next] of STEPS.entries()) {
       await step(next);
       await check(`${String(index + 1)}-${next}`, next);
+      if (next === "world-qr") {
+        // A network switch remounts the picker (review NIT 9): the frame
+        // keeps its held height, never dropping to 0 in between.
+        await frame.evaluate(() => window.trustFrame.remount());
+        await check(`${String(index + 1)}-${next}-remount`, next);
+        const extents = await frame.evaluate(() => window.trustFrame.extents);
+        expect
+          .soft(Math.min(...extents), `${next}: the held extent dropped on a remount`)
+          .toBeGreaterThan(0);
+      }
       if (next === "choose" || next === "confirm") {
-        // The flow's own disclosure, opened: the longest form of the step.
-        const toggle = frame.locator(
-          next === "choose" ? ".trust-record__toggle" : ".credential-proof-details summary",
-        );
-        await toggle.first().click();
+        // What it reveals, opened: an (i)'s note over the page, never a
+        // disclosure that grows the panel.
+        const info = frame.locator(".trust-picker .cd-info").last();
+        await info.click();
+        expect(await info.getAttribute("aria-expanded")).toBe("true");
         await check(`${String(index + 1)}-${next}-open`, next);
+        await info.click();
       }
     }
     await step("closed");
@@ -633,7 +733,7 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
   });
 
   it.each([SIZES[0], SIZES[2]])(
-    "holds the strip and the action in place through Prove and confirm at $name",
+    "holds the action in place through Prove, proving, confirm and sending at $name",
     async (size) => {
       const { page, frame } = await open(size);
       const layout = async (next: Step) => {
@@ -641,14 +741,15 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         await settle(page, frame);
         return frame.evaluate(() => {
           const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
-          const strip = document.querySelector<HTMLElement>(".trust-strip");
           const block = document.querySelector<HTMLElement>(
             ".trust-picker__panel > .trust-cta, .trust-picker__panel > .credential-proof-actions",
           );
-          if (!panel || !strip || !block) throw new Error("picker not rendered");
+          const foot = document.querySelector<HTMLElement>(".trust-picker__panel .trust-foot");
+          if (!panel || !block) throw new Error("picker not rendered");
           const overlay = getComputedStyle(document.querySelector(".trust-picker")!);
           return {
-            strip: strip.getBoundingClientRect().height,
+            foot: foot?.getBoundingClientRect().height ?? null,
+            actionTop: Math.round(block.getBoundingClientRect().top),
             // The action block reaches the panel's bottom edge (through its foot padding).
             gap:
               panel.getBoundingClientRect().bottom -
@@ -656,17 +757,23 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
               block.getBoundingClientRect().bottom,
             focused: document.activeElement?.className ?? null,
             ground: overlay.backgroundColor,
+            proofChoice: document.querySelector(".trust-prove") !== null,
           };
         });
       };
       const choose = await layout("choose");
       const proving = await layout("proving");
       const confirm = await layout("confirm");
-      // The strip keeps its height as "Prove: ..." gives way to the busy line.
-      expect(proving.strip).toBe(choose.strip);
+      const sending = await layout("sending");
+      // The status takes the footnote's line under Prove: same height, Prove still.
+      expect(proving.foot).toBe(choose.foot);
+      expect(proving.actionTop).toBe(choose.actionTop);
       // Prove and Send proof both sit at the panel's foot.
       expect(Math.abs(choose.gap)).toBeLessThanOrEqual(1);
       expect(Math.abs(confirm.gap)).toBeLessThanOrEqual(1);
+      // Sending keeps the confirm layout (no flip back to the proof choice).
+      expect(sending.proofChoice).toBe(false);
+      expect(sending.actionTop).toBe(confirm.actionTop);
       // Confirm hands focus to its action, without scrolling.
       expect(confirm.focused).toContain("credential-proof-send");
       expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -757,21 +864,22 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         .soft(frameTop + box.panelTop, `${label}: panel under the header`)
         .toBeGreaterThanOrEqual(view.top - 0.5);
     };
-    for (const next of STEPS) {
+    // World ID's own steps have no pinned action (Continue and Cancel are its body's).
+    for (const next of STEPS.filter((step) => !step.startsWith("world-"))) {
       await frame.evaluate((s) => window.trustFrame.step(s as never), next);
       await inSight(next);
       await expectError(page, frame, next, next);
       // The host reports the viewport: the frame stays the card, the panel scrolls.
       expect.soft(await frameHeight(page), `${next}: frame grew`).toBe(SHORT.card);
     }
-    // Back to choose: Tab to "what it reveals", under the pinned action.
+    // Back to choose: focus World ID's Connect, above the pinned action.
     await frame.evaluate(() => window.trustFrame.step("closed"));
     await frame.evaluate(() => window.trustFrame.step("choose"));
     await settle(page, frame);
-    const toggle = frame.locator(".trust-record__toggle");
+    const toggle = frame.locator(".trust-world__connect");
     await toggle.focus();
     const seen = await frame.evaluate(() => {
-      const el = document.querySelector<HTMLElement>(".trust-record__toggle");
+      const el = document.querySelector<HTMLElement>(".trust-world__connect");
       const foot = document.querySelector<HTMLElement>(".trust-picker__panel > .trust-cta");
       const panel = document.querySelector<HTMLElement>(".trust-picker__panel");
       if (!el || !foot || !panel) throw new Error("picker not rendered");
@@ -855,8 +963,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
         // stays the card, exactly as before.
         expect(grew, "the frame grew without room").toBe(false);
       } else if ("miss" in size) {
-        // Documented: detection cannot see this bar, and the frame runs under it.
-        expect(lowest, "the known miss changed: update the README").toBeGreaterThan(floor);
+        // Documented: detection cannot see this bar, so room may run under
+        // it. The compact picker needs little room: it may stop short of the
+        // bar, and it never pushes the page (checked above).
+        expect(lowest, "frame below the fold").toBeLessThanOrEqual(view + 0.5);
       } else {
         expect(grew, "no step grew the frame").toBe(true);
         expect(lowest, "frame under the bar").toBeLessThanOrEqual(floor + 0.5);
@@ -905,8 +1015,9 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     await frame.locator(".trust-cta .trust-button").focus();
     await frame.evaluate(() => window.trustFrame.step("renewing" as never));
     await settle(page, frame);
-    expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
-      "trust-strip",
+    // The renewal's confirm step holds through sending: focus stays on its Send proof.
+    expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toMatch(
+      /credential-proof-send/,
     );
     await page.close();
   });
@@ -915,8 +1026,8 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     const { page, frame } = await open(SIZES[1]);
     await frame.evaluate(() => window.trustFrame.step("refused"));
     await settle(page, frame);
-    // Prove waits (disabled): after "what it reveals", Details is the last stop.
-    await frame.locator(".trust-record__toggle").focus();
+    // Prove waits (disabled): after World ID's Connect, Details is the last stop.
+    await frame.locator(".trust-world__connect").focus();
     await page.keyboard.press("Tab");
     const focused = await frame.evaluate(() => {
       const active = document.activeElement;
@@ -945,30 +1056,37 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
     for (const next of ["signing", "proving", "sending"] as const) {
       await frame.evaluate((s) => window.trustFrame.step(s as never), next);
       await settle(page, frame);
-      expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toBe(
-        "trust-strip",
+      // On the step's status line under the action, or on Send proof (aria-disabled) while sending.
+      expect(await frame.evaluate(() => document.activeElement?.className ?? "body")).toMatch(
+        /trust-foot--status|credential-proof-send/,
       );
     }
     await page.close();
   });
 
   it("fits the card on desktop with a fourth live provider", async () => {
+    const [base, sepolia] = SETTINGS.chains;
+    // Provider 4, World ID's on staging, as a fourth live screening provider
+    // instead (no World ID on this chain).
+    const names = { ...STAGING_NAMES, "4": { catalog: "privado-id", testSigner: true } };
     const four = {
       ...SETTINGS,
-      deployment: {
-        ...DEPLOYMENT,
-        providers: [
-          ...DEPLOYMENT.providers,
-          { ...DEPLOYMENT.providers[0], id: 4, credentialSigner: `0x${"44".repeat(20)}` },
-        ],
-        providerConfig: { ...DEPLOYMENT.providerConfig, providerIds: [1, 2, 3, 4] },
-      },
-      providerNames: {
-        "84532": {
-          ...SETTINGS.providerNames["84532"],
-          "4": { catalog: "humanity-protocol", testSigner: true },
+      chains: [
+        {
+          ...base,
+          worldId: undefined,
+          deployment: {
+            ...DEPLOYMENT,
+            providers: [
+              ...DEPLOYMENT.providers,
+              { ...DEPLOYMENT.providers[0], id: 4, credentialSigner: `0x${"44".repeat(20)}` },
+            ],
+            providerConfig: { ...DEPLOYMENT.providerConfig, providerIds: [1, 2, 3, 4] },
+          },
         },
-      },
+        sepolia,
+      ],
+      providerNames: { "84532": names, "11155111": STAGING_NAMES },
     };
     const { page, frame } = await open(SIZES[0], four);
     for (const next of STEPS) {
