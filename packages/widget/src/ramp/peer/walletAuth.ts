@@ -134,9 +134,10 @@ export interface PeerSignedIntent {
     payerCommitment?: string;
     /** Peer's service fee (split with any referrer), each `fee` an 18-decimal fraction. */
     referralFees?: readonly unknown[];
-    amount?: string;
-    conversionRate?: string;
-    depositId?: string;
+    /** Unsigned integers; Peer may send a JSON number. */
+    amount?: string | number;
+    conversionRate?: string | number;
+    depositId?: string | number;
     recipientAddress?: string;
   };
 }

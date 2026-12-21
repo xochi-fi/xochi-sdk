@@ -17,6 +17,7 @@ import {
   MakerEstimateChanged,
   MakerSetupRequired,
   PeerMakerPrivateStore,
+  peerPayeeId,
   type MakerDepositFacts,
   type MakerReadiness,
   type MakerReconciliation,
@@ -92,8 +93,10 @@ class MemoryMaker implements PeerMakerIO {
   async readiness() {
     return { ...this.ready };
   }
-  async registerOwnPayee() {
+  registered: [rail: string, account: string][] = [];
+  async registerOwnPayee(rail: string, account: string) {
     this.registrationCount++;
+    this.registered.push([rail, account]);
     if (this.refuseRegistration) throw new MakerSetupRequired();
     return "synthetic_payee_hash";
   }
@@ -806,5 +809,30 @@ describe("Peer maker unsigned lifecycle", () => {
     });
     await blocked.interact(t.preview.operation_id, context(t.snapshot, "unavailable_prepare"));
     await expect(blocked.takeUnsignedPlan(t.preview.operation_id)).rejects.toThrow("peer_in_doubt");
+  });
+});
+
+describe("own-account handle as Peer registers it", () => {
+  it("sends Peer the bare lowercase Revtag, as typed with @ or capitals", async () => {
+    // Live, 2026-12-21: /v2/makers/create answered `@mfdroo` with 404
+    // revolut_profile_not_found_for_mfdroo; /v2/makers/validate accepts only `mfdroo`.
+    const { io, provider } = setup();
+    await provider.setupOwnAccount("revolut", "  @MfDroo ", "own_account");
+    expect(io.registered).toEqual([["revolut", "mfdroo"]]);
+  });
+
+  it("sends X Money's username and PayPal's email as Peer hashes them", () => {
+    // Peer's SDK: X Money connect requires keccak(username without @, lowercased);
+    // the PayPal seller credential hashes the lowercased email.
+    expect(peerPayeeId("xmoney", " @ElonMusk ")).toBe("elonmusk");
+    expect(peerPayeeId("paypal", "Name@Example.com")).toBe("name@example.com");
+  });
+
+  it("leaves other rails' handles as typed, trimmed", () => {
+    expect(peerPayeeId("wise", " Name@Example.com ")).toBe("Name@Example.com");
+    expect(peerPayeeId("venmo", " @Name ")).toBe("@Name");
+    expect(peerPayeeId("revolut", "mfdroo")).toBe("mfdroo");
+    // Only one leading @ is the app's prefix; anything else is Peer's to judge.
+    expect(peerPayeeId("revolut", "@@x")).toBe("@x");
   });
 });

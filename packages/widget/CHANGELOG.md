@@ -18,6 +18,8 @@ Pins `@xochi/client` 0.14.0, `@xochi/signer` 0.17.0 and `@xochi/widget-lib` 0.18
 ### Fixed
 
 - The Shielded To amount shows 0 before a quote, as Public and Stealth do, instead of a dash. A loaded quote that omits its payout still shows "—".
+- Buy no longer refuses an intact Peer `/v3/sign` signature with "Quote changed. Nothing sent. Get a new quote." over how the response is spelled: the check required the response's top-level `referralFees` to equal the signed `intentData.referralFees` byte for byte (the top-level list is not what Peer signs and may differ), and the signed amount, rate and deposit id to be strings spelled as the quote's (a JSON number deposit id was refused). Checkout now carries the signed `intentData` fees (the top-level list only when `intentData` has none, as Peer's SDK does), compares signed integers as numbers (a JSON number only while it is a safe integer), and still refuses any fee or term that would leave the buyer other than the reviewed USDC. Each refusal now logs which check failed (`[xochi-widget] Peer signed intent refused`, `{ reason }`), with no values.
+- Cash out registers the account as Peer hashes it. Revolut and X Money handles go without a leading `@` and lowercased, and PayPal emails lowercased. Peer answered a Revolut `@name` with "Revolut profile not found", which the widget showed as "Account rejected by Peer", and an X Money `@Name` registered a hash its connect step never matched. The masked account shown afterwards is the one registered, and a lone `@` reads "Enter your account". A refused account now reads "Peer did not accept that account. Check it and try again."
 
 ## [0.19.9] - 2026-12-21
 

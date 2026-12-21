@@ -138,14 +138,19 @@ as the safe `orderStatus().reason`; no exception text escapes.
 
 The separate `createSDKMakerIO` port accepts only registration and unsigned SDK
 preparation methods. Registration uses the SDK's `POST /v2/makers/create` path;
-creation reuses its private payee hash. Approval encodes an exact Base USDC ERC-20
-allowance for the environment's escrow. Partial withdrawal uses `removeFunds.prepare`;
-full withdrawal uses `withdrawDeposit.prepare`. Execution terms (live intent bounds
-and the SDK's 18-decimal conversion rate) must come from the trusted provider/oracle
-read layer, with an explicit expiry. No catalog limit or buyer rate authorizes a
-maker transaction. Current effective rates can include ARM oracle pricing; a stale
-feed pauses execution. This port never configures a guessed ARM policy or Autopilot
-workaround.
+creation reuses its private payee hash. The handle is sent as Peer hashes it
+(`peerPayeeId`). Revolut and X Money: without a leading `@`, lowercased (Peer
+answers a Revolut `@name` with `revolut_profile_not_found_for_name`, 404, and
+`/v2/makers/validate` refuses `NAME`; X Money's connect step hashes the bare
+lowercase username). PayPal: the email lowercased, as its seller credential
+hashes it. Other rails: as typed, trimmed. Approval encodes an exact Base USDC
+ERC-20 allowance for the environment's escrow. Partial withdrawal uses
+`removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
+terms (live intent bounds and the SDK's 18-decimal conversion rate) must come from
+the trusted provider/oracle read layer, with an explicit expiry. No catalog limit or
+buyer rate authorizes a maker transaction. Current effective rates can include ARM
+oracle pricing; a stale feed pauses execution. This port never configures a guessed
+ARM policy or Autopilot workaround.
 
 `createLivePeerOfframpProvider({publicClient, sdk, wallet, environment})` supplies
 production read implementations using the existing runtime's Base 8453 viem
@@ -415,10 +420,15 @@ must carry them exactly as signed. Production quotes show it as `fees.zkp2pFee`
 (2.95% on 2026-12-14), with `signalIntentAmount` less that fee equal to `tokenAmount`.
 `signedReferralFees` accepts the signed list only when it leaves the buyer exactly the
 reviewed USDC (the amount fulfillment checks), with well-formed non-zero recipients,
-at most four entries, a top-level list (if any) equal to the signed one, and signed
-amount, rate, deposit and recipient matching the quote. A third party's fee, a larger
-fee, or a split whose per-entry rounding moves the delivered amount is refused before
-the wallet transaction (`quote_changed`).
+at most four entries, and signed amount, rate, deposit and recipient matching the
+quote. Signed integers are compared as numbers: a JSON number agrees only while it
+is a safe integer (a larger one was already rounded by `JSON.parse`). The signed
+list is `intentData.referralFees`; the top-level `referralFees` is not what Peer
+signs (a list the request sends is "checked but never signed") and is read only
+when `intentData` has none, as Peer's SDK does. A third party's fee, a larger fee,
+or a split whose per-entry rounding moves the delivered amount is refused before
+the wallet transaction (`quote_changed`), and the console names the failed check
+(`Peer signed intent refused`, `{ reason }`).
 
 Enrollment covers rails with a documented standalone identity action (`venmo`,
 `paypal`, `wise`, `cashapp`, `alipay`, `revolut`, `chime`, `monzo`, `xmoney`). Zelle's

@@ -217,6 +217,21 @@ function fail(code: RampErrorCode | "setup_required" | "oracle_paused" = "invali
   if (code === "setup_required") throw new MakerSetupRequired();
   throw new LocalFailure(code === "oracle_paused" ? "capability_unavailable" : code);
 }
+/** Rails whose handle Peer takes bare (no leading `@`) and lowercase. */
+const BARE_HANDLE_RAILS = new Set(["revolut", "xmoney"]);
+/**
+ * The payee handle as Peer registers it (its payee hash is of these bytes).
+ * Revolut: `/v2/makers/create` answers `@name` with "Revolut profile not found"
+ * and `/v2/makers/validate` refuses `NAME`, while the Revolut app shows the tag
+ * as `@name`. X Money: Peer's connect step hashes the username without `@` and
+ * lowercased, so any other form registers a hash it never matches. PayPal: its
+ * seller credential hashes the lowercased email. Other rails pass through trimmed.
+ */
+export function peerPayeeId(rail: string, account: string): string {
+  const trimmed = account.trim();
+  if (BARE_HANDLE_RAILS.has(rail)) return trimmed.replace(/^@/, "").toLowerCase();
+  return rail === "paypal" ? trimmed.toLowerCase() : trimmed;
+}
 function factsValid(facts: MakerDepositFacts, total: string): boolean {
   try {
     const remaining = BigInt(atomic(facts.remaining));
@@ -733,7 +748,8 @@ export function createPeerOfframpProvider(options: {
   }
   const provider: PeerOfframpProvider = {
     id: "peer",
-    async setupOwnAccount(rail, account, ownership) {
+    async setupOwnAccount(rail, typed, ownership) {
+      const account = peerPayeeId(rail, typed);
       if (
         ownership !== "own_account" ||
         !account ||
@@ -977,9 +993,10 @@ export function createPeerOfframpProvider(options: {
         signal,
       );
     },
-    async setOwnAccount(id, account, ownership) {
+    async setOwnAccount(id, typed, ownership) {
       await access(store, async (entries) => {
         const e = entry(entries, id);
+        const account = peerPayeeId(e.offer.rail.id, typed);
         if (
           ownership !== "own_account" ||
           !account ||

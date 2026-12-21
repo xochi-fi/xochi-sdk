@@ -50,6 +50,7 @@ import {
   type MakerOrderAmounts,
   type MakerReason,
   type MakerWalletAction,
+  peerPayeeId,
 } from "../peer/index.js";
 import { railName } from "../availability/model.js";
 import {
@@ -123,6 +124,8 @@ export type OfframpBusy =
 const DECLINED = "Declined in wallet. Nothing sent.";
 const PEER_APP_SETUP = "Finish setup in the Peer app";
 const SETUP_UNREACHABLE = "Peer unreachable. Nothing registered. Try again.";
+/** Peer refused the account: say what to do next, not only that it was refused. */
+const ACCOUNT_REJECTED = "Peer did not accept that account. Check it and try again.";
 const CONNECT_BLOCKED = "Allow pop-ups for this site, then connect again.";
 const CONNECT_UNFINISHED = "Not connected yet. Connect again to finish.";
 const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothing is resent.";
@@ -134,7 +137,7 @@ const UNCONFIRMED = "Unconfirmed. If your wallet sent it, paste the hash. Nothin
 const NOTICE_REPORTS: ReadonlyMap<string, DiagReport> = new Map<string, DiagReport>([
   ["No fresh estimate. Check again.", { flow: "cashout", stage: "review", code: "provider_error" }],
   [PEER_APP_SETUP, { flow: "cashout", stage: "rails", code: "setup_required" }],
-  ["Account rejected by Peer", { flow: "cashout", stage: "rails", code: "provider_declined" }],
+  [ACCOUNT_REJECTED, { flow: "cashout", stage: "rails", code: "provider_declined" }],
   [SETUP_UNREACHABLE, { flow: "cashout", stage: "rails", code: "network" }],
   [CONNECT_BLOCKED, { flow: "cashout", stage: "rails", code: "setup_required" }],
   [CONNECT_UNFINISHED, { flow: "cashout", stage: "rails", code: "setup_required" }],
@@ -422,7 +425,7 @@ export function useOfframp(
       setSetupNotice(undefined);
       try {
         await runtime.provider.setupOwnAccount(rail, payee.trim(), "own_account");
-        registered.current.set(rail, maskPayee(payee));
+        registered.current.set(rail, maskPayee(peerPayeeId(rail, payee)));
         return "registered";
       } catch (error) {
         if (error instanceof MakerSetupRequired) {
@@ -435,7 +438,7 @@ export function useOfframp(
           rail,
           error instanceof Error ? error.message : "unknown",
         );
-        setSetupNotice(unreachable ? SETUP_UNREACHABLE : "Account rejected by Peer");
+        setSetupNotice(unreachable ? SETUP_UNREACHABLE : ACCOUNT_REJECTED);
         return "failed";
       } finally {
         setBusy(false);
@@ -533,7 +536,9 @@ export function useOfframp(
           stage: "before_deposit",
           resumed: false,
           autoWallet: true,
-          payeeMask: quote.registeredPayee ?? (payee ? maskPayee(payee) : undefined),
+          payeeMask:
+            quote.registeredPayee ??
+            (payee ? maskPayee(peerPayeeId(quote.offer.rail.id, payee)) : undefined),
         };
         if (snapshot.peer.state === "failed") {
           // The order card states the cause; the provider's reason (a plain
