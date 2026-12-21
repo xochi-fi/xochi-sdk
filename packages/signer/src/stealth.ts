@@ -53,8 +53,12 @@ export function signUserOpHash(userOpHash: string, stealthPrivHex: string): stri
   return new ethers.SigningKey(privateKey).sign(userOpHash).serialized;
 }
 
-/** What a prepared claim op does. Anything other than a sweep binds the action. */
-export type ClaimAction = "transfer" | "approve_permit2";
+/**
+ * What a prepared claim op does. Anything other than `transfer` binds the action (v2).
+ * `sweep` (Riddler item 535) moves the account's whole balance of every token it holds,
+ * plus optionally its native ETH, to the recipient, and always requires the proof.
+ */
+export type ClaimAction = "transfer" | "approve_permit2" | "sweep";
 
 // The canonical claim-prepare challenge, byte-for-byte as Riddler builds it
 // (`Xochi.Adapter.ClaimProof.challenge/5`).
@@ -63,7 +67,8 @@ export type ClaimAction = "transfer" | "approve_permit2";
 // so already-deployed clients and the published vectors stay valid, while any
 // other action uses v2, which inserts the action between the counterfactual and
 // the recipient. That is what stops a captured `transfer` proof from preparing
-// an `approve_permit2` (Riddler#1103).
+// an `approve_permit2` (Riddler#1103), or a `sweep` (item 535):
+// `xochi-claim-prepare-v2:{chain_id}:{counterfactual}:sweep:{recipient}:{issued_at}`.
 //
 // Both addresses are lowercased: the server does the same before hashing, so a
 // checksummed address here produces a digest it will not recover from.
@@ -126,4 +131,42 @@ export function signClaimPrepareProof(
   const privateKey = assertValidPrivateKey(stealthPrivHex, "stealthPrivHex");
   const digest = ethers.keccak256(ethers.toUtf8Bytes(claimPrepareChallenge(params)));
   return new ethers.SigningKey(privateKey).sign(digest).serialized;
+}
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+/**
+ * Sign the ownership proof for a full sweep (`action: "sweep"`, Riddler item 535): the v2
+ * challenge `xochi-claim-prepare-v2:{chain_id}:{counterfactual}:sweep:{recipient}:{issued_at}`,
+ * signed exactly as {@link signClaimPrepareProof} signs it. A sweep always requires the proof.
+ *
+ * The recipient is the one field the proof binds that decides where every balance goes, so it
+ * is refused here, before anything is signed, when it is not an EVM address, is the zero
+ * address (a burn) or is the account itself (a no-op the sponsor pays for). Pass the same
+ * `recipientAddress` to `verifySweepUserOp` before signing the op.
+ */
+export function signClaimSweepProof(
+  stealthPrivHex: string,
+  params: {
+    chainId: number;
+    counterfactualAddress: string;
+    recipientAddress: string;
+    issuedAt: number;
+  },
+): string {
+  const evm = /^0x[0-9a-fA-F]{40}$/;
+  if (!evm.test(params.counterfactualAddress)) {
+    throw new Error("counterfactualAddress is not an EVM address; refusing to sign a sweep proof");
+  }
+  if (!evm.test(params.recipientAddress)) {
+    throw new Error("recipientAddress is not an EVM address; refusing to sign a sweep proof");
+  }
+  const recipient = params.recipientAddress.toLowerCase();
+  if (recipient === ZERO_ADDRESS) {
+    throw new Error("a sweep to the zero address burns the balance; refusing to sign");
+  }
+  if (recipient === params.counterfactualAddress.toLowerCase()) {
+    throw new Error("a sweep to the swept account itself moves nothing; refusing to sign");
+  }
+  return signClaimPrepareProof(stealthPrivHex, { ...params, action: "sweep" });
 }

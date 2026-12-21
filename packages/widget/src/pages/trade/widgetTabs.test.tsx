@@ -1036,6 +1036,14 @@ describe("Claims with locked keys", () => {
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(signatures).toHaveLength(1);
     expect(scans).toBe(3); // one per trusted chain: 1, 8453, 42161
+
+    // The scan found nothing to claim, so the server's row stops counting (item 533).
+    expect(screen.queryByRole("tab", { name: /ready to claim/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /waiting on Base\. Open Stealth funds/ }),
+    ).toBeNull();
+    fireEvent.click(tab("Activity"));
+    expect(screen.queryByText(/claimable/)).toBeNull();
   });
 
   it("tells a never-set-up wallet to set up, then signs in, sets up and scans in one click", async () => {

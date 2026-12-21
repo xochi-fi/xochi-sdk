@@ -102,6 +102,7 @@ function preparedClaim(sender: Hex, recipient: Hex) {
     chainId: 1,
     stealthAddress: sender,
     counterfactualAddress: sender,
+    payoutAmount: "1",
   };
 }
 
@@ -187,6 +188,35 @@ describe("unlinked claims (item 416)", () => {
     expect(result.current.claim.claimedTo.size).toBe(0);
   });
 
+  // Stealth claims switched off is the deployment's answer for every payment:
+  // claim all stops instead of spending a rate-limit token per row (item 533 review).
+  it("claim-all stops at claim_unavailable", async () => {
+    const prepared: unknown[] = [];
+    const { result } = await renderClaims(routes([], []));
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/stealth/claim/prepare": {
+          status: 503,
+          answer: (request) => {
+            prepared.push(request);
+            return {
+              success: false,
+              error: "Stealth claims are not available",
+              error_category: "claim_unavailable",
+            };
+          },
+        },
+      }),
+    );
+    let outcome!: { claimed: number; failed: number; pending: number };
+    await act(async () => {
+      outcome = await result.current.claim.claimAll("private", { now: true });
+    });
+    expect(outcome).toEqual({ claimed: 0, failed: 1, pending: 0 });
+    expect(prepared).toHaveLength(1);
+  });
+
   it("claim-all: one request per payment, each to its own destination, never the multi form, spaced", async () => {
     const prepared: PrepareBody[] = [];
     const submitted: unknown[] = [];
@@ -208,9 +238,11 @@ describe("unlinked claims (item 416)", () => {
     expect(prepared).toHaveLength(2);
     for (const body of prepared) {
       // The single form only: no `counterfactualAddresses` / `signatures` / proofs.
+      // `fullBalance`: the live balance covers the payment (item 533).
       expect(Object.keys(body).sort()).toEqual([
         "chainId",
         "counterfactualAddress",
+        "fullBalance",
         "recipientAddress",
       ]);
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  CLAIM_ERROR_CATEGORIES,
   INTENT_STATUSES,
   SUPPORTED_CHAIN_IDS,
   TRON_CHAIN_ID,
@@ -355,6 +356,11 @@ describe("vocabulary parity with @xochi/client", () => {
     for (const [error, category] of samples) {
       expect(DIAG_CODES).toContain(classifyFailure(error, category).kind);
     }
+  });
+
+  it("has a code for every Worker claim refusal (claim_pending is not one)", () => {
+    for (const category of CLAIM_ERROR_CATEGORIES.options.filter((c) => c !== "claim_pending"))
+      expect(DIAG_CODES).toContain(category);
   });
 
   it("has a code for every ramp availability state and terminal intent status", () => {

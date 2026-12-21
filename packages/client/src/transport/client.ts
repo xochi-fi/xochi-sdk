@@ -25,7 +25,7 @@ import {
   READ_TOKEN_LENGTH,
   READ_TOKEN_PATTERN,
 } from "../shared/index.js";
-import type { PreparedClaim, SignedEip7702Authorization } from "@xochi/signer";
+import type { PreparedClaim, PreparedSweep, SignedEip7702Authorization } from "@xochi/signer";
 import {
   decodeEscrowStatus,
   decodeWireStatus,
@@ -446,7 +446,39 @@ function deriveRetryTarget(headers: Headers, body: string, nowSec: number): numb
  */
 export interface PreparedStealthClaim extends PreparedClaim {
   success: boolean;
+  /**
+   * `action: "sweep"` only (Riddler item 535): what the `executeBatch` moves, one entry per
+   * token, native ETH as `0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` (never the zero address,
+   * which is refused). The server chooses the tokens. Verify with `checkPreparedSweep` against balances
+   * the client read itself; never treat these amounts as balances.
+   */
+  sweep?: PreparedSweep;
 }
+
+/** Fields every `POST /api/stealth/claim/prepare` body carries. */
+interface StealthClaimPrepareBase {
+  counterfactualAddress: string;
+  recipientAddress: string;
+  chainId?: number;
+  /**
+   * The stealth-key ownership proof and the `issuedAt` it was signed with
+   * (`signClaimPrepareProof`; `signClaimSweepProof` for a sweep, which always requires it).
+   */
+  ownershipProof?: string;
+  proofIssuedAt?: number;
+}
+
+/**
+ * `POST /api/stealth/claim/prepare` body (Riddler item 535). `fullBalance` is valid only with
+ * `action: "transfer"` (the default): true pays out the account's whole balance of the payout
+ * token, at least the announced amount, else `payout_balance_short`; verify with
+ * `fullBalance` on `checkPreparedClaim` / `verifyFullBalanceClaimUserOp`. `action: "sweep"`
+ * moves every token balance (and optionally ETH) to the recipient; verify with
+ * `checkPreparedSweep`.
+ */
+export type StealthClaimPrepareBody =
+  | (StealthClaimPrepareBase & { action?: "transfer"; fullBalance?: boolean })
+  | (StealthClaimPrepareBase & { action: "sweep"; fullBalance?: never });
 
 /** `POST /api/stealth/claim/submit` 200 body. */
 export interface SubmittedStealthClaim {
@@ -454,6 +486,13 @@ export interface SubmittedStealthClaim {
   txHash?: string;
   opHash?: string;
   blockNumber?: number;
+  /** Decimal base units the op paid out (Riddler item 535). Display only. */
+  payoutAmount?: string;
+  /**
+   * Whether the intent is now claimed. A sweep answers false: it moves balances, not the
+   * payout record.
+   */
+  claimed?: boolean;
 }
 
 /**
@@ -624,11 +663,7 @@ export interface XochiClient {
   ): Promise<IntentRecord | WithheldIntentRecord | null>;
   getIntentStatus(intentId: string, opts?: IntentStatusOptions): Promise<IntentStatusResult>;
   getIntentHistory(wallet: string, limit?: number): Promise<IntentRecord[]>;
-  prepareStealthClaim(body: {
-    counterfactualAddress: string;
-    recipientAddress: string;
-    chainId?: number;
-  }): Promise<CallResult<PreparedStealthClaim>>;
+  prepareStealthClaim(body: StealthClaimPrepareBody): Promise<CallResult<PreparedStealthClaim>>;
   submitStealthClaim(body: {
     userOpHash: string;
     signature: string;

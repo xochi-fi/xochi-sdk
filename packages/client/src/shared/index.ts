@@ -28,6 +28,7 @@ export * from "./destination-liquidity.js";
 export * from "./cost-guard.js";
 export * from "./agentStream.js";
 export * from "./claimPending.js";
+export * from "./claimErrors.js";
 export * from "./orderBounds.js";
 export * from "./vmValidation.js";
 export * from "./tiers.js";
