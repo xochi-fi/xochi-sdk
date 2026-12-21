@@ -176,13 +176,44 @@ type PeerChainBuyerIntent = Parameters<typeof termsDigest>[0] & {
 const PRECISE_UNIT = 10n ** 18n;
 const feeEntry = z.object({ recipient: address, fee: uint });
 
+/** A signed-intent value Peer returned that the reviewed quote does not carry. */
+type SignedIntentMismatch =
+  | "signature_fields"
+  | "fee_list"
+  | "amount"
+  | "conversion_rate"
+  | "deposit"
+  | "recipient"
+  | "fee_entry"
+  | "delivered"
+  | "transaction";
+
+/**
+ * Refuse a signed intent before the wallet transaction. Logged with a bounded
+ * reason only (never a value, address or Peer's response), so a refusal in the
+ * field names the check that failed.
+ */
+function signedIntentRefused(reason: SignedIntentMismatch): PeerPresubmitFailure {
+  console.warn("[xochi-widget] Peer signed intent refused", { reason });
+  return new PeerPresubmitFailure("quote_changed");
+}
+
+/** A signed unsigned integer (Peer may send a JSON number) equal to the quoted one; any other spelling never is. */
+function sameUint(a: string | number, b: string): boolean {
+  if (!uint.safeParse(String(a)).success) return false;
+  return BigInt(a) === BigInt(b);
+}
+
 /**
  * Peer's signed `referralFees` are its service fee (split with any referrer), each
  * an 18-decimal fraction of the signaled amount, and `signalIntent` must carry them
- * exactly as signed (docs.peer.xyz/developer/server-side-integration). They are
- * accepted only when the USDC they leave the buyer is exactly the reviewed receive
- * amount: any other fee, a third party's included, changes that and is refused
- * before the wallet transaction. The intent values Peer signed must match the quote.
+ * exactly as signed (docs.peer.xyz/developer/server-side-integration). The signed
+ * list is `intentData.referralFees`; the top-level `referralFees` is read only when
+ * `intentData` has none, as Peer's SDK does (a list the request sends is checked
+ * but never signed, so the two may differ). They are accepted only when
+ * the USDC they leave the buyer is exactly the reviewed receive amount: any other
+ * fee, a third party's included, changes that and is refused before the wallet
+ * transaction. The intent values Peer signed must match the quote.
  */
 export function signedReferralFees(
   response: walletAuth.PeerSignedIntent,
@@ -193,28 +224,29 @@ export function signedReferralFees(
   const signed = z
     .array(feeEntry)
     .max(4)
-    .safeParse(data.referralFees ?? []);
+    .safeParse(data.referralFees ?? response.referralFees ?? []);
+  if (!signed.success) throw signedIntentRefused("fee_list");
+  if (data.amount !== undefined && !sameUint(data.amount, quoted.amount))
+    throw signedIntentRefused("amount");
+  if (data.conversionRate !== undefined && !sameUint(data.conversionRate, quoted.conversionRate))
+    throw signedIntentRefused("conversion_rate");
+  if (data.depositId !== undefined && !sameUint(data.depositId, quoted.depositId))
+    throw signedIntentRefused("deposit");
   if (
-    !signed.success ||
-    (response.referralFees !== undefined &&
-      JSON.stringify(response.referralFees) !== JSON.stringify(data.referralFees ?? [])) ||
-    (data.amount !== undefined && data.amount !== quoted.amount) ||
-    (data.conversionRate !== undefined && data.conversionRate !== quoted.conversionRate) ||
-    (data.depositId !== undefined && data.depositId !== quoted.depositId) ||
-    (data.recipientAddress !== undefined &&
-      data.recipientAddress.toLowerCase() !== quoted.recipient.toLowerCase())
+    data.recipientAddress !== undefined &&
+    String(data.recipientAddress).toLowerCase() !== quoted.recipient.toLowerCase()
   )
-    throw new PeerPresubmitFailure("quote_changed");
+    throw signedIntentRefused("recipient");
   const amount = BigInt(quoted.amount);
   let delivered = amount;
   const fees = signed.data.map(({ recipient, fee }) => {
     const value = BigInt(fee);
     if (value === 0n || value >= PRECISE_UNIT || /^0x0{40}$/i.test(recipient))
-      throw new PeerPresubmitFailure("quote_changed");
+      throw signedIntentRefused("fee_entry");
     delivered -= (amount * value) / PRECISE_UNIT;
     return { recipient: recipient as Address, fee: value };
   });
-  if (delivered !== receive) throw new PeerPresubmitFailure("quote_changed");
+  if (delivered !== receive) throw signedIntentRefused("delivered");
   return fees;
 }
 
@@ -277,7 +309,7 @@ export function createPeerBuyerDriver(
       prepared.to.toLowerCase() !== config.orchestrator.toLowerCase() ||
       prepared.value !== 0n
     )
-      throw new PeerPresubmitFailure("quote_changed");
+      throw signedIntentRefused("transaction");
     try {
       if (
         (await options.wallet.getChainId()) === 8453 &&
@@ -520,7 +552,7 @@ export function createPeerBuyerDriver(
           !/^[1-9][0-9]*$/.test(expiry) ||
           !response.intentData?.payerCommitment
         )
-          throw new PeerPresubmitFailure("quote_changed");
+          throw signedIntentRefused("signature_fields");
         const referralFees = signedReferralFees(
           response,
           {

@@ -138,7 +138,10 @@ as the safe `orderStatus().reason`; no exception text escapes.
 
 The separate `createSDKMakerIO` port accepts only registration and unsigned SDK
 preparation methods. Registration uses the SDK's `POST /v2/makers/create` path;
-creation reuses its private payee hash. Approval encodes an exact Base USDC ERC-20
+creation reuses its private payee hash. The handle is sent as Peer looks it up
+(`peerPayeeId`): a Revolut Revtag without its leading `@` and lowercased, since
+Peer answers `@name` with `revolut_profile_not_found_for_name` (404) and its
+`/v2/makers/validate` refuses `NAME`; other rails' handles go as typed, trimmed. Approval encodes an exact Base USDC ERC-20
 allowance for the environment's escrow. Partial withdrawal uses `removeFunds.prepare`;
 full withdrawal uses `withdrawDeposit.prepare`. Execution terms (live intent bounds
 and the SDK's 18-decimal conversion rate) must come from the trusted provider/oracle
@@ -415,10 +418,13 @@ must carry them exactly as signed. Production quotes show it as `fees.zkp2pFee`
 (2.95% on 2026-12-14), with `signalIntentAmount` less that fee equal to `tokenAmount`.
 `signedReferralFees` accepts the signed list only when it leaves the buyer exactly the
 reviewed USDC (the amount fulfillment checks), with well-formed non-zero recipients,
-at most four entries, a top-level list (if any) equal to the signed one, and signed
-amount, rate, deposit and recipient matching the quote. A third party's fee, a larger
-fee, or a split whose per-entry rounding moves the delivered amount is refused before
-the wallet transaction (`quote_changed`).
+at most four entries, and signed amount, rate, deposit and recipient matching the
+quote (integers compared as numbers, so a JSON number deposit id agrees). The signed
+list is `intentData.referralFees`; the top-level `referralFees` is not what Peer
+signs (a list the request sends is "checked but never signed") and is read only when
+`intentData` has none, as Peer's SDK does. A third party's fee, a larger fee, or a split whose per-entry rounding moves
+the delivered amount is refused before the wallet transaction (`quote_changed`), and
+the console names the failed check (`Peer signed intent refused`, `{ reason }`).
 
 Enrollment covers rails with a documented standalone identity action (`venmo`,
 `paypal`, `wise`, `cashapp`, `alipay`, `revolut`, `chime`, `monzo`, `xmoney`). Zelle's

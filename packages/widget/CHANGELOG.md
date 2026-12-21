@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Buy no longer refuses an intact Peer `/v3/sign` signature with "Quote changed. Nothing sent. Get a new quote." over how the response is spelled: the check required the response's top-level `referralFees` to equal the signed `intentData.referralFees` byte for byte (the top-level list is not what Peer signs and may differ), and the signed amount, rate and deposit id to be strings spelled as the quote's (a JSON number deposit id was refused). Checkout now carries the signed `intentData` fees (the top-level list only when `intentData` has none, as Peer's SDK does), compares signed integers as numbers, and still refuses any fee or term that would leave the buyer other than the reviewed USDC. Each refusal now logs which check failed (`[xochi-widget] Peer signed intent refused`, `{ reason }`), with no values.
+- Cash out to Revolut registers the Revtag as Peer looks it up: without its leading `@` and lowercased. Peer answered `@name` with "Revolut profile not found", which the widget showed as "Account rejected by Peer". A refused account now reads "Peer did not accept that account. Check it and try again."
+
 ## [0.19.9] - 2026-12-21
 
 The first published release since 0.19.6. 0.19.7 and 0.19.8 were tagged (`widget-v0.19.7`, `widget-v0.19.8`) but never published: release.yml's prerequisites guard refused both while the pinned `@xochi/sdk` 0.11.0 lagged `packages/sdk/src`. 0.19.9 ships their entries below plus this pin.

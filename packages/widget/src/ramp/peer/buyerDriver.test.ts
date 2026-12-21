@@ -531,14 +531,77 @@ describe("Peer's signed service fee", () => {
     ).toThrow("quote_changed");
   });
 
-  it("refuses a top-level fee list that disagrees with the signed intent", () => {
-    expect(() =>
+  it("signals with the signed intentData fees, not a differing top-level list", () => {
+    // Peer signs intentData.referralFees; the top-level list is not what it signs
+    // and may differ (here the request's `[]`). Requiring the two to agree refused
+    // a valid signature after /v3/sign with "Quote changed".
+    expect(
       signedReferralFees(
         signed({ referralFees: [fee("29500000000000000")] }, []),
         quoted,
         5000000n,
       ),
+    ).toEqual([{ recipient: peer, fee: 29500000000000000n }]);
+    // The top-level list's key order or address case never matters either.
+    expect(
+      signedReferralFees(
+        signed({ referralFees: [fee("29500000000000000")] }, [
+          { fee: "29500000000000000", recipient: peer.toUpperCase() },
+        ]),
+        quoted,
+        5000000n,
+      ),
+    ).toEqual([{ recipient: peer, fee: 29500000000000000n }]);
+  });
+
+  it("reads the top-level fee list only when intentData carries none, as Peer's SDK does", () => {
+    expect(signedReferralFees(signed({}, [fee("29500000000000000")]), quoted, 5000000n)).toEqual([
+      { recipient: peer, fee: 29500000000000000n },
+    ]);
+    // A top-level fee the reviewed amount does not leave room for is still refused.
+    expect(() =>
+      signedReferralFees(signed({}, [fee("30000000000000000")]), quoted, 5000000n),
     ).toThrow("quote_changed");
+  });
+
+  it("accepts a signed integer sent as a JSON number; refuses any other spelling", () => {
+    expect(
+      signedReferralFees(
+        signed({
+          referralFees: [fee("29500000000000000")],
+          depositId: 7 as unknown as string,
+          conversionRate: "1",
+        }),
+        quoted,
+        5000000n,
+      ),
+    ).toEqual([{ recipient: peer, fee: 29500000000000000n }]);
+    for (const amount of ["05151983", "5151983.0", "0x4e9c6f", "", "-5151983"])
+      expect(() =>
+        signedReferralFees(
+          signed({ referralFees: [fee("29500000000000000")], amount }),
+          quoted,
+          5000000n,
+        ),
+      ).toThrow("quote_changed");
+  });
+
+  it("names the failed check in a bounded log line, never a value", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(() =>
+        signedReferralFees(
+          signed({ referralFees: [fee("29500000000000000")], depositId: "8" }),
+          quoted,
+          5000000n,
+        ),
+      ).toThrow("quote_changed");
+      expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer signed intent refused", {
+        reason: "deposit",
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

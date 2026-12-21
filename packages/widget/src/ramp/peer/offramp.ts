@@ -217,6 +217,16 @@ function fail(code: RampErrorCode | "setup_required" | "oracle_paused" = "invali
   if (code === "setup_required") throw new MakerSetupRequired();
   throw new LocalFailure(code === "oracle_paused" ? "capability_unavailable" : code);
 }
+/**
+ * The payee handle as Peer registers it. Peer's Revolut lookup takes the bare
+ * lowercase Revtag: `/v2/makers/create` answers `@name` with "Revolut profile
+ * not found" and `/v2/makers/validate` refuses `NAME`, while users type the tag
+ * as the Revolut app shows it (`@name`). Other rails pass through trimmed.
+ */
+export function peerPayeeId(rail: string, account: string): string {
+  const trimmed = account.trim();
+  return rail === "revolut" ? trimmed.replace(/^@/, "").toLowerCase() : trimmed;
+}
 function factsValid(facts: MakerDepositFacts, total: string): boolean {
   try {
     const remaining = BigInt(atomic(facts.remaining));
@@ -733,7 +743,8 @@ export function createPeerOfframpProvider(options: {
   }
   const provider: PeerOfframpProvider = {
     id: "peer",
-    async setupOwnAccount(rail, account, ownership) {
+    async setupOwnAccount(rail, typed, ownership) {
+      const account = peerPayeeId(rail, typed);
       if (
         ownership !== "own_account" ||
         !account ||
@@ -977,9 +988,10 @@ export function createPeerOfframpProvider(options: {
         signal,
       );
     },
-    async setOwnAccount(id, account, ownership) {
+    async setOwnAccount(id, typed, ownership) {
       await access(store, async (entries) => {
         const e = entry(entries, id);
+        const account = peerPayeeId(e.offer.rail.id, typed);
         if (
           ownership !== "own_account" ||
           !account ||
