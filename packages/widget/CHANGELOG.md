@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Buy's payment step names Peer's payment rules in one line ("Own Revolut balance, one payment, USD only."), with the full list behind its info button. The list covers your own individual account, exact amount in one payment, before expiry, no currency conversion, and each rail's exclusions (Revolut: no card on the link, no Business, Kids & Teens or joint accounts). Paying is the consent: no checkbox.
+- Revolut payments get an "Open in Revolut" link (`revolut.me/{handle}`) and its QR code, for paying from a phone.
+- "Cancel order" cancels an unpaid purchase from the widget: one wallet transaction (`cancelIntent` on Base), after which the purchase reads "Order cancelled. Don't pay." It is offered only while the intent is open and nothing has been captured. A purchase the buyer closed is now final: a later status read no longer revives it.
+
 ## [0.19.14] - 2026-12-22
 
 ### Fixed

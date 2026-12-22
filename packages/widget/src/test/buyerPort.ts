@@ -89,7 +89,14 @@ export async function buyerHarness(
   let fulfillStarts = 0;
   // In-memory "chain": what a reload can re-find by read-only lookup.
   // `signedPayee`: Peer reveals the payee only to a wallet-signed read (`revealPayee`).
-  const chain = { signaled: false, fulfilled: false, findable: true, signedPayee: false };
+  const chain = {
+    signaled: false,
+    fulfilled: false,
+    findable: true,
+    signedPayee: false,
+    cancelled: false,
+  };
+  let cancels = 0;
   let reveals = 0;
   let resumes = 0;
   const lookups: PeerResumeBinding[] = [];
@@ -149,6 +156,11 @@ export async function buyerHarness(
           return { intentHash: privateHash, expiresAt: now + 120_000 };
         },
       };
+    },
+    async cancel(hash) {
+      if (hash !== privateHash) throw new Error("cancel: wrong intent hash");
+      cancels++;
+      chain.cancelled = true;
     },
     async fulfill(hash, proof) {
       fulfillStarts++;
@@ -242,6 +254,8 @@ export async function buyerHarness(
     privateHash,
     goodCapture,
     counts: () => ({ signals, fulfills }),
+    /** Intents cancelled through the driver. */
+    cancels: () => cancels,
     /** Quotes read, the first included. */
     quotes: () => quotes,
     /** Fulfills asked of the wallet, held or not. */

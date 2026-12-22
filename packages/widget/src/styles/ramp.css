@@ -219,6 +219,46 @@
   outline: 2px solid var(--muted-gold);
   outline-offset: 2px;
 }
+/* The payment step: Peer's rules in one line behind an info button, the
+   rail's payment link with its QR code, and a quiet cancel, each inline. */
+.onramp-guide__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.4rem;
+}
+.onramp-guide__rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.3rem;
+}
+.onramp-guide__rules [data-kind="dont"] span {
+  color: var(--negative-muted);
+}
+.onramp-guide__qr {
+  display: block;
+  width: 9rem;
+  height: 9rem;
+}
+/* A 44px tap target, inline at the end of the pay-by line. */
+.onramp-steps button.onramp-steps__cancel {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.onramp-steps button.onramp-steps__cancel:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .onramp-review {
   display: flex;
   flex-direction: column;

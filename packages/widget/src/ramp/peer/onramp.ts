@@ -133,6 +133,11 @@ export interface PeerBuyerDriver {
    * only on the buyer's own action, never on load. `undefined` when unavailable.
    */
   revealPayee?(intentHash: string): Promise<string | undefined>;
+  /**
+   * Cancel an intent this wallet owns and has not paid (`cancelIntent`, one wallet
+   * transaction), resolving once Base confirms it. Absent: the buyer cancels in Peer.
+   */
+  cancel?(intentHash: string): Promise<void>;
 }
 /** Public, sanitized facts from the local summary; no provider handle is persisted. */
 export interface PeerResumeBinding {
@@ -196,6 +201,8 @@ interface Operation {
    * the purchase themselves (`recover_peer`): it is final from then on.
    */
   closedByBuyer?: boolean;
+  /** The buyer cancelled the intent from this widget (`cancelPurchase`). */
+  cancelled?: boolean;
   failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
@@ -341,6 +348,25 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       terminal: op.state === "completed" || (op.state === "failed" && !signaledFailure(op)),
       updated_at: new Date(now()).toISOString(),
     };
+  }
+  /**
+   * Whether the buyer can cancel this purchase here: its intent is signaled and
+   * still open, and nothing of a payment was captured or confirmed yet.
+   */
+  function canCancel(id: string): boolean {
+    const op = operations.get(id);
+    return (
+      !!op?.intentHash &&
+      !!options.driver.cancel &&
+      !op.closedByBuyer &&
+      !op.fulfillAttempted &&
+      !op.capture &&
+      !op.proof &&
+      op.expiresAt !== undefined &&
+      op.expiresAt > now() &&
+      ((op.state === "action_required" && op.phase === "payment") ||
+        (op.state === "in_doubt" && op.payeePending === true))
+    );
   }
   function signaledFailure(op: Operation): boolean {
     return (
@@ -571,7 +597,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     async status(id) {
       const op = operation(id);
       if (!op.intentHash && op.resumeBinding && op.state === "in_doubt") await rebind(op);
-      if (!op.intentHash || op.state === "completed") return snapshot(id);
+      // Closed by the buyer (after the expiry warning, or cancelled): final.
+      if (!op.intentHash || op.state === "completed" || op.closedByBuyer) return snapshot(id);
       const state = await options.driver.status(op.intentHash);
       if (op.payeePending && state !== "held" && state !== "paid" && state !== "released") {
         // Past its expiry it ends as expired, as a resume that finds it pruned does.
@@ -724,6 +751,25 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       op.payeePending = false;
     },
     checkReadiness,
+    canCancel,
+    /**
+     * Call only from the buyer's own action, and only when `canCancel`: cancels
+     * the intent on Base (one wallet transaction), then closes the purchase. A
+     * refused or failed transaction leaves it as it was.
+     */
+    async cancelPurchase(id: string): Promise<RampSnapshot> {
+      const op = operation(id);
+      if (!canCancel(id) || !op.intentHash) throw new Error("invalid_request");
+      await options.driver.cancel!(op.intentHash);
+      op.stopCapture?.();
+      op.payeePending = false;
+      op.cancelled = true;
+      op.closedByBuyer = true;
+      op.state = "failed";
+      op.failure = undefined;
+      return snapshot(id);
+    },
+    cancelled: (id: string) => operations.get(id)?.cancelled === true,
     /** Follow a checkout's stage (`checkoutStage`) while Confirm is in flight. */
     onCheckout(listener: (id: string) => void): () => void {
       checkoutListeners.add(listener);

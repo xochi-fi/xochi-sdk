@@ -422,7 +422,7 @@ export function createPeerBuyerDriver(
     { read: Promise<string | undefined>; startedAt: number; settled: boolean }
   >();
   /** The intent as the chain holds it (`resumeReads` in deterministic tests). */
-  function liveIntent(hash: Hex): Promise<{ payeeId?: string }> {
+  function liveIntent(hash: Hex): Promise<{ payeeId?: string; owner?: string }> {
     return options.resumeReads
       ? options.resumeReads.intent(hash)
       : sdk.getIntent(hash).then((row) => row.intent);
@@ -1145,6 +1145,21 @@ export function createPeerBuyerDriver(
       return result;
     },
     revealPayee,
+    async cancel(hash) {
+      // Only an intent this wallet owns, on this deployment's orchestrator.
+      const live = await liveIntent(hash as Hex);
+      if (!live.owner || !same(live.owner, account.address)) throw new Error("invalid_request");
+      const tx = await sdk.cancelIntent.prepare({
+        intentHash: hash as Hex,
+        orchestratorAddress: config.orchestrator as Address,
+      });
+      await validateWallet(tx);
+      const sent = await send(tx);
+      await confirmed(sent);
+      bindings.delete(hash);
+      resumePayees.delete(hash);
+      payeeReads.delete(hash);
+    },
     async fulfill(hash, proof) {
       const binding = bindings.get(hash);
       if (!binding) throw new Error("invalid_request");

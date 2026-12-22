@@ -365,6 +365,28 @@ frame-minted `rampRef` and bounded lifecycle states. An interrupted operation is
 reconciled, never recreated automatically (see "Recovery (W3)"). No Peer credentials, Privy login or wallet keys are
 accepted by this integration.
 
+### Payment step
+
+The payment step shows "Pay exactly {amount} to {payee}", then the rules and the cancel:
+
+- **Rules:** `paymentGuide.ts` gives one short line and the full list behind its info
+  button: an individual account you control, your own balance, before expiry,
+  exactly the amount in one payment with no fees taken, no currency conversion
+  (penalized 3%), and each rail's own exclusions (Revolut: no card on the link, no
+  Business, Kids & Teens, or joint accounts). Peer's SDK ships send rules only for
+  Zelle banks, so these come from Peer's own payment screen. Add to a rail's list;
+  never drop from it.
+- **Consent:** paying is the consent. There is no checkbox, so no extra click.
+- **Payment link:** a link and its QR code (behind an info button) appear only where
+  the link format is confirmed. Today that is Revolut, `https://revolut.me/{handle}`.
+- **Cancel:** "Cancel order" (only if unpaid) cancels the intent on Base with one
+  wallet transaction (`cancelIntent`, after checking the live intent is this
+  wallet's). It then closes the purchase for good: no later status read revives it.
+  It is offered only while the intent is open, nothing was captured or confirmed,
+  and the step is either payment or a pending payee.
+- **Fit:** the step fits the desktop frame without scrolling
+  (`rampFit.browser.test.tsx`), and every target keeps a 44 px hit area.
+
 ### Peer API auth: wallet signatures (`walletAuth.ts`)
 
 Curator's `POST /v3/sign` requires auth (HTTP 401 "Missing or invalid authorization

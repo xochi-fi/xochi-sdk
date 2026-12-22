@@ -394,6 +394,75 @@ describe("Peer buyer provider", () => {
     expect(expired.peer).toMatchObject({ state: "failed", failure_code: "quote_expired" });
     expect(runtime.paymentRecipient(id)).toBe("");
   });
+  it("offers cancel only for an open, unpaid intent", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    // Not signaled yet: nothing to cancel.
+    expect(h.runtime.canCancel(id)).toBe(false);
+    await h.runtime.provider.approve(h.preview, context());
+    expect(h.runtime.canCancel(id)).toBe(true);
+    // A capture under way means a payment may be in flight: no cancel.
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    expect(h.runtime.canCancel(id)).toBe(false);
+    const pending = h.runtime.provider.interact(id, context());
+    h.extension.deliver(h.goodCapture());
+    await pending;
+    expect(h.runtime.canCancel(id)).toBe(false);
+  });
+  it("offers no cancel once the intent has expired", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    await h.runtime.provider.approve(h.preview, context());
+    h.clock.now += 120_001;
+    expect(h.runtime.canCancel(id)).toBe(false);
+    await expect(h.runtime.cancelPurchase(id)).rejects.toThrow("invalid_request");
+    expect(h.cancels()).toBe(0);
+  });
+  it("cancels a signaled purchase whose payee is still pending", async () => {
+    const h = await buyerHarness();
+    let cancels = 0;
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      desktop: true,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          return {
+            preview: h.preview,
+            paymentRecipient: "",
+            async signal() {
+              return { intentHash: "fresh-intent", expiresAt: h.clock.now + 60_000 };
+            },
+          };
+        },
+        async fulfill() {
+          throw new Error("unexpected fulfillment");
+        },
+        async status() {
+          return "pending";
+        },
+        async revealPayee() {
+          return undefined;
+        },
+        async cancel(hash) {
+          expect(hash).toBe("fresh-intent");
+          cancels++;
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.provider.preview(h.intent, h.offer);
+    await runtime.provider.approve(h.preview, context());
+    expect(runtime.canCancel(id)).toBe(true);
+    const closed = await runtime.cancelPurchase(id);
+    expect(cancels).toBe(1);
+    expect(closed.peer).toMatchObject({ state: "failed", recoverable: false });
+    expect(closed.terminal).toBe(true);
+    expect((await runtime.provider.status(id)).peer.state).toBe("failed");
+  });
   it("never reads instructions for a purchase it did not resume, or past its expiry", async () => {
     const h = await buyerHarness();
     const revealPayee = vi.fn(async () => "@payee-handle");

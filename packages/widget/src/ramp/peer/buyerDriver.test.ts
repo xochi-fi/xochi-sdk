@@ -986,6 +986,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
     const chain = {
       livePayee: options.livePayee ?? payeeId,
       liveFails: options.liveFails ?? false,
+      liveOwner: caller as string,
       indexerReads: 0,
     };
     const config = peerConfiguration();
@@ -1075,6 +1076,15 @@ describe("Peer signal without a payee in /v3/sign", () => {
             value: 0n,
             chainId: 8453,
           })) as never;
+          this.cancelIntent.prepare = (async ({ intentHash: hash }: { intentHash: Hex }) => {
+            cancelPrepared.push(hash);
+            return {
+              to: config.orchestrator as Address,
+              data: "0xca" as const,
+              value: 0n,
+              chainId: 8453,
+            };
+          }) as never;
         }
       } as never,
     );
@@ -1115,6 +1125,8 @@ describe("Peer signal without a payee in /v3/sign", () => {
       ],
     };
     let signatures = 0;
+    const sent: { to: Address; data: Hex }[] = [];
+    const cancelPrepared: Hex[] = [];
     const driver = createPeerBuyerDriver({
       wallet: {
         account: { address: caller },
@@ -1123,7 +1135,10 @@ describe("Peer signal without a payee in /v3/sign", () => {
           if (message.includes("Method: GET")) await options.holdRead;
           return "0xsig" as Hex;
         },
-        sendTransaction: async () => `0x${"8".repeat(64)}` as Hex,
+        sendTransaction: async ({ to, data }: { to: Address; data: Hex }) => {
+          sent.push({ to, data });
+          return `0x${"8".repeat(64)}` as Hex;
+        },
         getChainId: async () => 8453,
         getAddresses: async () => [caller],
       } as unknown as WalletClient,
@@ -1148,7 +1163,6 @@ describe("Peer signal without a payee in /v3/sign", () => {
         intent: async () => {
           if (chain.liveFails) throw new Error("rpc unavailable");
           return {
-            owner: caller,
             to: caller,
             escrow: config.escrow,
             depositId: 123n,
@@ -1157,6 +1171,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
             paymentMethod: config.rails.wise.paymentMethodHash,
             fiatCurrency: resolveFiatCurrencyBytes32("USD"),
             payeeId: chain.livePayee as Hex,
+            owner: chain.liveOwner,
             timestamp,
           };
         },
@@ -1172,6 +1187,9 @@ describe("Peer signal without a payee in /v3/sign", () => {
       stages,
       chain,
       reveal: () => driver.revealPayee!(intentHash),
+      cancel: () => driver.cancel!(intentHash),
+      sent,
+      cancelPrepared,
     };
   }
 
@@ -1358,6 +1376,26 @@ describe("Peer signal without a payee in /v3/sign", () => {
     // And after it answered: the handle, no new prompt.
     expect(await reveal()).toBe("payee-handle");
     expect(signatures()).toBe(2);
+  });
+  it("cancels an intent this wallet owns with one transaction to the orchestrator", async () => {
+    const { cancel, sent, cancelPrepared } = await signalWithoutPayee({
+      payee: [{ status: 200, offchainId: "payee-handle" }],
+    });
+    const before = sent.length;
+    await cancel();
+    expect(cancelPrepared).toEqual([intentHash]);
+    expect(sent.slice(before)).toEqual([{ to: peerConfiguration().orchestrator, data: "0xca" }]);
+  });
+
+  it("never cancels an intent another wallet owns", async () => {
+    const { cancel, chain, sent, cancelPrepared } = await signalWithoutPayee({
+      payee: [{ status: 200, offchainId: "payee-handle" }],
+    });
+    chain.liveOwner = other;
+    const before = sent.length;
+    await expect(cancel()).rejects.toThrow("invalid_request");
+    expect(cancelPrepared).toEqual([]);
+    expect(sent.length).toBe(before);
   });
 });
 
