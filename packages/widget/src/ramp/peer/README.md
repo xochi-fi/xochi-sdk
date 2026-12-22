@@ -458,11 +458,13 @@ integration) and the driver reads it as one wallet-signed
     re-reads the intent first.
   - **Indexing wait:** Peer accepts each signature once, so a refused read cannot be
     resent. The driver first polls Peer's public indexer (no signature) until it lists
-    the intent, at most 1.5, 3 and 6 s, then signs once.
+    the intent (at once, then after 1.5, 3 and 6 s: about 10.5 s at most), then shows
+    the `reveal` stage and signs once.
   - **Timeout:** the read gives up after 90 s, so an unanswered prompt cannot hold the
     checkout. The purchase stays in doubt with its payee pending.
   - **Check status:** joins a read still in flight, or returns its handle, with no second
-    prompt. A refused read needs a new signature on that click.
+    prompt. A refused read, or a prompt left unanswered for 3 minutes (a dropped wallet
+    session), needs a new signature on that click.
   - **Expiry:** a pending payee past the intent's expiry ends as expired.
 - **Resumed purchase:** only when the buyer clicks **Check status** (owner-approved); see
   "Recovery (W3)".

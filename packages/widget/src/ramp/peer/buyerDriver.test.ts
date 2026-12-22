@@ -914,6 +914,10 @@ describe("Peer signal without a payee in /v3/sign", () => {
     indexedAfter?: number;
     /** The intent read fails at signal time. */
     liveFails?: boolean;
+    /** A payee handle `/v3/sign` carries. */
+    signedPayee?: string;
+    /** When "Check status" replaces an unanswered read. */
+    supersedeMs?: number;
   }) {
     const chain = {
       livePayee: options.livePayee ?? payeeId,
@@ -974,6 +978,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
           success: true,
           responseObject: {
             signedIntent: `0x${"ab".repeat(65)}`,
+            ...(options.signedPayee ? { offchainId: options.signedPayee } : {}),
             intentData: {
               signatureExpiration: "1766400000",
               payerCommitment: "0x",
@@ -1064,11 +1069,14 @@ describe("Peer signal without a payee in /v3/sign", () => {
       resumeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
       payeeIndexWaitMs: [0, 0],
       payeeTimeoutMs: 50,
+      payeeSupersedeMs: options.supersedeMs ?? 60_000,
       resumeReads: {
-        ownerIntents: async () =>
-          ++chain.indexerReads > (options.indexedAfter ?? Infinity)
+        ownerIntents: async () => {
+          if (options.indexedAfter === -1) throw new Error("indexer down");
+          return ++chain.indexerReads > (options.indexedAfter ?? Infinity)
             ? [{ intentHash } as never]
-            : [],
+            : [];
+        },
         intent: async () => {
           if (chain.liveFails) throw new Error("rpc unavailable");
           return {
@@ -1180,6 +1188,58 @@ describe("Peer signal without a payee in /v3/sign", () => {
     expect(await reveal()).toBeUndefined();
     expect(requests).toEqual(["POST /v3/sign"]);
     expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer intent payee differs from the quote");
+  });
+
+  it("shows a payee /v3/sign carried only once the intent's payee is verified", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const signed = await signalWithoutPayee({ payee: [{ status: 500 }], signedPayee: "carried" });
+    expect(signed.result).toMatchObject({ paymentRecipient: "carried" });
+    expect(signed.signatures()).toBe(1);
+    // The intent read failed: nothing yet; Check status verifies, with no signature.
+    const late = await signalWithoutPayee({
+      payee: [{ status: 500 }],
+      signedPayee: "carried",
+      liveFails: true,
+    });
+    expect(late.result).not.toHaveProperty("paymentRecipient");
+    late.chain.liveFails = false;
+    expect(await late.reveal()).toBe("carried");
+    expect(late.signatures()).toBe(1);
+    expect(late.requests).toEqual(["POST /v3/sign"]);
+    // Another payee on chain: the carried handle is never shown.
+    const other = await signalWithoutPayee({
+      payee: [{ status: 500 }],
+      signedPayee: "carried",
+      liveFails: true,
+    });
+    other.chain.liveFails = false;
+    other.chain.livePayee = `0x${"4".repeat(64)}`;
+    expect(await other.reveal()).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer intent payee differs from the quote");
+  });
+
+  it("logs an indexer outage and still signs the read once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result, signatures } = await signalWithoutPayee({
+      payee: [{ status: 200, offchainId: "payee-handle" }],
+      indexedAfter: -1,
+    });
+    expect(result).toMatchObject({ paymentRecipient: "payee-handle" });
+    expect(signatures()).toBe(2);
+    expect(warn).toHaveBeenCalledWith('[xochi-widget] Peer indexer read failed {"kind":"Error"}');
+  });
+
+  it("replaces a read the wallet dropped once it is stale, on the buyer's click", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result, signatures, reveal } = await signalWithoutPayee({
+      payee: [{ status: 200, offchainId: "payee-handle" }],
+      holdRead: new Promise<void>(() => {}),
+      supersedeMs: 0,
+    });
+    expect(result).not.toHaveProperty("paymentRecipient");
+    expect(signatures()).toBe(2);
+    void reveal();
+    await vi.waitFor(() => expect(signatures()).toBe(3));
   });
 
   it("does not hold the checkout on an unanswered read, nor prompt again for it", async () => {

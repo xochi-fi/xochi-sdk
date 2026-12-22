@@ -12,8 +12,8 @@
 - A fresh purchase now asks for one more wallet signature, right after its transaction confirms and with no extra click: Peer's owner-only read of who to pay ("Sign to see who to pay (3 of 3)"; the earlier prompts now read "1 of 3" and "2 of 3"). A browser widget cannot avoid it without a server holding a Peer API key with maker-read permission.
   - Before reading, the widget checks the intent's on-chain payee against the quote's. A different payee shows nothing, and the purchase stays "Status unknown. Don't pay again." If the intent read fails, **Check status** re-reads it first.
   - Peer spends each signature once, so the widget waits (with no signature) until Peer's indexer lists the intent, then signs once.
-  - If the read is refused, or the prompt goes unanswered for 90 seconds, the purchase stays signaled and in doubt. **Check status** joins the open prompt or shows its answer, with no second prompt; a refused read needs one new signature on that click. It never signals a second intent. A purchase whose payee is still pending ends as expired once its intent expires.
-  - Failures log as plain strings with Peer's status and error code only: `[xochi-widget] Peer payee read failed`, `Peer intent read failed`, `Peer intent payee differs from the quote`.
+  - If the read is refused, or the prompt goes unanswered for 90 seconds, the purchase stays signaled and in doubt. **Check status** joins the open prompt or shows its answer, with no second prompt; a refused read, or a prompt left unanswered for 3 minutes, needs one new signature on that click. It never signals a second intent. A purchase whose payee is still pending ends as expired once its intent expires.
+  - Failures log as plain strings with Peer's status and error code only: `[xochi-widget] Peer payee read failed`, `Peer intent read failed`, `Peer indexer read failed`, `Peer intent payee differs from the quote`.
 
 ## [0.19.12] - 2026-12-22
 

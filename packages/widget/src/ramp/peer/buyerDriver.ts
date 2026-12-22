@@ -178,6 +178,8 @@ const PRECISE_UNIT = 10n ** 18n;
 const PAYEE_INDEX_WAIT_MS = [1_500, 3_000, 6_000];
 /** The wallet prompt for the payee read, after which "Check status" takes over. */
 const PAYEE_TIMEOUT_MS = 90_000;
+/** An unanswered payee read "Check status" replaces (a dropped wallet session). */
+const PAYEE_SUPERSEDE_MS = 180_000;
 const feeEntry = z.object({ recipient: address, fee: uint });
 
 /** A signed-intent value Peer returned that the reviewed quote does not carry. */
@@ -344,6 +346,8 @@ export function createPeerBuyerDriver(
     payeeIndexWaitMs?: readonly number[];
     /** How long a just-signaled checkout waits on the payee read before "Check status". */
     payeeTimeoutMs?: number;
+    /** How long a payee read may go unanswered before "Check status" starts a new one. */
+    payeeSupersedeMs?: number;
     resumeReads?: {
       ownerIntents(): Promise<PeerIndexedBuyerIntent[]>;
       intent(hash: Hex): Promise<PeerChainBuyerIntent>;
@@ -371,20 +375,17 @@ export function createPeerBuyerDriver(
     {
       payeeId: string;
       rail: string;
-      /** Signaled here: wait for Peer's indexer before the signed read. */
-      fresh?: boolean;
       /** The on-chain payee is not yet confirmed to be the quote's. */
       verify?: boolean;
       /** A handle `/v3/sign` did carry, shown once the payee is confirmed. */
       known?: string;
     }
   >();
-  /** One payee read per intent: in flight, or the handle it returned. */
-  const payeeReads = new Map<string, Promise<string | undefined>>();
-  /**
-   * The payee handle of an intent this wallet owns: one wallet-signed read, since
-   * curator reveals a payee only to the intent's owner. `undefined` when unavailable.
-   */
+  /** One payee read per intent: in flight (since `startedAt`), or the handle it returned. */
+  const payeeReads = new Map<
+    string,
+    { read: Promise<string | undefined>; startedAt: number; settled: boolean }
+  >();
   /** The intent as the chain holds it (`resumeReads` in deterministic tests). */
   function liveIntent(hash: Hex): Promise<{ payeeId?: string }> {
     return options.resumeReads
@@ -402,7 +403,14 @@ export function createPeerBuyerDriver(
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
       const rows = await (
         options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address)
-      ).catch(() => []);
+      ).catch((error: unknown) => {
+        console.warn(
+          `[xochi-widget] Peer indexer read failed ${JSON.stringify({
+            kind: error instanceof Error ? error.name : "unknown",
+          })}`,
+        );
+        return [];
+      });
       if (rows.some((row) => same(row.intentHash, hash))) return;
     }
   }
@@ -432,7 +440,6 @@ export function createPeerBuyerDriver(
         const signer = walletSigner();
         if (!signer || !(await walletIsAccount())) return undefined;
         if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
-        if (lookup.fresh) await awaitIndexed(hash);
         // Curator reveals a payee only to the wallet that owns the intent.
         const json = (await walletAuth.peerWalletFetch({
           ...signer,
@@ -450,23 +457,38 @@ export function createPeerBuyerDriver(
    * The payee handle of an intent this wallet owns. One read per intent at a time:
    * a caller while it is in flight (the buyer's "Check status" after a timed-out
    * prompt) awaits the same read, and a read handle is kept, so no second wallet
-   * prompt is ever asked for it. `undefined` when unavailable.
+   * prompt is asked for it. Only a read left unanswered for `PAYEE_SUPERSEDE_MS` (a
+   * wallet that dropped the prompt) is superseded by a new one. `undefined` when unavailable.
    */
   function revealPayee(hash: string): Promise<string | undefined> {
     const current = payeeReads.get(hash);
-    if (current) return current;
-    const read = readPayee(hash).then(
+    const stale =
+      current &&
+      !current.settled &&
+      Date.now() - current.startedAt > (options.payeeSupersedeMs ?? PAYEE_SUPERSEDE_MS);
+    if (current && !stale) return current.read;
+    const entry = {
+      read: Promise.resolve<string | undefined>(undefined),
+      startedAt: Date.now(),
+      settled: false,
+    };
+    const drop = () => {
+      if (payeeReads.get(hash) === entry) payeeReads.delete(hash);
+    };
+    entry.read = readPayee(hash).then(
       (value) => {
-        if (value === undefined) payeeReads.delete(hash);
+        entry.settled = true;
+        if (value === undefined) drop();
         return value;
       },
       (error: unknown) => {
-        payeeReads.delete(hash);
+        entry.settled = true;
+        drop();
         throw error;
       },
     );
-    payeeReads.set(hash, read);
-    return read;
+    payeeReads.set(hash, entry);
+    return entry.read;
   }
   /**
    * Right after this wallet's own signal: the payee read, bounded so an
@@ -919,7 +941,6 @@ export function createPeerBuyerDriver(
             resumePayees.set(signaled, {
               payeeId: q.intent.payeeDetails.toLowerCase(),
               rail: offer.rail.id,
-              fresh: true,
               verify: !live,
               ...(approval.paymentRecipient ? { known: approval.paymentRecipient } : {}),
             });
@@ -928,6 +949,9 @@ export function createPeerBuyerDriver(
               // owner, which this wallet now is, in one more signature that follows
               // on its own. A failed read leaves it for the buyer's "Check status"
               // (onramp `revealPayment`), never a second intent.
+              // Wait (no prompt) for Peer to see the intent: a refused read spends
+              // its signature. Only then does the checkout ask to sign.
+              await awaitIndexed(signaled);
               progress?.("reveal");
               paymentRecipient = await revealSignaledPayee(signaled);
             }
