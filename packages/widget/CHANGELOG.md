@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.14] - 2026-12-22
+
 ### Fixed
 
 - Buy shows who to pay after the intent confirms. The payee read went to Peer's `GET /v2/makers/{rail}/{payeeHash}`, a route that needs a Peer API key and answers a wallet-signed request with `401 maker_details_require_authentication`. So the first live purchase stopped at "Status unknown" with no payee, and "Check status" failed the same way. It now uses Peer's documented owner route, `GET /v2/makers/intent/{intentHash}`, with the same single wallet signature. The handle is refused if Peer's answer names another payee hash or rail than the intent recorded. The answer's shape is undocumented, so a refusal logs `[xochi-widget] Peer intent payee refused` with the reason and the answer's key names, never values. The resumed-purchase reveal uses the same route.
