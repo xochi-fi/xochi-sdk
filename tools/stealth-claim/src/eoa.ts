@@ -36,7 +36,7 @@ export interface EoaClaim {
   maxFeePerGas: bigint;
   /** OP Stack L1 data fee, doubled for headroom. Zero elsewhere. */
   l1FeeWei: bigint;
-  /** ETH `P'` must hold before broadcasting. */
+  /** Native gas token (ETH; POL on 137) `P'` must hold before broadcasting. */
   requiredWei: bigint;
   balanceWei: bigint;
   /** What to send to `P'` from an unlinked source first (0 when already funded). */

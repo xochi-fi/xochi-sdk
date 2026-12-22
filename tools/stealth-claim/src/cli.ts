@@ -140,9 +140,12 @@ function keySource(values: Values): KeySource {
   };
 }
 
-function provider(url: string, chainId: number): ethers.JsonRpcProvider {
+export function provider(url: string, chainId: number): ethers.JsonRpcProvider {
+  // A bare network: ethers' own 137 entry reads fees from gasstation.polygon.technology, an
+  // endpoint the user never passed. Fees come from the RPC on every chain.
+  const network = new ethers.Network(`chain-${chainId}`, chainId);
   // No response cache: back-to-back sends (depositTo, then handleOps) must see fresh nonces.
-  return new ethers.JsonRpcProvider(url, chainId, { staticNetwork: true, cacheTimeout: -1 });
+  return new ethers.JsonRpcProvider(url, network, { staticNetwork: true, cacheTimeout: -1 });
 }
 
 export interface Io {

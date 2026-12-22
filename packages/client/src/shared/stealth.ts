@@ -121,8 +121,8 @@ export const SIMPLE_7702_ACCOUNT = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
  * Arbitrum One (42161) launches on SimpleAccount payouts first (Riddler item 274); this
  * entry only makes an `address(P')` claim possible once Riddler switches that chain to
  * `eip7702` (item 416). Base Sepolia (84532) is the stage-0 testnet; it has no trusted
- * factory, so it never widens the legacy scan set. A chain with no delegate has no
- * `address(P')` payouts scanned, since none could be claimed.
+ * factory, so it never widens the legacy scan set. A chain with no delegate (137) is still
+ * scanned for `address(P')` payouts, but has no sponsored claim for them.
  */
 export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
   [CHAIN_IDS.ethereum]: [SIMPLE_7702_ACCOUNT],

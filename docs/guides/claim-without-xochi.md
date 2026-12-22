@@ -117,8 +117,8 @@ Xochi app does. The tool refuses unless your keys recover `P''`, and `scan` find
 
 ## 4a. `eip7702` payment, path (a): `P'` sends it itself
 
-`P'` is an ordinary EOA, so it can send `transfer()` once it holds a little ETH for gas. No
-bundler, paymaster or delegation.
+`P'` is an ordinary EOA, so it can send `transfer()` once it holds a little of the
+chain's gas token (ETH, or POL on Polygon). No bundler, paymaster or delegation.
 
 ```bash
 xsc claim eoa --rpc "$RPC" --chain-id 8453 \
@@ -126,9 +126,9 @@ xsc claim eoa --rpc "$RPC" --chain-id 8453 \
   --token <token> --to <fresh destination>
 ```
 
-It prints `fundWei`, the ETH `P'` needs (gas, plus the L1 data fee on Base). Send that to `P'`
+It prints `fundWei`, the gas token `P'` needs (gas, plus the L1 data fee on Base). Send that to `P'`
 **from a source unlinked to you**: a privacy-pool withdrawal or a fresh exchange withdrawal, never
-your main wallet. Then run the same command with `--broadcast`. A little ETH may stay in `P'`.
+your main wallet. Then run the same command with `--broadcast`. A little may stay in `P'`.
 
 ## 4b. `eip7702` payment, path (b): gasless UserOp
 
@@ -160,7 +160,7 @@ xsc claim userop --rpc "$RPC" --chain-id 8453 \
 ## 4c. `simple_account` payment: be your own bundler
 
 The funds sit in a counterfactual SimpleAccount owned by `P'`. With an EOA **unlinked to you**
-that holds a little ETH:
+that holds a little of the chain's gas token (ETH, or POL on Polygon):
 
 ```bash
 export FUNDER_KEY=0x…   # the unlinked EOA's key

@@ -207,7 +207,7 @@ describe("TRUSTED_7702_DELEGATES", () => {
   it("refuses another delegate, and the pinned one on an unlisted chain", () => {
     expect(isTrusted7702Delegate(ATTACKER_FACTORY, BASE)).toBe(false);
     expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, UNTRUSTED_CHAIN)).toBe(false);
-    // Polygon trusts the factory only: no `address(P')` claim there.
+    // Polygon trusts the factory only: no sponsored `address(P')` claim there.
     expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, POLYGON)).toBe(false);
     expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, 0)).toBe(false);
     expect(isTrusted7702Delegate(undefined, BASE)).toBe(false);
