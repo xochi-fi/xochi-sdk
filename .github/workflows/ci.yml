@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Only supersede earlier CI for the same PR. Every main push gets its own run.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # @xochi/sdk (packages/sdk). The job key stays `check`.
   check:

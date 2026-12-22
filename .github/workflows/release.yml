@@ -6,7 +6,7 @@
 #   client-v<version>         -> npm publish -w @xochi/client
 #   widget-lib-v<version>     -> npm publish -w @xochi/widget-lib
 #   provider-v<version>       -> npm publish -w @xochi/provider
-#   widget-v<version>         -> npm publish -w @xochi/widget
+#   widget-v<version>         -> npm publish of the verified widget tarball
 #   recipient-core-v<version> -> npm publish (from packages/recipient-core)
 #
 # Not published from here: @xochi/reference (private) and @xochi/solver-sdk,
@@ -71,8 +71,8 @@
 # The publish runs only after the gates ci.yml runs for that package, and only
 # when the tag's version is the version in that package's package.json: a tag
 # that disagrees would publish bytes under a name nobody reviewed. Every
-# package's prepublishOnly (format:check, typecheck, test and, where it has a
-# build, build) runs again inside `npm publish`.
+# package's prepublishOnly runs inside `npm publish` except the widget's,
+# which runs explicitly before its packed consumer rehearsal.
 name: release
 
 on:
@@ -317,11 +317,17 @@ jobs:
           npm run build -w @xochi/widget-lib
           npm run build -w @xochi/sdk
           npm run build -w @xochi/provider
-          npm run check:redistribution -w @xochi/widget
-          npm run format:check -w @xochi/widget
-          npm run typecheck -w @xochi/widget
-          npm test -w @xochi/widget
-          npm run build -w @xochi/widget
+
+      # Publishing a tarball does not invoke directory lifecycle scripts.
+      # Run the complete hook once, including published dependency checks,
+      # tests and build, before packing. Only a successful rehearsal exports it.
+      - name: Gate and rehearse the widget release tarball
+        id: widget
+        if: steps.pkg.outputs.name == '@xochi/widget'
+        env:
+          WIDGET_RELEASE_TARBALL: ${{ runner.temp }}/widget.tgz
+        run: |
+          npm run prepublishOnly -w @xochi/widget
           node scripts/verify-widget-consumer.mjs --published-dependencies
 
       # --- @xochi/sdk: the ci.yml `check` gate (drift tests need ERC-8262) ----
@@ -354,11 +360,19 @@ jobs:
           npm test
           npm run build
 
-      # Every workspace package's prepublishOnly runs its full gate again inside npm publish:
+      - name: Publish verified widget tarball
+        if: steps.pkg.outputs.name == '@xochi/widget'
+        env:
+          SHA512: ${{ steps.widget.outputs.sha512 }}
+        run: |
+          printf '%s  %s\n' "$SHA512" "$RUNNER_TEMP/widget.tgz" | sha512sum --check --strict
+          npm publish "$RUNNER_TEMP/widget.tgz" ${{ steps.pkg.outputs.dist_tag && format('--tag {0}', steps.pkg.outputs.dist_tag) || '' }} --provenance --access public
+
+      # Remaining workspace packages run prepublishOnly inside npm publish:
       # format:check, typecheck, test and build (@xochi/spec has no build; @xochi/provider's
       # typecheck covers its daemon).
       - name: Publish workspace package
-        if: steps.pkg.outputs.name != '@xochi/recipient-core'
+        if: steps.pkg.outputs.name != '@xochi/recipient-core' && steps.pkg.outputs.name != '@xochi/widget'
         run: npm publish -w ${{ steps.pkg.outputs.name }} ${{ steps.pkg.outputs.dist_tag && format('--tag {0}', steps.pkg.outputs.dist_tag) || '' }} --provenance --access public
 
       - name: Publish recipient-core
