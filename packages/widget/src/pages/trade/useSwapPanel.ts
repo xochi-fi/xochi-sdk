@@ -234,12 +234,13 @@ export function useSwapPanel(
   const editableZkMoney = route.zkMoneyDestination && !sendRecipient;
   const tagInput = editableZkMoney ? (zkMoneyDraft?.value.trim() ?? "") : "";
   // The field only accepts zk.money input. Never run other name or address
-  // lookups for text entered here.
-  const isTag = classifyRecipientInput(tagInput) === "zkmoney";
+  // lookups for text entered here. A bare word is a tag here.
+  const isTag = classifyRecipientInput(tagInput, "zkmoney") === "zkmoney";
   const tagLookup = useSendRecipient(
     isTag ? tagInput : "",
     route.toChainId,
     zkMoneyDraft?.revision,
+    "zkmoney",
   );
   const resolvedTag = tagLookup.status === "resolved" ? tagLookup.recipient : null;
   useLayoutEffect(() => {

@@ -309,6 +309,19 @@ describe("send to an address", () => {
     expect(prompts(calls)).toEqual([]);
   });
 
+  it("assumes no naming system for a bare word in To", async () => {
+    // Transfer takes ENS, .gwei, .wei and zk.money's own forms, but a bare
+    // word names no system, so it stays invalid and nothing is looked up.
+    const calls = stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    const panel = sendForm();
+    await fillAddressForm("1", "memory-rocky");
+    await panel.findByText("Enter a recipient name or address", {}, WAIT);
+    expect(panel.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
+    expect(panel.queryByText("Shielded")).toBeNull();
+    expect(prompts(calls)).toEqual([]);
+  });
+
   it("refuses more than the wallet holds", async () => {
     stubWallet();
     await openSend({ tokenBalance: 1_000_000n });

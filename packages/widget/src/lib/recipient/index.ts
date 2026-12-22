@@ -108,10 +108,26 @@ export function zkMoneyLinkTag(input: string): string | null {
   return match?.[1] ? `@${match[1]}` : null;
 }
 
+/**
+ * How a dotless word with no prefix reads. The selected destination decides:
+ * zk.money takes it as a tag, an ENS-named destination (such as a Privacy
+ * Pools deposit) as `<word>.eth`. With none, as on Public and Stealth, it is
+ * not a recipient.
+ */
+export type BareWord = "zkmoney" | "ens";
+
+// An address pasted without its 0x (40+ hex characters) is never a bare word:
+// read as a tag or a name it would pay whoever registered that string.
+const BARE_HEX = /^[0-9a-f]{40,}$/;
+const BARE_LABEL = /^[^\s.@/]+$/u;
+
 // .wei and .gwei live outside the ENS registry; every other dotted name is
-// ENS, including DNS-imported names such as *.fkey.id. A dotless label with no
-// prefix is a zk.money tag, typed with or without its `@`.
-export function classifyRecipientInput(input: string): RecipientKind | "unknown" {
+// ENS, including DNS-imported names such as *.fkey.id. A dotless word with no
+// prefix is what `bareWord` says it is, else nothing.
+export function classifyRecipientInput(
+  input: string,
+  bareWord?: BareWord,
+): RecipientKind | "unknown" {
   const value = (zkMoneyLinkTag(input) ?? input).trim().toLowerCase();
   if (value.startsWith("st:")) return "stealth_meta";
   if (value.startsWith("0x") && !value.includes(".")) return "address";
@@ -119,11 +135,9 @@ export function classifyRecipientInput(input: string): RecipientKind | "unknown"
   if (value.endsWith(".gwei")) return "gns";
   if (value.endsWith(".wei")) return "wns";
   if (/^[^\s.]+(?:\.[^\s.]+)+$/u.test(value)) return "ens";
-  // An address pasted without its 0x (40+ hex characters) is never a tag:
-  // resolving it as one would send to whoever registered that string.
-  if (/^[0-9a-f]{40,}$/.test(value)) return "unknown";
-  // A bare label is a zk.money tag: every other kind needs a dot or a prefix.
-  if (zkMoneyTagValid(value)) return "zkmoney";
+  if (BARE_HEX.test(value)) return "unknown";
+  if (bareWord === "zkmoney" && zkMoneyTagValid(value)) return "zkmoney";
+  if (bareWord === "ens" && BARE_LABEL.test(value)) return "ens";
   return "unknown";
 }
 
@@ -514,10 +528,14 @@ export async function resolveRecipient(
   deps: RecipientDeps,
   signal?: AbortSignal,
   chainId?: number,
+  bareWord?: BareWord,
 ): Promise<ResolveResult> {
-  // A zk.money link reads as the tag it names.
-  const value = zkMoneyLinkTag(input) ?? input.trim();
-  const kind = classifyRecipientInput(value);
+  // A zk.money link reads as the tag it names; a bare word on an ENS-named
+  // destination reads as `<word>.eth`.
+  const typed = zkMoneyLinkTag(input) ?? input.trim();
+  const bareEns = bareWord === "ens" && classifyRecipientInput(typed) === "unknown";
+  const value = bareEns && classifyRecipientInput(typed, "ens") === "ens" ? `${typed}.eth` : typed;
+  const kind = classifyRecipientInput(value, bareWord);
   try {
     signal?.throwIfAborted();
     if (kind === "unknown") {

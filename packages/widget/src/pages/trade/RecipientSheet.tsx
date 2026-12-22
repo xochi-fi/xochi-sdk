@@ -45,7 +45,7 @@ const RECIPIENT_FIELD: Record<
   },
   shielded: {
     label: "zk.money @tag or profile link",
-    placeholder: "@tag",
+    placeholder: "zk.money tag",
     hint: "Use @tag or a profile link like zk.money/@tag.",
   },
 };
@@ -112,7 +112,9 @@ export function RecipientSheet({
         });
         return;
       }
-      void resolveRecipient(value, deps, controller.signal).then((result) => {
+      // Shielded pays zk.money, so a bare word there is a tag.
+      const bareWord = mode === "shielded" ? "zkmoney" : undefined;
+      void resolveRecipient(value, deps, controller.signal, undefined, bareWord).then((result) => {
         if (controller.signal.aborted) return;
         setLookup({ input, result });
         if (recentPick && result.status === "resolved") chooseRecent(result.recipient);
@@ -122,7 +124,7 @@ export function RecipientSheet({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [input, deps, recentPick]);
+  }, [input, deps, recentPick, mode]);
 
   function choose(recipient: ResolvedRecipient | null, nextMode?: SettlementType) {
     onSelect(recipient, nextMode);

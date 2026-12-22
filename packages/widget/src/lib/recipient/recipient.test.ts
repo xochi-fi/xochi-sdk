@@ -272,27 +272,77 @@ describe("recipient resolution", () => {
     ["alice.zk.money", "zkmoney"],
     ["https://zk.money/@alice", "zkmoney"],
     ["wallet.zk.money/@alice/", "zkmoney"],
-    ["alice", "zkmoney"],
-    ["memory-rocky", "zkmoney"],
-    ["Memory-Rocky", "zkmoney"],
-    // A bare label is a zk.money tag; ENS still needs a dot, hex still wins.
-    ["vitalik", "zkmoney"],
     ["0xabc", "address"],
-    // An address pasted without 0x is not a tag, in either case.
-    ["d8da6bf26964af9d7eed9e03e53415d37aa96045", "unknown"],
-    ["D8DA6BF26964AF9D7EED9E03E53415D37AA96045", "unknown"],
-    ["d8da6bf26964af9d7eed9e03e53415d37aa96045ff", "unknown"],
-    // Short hex, or 40+ characters that are not all hex, stays a tag.
-    ["deadbeef", "zkmoney"],
-    ["d8da6bf26964af9d7eed9e03e53415d37aa9604g", "zkmoney"],
+    // No destination (Public, Stealth): a bare word is not a recipient.
+    ["alice", "unknown"],
+    ["memory-rocky", "unknown"],
     ["two words", "unknown"],
-    ["under_score", "unknown"],
     [META, "stealth_meta"],
     ["alice.com", "ens"],
     ["Pay.FKEY.id", "ens"],
     ["vitalik.eth.wei", "wns"],
   ])("classifies %s as %s", (input, kind) => {
     expect(classifyRecipientInput(input)).toBe(kind);
+  });
+
+  it.each([
+    ["alice", "zkmoney", "zkmoney"],
+    ["memory-rocky", "zkmoney", "zkmoney"],
+    ["Memory-Rocky", "zkmoney", "zkmoney"],
+    ["vitalik", "zkmoney", "zkmoney"],
+    ["deadbeef", "zkmoney", "zkmoney"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa9604g", "zkmoney", "zkmoney"],
+    ["under_score", "zkmoney", "unknown"],
+    ["two words", "zkmoney", "unknown"],
+    ["vitalik", "ens", "ens"],
+    ["memory-rocky", "ens", "ens"],
+    ["two words", "ens", "unknown"],
+    // An address pasted without 0x is never a bare word, in either case.
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045", "zkmoney", "unknown"],
+    ["D8DA6BF26964AF9D7EED9E03E53415D37AA96045", "zkmoney", "unknown"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045ff", "zkmoney", "unknown"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045", "ens", "unknown"],
+  ] as const)("classifies the bare word %s on a %s destination as %s", (input, bareWord, kind) => {
+    expect(classifyRecipientInput(input, bareWord)).toBe(kind);
+  });
+
+  it.each(["zkmoney", "ens"] as const)(
+    "keeps every prefixed and dotted form on a %s destination",
+    (bareWord) => {
+      expect(classifyRecipientInput("@alice", bareWord)).toBe("zkmoney");
+      expect(classifyRecipientInput("alice.zk.money", bareWord)).toBe("zkmoney");
+      expect(classifyRecipientInput("alice.eth", bareWord)).toBe("ens");
+      expect(classifyRecipientInput("alice.gwei", bareWord)).toBe("gns");
+      expect(classifyRecipientInput("alice.wei", bareWord)).toBe("wns");
+      expect(classifyRecipientInput(VITALIK, bareWord)).toBe("address");
+      expect(classifyRecipientInput(META, bareWord)).toBe("stealth_meta");
+    },
+  );
+
+  it("reads a bare word as <word>.eth on an ENS-named destination", async () => {
+    const calls: string[] = [];
+    expect(
+      await resolveRecipient(" Vitalik ", deps({ calls }), undefined, undefined, "ens"),
+    ).toMatchObject({ status: "resolved", recipient: { kind: "ens", name: "vitalik.eth" } });
+    expect(calls[0]).toBe("ens:vitalik.eth");
+  });
+
+  it("never reads a bare word as a tag or a name without a destination", async () => {
+    for (const bareWord of [undefined, "ens"] as const) {
+      const calls: string[] = [];
+      const result = await resolveRecipient(
+        "memory-rocky",
+        deps({ calls }),
+        undefined,
+        undefined,
+        bareWord,
+      );
+      expect(result).not.toMatchObject({ recipient: { kind: "zkmoney" } });
+      if (bareWord === undefined) {
+        expect(result).toMatchObject({ status: "invalid" });
+        expect(calls).toEqual([]);
+      }
+    }
   });
 
   it("checksums a pasted address and resolves its primary name", async () => {
@@ -339,8 +389,8 @@ describe("recipient resolution", () => {
     "ALICE.zk.money",
     "https://zk.money/@ALICE",
     "zk.money/@alice",
-  ])("checks the Shielded alias %s", async (input) => {
-    expect(await resolveRecipient(input, deps())).toEqual({
+  ])("checks the Shielded alias %s on zk.money", async (input) => {
+    expect(await resolveRecipient(input, deps(), undefined, undefined, "zkmoney")).toEqual({
       status: "resolved",
       recipient: {
         kind: "zkmoney",
@@ -362,12 +412,18 @@ describe("recipient resolution", () => {
     expect(calls).toEqual([]);
   });
 
-  it.each(["missing.eth", "@missing", "missing", "missing.gwei", "missing.wei"])(
+  it.each(["missing.eth", "@missing", "missing.gwei", "missing.wei"])(
     "reports missing %s",
     async (name) => {
       expect(await resolveRecipient(name, deps())).toMatchObject({ status: "not_found" });
     },
   );
+
+  it.each(["zkmoney", "ens"] as const)("reports a missing bare word on %s", async (bareWord) => {
+    expect(await resolveRecipient("missing", deps(), undefined, undefined, bareWord)).toMatchObject(
+      { status: "not_found" },
+    );
+  });
 
   it.each([
     "",

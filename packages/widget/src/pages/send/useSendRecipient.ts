@@ -3,6 +3,7 @@ import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
 import {
   resolveRecipient,
+  type BareWord,
   type RecipientDeps,
   type ResolveResult,
 } from "../../lib/recipient/index.js";
@@ -34,11 +35,18 @@ export function lookupSendRecipient(
   chainId: number,
   deps: RecipientDeps,
   signal: AbortSignal,
+  bareWord?: BareWord,
 ): Promise<ResolveResult> {
-  return resolveRecipient(value, deps, signal, chainId);
+  return resolveRecipient(value, deps, signal, chainId, bareWord);
 }
 
-export function useSendRecipient(input: string, chainId: number, attempt = 0): Lookup {
+/** `bareWord`: how the selected destination reads a dotless word (`BareWord`). */
+export function useSendRecipient(
+  input: string,
+  chainId: number,
+  attempt = 0,
+  bareWord?: BareWord,
+): Lookup {
   const deps = useRecipientDeps();
   const [result, setResult] = useState<{
     input: string;
@@ -46,6 +54,7 @@ export function useSendRecipient(input: string, chainId: number, attempt = 0): L
     deps: RecipientDeps | undefined;
     lookup: Lookup;
     attempt: number;
+    bareWord: BareWord | undefined;
   }>();
   const value = input.trim();
 
@@ -54,7 +63,7 @@ export function useSendRecipient(input: string, chainId: number, attempt = 0): L
     const controller = new AbortController();
     const { signal } = controller;
     const publish = (lookup: Lookup) => {
-      if (!signal.aborted) setResult({ input, chainId, deps, lookup, attempt });
+      if (!signal.aborted) setResult({ input, chainId, deps, lookup, attempt, bareWord });
     };
     const timer = setTimeout(() => {
       void (async () => {
@@ -62,20 +71,21 @@ export function useSendRecipient(input: string, chainId: number, attempt = 0): L
           publish({ status: "unavailable", reason: "Lookup unavailable" });
           return;
         }
-        publish(await lookupSendRecipient(value, chainId, deps, signal));
+        publish(await lookupSendRecipient(value, chainId, deps, signal, bareWord));
       })().catch(() => publish({ status: "unavailable", reason: "Lookup unavailable" }));
     }, 250);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [input, value, chainId, deps, attempt]);
+  }, [input, value, chainId, deps, attempt, bareWord]);
 
   if (!value) return EMPTY;
   return result?.input === input &&
     result.chainId === chainId &&
     result.deps === deps &&
-    result.attempt === attempt
+    result.attempt === attempt &&
+    result.bareWord === bareWord
     ? result.lookup
     : LOOKING;
 }
