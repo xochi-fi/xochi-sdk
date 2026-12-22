@@ -6,7 +6,7 @@ import type { MoveResult } from "../hooks/useHeldMove.js";
 import type { HeldPayment } from "../hooks/useStealthScanner.js";
 import { WALLET_DECLINED } from "../lib/signFailure.js";
 import { CLAIM_COPY } from "./claimCopy.js";
-import { HeldFunds, HELD_FUNDS_GUIDE } from "./HeldFunds.js";
+import { HeldFunds } from "./HeldFunds.js";
 
 const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const row = (n: number): HeldPayment => ({
@@ -44,9 +44,6 @@ describe("Held privately", () => {
     expect(await screen.findByText(CLAIM_COPY.moved)).toBeTruthy();
     expect(onMove).toHaveBeenCalledWith(row(1));
     expect(screen.queryByText(CLAIM_COPY.moveWarning)).toBeNull();
-    expect(screen.getByRole("link", { name: CLAIM_COPY.heldHowTo }).getAttribute("href")).toBe(
-      HELD_FUNDS_GUIDE,
-    );
   });
 
   it("names the chain to switch to when the wallet is on another one", () => {
@@ -71,6 +68,7 @@ describe("Held privately", () => {
     fireEvent.click(screen.getByRole("button", { name: CLAIM_COPY.moveToWallet }));
     fireEvent.click(screen.getByRole("button", { name: CLAIM_COPY.move }));
     expect(await screen.findByText(line)).toBeTruthy();
+    expect(screen.queryByText(CLAIM_COPY.keepTabOpen)).toBeNull();
     expect(screen.getByText("1 USDC")).toBeTruthy();
     expect(screen.getByRole("button", { name: CLAIM_COPY.move })).toBeTruthy();
   });
@@ -83,10 +81,12 @@ describe("Held privately", () => {
     fireEvent.click(one!);
     fireEvent.click(screen.getByRole("button", { name: CLAIM_COPY.move }));
     expect(screen.getByRole("button", { name: "..." })).toBeTruthy();
+    expect(screen.getByText(CLAIM_COPY.keepTabOpen)).toBeTruthy();
     expect((two as HTMLButtonElement).disabled).toBe(true);
 
     first.resolve({ moved: true, txHash: "0x01" });
     expect(await screen.findByText(CLAIM_COPY.moved)).toBeTruthy();
+    expect(screen.queryByText(CLAIM_COPY.keepTabOpen)).toBeNull();
     expect((two as HTMLButtonElement).disabled).toBe(false);
     onMove.mockResolvedValueOnce({ moved: true, txHash: "0x02" });
     fireEvent.click(two!);

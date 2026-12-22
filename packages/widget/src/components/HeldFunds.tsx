@@ -1,7 +1,6 @@
 /**
  * "Held privately": funds a private claim parked at the user's own `P''`. Each row
- * moves to the connected wallet (`useHeldMove`) after one line saying that links them;
- * the self-claim guide stays as the fallback.
+ * moves to the connected wallet (`useHeldMove`) after one line saying that links them.
  */
 
 import { useState } from "react";
@@ -12,9 +11,6 @@ import { WALLET_DECLINED } from "../lib/signFailure.js";
 import type { ChainId } from "../types/intent.js";
 import { CLAIM_COPY } from "./claimCopy.js";
 import { PaymentAddress } from "./PaymentAddress.js";
-
-export const HELD_FUNDS_GUIDE =
-  "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md#held-privately-in-the-xochi-app";
 
 const MOVE_LINE: Record<MoveFailure, string | null> = {
   nothing: CLAIM_COPY.moveNothing,
@@ -118,6 +114,11 @@ export function HeldFunds({
                   </>
                 )
               )}
+              {moving === id && (
+                <span className="stealth-claim-pending" role="status">
+                  {CLAIM_COPY.keepTabOpen}
+                </span>
+              )}
               {line && (
                 <span className="stealth-claim-reason" role="status">
                   {line}
@@ -128,9 +129,6 @@ export function HeldFunds({
           </div>
         );
       })}
-      <a href={HELD_FUNDS_GUIDE} target="_blank" rel="noopener noreferrer">
-        {CLAIM_COPY.heldHowTo}
-      </a>
     </section>
   );
 }

@@ -58,7 +58,6 @@ const CLAIM_GUIDE =
   "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md";
 
 export { CLAIM_COPY };
-export { HELD_FUNDS_GUIDE } from "./HeldFunds.js";
 
 /** The existing row label for a balance the scan could not read. */
 const BALANCE_UNAVAILABLE = "Balance unavailable";

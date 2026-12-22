@@ -4,11 +4,15 @@
 
 ### Added
 
-- "Move to my wallet" on each Held privately row (Claims tab): the connected wallet sends the row's private address `P''` only the gas it lacks (the Base L1 data fee included), then the widget signs `P''`'s own transfer of the whole balance to the wallet (path 4a of `docs/guides/claim-without-xochi.md`). One line before the move says it links the address to the wallet; a wallet on another chain is asked to switch first. Numbers are read live, so a retry after the gas landed sends no gas again, and a top-up or transfer still unconfirmed stops a second one. Rows move one at a time. A little ETH may stay at `P''`. "How to move them" stays as the fallback.
+- "Move to my wallet" on each Held privately row (Claims tab): the connected wallet sends the row's private address `P''` only the gas it lacks (the Base L1 data fee included), then the widget signs `P''`'s own transfer of the whole balance to the wallet (path 4a of `docs/guides/claim-without-xochi.md`). One line before the move says it links the address to the wallet; a wallet on another chain is asked to switch first. Numbers are read live, so a retry after the gas landed sends no gas again, and a top-up or transfer still unconfirmed stops a second one. "Keep this tab open." shows while a move runs; nothing is stored. Rows move one at a time. A little ETH may stay at `P''`.
 
 ### Changed
 
 - The Claims tab no longer says "No stealth payments found" while funds are held privately, and the private destination says where a claim goes ("Goes to Held privately."). Transfer > Stealth funds says held funds move from the Claims tab instead of finding nothing.
+
+### Removed
+
+- The "How to move them" link under Held privately is gone; the guide's "Held privately in the Xochi app" section still covers moving them without the app.
 
 ## [0.19.13] - 2026-12-22
 

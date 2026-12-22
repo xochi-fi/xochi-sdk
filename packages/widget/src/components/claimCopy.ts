@@ -12,7 +12,6 @@ export const CLAIM_COPY = {
   left: (n: number | string) => `${n} left`,
   stop: "Stop",
   held: "Held privately",
-  heldHowTo: "How to move them",
   // Held privately: move to the wallet. For the owner's sign-off.
   privateGoesTo: "Goes to Held privately.",
   moveToWallet: "Move to my wallet",
@@ -26,6 +25,7 @@ export const CLAIM_COPY = {
   movePending: "Sent, not confirmed.",
   moveLocked: "Unlock to move.",
   moveFailed: "Not moved. Try again.",
+  keepTabOpen: "Keep this tab open.",
   heldOnClaims: "Held funds move from the Claims tab.",
   arriving: (n: number) => (n === 1 ? "Payment arriving" : `${n} payments arriving`),
   alreadyClaimed: "Already claimed",
