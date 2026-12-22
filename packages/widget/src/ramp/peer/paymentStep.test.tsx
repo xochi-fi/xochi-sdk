@@ -29,9 +29,12 @@ async function atPaymentStep() {
 describe("Peer payment guide", () => {
   it("names the exact amount, the currency and the rail's exclusions", () => {
     const guide = peerPaymentGuide("revolut", "3.415765 USD", "mfdroo");
-    expect(guide.summary).toBe("Own Revolut balance, one payment, USD only.");
+    expect(guide.summary).toBe("Your own Revolut account, one payment, USD only.");
     const texts = guide.rules.map((rule) => rule.text);
-    expect(texts).toContain("Send exactly 3.415765 USD in a single payment.");
+    expect(texts).toContain("Send exactly 3.415765 USD in a single payment, in USD.");
+    expect(texts).toContain(
+      "Don't convert currency: a payment in another currency is penalized 3%.",
+    );
     expect(texts).toContain("Don't pay from a Revolut Business account.");
     expect(texts).toContain("Don't pay from a joint or shared Revolut account.");
     expect(guide.rules.filter((rule) => rule.kind === "dont").length).toBeGreaterThanOrEqual(5);
@@ -43,15 +46,22 @@ describe("Peer payment guide", () => {
     expect(peerPaymentGuide("wise", "1 USD", "someone").link).toBeUndefined();
     // Every rail keeps the shared rules.
     expect(peerPaymentGuide("wise", "1 USD", "someone").rules.map((r) => r.text)).toContain(
-      "Send exactly 1 USD in a single payment.",
+      "Send exactly 1 USD in a single payment, in USD.",
     );
+    // Revolut's balance and currency-penalty rules stay Revolut's: Zelle has no balance.
+    const zelle = peerPaymentGuide("zelle", "1 USD", "a@b.c")
+      .rules.map((r) => r.text)
+      .join(" ");
+    expect(zelle).not.toMatch(/balance|penaliz/);
   });
 });
 
 describe("Buy's payment step", () => {
   it("shows the rules in one line with the list behind its info button, and no checkbox", async () => {
     await atPaymentStep();
-    expect(screen.getByText("Own Wise balance, one payment, USD only.")).toBeTruthy();
+    expect(screen.getByText(/^Your own Wise account, one payment, USD only\./)).toBeTruthy();
+    // The no-refund warning stays visible, not only behind the info button.
+    expect(screen.getByText(/, or no refund\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Payment rules" })).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     // Wise has no confirmed payment link: none is offered.
@@ -60,11 +70,17 @@ describe("Buy's payment step", () => {
 
   it("cancels an unpaid intent from the widget, once, and closes the purchase", async () => {
     const h = await atPaymentStep();
+    // First press only asks: nothing is sent.
     fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
+    expect(h.cancels()).toBe(0);
+    const confirm = screen.getByRole("button", { name: "Yes, cancel" });
+    expect(confirm.getAttribute("aria-describedby")).toBeTruthy();
+    expect(screen.getByText("Only if you haven’t paid.")).toBeTruthy();
+    fireEvent.click(confirm);
     await screen.findByText("Order cancelled. Don’t pay.");
     expect(h.cancels()).toBe(1);
     expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel order" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Cancel order|Yes, cancel/ })).toBeNull();
     expect(screen.queryByText(/^Pay exactly/)).toBeNull();
     // Closed for good: a status read does not revive it.
     const id = h.preview.operation_id;

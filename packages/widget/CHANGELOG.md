@@ -4,9 +4,15 @@
 
 ### Added
 
-- Buy's payment step names Peer's payment rules in one line ("Own Revolut balance, one payment, USD only."), with the full list behind its info button. The list covers your own individual account, exact amount in one payment, before expiry, no currency conversion, and each rail's exclusions (Revolut: no card on the link, no Business, Kids & Teens or joint accounts). Paying is the consent: no checkbox.
+- Buy's payment step names Peer's payment rules in one line ("Your own Revolut account, one payment, USD only."), with the full list behind its info button.
+  - The shared rules: an individual account you control, exactly the amount in one payment and the rail's currency, any fees on the buyer, and no refund if late.
+  - Each rail adds its own. Revolut: pay from the balance in the app, no card on the link, no currency conversion (penalized 3%), and no Business, Kids & Teens or joint accounts.
+  - The pay-by line keeps "or no refund" visible. Paying is the consent: there is no checkbox.
 - Revolut payments get an "Open in Revolut" link (`revolut.me/{handle}`) and its QR code, for paying from a phone.
-- "Cancel order" cancels an unpaid purchase from the widget: one wallet transaction (`cancelIntent` on Base), after which the purchase reads "Order cancelled. Don't pay." It is offered only while the intent is open and nothing has been captured. A purchase the buyer closed is now final: a later status read no longer revives it.
+- "Cancel order" cancels an unpaid purchase from the widget: a second "Yes, cancel" press ("Only if you haven't paid"), then one wallet transaction (`cancelIntent` on Base). The purchase then reads "Order cancelled. Don't pay." and stays closed.
+  - It is never offered once the buyer may have paid: after a capture was opened in Peer (even a failed one), on a purchase resumed after a reload, or after capture.
+  - A cancel that was sent but not confirmed leaves the purchase in doubt ("Cancel sent. Don't pay. Check status."), never payable again.
+- A purchase the buyer closed ("Didn't pay. Close" or a cancel) is now final: a later status read no longer revives it.
 
 ## [0.19.14] - 2026-12-22
 

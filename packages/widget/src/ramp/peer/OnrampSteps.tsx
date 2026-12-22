@@ -20,6 +20,7 @@ import { formatRampTime } from "../availability/model.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPaymentGuide } from "./paymentGuide.js";
 import { TxReceipt } from "./TxReceipt.js";
+import { isUserRejection } from "../../lib/signFailure.js";
 
 export interface OnrampStepsProps {
   runtime: PeerOnrampRuntime;
@@ -73,6 +74,7 @@ export function OnrampSteps({
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = snapshot.operation_id;
   const phase = runtime.phase(id);
@@ -143,21 +145,45 @@ export function OnrampSteps({
   // Paying is the consent: the rules sit one tap away, never a checkbox.
   const guide = recipient && rail && pay ? peerPaymentGuide(rail, pay, recipient) : undefined;
   const canCancel = runtime.canCancel(id);
-  const cancelButton = (
-    <button
-      type="button"
-      className="onramp-steps__cancel"
-      disabled={otherWallet || busy}
-      title="Only if you haven’t paid"
-      onClick={() =>
-        void run(async () => {
-          // One wallet transaction: the buyer's own cancel of an unpaid intent.
-          onSnapshot(await runtime.cancelPurchase(id));
-        })
+  const cancelPending = runtime.cancelPending(id);
+  /**
+   * Cancel is irreversible and forfeits a payment already made, so it takes a
+   * second, explicit "I haven't paid" press (the only extra click in Buy).
+   */
+  const cancel = () => {
+    if (!confirmingCancel) {
+      setConfirmingCancel(true);
+      return;
+    }
+    setConfirmingCancel(false);
+    setBusy(true);
+    setNote("");
+    void (async () => {
+      try {
+        // One wallet transaction; the closed (or, unconfirmed, in-doubt) state then
+        // goes through the client like any status read, so S4 records it.
+        await runtime.cancelPurchase(id);
+        onSnapshot(await client.recover(id, "peer", "check_status", context()));
+      } catch (error) {
+        setNote(isUserRejection(error) ? "Not cancelled." : "Cancel failed. Check status.");
+      } finally {
+        setBusy(false);
       }
-    >
-      Cancel order
-    </button>
+    })();
+  };
+  const cancelButton = (
+    <>
+      {confirmingCancel && <span id={`${id}-cancel-hint`}>Only if you haven’t paid.</span>}
+      <button
+        type="button"
+        className="onramp-steps__cancel"
+        disabled={otherWallet || busy}
+        aria-describedby={confirmingCancel ? `${id}-cancel-hint` : undefined}
+        onClick={cancel}
+      >
+        {confirmingCancel ? "Yes, cancel" : "Cancel order"}
+      </button>
+    </>
   );
   const expiresAt = runtime.expiresAt(id);
   const release = heldSince ? new Date(Date.parse(heldSince) + HOLD_MS) : undefined;
@@ -173,6 +199,7 @@ export function OnrampSteps({
   else if (peer.state === "completed") status = "USDC received";
   else if (peer.state === "in_doubt") status = "Status unknown. Don’t pay again.";
   else if (cancelled) status = "Order cancelled. Don’t pay.";
+  else if (cancelPending) status = "Cancel sent. Don’t pay. Check status.";
   else if (peer.state === "failed")
     status =
       peer.failure_code === "quote_expired" && !submitted
@@ -229,7 +256,8 @@ export function OnrampSteps({
           )}
           {expiresAt !== undefined && (
             <div className="onramp-guide__line">
-              Pay by {formatRampTime(expiresAt)}.{canCancel && cancelButton}
+              Pay by {formatRampTime(expiresAt)}, or no refund.
+              {canCancel && cancelButton}
             </div>
           )}
           {recipient && (

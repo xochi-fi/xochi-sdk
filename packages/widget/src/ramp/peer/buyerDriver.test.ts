@@ -1187,7 +1187,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
       stages,
       chain,
       reveal: () => driver.revealPayee!(intentHash),
-      cancel: () => driver.cancel!(intentHash),
+      cancel: (onSent?: () => void) => driver.cancel!(intentHash, onSent),
       sent,
       cancelPrepared,
     };
@@ -1382,7 +1382,12 @@ describe("Peer signal without a payee in /v3/sign", () => {
       payee: [{ status: 200, offchainId: "payee-handle" }],
     });
     const before = sent.length;
-    await cancel();
+    let sentAt = -1;
+    await cancel(() => {
+      sentAt = sent.length;
+    });
+    // Reported sent once the wallet returned the transaction, before Base confirms.
+    expect(sentAt).toBe(before + 1);
     expect(cancelPrepared).toEqual([intentHash]);
     expect(sent.slice(before)).toEqual([{ to: peerConfiguration().orchestrator, data: "0xca" }]);
   });
@@ -1392,6 +1397,8 @@ describe("Peer signal without a payee in /v3/sign", () => {
       payee: [{ status: 200, offchainId: "payee-handle" }],
     });
     chain.liveOwner = other;
+    await expect(cancel()).rejects.toThrow("invalid_request");
+    chain.liveOwner = "";
     const before = sent.length;
     await expect(cancel()).rejects.toThrow("invalid_request");
     expect(cancelPrepared).toEqual([]);

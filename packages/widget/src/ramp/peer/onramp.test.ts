@@ -410,6 +410,121 @@ describe("Peer buyer provider", () => {
     await pending;
     expect(h.runtime.canCancel(id)).toBe(false);
   });
+  it("never offers cancel again after a capture that did not complete", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    await h.runtime.provider.approve(h.preview, context());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      // The capture window closes unaccepted (the buyer left Peer).
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+    // A status read puts the same intent back at its payment step; the buyer
+    // may have paid, so cancel stays withdrawn.
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("action_required");
+    expect(h.runtime.phase(id)).toBe("payment");
+    expect(h.runtime.canCancel(id)).toBe(false);
+  });
+  it("offers no cancel on a resumed purchase", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    const reloaded = h.createRuntime();
+    runtimes.push(reloaded);
+    await reloaded.resume(id, {
+      wallet: h.intent.recipient,
+      rail: h.offer.rail.id,
+      pay: h.preview.pay,
+      receive: h.preview.receive,
+      quoteExpiresAt: h.preview.expires_at,
+      approvedAfter: h.clock.now - 1,
+    });
+    await reloaded.provider.status(id);
+    expect(reloaded.canCancel(id)).toBe(false);
+  });
+  it("leaves an unconfirmed cancel in doubt, never payable again", async () => {
+    const h = await buyerHarness();
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      desktop: true,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          return {
+            preview: h.preview,
+            paymentRecipient: "payee",
+            async signal() {
+              return { intentHash: "fresh-intent", expiresAt: h.clock.now + 60_000 };
+            },
+          };
+        },
+        async fulfill() {
+          throw new Error("unexpected fulfillment");
+        },
+        async status() {
+          return "pending";
+        },
+        async cancel(_hash, onSent) {
+          onSent?.();
+          throw new Error("receipt timeout");
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.provider.preview(h.intent, h.offer);
+    await runtime.provider.approve(h.preview, context());
+    expect(runtime.canCancel(id)).toBe(true);
+    const after = await runtime.cancelPurchase(id);
+    expect(after.peer.state).toBe("in_doubt");
+    expect(runtime.cancelPending(id)).toBe(true);
+    // A pending intent on chain never returns it to its payment step.
+    expect((await runtime.provider.status(id)).peer.state).not.toBe("action_required");
+    expect(runtime.canCancel(id)).toBe(false);
+  });
+  it("leaves a purchase as it was when the wallet refuses the cancel", async () => {
+    const h = await buyerHarness();
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      desktop: true,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          return {
+            preview: h.preview,
+            paymentRecipient: "payee",
+            async signal() {
+              return { intentHash: "fresh-intent", expiresAt: h.clock.now + 60_000 };
+            },
+          };
+        },
+        async fulfill() {
+          throw new Error("unexpected fulfillment");
+        },
+        async status() {
+          return "pending";
+        },
+        async cancel() {
+          throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.provider.preview(h.intent, h.offer);
+    await runtime.provider.approve(h.preview, context());
+    await expect(runtime.cancelPurchase(id)).rejects.toThrow("User rejected");
+    expect((await runtime.provider.status(id)).peer.state).toBe("action_required");
+    expect(runtime.canCancel(id)).toBe(true);
+    expect(runtime.cancelPending(id)).toBe(false);
+  });
   it("offers no cancel once the intent has expired", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);

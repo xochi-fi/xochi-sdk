@@ -370,20 +370,33 @@ accepted by this integration.
 The payment step shows "Pay exactly {amount} to {payee}", then the rules and the cancel:
 
 - **Rules:** `paymentGuide.ts` gives one short line and the full list behind its info
-  button: an individual account you control, your own balance, before expiry,
-  exactly the amount in one payment with no fees taken, no currency conversion
-  (penalized 3%), and each rail's own exclusions (Revolut: no card on the link, no
-  Business, Kids & Teens, or joint accounts). Peer's SDK ships send rules only for
+  button: an individual account you control, before expiry, exactly the amount in one
+  payment and the rail's currency, any fees on the buyer, no refund if late, plus each
+  rail's own rules (Revolut: pay from the balance in the app, no card on the link, no
+  currency conversion (penalized 3%), no Business, Kids & Teens, or joint accounts).
+  The pay-by line keeps "or no refund" visible. Peer's SDK ships send rules only for
   Zelle banks, so these come from Peer's own payment screen. Add to a rail's list;
   never drop from it.
 - **Consent:** paying is the consent. There is no checkbox, so no extra click.
 - **Payment link:** a link and its QR code (behind an info button) appear only where
   the link format is confirmed. Today that is Revolut, `https://revolut.me/{handle}`.
-- **Cancel:** "Cancel order" (only if unpaid) cancels the intent on Base with one
-  wallet transaction (`cancelIntent`, after checking the live intent is this
-  wallet's). It then closes the purchase for good: no later status read revives it.
-  It is offered only while the intent is open, nothing was captured or confirmed,
-  and the step is either payment or a pending payee.
+- **Cancel:** "Cancel order" cancels the intent on Base with one wallet transaction
+  (`cancelIntent`), after checking the live intent belongs to this wallet. A cancel
+  forfeits any payment already made, so the safety rules are strict:
+  - **Confirm:** it takes a second, explicit press ("Yes, cancel", described by "Only if
+    you haven't paid"). This is Buy's only extra click.
+  - **When offered:** only while the intent is open and the buyer cannot have paid.
+    That means never once a capture was opened in Peer (even one that failed), never
+    on a purchase resumed after a reload (an earlier page may have shown the payee),
+    and never after capture, proof or fulfillment.
+  - **Unconfirmed cancel:** once the transaction is sent, the purchase is never payable
+    here again. If Base does not confirm it, the purchase stays in doubt ("Cancel
+    sent. Don't pay. Check status.").
+  - **Confirmed cancel:** the purchase is closed for good, and a later status read does
+    not revive it. The closed snapshot goes through the client, so S4 records it.
+  - **Activity:** the host lifecycle still reports a cancelled purchase as a failed
+    terminal leg, the same as "Didn't pay. Close", because the ramp contract has no
+    cancelled state.
 - **Fit:** the step fits the desktop frame without scrolling
   (`rampFit.browser.test.tsx`), and every target keeps a 44 px hit area.
 

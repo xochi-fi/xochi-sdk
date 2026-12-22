@@ -31,9 +31,14 @@ export interface PeerPaymentGuide {
 /** Rail-specific exclusions, on top of the rules every rail shares. */
 const RAIL_RULES: Record<string, PeerPaymentRule[]> = {
   revolut: [
+    { kind: "do", text: "Pay from your Revolut balance in the Revolut app." },
     {
       kind: "dont",
       text: "Don't pay by card on the Revolut link: Peer can't verify card payments.",
+    },
+    {
+      kind: "dont",
+      text: "Don't convert currency: a payment in another currency is penalized 3%.",
     },
     { kind: "dont", text: "Don't pay from a Revolut Business account." },
     { kind: "dont", text: "Don't pay from a Revolut Kids & Teens account." },
@@ -56,19 +61,19 @@ export function peerPaymentGuide(rail: string, pay: string, handle: string): Pee
   const currency = pay.split(" ").at(-1) ?? "";
   const rules: PeerPaymentRule[] = [
     { kind: "do", text: `Use an individual ${app} account that you control.` },
-    { kind: "do", text: `Pay from your ${app} balance before the purchase expires.` },
-    { kind: "do", text: `Send exactly ${pay} in a single payment.` },
-    { kind: "do", text: `The seller must receive exactly ${pay}: no fees taken from it.` },
+    { kind: "do", text: `Pay from that account before the purchase expires.` },
+    { kind: "do", text: `Send exactly ${pay} in a single payment, in ${currency}.` },
     {
-      kind: "dont",
-      text: `Don't convert currency: send ${currency}. A payment in another currency is penalized 3%.`,
+      kind: "do",
+      text: `Any fees are yours: the seller must receive exactly ${pay}.`,
     },
+    { kind: "dont", text: "Don't pay late: a late or unverifiable payment is not refunded." },
     ...(RAIL_RULES[rail] ?? []),
   ];
   const link = RAIL_LINKS[rail]?.(handle);
   return {
     app,
-    summary: `Own ${app} balance, one payment, ${currency} only.`,
+    summary: `Your own ${app} account, one payment, ${currency} only.`,
     rules,
     ...(link ? { link } : {}),
   };

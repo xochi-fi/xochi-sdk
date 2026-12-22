@@ -1145,7 +1145,7 @@ export function createPeerBuyerDriver(
       return result;
     },
     revealPayee,
-    async cancel(hash) {
+    async cancel(hash, onSent) {
       // Only an intent this wallet owns, on this deployment's orchestrator.
       const live = await liveIntent(hash as Hex);
       if (!live.owner || !same(live.owner, account.address)) throw new Error("invalid_request");
@@ -1155,6 +1155,7 @@ export function createPeerBuyerDriver(
       });
       await validateWallet(tx);
       const sent = await send(tx);
+      onSent?.();
       await confirmed(sent);
       bindings.delete(hash);
       resumePayees.delete(hash);

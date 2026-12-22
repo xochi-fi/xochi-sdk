@@ -137,7 +137,7 @@ export interface PeerBuyerDriver {
    * Cancel an intent this wallet owns and has not paid (`cancelIntent`, one wallet
    * transaction), resolving once Base confirms it. Absent: the buyer cancels in Peer.
    */
-  cancel?(intentHash: string): Promise<void>;
+  cancel?(intentHash: string, onSent?: () => void): Promise<void>;
 }
 /** Public, sanitized facts from the local summary; no provider handle is persisted. */
 export interface PeerResumeBinding {
@@ -203,6 +203,12 @@ interface Operation {
   closedByBuyer?: boolean;
   /** The buyer cancelled the intent from this widget (`cancelPurchase`). */
   cancelled?: boolean;
+  /** A cancel transaction was sent; its outcome may be unknown. Never payable again. */
+  cancelSent?: boolean;
+  /** A capture was opened in Peer: the buyer may have paid. Sticky. */
+  captureAttempted?: boolean;
+  /** Rebuilt after a reload: an earlier page may have shown the payee. */
+  resumed?: boolean;
   failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
@@ -359,6 +365,12 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       !!op?.intentHash &&
       !!options.driver.cancel &&
       !op.closedByBuyer &&
+      // Never once the buyer may have paid: a capture was opened (even one that
+      // failed), or this purchase was resumed (an earlier page may have shown
+      // the payee), or a cancel is already on its way.
+      !op.captureAttempted &&
+      !op.resumed &&
+      !op.cancelSent &&
       !op.fulfillAttempted &&
       !op.capture &&
       !op.proof &&
@@ -625,6 +637,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       } else if (
         state === "pending" &&
         op.paymentRecipient &&
+        !op.cancelSent &&
         !op.fulfillAttempted &&
         !op.capture &&
         !op.proof &&
@@ -687,6 +700,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       state: "in_doubt",
       phase: "processing",
       submitted: true,
+      resumed: true,
     };
     op.resumeBinding = {
       operationId: id,
@@ -755,12 +769,26 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     /**
      * Call only from the buyer's own action, and only when `canCancel`: cancels
      * the intent on Base (one wallet transaction), then closes the purchase. A
-     * refused or failed transaction leaves it as it was.
+     * refusal before the wallet sent anything leaves it as it was. Once the
+     * transaction is sent, the purchase is never payable here again: an
+     * unconfirmed cancel leaves it in doubt ("don't pay").
      */
     async cancelPurchase(id: string): Promise<RampSnapshot> {
       const op = operation(id);
       if (!canCancel(id) || !op.intentHash) throw new Error("invalid_request");
-      await options.driver.cancel!(op.intentHash);
+      try {
+        await options.driver.cancel!(op.intentHash, () => {
+          op.cancelSent = true;
+        });
+      } catch (error) {
+        if (op.cancelSent) {
+          op.state = "in_doubt";
+          op.phase = "processing";
+          op.payeePending = false;
+          return snapshot(id);
+        }
+        throw error;
+      }
       op.stopCapture?.();
       op.payeePending = false;
       op.cancelled = true;
@@ -770,6 +798,11 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return snapshot(id);
     },
     cancelled: (id: string) => operations.get(id)?.cancelled === true,
+    /** A cancel was sent but not confirmed: the buyer must not pay. */
+    cancelPending: (id: string) => {
+      const op = operations.get(id);
+      return op?.cancelSent === true && op.cancelled !== true;
+    },
     /** Follow a checkout's stage (`checkoutStage`) while Confirm is in flight. */
     onCheckout(listener: (id: string) => void): () => void {
       checkoutListeners.add(listener);
@@ -859,6 +892,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       )
         return false;
       capturing = id;
+      op.captureAttempted = true;
       op.phase = "capture";
       op.capture = new Promise<boolean>((resolve) => {
         let timer: ReturnType<typeof setTimeout>;
