@@ -33,9 +33,11 @@ export type PeerSetupCode =
 /**
  * Where a checkout is between Confirm and the signaled intent: `sign` (Peer's
  * request signature), `send` (the intent transaction in the wallet), `confirm`
- * (waiting for Base, with the public transaction hash).
+ * (waiting for Base, with the public transaction hash), `reveal` (when `/v3/sign`
+ * carried no payee: the owner's signed read of who to pay, which follows the
+ * confirmation on its own, with no extra click).
  */
-export type PeerCheckoutStage = "sign" | "send" | "confirm";
+export type PeerCheckoutStage = "sign" | "send" | "confirm" | "reveal";
 export type BuyerPhase =
   | "review"
   | "payment"
@@ -198,7 +200,7 @@ interface Operation {
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
   proof?: PeerBuyerPaymentProof;
-  /** Resumed and active, but its payment instructions wait for the buyer's action. */
+  /** Active (resumed, or signaled before its payee was read); instructions wait for the buyer. */
   payeePending?: boolean;
   capture?: Promise<boolean>;
   stopCapture?: () => void;
@@ -498,13 +500,18 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           if (transactionHash) op.signalTransaction = transactionHash;
           notifyCheckout(preview.operation_id);
         });
-        op.paymentRecipient = signaled.paymentRecipient ?? op.paymentRecipient;
-        if (!op.paymentRecipient) throw new Error("invalid_request");
         op.intentHash = signaled.intentHash;
         op.expiresAt = signaled.expiresAt;
         op.signaledAt = signaled.signaledAt ?? now();
-        op.state = "action_required";
-        op.phase = "payment";
+        op.paymentRecipient = signaled.paymentRecipient ?? op.paymentRecipient;
+        if (op.paymentRecipient) {
+          op.state = "action_required";
+          op.phase = "payment";
+        } else if (options.driver.revealPayee) {
+          // The intent exists but its payee could not be read yet: the buyer's own
+          // "Check status" reads it (`revealPayment`). Never a second intent.
+          op.payeePending = true;
+        } else throw new Error("invalid_request");
       } catch (error) {
         if (error instanceof PeerPresubmitFailure) {
           finishCheckout(preview.operation_id, op);
@@ -566,8 +573,18 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       if (!op.intentHash && op.resumeBinding && op.state === "in_doubt") await rebind(op);
       if (!op.intentHash || op.state === "completed") return snapshot(id);
       const state = await options.driver.status(op.intentHash);
-      if (op.payeePending && state !== "held" && state !== "paid" && state !== "released")
+      if (op.payeePending && state !== "held" && state !== "paid" && state !== "released") {
+        // Past its expiry it ends as expired, as a resume that finds it pruned does.
+        // The expired copy still asks whether it was paid: a reload can resume a
+        // purchase whose payee an earlier page already showed.
+        if (op.expiresAt !== undefined && op.expiresAt <= now()) {
+          op.payeePending = false;
+          op.state = "failed";
+          op.failure = "quote_expired";
+          op.intentExpired = true;
+        }
         return snapshot(id);
+      }
       if (state === "held") {
         op.state = "processing";
         op.payout = "held";

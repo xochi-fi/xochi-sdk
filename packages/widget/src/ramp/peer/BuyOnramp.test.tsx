@@ -408,7 +408,7 @@ it.each([
       throw Object.assign(new Error("User rejected the request."), { code: 4001 });
     return {
       offchainId: "fixture",
-      signedIntent: "0x",
+      signedIntent: `0x${"ab".repeat(65)}`,
       signatureExpiration: "123",
       // Peer's service fee, signed: 25.239777 gross less 0.95% delivers the reviewed 25 USDC.
       intentData: {

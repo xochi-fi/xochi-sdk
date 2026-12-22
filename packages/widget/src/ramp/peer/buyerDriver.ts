@@ -174,6 +174,12 @@ type PeerChainBuyerIntent = Parameters<typeof termsDigest>[0] & {
 };
 
 const PRECISE_UNIT = 10n ** 18n;
+/** Pauses between indexer checks for a fresh intent before its payee read is signed. */
+const PAYEE_INDEX_WAIT_MS = [1_500, 3_000, 6_000];
+/** The wallet prompt for the payee read, after which "Check status" takes over. */
+const PAYEE_TIMEOUT_MS = 90_000;
+/** An unanswered payee read "Check status" replaces (a dropped wallet session). */
+const PAYEE_SUPERSEDE_MS = 180_000;
 const feeEntry = z.object({ recipient: address, fee: uint });
 
 /** A signed-intent value Peer returned that the reviewed quote does not carry. */
@@ -188,14 +194,68 @@ type SignedIntentMismatch =
   | "delivered"
   | "transaction";
 
+/** A `/v3/sign` signature field that was missing or malformed. */
+type SignatureField = "signedIntent" | "signatureExpiration" | "payerCommitment" | "offchainId";
+
 /**
- * Refuse a signed intent before the wallet transaction. Logged with a bounded
- * reason only (never a value, address or Peer's response), so a refusal in the
- * field names the check that failed.
+ * Refuse a signed intent before the wallet transaction. Logged as one plain
+ * string (a collapsed console object hides it) with a bounded reason and, for
+ * `signature_fields`, the field name only: never a value, address or Peer's
+ * response.
  */
-function signedIntentRefused(reason: SignedIntentMismatch): PeerPresubmitFailure {
-  console.warn("[xochi-widget] Peer signed intent refused", { reason });
+function signedIntentRefused(
+  reason: SignedIntentMismatch,
+  field?: SignatureField,
+): PeerPresubmitFailure {
+  console.warn(
+    `[xochi-widget] Peer signed intent refused ${JSON.stringify(field ? { reason, field } : { reason })}`,
+  );
   return new PeerPresubmitFailure("quote_changed");
+}
+
+const evenHex = /^0x(?:[0-9a-fA-F]{2})*$/;
+
+/**
+ * The signature fields of a `/v3/sign` response, as the SDK's `apiSignIntentV3`
+ * reads them: the curator signature, its expiration (in `intentData`, else top
+ * level; Peer may send a JSON number) and the OrchestratorV4 `payerCommitment`
+ * (`0x` when none). `offchainId` is optional: Peer reveals a payee only to the
+ * intent's owner once the intent exists (docs.peer.xyz/developer/server-side-integration),
+ * so a response without it is read after the signal instead.
+ */
+export function signedIntentFields(response: walletAuth.PeerSignedIntent): {
+  signature: Hex;
+  expiration: string;
+  payerCommitment: Hex;
+  offchainId?: string;
+} {
+  if (
+    typeof response.signedIntent !== "string" ||
+    !/^0x(?:[0-9a-fA-F]{2})+$/.test(response.signedIntent)
+  )
+    throw signedIntentRefused("signature_fields", "signedIntent");
+  const raw = response.intentData?.signatureExpiration ?? response.signatureExpiration;
+  const expiration = typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : raw;
+  if (typeof expiration !== "string" || !/^[1-9][0-9]{0,19}$/.test(expiration))
+    throw signedIntentRefused("signature_fields", "signatureExpiration");
+  const payerCommitment = response.intentData?.payerCommitment;
+  if (typeof payerCommitment !== "string" || !evenHex.test(payerCommitment))
+    throw signedIntentRefused("signature_fields", "payerCommitment");
+  const { offchainId } = response;
+  if (offchainId === undefined || offchainId === null || offchainId === "")
+    return {
+      signature: response.signedIntent,
+      expiration,
+      payerCommitment: payerCommitment as Hex,
+    };
+  if (typeof offchainId !== "string" || offchainId.length > 512)
+    throw signedIntentRefused("signature_fields", "offchainId");
+  return {
+    signature: response.signedIntent,
+    expiration,
+    payerCommitment: payerCommitment as Hex,
+    offchainId,
+  };
 }
 
 /**
@@ -282,6 +342,12 @@ export function createPeerBuyerDriver(
     /** Protected correlation storage; never part of public summaries or events. */
     resumeStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
     /** Trusted read ports for deterministic recovery tests. */
+    /** Pauses between indexer checks before the payee read is signed. */
+    payeeIndexWaitMs?: readonly number[];
+    /** How long a just-signaled checkout waits on the payee read before "Check status". */
+    payeeTimeoutMs?: number;
+    /** How long a payee read may go unanswered before "Check status" starts a new one. */
+    payeeSupersedeMs?: number;
     resumeReads?: {
       ownerIntents(): Promise<PeerIndexedBuyerIntent[]>;
       intent(hash: Hex): Promise<PeerChainBuyerIntent>;
@@ -303,8 +369,158 @@ export function createPeerBuyerDriver(
     baseApiUrl: urls[environment],
   });
   const bindings = new Map<string, Binding>();
-  /** Resumed intents whose payee handle the buyer has not asked for yet. */
-  const resumePayees = new Map<string, { payeeId: string; rail: string }>();
+  /** Owned intents (resumed, or signaled without a payee) whose handle is not read yet. */
+  const resumePayees = new Map<
+    string,
+    {
+      payeeId: string;
+      rail: string;
+      /** The on-chain payee is not yet confirmed to be the quote's. */
+      verify?: boolean;
+      /** A handle `/v3/sign` did carry, shown once the payee is confirmed. */
+      known?: string;
+    }
+  >();
+  /** One payee read per intent: in flight (since `startedAt`), or the handle it returned. */
+  const payeeReads = new Map<
+    string,
+    { read: Promise<string | undefined>; startedAt: number; settled: boolean }
+  >();
+  /** The intent as the chain holds it (`resumeReads` in deterministic tests). */
+  function liveIntent(hash: Hex): Promise<{ payeeId?: string }> {
+    return options.resumeReads
+      ? options.resumeReads.intent(hash)
+      : sdk.getIntent(hash).then((row) => row.intent);
+  }
+  /**
+   * Curator reveals a payee only once it has seen the intent, and a refused read
+   * spends its signature (Peer accepts each signature once). Wait, without signing,
+   * until Peer's indexer lists the just-signaled intent, then sign once whatever
+   * happened: a refusal leaves the payee for "Check status".
+   */
+  async function awaitIndexed(hash: string): Promise<void> {
+    for (const delay of [0, ...(options.payeeIndexWaitMs ?? PAYEE_INDEX_WAIT_MS)]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      const rows = await (
+        options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address)
+      ).catch((error: unknown) => {
+        console.warn(
+          `[xochi-widget] Peer indexer read failed ${JSON.stringify({
+            kind: error instanceof Error ? error.name : "unknown",
+          })}`,
+        );
+        return [];
+      });
+      if (rows.some((row) => same(row.intentHash, hash))) return;
+    }
+  }
+  async function readPayee(hash: string): Promise<string | undefined> {
+    const lookup = resumePayees.get(hash);
+    if (!lookup) return undefined;
+    if (lookup.verify) {
+      // The intent read failed at signal time: its recorded payee must still be the
+      // quote's before anything is shown.
+      const live = await liveIntent(hash as Hex);
+      if (
+        !live.payeeId ||
+        !hex32.safeParse(live.payeeId).success ||
+        !same(live.payeeId, lookup.payeeId)
+      ) {
+        resumePayees.delete(hash);
+        console.warn("[xochi-widget] Peer intent payee differs from the quote");
+        return undefined;
+      }
+      lookup.verify = false;
+    }
+    let offchainId: unknown = lookup.known;
+    if (offchainId === undefined) {
+      if (options.resumeReads?.payee)
+        offchainId = await options.resumeReads.payee(lookup.payeeId, lookup.rail);
+      else {
+        const signer = walletSigner();
+        if (!signer || !(await walletIsAccount())) return undefined;
+        if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
+        // Curator reveals a payee only to the wallet that owns the intent.
+        const json = (await walletAuth.peerWalletFetch({
+          ...signer,
+          method: "GET",
+          target: `/v2/makers/${encodeURIComponent(lookup.rail)}/${lookup.payeeId.toLowerCase()}`,
+        })) as { responseObject?: { offchainId?: unknown } } | undefined;
+        offchainId = json?.responseObject?.offchainId;
+      }
+    }
+    if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512) return undefined;
+    resumePayees.delete(hash);
+    return offchainId;
+  }
+  /**
+   * The payee handle of an intent this wallet owns. One read per intent at a time:
+   * a caller while it is in flight (the buyer's "Check status" after a timed-out
+   * prompt) awaits the same read, and a read handle is kept, so no second wallet
+   * prompt is asked for it. Only a read left unanswered for `PAYEE_SUPERSEDE_MS` (a
+   * wallet that dropped the prompt) is superseded by a new one. `undefined` when unavailable.
+   */
+  function revealPayee(hash: string): Promise<string | undefined> {
+    const current = payeeReads.get(hash);
+    const stale =
+      current &&
+      !current.settled &&
+      Date.now() - current.startedAt > (options.payeeSupersedeMs ?? PAYEE_SUPERSEDE_MS);
+    if (current && !stale) return current.read;
+    const entry = {
+      read: Promise.resolve<string | undefined>(undefined),
+      startedAt: Date.now(),
+      settled: false,
+    };
+    const drop = () => {
+      if (payeeReads.get(hash) === entry) payeeReads.delete(hash);
+    };
+    entry.read = readPayee(hash).then(
+      (value) => {
+        entry.settled = true;
+        if (value === undefined) drop();
+        return value;
+      },
+      (error: unknown) => {
+        entry.settled = true;
+        drop();
+        throw error;
+      },
+    );
+    payeeReads.set(hash, entry);
+    return entry.read;
+  }
+  /**
+   * Right after this wallet's own signal: the payee read, bounded so an
+   * unanswered wallet prompt cannot hold the checkout. The read goes on; the
+   * buyer's "Check status" (`revealPayee`) gets its answer with no new prompt.
+   */
+  async function revealSignaledPayee(hash: string): Promise<string | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = revealPayee(hash).catch((error: unknown) => {
+      console.warn(
+        `[xochi-widget] Peer payee read failed ${JSON.stringify(
+          error instanceof walletAuth.PeerApiError
+            ? { status: error.status, code: error.code ?? null }
+            : { kind: error instanceof Error ? error.name : "unknown" },
+        )}`,
+      );
+      return undefined;
+    });
+    try {
+      return await Promise.race([
+        read,
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => {
+            console.warn('[xochi-widget] Peer payee read failed {"kind":"timeout"}');
+            resolve(undefined);
+          }, options.payeeTimeoutMs ?? PAYEE_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   function storage() {
     return options.resumeStorage ?? globalThis.localStorage;
   }
@@ -549,15 +765,7 @@ export function createPeerBuyerDriver(
             throw signFailure(error);
           });
         requireFreshQuote();
-        const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
-        if (
-          !response.offchainId ||
-          response.offchainId.length > 512 ||
-          !expiry ||
-          !/^[1-9][0-9]*$/.test(expiry) ||
-          !response.intentData?.payerCommitment
-        )
-          throw signedIntentRefused("signature_fields");
+        const signedFields = signedIntentFields(response);
         const referralFees = signedReferralFees(
           response,
           {
@@ -569,9 +777,9 @@ export function createPeerBuyerDriver(
           BigInt(preview.receive.atomic),
         );
         const tx = await sdk.signalIntent.prepare({
-          gatingServiceSignature: response.signedIntent,
-          signatureExpiration: expiry,
-          payerCommitment: response.intentData.payerCommitment as Hex,
+          gatingServiceSignature: signedFields.signature,
+          signatureExpiration: signedFields.expiration,
+          payerCommitment: signedFields.payerCommitment,
           depositId: BigInt(q.intent.depositId),
           amount: q.signalIntentAmount,
           toAddress: intent.recipient as Address,
@@ -589,7 +797,7 @@ export function createPeerBuyerDriver(
             throw signedIntentRefused("transaction");
           throw error;
         });
-        return { tx, paymentRecipient: response.offchainId };
+        return { tx, paymentRecipient: signedFields.offchainId };
       }
       return {
         preview,
@@ -707,10 +915,51 @@ export function createPeerBuyerDriver(
             payeeDetails: q.intent.payeeDetails,
             signalBlock: receipt.blockNumber,
           });
+          // The payee the intent recorded on-chain: the maker's deposit as it stood when
+          // the transaction landed, which may differ from the quote's. Only that payee
+          // is ever shown. A failed intent read leaves it to "Check status", which
+          // verifies it first; any other payee leaves the purchase in doubt.
+          const signaled = event.args.intentHash;
+          const live = await liveIntent(signaled).catch((error: unknown) => {
+            console.warn(
+              `[xochi-widget] Peer intent read failed ${JSON.stringify({
+                kind: error instanceof Error ? error.name : "unknown",
+              })}`,
+            );
+            return undefined;
+          });
+          const matches =
+            !!live?.payeeId &&
+            hex32.safeParse(live.payeeId).success &&
+            same(live.payeeId, q.intent.payeeDetails);
+          let paymentRecipient: string | undefined;
+          if (live && !matches)
+            console.warn("[xochi-widget] Peer intent payee differs from the quote");
+          else if (matches && approval.paymentRecipient)
+            paymentRecipient = approval.paymentRecipient;
+          else {
+            resumePayees.set(signaled, {
+              payeeId: q.intent.payeeDetails.toLowerCase(),
+              rail: offer.rail.id,
+              verify: !live,
+              ...(approval.paymentRecipient ? { known: approval.paymentRecipient } : {}),
+            });
+            if (live) {
+              // Peer signed without the payee: it reveals one only to the intent's
+              // owner, which this wallet now is, in one more signature that follows
+              // on its own. A failed read leaves it for the buyer's "Check status"
+              // (onramp `revealPayment`), never a second intent.
+              // Wait (no prompt) for Peer to see the intent: a refused read spends
+              // its signature. Only then does the checkout ask to sign.
+              await awaitIndexed(signaled);
+              progress?.("reveal");
+              paymentRecipient = await revealSignaledPayee(signaled);
+            }
+          }
           return {
             intentHash: event.args.intentHash,
             expiresAt: Number(event.args.timestamp + BigInt(intentExpiry as bigint)) * 1000,
-            paymentRecipient: approval.paymentRecipient,
+            ...(paymentRecipient ? { paymentRecipient } : {}),
             signaledAt: Number(event.args.timestamp) * 1000,
           };
         },
@@ -855,29 +1104,7 @@ export function createPeerBuyerDriver(
       };
       return result;
     },
-    async revealPayee(hash) {
-      const lookup = resumePayees.get(hash);
-      if (!lookup) return undefined;
-      let offchainId: unknown;
-      if (options.resumeReads?.payee)
-        offchainId = await options.resumeReads.payee(lookup.payeeId, lookup.rail);
-      else {
-        const signer = walletSigner();
-        if (!signer || !(await walletIsAccount())) return undefined;
-        if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
-        // Curator reveals a payee only to the wallet that owns the intent.
-        const json = (await walletAuth.peerWalletFetch({
-          ...signer,
-          method: "GET",
-          target: `/v2/makers/${encodeURIComponent(lookup.rail)}/${lookup.payeeId.toLowerCase()}`,
-        })) as { responseObject?: { offchainId?: unknown } } | undefined;
-        offchainId = json?.responseObject?.offchainId;
-      }
-      if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512)
-        return undefined;
-      resumePayees.delete(hash);
-      return offchainId;
-    },
+    revealPayee,
     async fulfill(hash, proof) {
       const binding = bindings.get(hash);
       if (!binding) throw new Error("invalid_request");

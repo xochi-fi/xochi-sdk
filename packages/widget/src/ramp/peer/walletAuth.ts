@@ -124,13 +124,13 @@ export async function peerWalletFetch(input: {
  * Peer SDK type).
  */
 export interface PeerSignedIntent {
-  offchainId?: string;
+  offchainId?: string | null;
   signedIntent: Hex;
-  signatureExpiration?: string;
+  signatureExpiration?: string | number;
   referralFees?: readonly unknown[];
   /** The intent Peer signed; `signalIntent` must carry these values. */
   intentData?: {
-    signatureExpiration?: string;
+    signatureExpiration?: string | number;
     payerCommitment?: string;
     /** Peer's service fee (split with any referrer), each `fee` an 18-decimal fraction. */
     referralFees?: readonly unknown[];

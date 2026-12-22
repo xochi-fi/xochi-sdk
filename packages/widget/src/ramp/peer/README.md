@@ -444,11 +444,35 @@ production with a throwaway, unfunded local key and a stub `window.peer`. On
 scheme. A funded end-to-end run needs the Peer extension, an enrolled payment account
 and explicitly approved Base mainnet funds (Peer has no testnet).
 
-Resumed payment instructions: Peer reveals a payee only to the wallet that owns the
-intent (unsigned reads get `401 maker_details_require_authentication`, 2026-12-14).
-On resume the driver reads it as one wallet-signed `GET /v2/makers/{rail}/{payeeHash}`,
-only when the buyer clicks **Check status** on the resumed purchase (owner-approved);
-see "Recovery (W3)".
+Payment instructions: Peer reveals a payee only to the wallet that owns the intent
+(unsigned reads get `401 maker_details_require_authentication`, 2026-12-14), so
+`/v3/sign` carries no `offchainId` (2026-12-22, docs.peer.xyz server-side
+integration) and the driver reads it as one wallet-signed
+`GET /v2/makers/{rail}/{payeeHash}`:
+
+- **Fresh purchase:** right after the intent confirms, with no extra click. The checkout
+  shows the `reveal` stage ("Sign to see who to pay (3 of 3)").
+  - **Payee check:** before the read, the driver re-reads the intent on chain and requires
+    its recorded payee to be the quote's. Any other payee shows nothing and leaves the
+    purchase in doubt. A failed intent read leaves the check to **Check status**, which
+    re-reads the intent first.
+  - **Indexing wait:** Peer accepts each signature once, so a refused read cannot be
+    resent. The driver first polls Peer's public indexer (no signature) until it lists
+    the intent (at once, then after 1.5, 3 and 6 s: about 10.5 s at most), then shows
+    the `reveal` stage and signs once.
+  - **Timeout:** the read gives up after 90 s, so an unanswered prompt cannot hold the
+    checkout. The purchase stays in doubt with its payee pending.
+  - **Check status:** joins a read still in flight, or returns its handle, with no second
+    prompt. A refused read, or a prompt left unanswered for 3 minutes (a dropped wallet
+    session), needs a new signature on that click.
+  - **Expiry:** a pending payee past the intent's expiry ends as expired.
+- **Resumed purchase:** only when the buyer clicks **Check status** (owner-approved); see
+  "Recovery (W3)".
+
+A browser widget cannot avoid that signature. Quotes and `GET /v2/makers` return the
+payee without one only for a Peer API key with maker-read permission, which a public
+embed cannot hold. Moving the read behind a server that holds such a key would drop
+the prompt.
 
 ## Recovery (W3)
 
@@ -470,7 +494,8 @@ the automatic status checks on load) until the buyer clicks **Check status**: on
 that click calls `runtime.revealPayment`, which makes the one wallet-signed payee read
 (`revealPayee`, after the same wallet, chain and contract-wallet checks), keeps the
 handle in provider memory and moves the leg to its payment step. The read is made
-once per resumed intent; nothing on first load or in a fresh purchase signs it.
+once per resumed intent; nothing on first load signs it (a fresh purchase reads its
+payee once, right after the signal; see "Payment instructions" above).
 Ambiguity, indexer lag or failure leave the leg `in_doubt`; `check_status` retries the
 lookup. A captured proof is never persisted, so a purchase interrupted
 after capture returns to its payment step with "do not pay again" copy and is
