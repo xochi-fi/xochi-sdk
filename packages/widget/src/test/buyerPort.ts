@@ -157,8 +157,9 @@ export async function buyerHarness(
         },
       };
     },
-    async cancel(hash) {
+    async cancel(hash, onSending) {
       if (hash !== privateHash) throw new Error("cancel: wrong intent hash");
+      onSending?.();
       cancels++;
       chain.cancelled = true;
     },

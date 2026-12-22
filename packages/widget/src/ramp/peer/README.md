@@ -389,9 +389,16 @@ The payment step shows "Pay exactly {amount} to {payee}", then the rules and the
     That means never once a capture was opened in Peer (even one that failed), never
     on a purchase resumed after a reload (an earlier page may have shown the payee),
     and never after capture, proof or fulfillment.
-  - **Unconfirmed cancel:** once the transaction is sent, the purchase is never payable
-    here again. If Base does not confirm it, the purchase stays in doubt ("Cancel
-    sent. Don't pay. Check status.").
+  - **Point of no return:** just before the wallet may broadcast, the driver writes a
+    cancel marker to the resume storage. The marker is keyed by a digest, never the
+    intent hash. While it exists, no page, a reload included, reveals that intent's
+    payee. Only the user's own refusal (4001) removes it.
+  - **While cancelling:** the page hides the payment instructions and reads
+    "Cancelling".
+  - **Unconfirmed cancel:** any other wallet or confirmation error leaves the purchase
+    in doubt ("Cancel sent. Don't pay. Check status."), never payable here again.
+  - **Re-arming:** an armed confirm is disarmed when the buyer returns to the page
+    (from the payment app, where they may have paid).
   - **Confirmed cancel:** the purchase is closed for good, and a later status read does
     not revive it. The closed snapshot goes through the client, so S4 records it.
   - **Activity:** the host lifecycle still reports a cancelled purchase as a failed

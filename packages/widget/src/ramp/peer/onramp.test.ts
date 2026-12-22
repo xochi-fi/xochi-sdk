@@ -489,6 +489,42 @@ describe("Peer buyer provider", () => {
     expect((await runtime.provider.status(id)).peer.state).not.toBe("action_required");
     expect(runtime.canCancel(id)).toBe(false);
   });
+  it("reads a wallet error after the prompt as a possibly sent cancel", async () => {
+    const h = await buyerHarness();
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      desktop: true,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          return {
+            preview: h.preview,
+            paymentRecipient: "payee",
+            async signal() {
+              return { intentHash: "fresh-intent", expiresAt: h.clock.now + 60_000 };
+            },
+          };
+        },
+        async fulfill() {
+          throw new Error("unexpected fulfillment");
+        },
+        async status() {
+          return "pending";
+        },
+        async cancel(_hash, onSending) {
+          onSending?.();
+          throw new Error("relay timeout");
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.provider.preview(h.intent, h.offer);
+    await runtime.provider.approve(h.preview, context());
+    expect((await runtime.cancelPurchase(id)).peer.state).toBe("in_doubt");
+    expect(runtime.cancelPending(id)).toBe(true);
+    expect((await runtime.provider.status(id)).peer.state).not.toBe("action_required");
+  });
   it("leaves a purchase as it was when the wallet refuses the cancel", async () => {
     const h = await buyerHarness();
     const runtime = createPeerOnrampProvider({
@@ -511,7 +547,8 @@ describe("Peer buyer provider", () => {
         async status() {
           return "pending";
         },
-        async cancel() {
+        async cancel(_hash, onSending) {
+          onSending?.();
           throw Object.assign(new Error("User rejected the request."), { code: 4001 });
         },
       },

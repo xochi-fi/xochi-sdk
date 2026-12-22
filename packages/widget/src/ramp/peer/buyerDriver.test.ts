@@ -954,6 +954,9 @@ describe("Peer request auth in the driver", () => {
   });
 });
 
+const cancelMarks = (stored: Map<string, string>) =>
+  [...stored.keys()].filter((key) => key.startsWith("xochi:peer-buyer-cancel:"));
+
 describe("Peer signal without a payee in /v3/sign", () => {
   const caller = "0x1111111111111111111111111111111111111111";
   const intentHash = `0x${"7".repeat(64)}` as Hex;
@@ -987,6 +990,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
       livePayee: options.livePayee ?? payeeId,
       liveFails: options.liveFails ?? false,
       liveOwner: caller as string,
+      sendFails: undefined as Error | undefined,
       indexerReads: 0,
     };
     const config = peerConfiguration();
@@ -1126,6 +1130,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
     };
     let signatures = 0;
     const sent: { to: Address; data: Hex }[] = [];
+    const stored = new Map<string, string>();
     const cancelPrepared: Hex[] = [];
     const driver = createPeerBuyerDriver({
       wallet: {
@@ -1136,6 +1141,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
           return "0xsig" as Hex;
         },
         sendTransaction: async ({ to, data }: { to: Address; data: Hex }) => {
+          if (data === "0xca" && chain.sendFails) throw chain.sendFails;
           sent.push({ to, data });
           return `0x${"8".repeat(64)}` as Hex;
         },
@@ -1149,7 +1155,15 @@ describe("Peer signal without a payee in /v3/sign", () => {
         readContract: async () => 3600n,
       } as unknown as PublicClient,
       reads,
-      resumeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      resumeStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          stored.set(key, value);
+        },
+        removeItem: (key: string) => {
+          stored.delete(key);
+        },
+      },
       payeeIndexWaitMs: [0, 0],
       payeeTimeoutMs: 50,
       payeeSupersedeMs: options.supersedeMs ?? 60_000,
@@ -1190,6 +1204,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
       cancel: (onSent?: () => void) => driver.cancel!(intentHash, onSent),
       sent,
       cancelPrepared,
+      stored,
     };
   }
 
@@ -1386,8 +1401,8 @@ describe("Peer signal without a payee in /v3/sign", () => {
     await cancel(() => {
       sentAt = sent.length;
     });
-    // Reported sent once the wallet returned the transaction, before Base confirms.
-    expect(sentAt).toBe(before + 1);
+    // Reported just before the wallet may broadcast: the point of no return.
+    expect(sentAt).toBe(before);
     expect(cancelPrepared).toEqual([intentHash]);
     expect(sent.slice(before)).toEqual([{ to: peerConfiguration().orchestrator, data: "0xca" }]);
   });
@@ -1403,6 +1418,42 @@ describe("Peer signal without a payee in /v3/sign", () => {
     await expect(cancel()).rejects.toThrow("invalid_request");
     expect(cancelPrepared).toEqual([]);
     expect(sent.length).toBe(before);
+  });
+  it("marks a cancel before the wallet can broadcast, and then reveals no payee", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { cancel, stored, sent, reveal, chain } = await signalWithoutPayee({
+      payee: [{ status: 503 }, { status: 200, offchainId: "payee-handle" }],
+    });
+    let markedAtSend = false;
+    const before = sent.length;
+    await cancel(() => {
+      markedAtSend = cancelMarks(stored).length === 1 && sent.length === before;
+    });
+    expect(markedAtSend).toBe(true);
+    // The marker holds a digest, never the intent hash.
+    const [key] = cancelMarks(stored);
+    expect(key).toMatch(/^xochi:peer-buyer-cancel:v1:0x[0-9a-f]{64}$/);
+    expect(key).not.toContain(intentHash.slice(2));
+    chain.liveFails = false;
+    expect(await reveal()).toBeUndefined();
+  });
+
+  it("keeps the marker unless the user refused, so a reload never shows how to pay", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const refused = await signalWithoutPayee({ payee: [{ status: 503 }] });
+    refused.chain.sendFails = Object.assign(new Error("User rejected the request."), {
+      code: 4001,
+    });
+    await expect(refused.cancel()).rejects.toThrow("User rejected");
+    expect(cancelMarks(refused.stored)).toEqual([]);
+
+    const lost = await signalWithoutPayee({
+      payee: [{ status: 503 }, { status: 200, offchainId: "payee-handle" }],
+    });
+    lost.chain.sendFails = new Error("relay timeout");
+    await expect(lost.cancel()).rejects.toThrow("relay timeout");
+    expect(cancelMarks(lost.stored)).toHaveLength(1);
+    expect(await lost.reveal()).toBeUndefined();
   });
 });
 

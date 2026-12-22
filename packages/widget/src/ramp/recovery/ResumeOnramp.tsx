@@ -189,6 +189,7 @@ export function ResumeOnramp({
         <p role="status">Connect wallet {short(summary.wallet)} on Base</p>
       ) : snapshot ? (
         <OnrampSteps
+          key={snapshot.operation_id}
           runtime={runtime}
           client={client}
           snapshot={snapshot}

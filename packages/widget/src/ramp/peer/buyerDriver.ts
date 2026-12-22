@@ -101,6 +101,13 @@ const resumeCheckpoint = z.object({
 });
 const submissionWindowMs = 120_000;
 const resumeKey = (id: string) => `xochi:peer-buyer-binding:v1:${id}`;
+/**
+ * A cancel this browser started for an intent, written before the wallet can
+ * broadcast it. Keyed by a digest, not the intent hash. While it exists, no page
+ * (a reload included) reveals that intent's payee again.
+ */
+const cancelKey = (hash: string) =>
+  `xochi:peer-buyer-cancel:v1:${digest(["cancel", hash.toLowerCase()])}`;
 function termsDigest(facts: {
   owner: string;
   to: string;
@@ -449,9 +456,21 @@ export function createPeerBuyerDriver(
       if (rows.some((row) => same(row.intentHash, hash))) return;
     }
   }
+  function cancelStarted(hash: string): boolean {
+    try {
+      return storage().getItem(cancelKey(hash)) !== null;
+    } catch {
+      // Unreadable storage: a cancel may be in flight, so reveal nothing.
+      return true;
+    }
+  }
   async function readPayee(hash: string): Promise<string | undefined> {
     const lookup = resumePayees.get(hash);
     if (!lookup) return undefined;
+    if (cancelStarted(hash)) {
+      console.warn("[xochi-widget] Peer payee withheld: a cancel was started");
+      return undefined;
+    }
     if (lookup.verify) {
       // The intent read failed at signal time: its recorded payee must still be the
       // quote's before anything is shown.
@@ -1154,8 +1173,28 @@ export function createPeerBuyerDriver(
         orchestratorAddress: config.orchestrator as Address,
       });
       await validateWallet(tx);
-      const sent = await send(tx);
+      // From here the wallet may broadcast: mark it first, so neither this page
+      // nor a reload shows how to pay this intent again. No marker, no cancel.
+      try {
+        storage().setItem(cancelKey(hash), "1");
+      } catch {
+        throw new Error("provider_declined");
+      }
       onSent?.();
+      let sent: Hex;
+      try {
+        sent = await send(tx);
+      } catch (error) {
+        // Only the user's own no proves nothing was broadcast.
+        if (isUserRejection(error)) {
+          try {
+            storage().removeItem(cancelKey(hash));
+          } catch {
+            // A stale marker only withholds a payee: safe.
+          }
+        }
+        throw error;
+      }
       await confirmed(sent);
       bindings.delete(hash);
       resumePayees.delete(hash);

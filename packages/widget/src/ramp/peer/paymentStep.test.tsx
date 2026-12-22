@@ -68,6 +68,15 @@ describe("Buy's payment step", () => {
     expect(screen.queryByRole("link", { name: /^Open in/ })).toBeNull();
   });
 
+  it("disarms an armed cancel when the buyer comes back from the payment app", async () => {
+    await atPaymentStep();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
+    expect(screen.getByRole("button", { name: "Yes, cancel" })).toBeTruthy();
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("button", { name: "Cancel order" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yes, cancel" })).toBeNull();
+  });
+
   it("cancels an unpaid intent from the widget, once, and closes the purchase", async () => {
     const h = await atPaymentStep();
     // First press only asks: nothing is sent.

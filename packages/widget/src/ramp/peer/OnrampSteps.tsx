@@ -46,9 +46,15 @@ export interface OnrampStepsProps {
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000;
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
-function stepTitle(snapshot: RampSnapshot, phase: string | undefined, cancelled: boolean): string {
+function stepTitle(
+  snapshot: RampSnapshot,
+  phase: string | undefined,
+  cancelled: boolean,
+  cancelling: boolean,
+): string {
   const peer = snapshot.peer;
   if (cancelled) return "Cancelled";
+  if (cancelling) return "Cancelling";
   if (peer.payout_state === "held") return "Payout held";
   if (peer.state === "completed") return "Purchase complete";
   if (peer.state === "in_doubt") return "Status unknown";
@@ -75,6 +81,8 @@ export function OnrampSteps({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  // From the wallet prompt on (a cancel may be broadcast): no pay instructions.
+  const [cancelling, setCancelling] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = snapshot.operation_id;
   const phase = runtime.phase(id);
@@ -82,7 +90,7 @@ export function OnrampSteps({
   const peer = snapshot.peer;
   const otherWallet = connected !== undefined && connected.toLowerCase() !== wallet;
   const cancelled = runtime.cancelled(id);
-  const title = stepTitle(snapshot, phase, cancelled);
+  const title = stepTitle(snapshot, phase, cancelled, cancelling || runtime.cancelPending(id));
 
   useEffect(() => {
     heading.current?.focus();
@@ -90,7 +98,10 @@ export function OnrampSteps({
   useEffect(() => {
     // Returning from the Peer extension or app: restore focus to this step.
     const back = () => {
-      if (document.visibilityState === "visible") heading.current?.focus();
+      if (document.visibilityState !== "visible") return;
+      heading.current?.focus();
+      // Back from the payment app, the buyer may have paid: disarm the cancel.
+      setConfirmingCancel(false);
     };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
@@ -145,7 +156,7 @@ export function OnrampSteps({
   // Paying is the consent: the rules sit one tap away, never a checkbox.
   const guide = recipient && rail && pay ? peerPaymentGuide(rail, pay, recipient) : undefined;
   const canCancel = runtime.canCancel(id);
-  const cancelPending = runtime.cancelPending(id);
+  const cancelPending = runtime.cancelPending(id) || (cancelling && !cancelled);
   /**
    * Cancel is irreversible and forfeits a payment already made, so it takes a
    * second, explicit "I haven't paid" press (the only extra click in Buy).
@@ -162,10 +173,11 @@ export function OnrampSteps({
       try {
         // One wallet transaction; the closed (or, unconfirmed, in-doubt) state then
         // goes through the client like any status read, so S4 records it.
-        await runtime.cancelPurchase(id);
+        await runtime.cancelPurchase(id, () => setCancelling(true));
         onSnapshot(await client.recover(id, "peer", "check_status", context()));
       } catch (error) {
         setNote(isUserRejection(error) ? "Not cancelled." : "Cancel failed. Check status.");
+        if (!runtime.cancelPending(id)) setCancelling(false);
       } finally {
         setBusy(false);
       }
@@ -196,10 +208,10 @@ export function OnrampSteps({
     status = `Held by Peer up to 14 days. ${
       release ? `Est. release ${formatRampTime(release, true)} (UTC). ` : ""
     }Not guaranteed.`;
-  else if (peer.state === "completed") status = "USDC received";
-  else if (peer.state === "in_doubt") status = "Status unknown. Don’t pay again.";
   else if (cancelled) status = "Order cancelled. Don’t pay.";
   else if (cancelPending) status = "Cancel sent. Don’t pay. Check status.";
+  else if (peer.state === "completed") status = "USDC received";
+  else if (peer.state === "in_doubt") status = "Status unknown. Don’t pay again.";
   else if (peer.state === "failed")
     status =
       peer.failure_code === "quote_expired" && !submitted
@@ -228,7 +240,7 @@ export function OnrampSteps({
       </h4>
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
       {transaction && <TxReceipt hash={transaction} label="Purchase transaction" />}
-      {peer.state === "action_required" && phase === "payment" && (
+      {peer.state === "action_required" && phase === "payment" && !cancelling && !cancelled && (
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (

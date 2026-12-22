@@ -1,3 +1,4 @@
+import { isUserRejection } from "../../lib/signFailure.js";
 import {
   parseRamp,
   type RampIntent,
@@ -137,7 +138,8 @@ export interface PeerBuyerDriver {
    * Cancel an intent this wallet owns and has not paid (`cancelIntent`, one wallet
    * transaction), resolving once Base confirms it. Absent: the buyer cancels in Peer.
    */
-  cancel?(intentHash: string, onSent?: () => void): Promise<void>;
+  /** `onSending` fires just before the wallet may broadcast (the point of no return). */
+  cancel?(intentHash: string, onSending?: () => void): Promise<void>;
 }
 /** Public, sanitized facts from the local summary; no provider handle is persisted. */
 export interface PeerResumeBinding {
@@ -773,23 +775,27 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
      * transaction is sent, the purchase is never payable here again: an
      * unconfirmed cancel leaves it in doubt ("don't pay").
      */
-    async cancelPurchase(id: string): Promise<RampSnapshot> {
+    async cancelPurchase(id: string, onSending?: () => void): Promise<RampSnapshot> {
       const op = operation(id);
       if (!canCancel(id) || !op.intentHash) throw new Error("invalid_request");
       try {
         await options.driver.cancel!(op.intentHash, () => {
           op.cancelSent = true;
+          onSending?.();
         });
       } catch (error) {
-        if (op.cancelSent) {
+        // Past the wallet prompt only the user's own no proves nothing was sent.
+        if (op.cancelSent && !isUserRejection(error)) {
           op.state = "in_doubt";
           op.phase = "processing";
           op.payeePending = false;
           return snapshot(id);
         }
+        op.cancelSent = false;
         throw error;
       }
       op.stopCapture?.();
+      op.phase = "processing";
       op.payeePending = false;
       op.cancelled = true;
       op.closedByBuyer = true;
