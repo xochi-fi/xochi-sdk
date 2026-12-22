@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   globSync,
@@ -23,6 +24,12 @@ assert(
   "Usage: node scripts/verify-widget-consumer.mjs [--published-dependencies]",
 );
 const publishedDependencies = args.includes("--published-dependencies");
+const releaseTarball = publishedDependencies && process.env.WIDGET_RELEASE_TARBALL;
+// npm derives gitHead for a directory publish only. Include the checked-out
+// commit before packing so the consumer tests the exact release bytes.
+const releaseHead = releaseTarball
+  ? execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim()
+  : null;
 const mode = publishedDependencies ? "published-dependencies" : "local-artifact-rehearsal";
 const registry = "https://registry.npmjs.org/";
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -159,7 +166,19 @@ for (const name of publishedDependencies
     }
   }
   assert(existsSync(join(stage, "dist")), `${name}: build before packing`);
-  writeFileSync(join(stage, "package.json"), JSON.stringify(manifest, null, 2));
+  if (releaseTarball) {
+    assert.equal(releaseHead, process.env.GITHUB_SHA, "wrong release checkout");
+    // A tarball publish would silently skip any new directory-only hooks.
+    for (const hook of ["prepack", "prepare", "postpack", "publish", "postpublish"]) {
+      assert(!manifest.scripts?.[hook], `Handle widget ${hook} before publishing a tarball`);
+    }
+    writeFileSync(
+      join(stage, "package.json"),
+      JSON.stringify({ ...manifest, gitHead: releaseHead }, null, 2) + "\n",
+    );
+  } else {
+    writeFileSync(join(stage, "package.json"), JSON.stringify(manifest, null, 2));
+  }
   const packed = JSON.parse(
     run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", artifacts], stage),
   )[0];
@@ -353,6 +372,7 @@ if (peerTypeReferences.length) {
   console.log("PASS: packed widget declarations have no @zkp2p/sdk references");
 }
 const installed = json(join(installedRoot, "package.json"));
+if (releaseTarball) assert.equal(installed.gitHead, releaseHead, "wrong release commit");
 assertExports(installed, installedRoot, new Set(globSync("**/*", { cwd: installedRoot })));
 const asset = globSync("dist/assets/*", { cwd: installedRoot }).find((path) =>
   statSync(join(installedRoot, path)).isFile(),
@@ -496,3 +516,14 @@ const result = {
 writeFileSync(join(rehearsal, "verification.json"), JSON.stringify(result, null, 2));
 console.log(JSON.stringify(result, null, 2));
 assert.equal(failures.length, 0, failures.join("\n"));
+
+// Release only the bytes installed and checked above. Local rehearsals also
+// pack workspace dependencies and can never supply the release artifact.
+if (releaseTarball) {
+  const [widget] = records;
+  assert.equal(widget.name, "@xochi/widget");
+  const bytes = readFileSync(widget.file);
+  assert.equal(createHash("sha512").update(bytes).digest("hex"), widget.sha512);
+  writeFileSync(releaseTarball, bytes, { flag: "wx" });
+  appendFileSync(process.env.GITHUB_OUTPUT, `sha512=${widget.sha512}\n`);
+}
