@@ -983,6 +983,8 @@ describe("Peer signal without a payee in /v3/sign", () => {
     liveFails?: boolean;
     /** A payee handle `/v3/sign` carries. */
     signedPayee?: string;
+    /** Browser storage shared with an earlier page (a reload). */
+    stored?: Map<string, string>;
     /** When "Check status" replaces an unanswered read. */
     supersedeMs?: number;
   }) {
@@ -1130,7 +1132,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
     };
     let signatures = 0;
     const sent: { to: Address; data: Hex }[] = [];
-    const stored = new Map<string, string>();
+    const stored = options.stored ?? new Map<string, string>();
     const cancelPrepared: Hex[] = [];
     const driver = createPeerBuyerDriver({
       wallet: {
@@ -1205,6 +1207,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
       sent,
       cancelPrepared,
       stored,
+      status: () => driver.status(intentHash),
     };
   }
 
@@ -1454,6 +1457,17 @@ describe("Peer signal without a payee in /v3/sign", () => {
     await expect(lost.cancel()).rejects.toThrow("relay timeout");
     expect(cancelMarks(lost.stored)).toHaveLength(1);
     expect(await lost.reveal()).toBeUndefined();
+    // Never "pending" again: that would put the intent back at its payment step.
+    expect(await lost.status()).toBe("unknown");
+
+    // A reload: a fresh driver over the same browser storage reads no payee.
+    const reloaded = await signalWithoutPayee({
+      payee: [{ status: 200, offchainId: "payee-handle" }],
+      stored: lost.stored,
+    });
+    expect(reloaded.result).not.toHaveProperty("paymentRecipient");
+    expect(reloaded.requests.filter((r) => r.startsWith("GET"))).toEqual([]);
+    expect(await reloaded.reveal()).toBeUndefined();
   });
 });
 

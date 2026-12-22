@@ -509,6 +509,8 @@ export function createPeerBuyerDriver(
       }
     }
     if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512) return undefined;
+    // A cancel may have started while this read awaited: show nothing.
+    if (cancelStarted(hash)) return undefined;
     resumePayees.delete(hash);
     return offchainId;
   }
@@ -520,6 +522,7 @@ export function createPeerBuyerDriver(
    * wallet that dropped the prompt) is superseded by a new one. `undefined` when unavailable.
    */
   function revealPayee(hash: string): Promise<string | undefined> {
+    if (cancelStarted(hash)) return Promise.resolve(undefined);
     const current = payeeReads.get(hash);
     const stale =
       current &&
@@ -1164,7 +1167,7 @@ export function createPeerBuyerDriver(
       return result;
     },
     revealPayee,
-    async cancel(hash, onSent) {
+    async cancel(hash, onSending) {
       // Only an intent this wallet owns, on this deployment's orchestrator.
       const live = await liveIntent(hash as Hex);
       if (!live.owner || !same(live.owner, account.address)) throw new Error("invalid_request");
@@ -1180,7 +1183,7 @@ export function createPeerBuyerDriver(
       } catch {
         throw new Error("provider_declined");
       }
-      onSent?.();
+      onSending?.();
       let sent: Hex;
       try {
         sent = await send(tx);
@@ -1230,7 +1233,9 @@ export function createPeerBuyerDriver(
     async status(hash) {
       const binding = bindings.get(hash);
       if (!binding) return "unknown";
-      if (!binding.fulfillHash) return "pending";
+      // A cancel this browser may have sent (another tab included): never "pending",
+      // which would put the intent back at its payment step.
+      if (!binding.fulfillHash) return cancelStarted(hash) ? "unknown" : "pending";
       const receipt = await confirmed(binding.fulfillHash);
       const fulfilled = parseEventLogs({
         abi: buyerEvents,

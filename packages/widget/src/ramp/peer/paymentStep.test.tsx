@@ -77,6 +77,21 @@ describe("Buy's payment step", () => {
     expect(screen.queryByRole("button", { name: "Yes, cancel" })).toBeNull();
   });
 
+  it("hides the payment instructions from the wallet prompt on, and restores them on a no", async () => {
+    const h = await atPaymentStep();
+    const prompt = h.holdCancel();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, cancel" }));
+    expect(await screen.findByRole("heading", { name: "Cancelling" })).toBeTruthy();
+    expect(screen.queryByText(/^Pay exactly/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
+    prompt.refuse();
+    await screen.findByText("Not cancelled.");
+    expect(await screen.findByText(/^Pay exactly/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Pay" })).toBeTruthy();
+    expect(h.cancels()).toBe(0);
+  });
+
   it("cancels an unpaid intent from the widget, once, and closes the purchase", async () => {
     const h = await atPaymentStep();
     // First press only asks: nothing is sent.

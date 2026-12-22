@@ -391,8 +391,9 @@ The payment step shows "Pay exactly {amount} to {payee}", then the rules and the
     and never after capture, proof or fulfillment.
   - **Point of no return:** just before the wallet may broadcast, the driver writes a
     cancel marker to the resume storage. The marker is keyed by a digest, never the
-    intent hash. While it exists, no page, a reload included, reveals that intent's
-    payee. Only the user's own refusal (4001) removes it.
+    intent hash. While it exists, no page reveals that intent's payee: a reload, a
+    read already in flight, and another open tab (whose status reads stop reporting the
+    intent as pending) are all covered. Only the user's own refusal (4001) removes it.
   - **While cancelling:** the page hides the payment instructions and reads
     "Cancelling".
   - **Unconfirmed cancel:** any other wallet or confirmation error leaves the purchase

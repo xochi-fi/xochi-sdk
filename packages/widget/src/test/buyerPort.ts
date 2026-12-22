@@ -97,6 +97,7 @@ export async function buyerHarness(
     cancelled: false,
   };
   let cancels = 0;
+  let cancelGate: Promise<void> | undefined;
   let reveals = 0;
   let resumes = 0;
   const lookups: PeerResumeBinding[] = [];
@@ -160,6 +161,8 @@ export async function buyerHarness(
     async cancel(hash, onSending) {
       if (hash !== privateHash) throw new Error("cancel: wrong intent hash");
       onSending?.();
+      // A held wallet prompt: settled by the test (`holdCancel`).
+      if (cancelGate) await cancelGate;
       cancels++;
       chain.cancelled = true;
     },
@@ -257,6 +260,24 @@ export async function buyerHarness(
     counts: () => ({ signals, fulfills }),
     /** Intents cancelled through the driver. */
     cancels: () => cancels,
+    /** Hold the next cancel at its wallet prompt; the result settles it. */
+    holdCancel: () => {
+      let settle!: { resolve: () => void; reject: (error: unknown) => void };
+      cancelGate = new Promise<void>((resolve, reject) => {
+        settle = { resolve, reject };
+      });
+      cancelGate.catch(() => {});
+      return {
+        confirm: () => {
+          cancelGate = undefined;
+          settle.resolve();
+        },
+        refuse: () => {
+          cancelGate = undefined;
+          settle.reject(Object.assign(new Error("User rejected the request."), { code: 4001 }));
+        },
+      };
+    },
     /** Quotes read, the first included. */
     quotes: () => quotes,
     /** Fulfills asked of the wallet, held or not. */

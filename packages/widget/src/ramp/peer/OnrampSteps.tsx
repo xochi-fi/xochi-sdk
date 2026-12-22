@@ -53,10 +53,11 @@ function stepTitle(
   cancelling: boolean,
 ): string {
   const peer = snapshot.peer;
-  if (cancelled) return "Cancelled";
-  if (cancelling) return "Cancelling";
+  // What the chain shows comes first: a cancel that lost to a payment says so.
   if (peer.payout_state === "held") return "Payout held";
   if (peer.state === "completed") return "Purchase complete";
+  if (cancelled) return "Cancelled";
+  if (cancelling) return "Cancelling";
   if (peer.state === "in_doubt") return "Status unknown";
   if (peer.state === "failed") return "Not completed";
   if (peer.state === "action_required" && phase === "payment") return "Pay";
@@ -208,9 +209,9 @@ export function OnrampSteps({
     status = `Held by Peer up to 14 days. ${
       release ? `Est. release ${formatRampTime(release, true)} (UTC). ` : ""
     }Not guaranteed.`;
+  else if (peer.state === "completed") status = "USDC received";
   else if (cancelled) status = "Order cancelled. Don’t pay.";
   else if (cancelPending) status = "Cancel sent. Don’t pay. Check status.";
-  else if (peer.state === "completed") status = "USDC received";
   else if (peer.state === "in_doubt") status = "Status unknown. Don’t pay again.";
   else if (peer.state === "failed")
     status =
@@ -240,7 +241,7 @@ export function OnrampSteps({
       </h4>
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
       {transaction && <TxReceipt hash={transaction} label="Purchase transaction" />}
-      {peer.state === "action_required" && phase === "payment" && !cancelling && !cancelled && (
+      {peer.state === "action_required" && phase === "payment" && !cancelPending && !cancelled && (
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
