@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { zeroAddress, type Address } from "viem";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
-import type { StealthFundsSendProps } from "./StealthFundsSend.js";
+import { CLAIM_COPY } from "../../components/claimCopy.js";
+import { StealthFundsSend, type StealthFundsSendProps } from "./StealthFundsSend.js";
 import { SendPanel } from "./SendPanel.js";
 
 const rpc = vi.hoisted(() => ({ mainnetClient: {}, clientFor: () => undefined }));
@@ -72,6 +73,7 @@ function openSend(input = "recipient.eth", destinations?: readonly ("address" | 
     authority: {},
     settledPayments: new Set<ChainStealthPayment>(),
     payments: [payment],
+    held: [],
     hasScanned: true,
     error: null,
     scanError: null,
@@ -204,4 +206,27 @@ it("refuses a gateway name whose only resolution fails", async () => {
 it("keeps the funding source hidden when Public delivery is unavailable", () => {
   openSend("", ["stealth"]);
   expect(screen.queryByRole("button", { name: "Stealth funds" })).toBeNull();
+});
+
+it("sends held funds to the Claims tab instead of saying nothing was found", () => {
+  const claim = {
+    preparePayout: vi.fn(),
+    confirmPayout: vi.fn(),
+    discardPayout: vi.fn(),
+    authority: {},
+    settledPayments: new Set<ChainStealthPayment>(),
+    payments: [],
+    held: [{ chainId: 8453, address: other, source: recipient, token, amount: 1n }],
+    hasScanned: true,
+    error: null,
+    scanError: null,
+    isClaiming: false,
+    isConfirming: false,
+  } satisfies StealthFundsSendProps["claim"];
+  const { rerender } = render(<StealthFundsSend claim={claim} scan={vi.fn()} scanning={false} />);
+  expect(screen.getByText(CLAIM_COPY.heldOnClaims)).toBeTruthy();
+  expect(screen.queryByText("No eligible Stealth payments found.")).toBeNull();
+
+  rerender(<StealthFundsSend claim={{ ...claim, held: [] }} scan={vi.fn()} scanning={false} />);
+  expect(screen.getByText("No eligible Stealth payments found.")).toBeTruthy();
 });

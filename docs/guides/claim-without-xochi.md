@@ -99,8 +99,10 @@ like an `eip7702` payment.
 
 A claim in the Xochi app pays a fresh private address of your own keys by default: the
 payment's restealth destination `P''`. The app lists those funds under **Held privately**.
-Nothing announces a `P''`, and Xochi's sponsored claim pays out only the payments Xochi made, so
-in stage 0 the app cannot move them for you. They are yours, recoverable from your keys alone:
+Nothing announces a `P''`, and Xochi's sponsored claim pays out only the payments Xochi made.
+**Move to my wallet** on a row sends `P''` the gas it lacks from your connected wallet, then has
+`P''` send the funds there (path (a), step 4a). That links `P''` to your wallet. To move them
+without that link: they are yours, recoverable from your keys alone:
 
 1. `xsc scan` lists every `P''` hop with a balance (step 2), with its `ephemeralPubKey` (`R''`).
 2. Move each one as an `eip7702` payment: path (a) (step 4a) with a little ETH for gas **from a

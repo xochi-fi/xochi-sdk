@@ -9,6 +9,8 @@
  * at random ("Claiming privately…"); "Claim all now" is the opt-in, with one warning
  * line. Every string the owner signed off on is in {@link CLAIM_COPY}.
  *
+ * Held privately rows move to the connected wallet (`HeldFunds`).
+ *
  * Item 533: an already-claimed payment with a balance left sits under "Leftovers",
  * each with a "Sweep leftovers" action to the same destination a claim would pay,
  * or one short line when the service will not sweep it.
@@ -21,6 +23,9 @@ import { CHAIN_ICONS } from "../assets/chains/index.js";
 import type { ChainId } from "../types/intent.js";
 import { formatTokenAmount } from "../utils/format.js";
 import { TokenIcon } from "./TokenIcon.js";
+import { CLAIM_COPY } from "./claimCopy.js";
+import { HeldFunds } from "./HeldFunds.js";
+import { PaymentAddress } from "./PaymentAddress.js";
 import {
   CLAIM_ALREADY_CLAIMED,
   CLAIM_BALANCE_SHORT,
@@ -36,6 +41,7 @@ import {
   type SweepBlock,
   type SweepResult,
 } from "../hooks/useStealthClaim.js";
+import type { MoveResult } from "../hooks/useHeldMove.js";
 import type {
   ArrivingPayment,
   ChainStealthPayment,
@@ -44,14 +50,6 @@ import type {
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
 import { STEALTH_SIGN_WARNING } from "../pages/trade/settlementCopy.js";
 
-/**
- * Where held `P''` funds are moved from in stage 0: the self-claim guide. Riddler
- * sponsors claims of its own payouts only, so the widget cannot move them.
- */
-export const HELD_FUNDS_GUIDE =
-  "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md#held-privately-in-the-xochi-app";
-
-/** Item 416 strings: short on purpose. Listed in the PR for the owner. */
 import { hasStealthSponsorPath } from "../hooks/useStealthScanner.js";
 import { STEALTH_IDENTITY_ACTION_COPY } from "../lib/stealthIdentityCopy.js";
 import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
@@ -59,37 +57,8 @@ import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
 const CLAIM_GUIDE =
   "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md";
 
-export const CLAIM_COPY = {
-  sendTo: "Send to",
-  private: "Private address",
-  wallet: "My wallet",
-  walletWarning: "Links this payment to your wallet.",
-  claimAll: (n: number) => `Claim all (${n})`,
-  claimAllNow: "Claim all now",
-  claimAllNowWarning: "Claims sent together can be linked.",
-  claimingPrivately: "Claiming privately…",
-  claimingNow: "Claiming…",
-  left: (n: number | string) => `${n} left`,
-  stop: "Stop",
-  held: "Held privately",
-  heldHowTo: "How to move them",
-  arriving: (n: number) => (n === 1 ? "Payment arriving" : `${n} payments arriving`),
-  alreadyClaimed: "Already claimed",
-  belowAnnounced:
-    "Less than this payment's amount is here, so it can't be claimed with sponsorship. Use the standalone Stealth claim CLI.",
-  leftover: "What is left here is not part of the payment.",
-  // Item 533, owner-approved.
-  leftovers: "Leftovers",
-  cantClaim: "Can't be claimed here.",
-  recordMissing: "Payment record missing.",
-  notIndexed: "Not indexed yet.",
-  reverted: "Claim reverted. Nothing moved.",
-  // Item 533 (full sweep), owner-approved.
-  sweepLeftovers: "Sweep leftovers",
-  swept: "Swept",
-  tooLittleToSweep: "Too little to sweep.",
-  nothingToSweep: "Nothing to sweep.",
-} as const;
+export { CLAIM_COPY };
+export { HELD_FUNDS_GUIDE } from "./HeldFunds.js";
 
 /** The existing row label for a balance the scan could not read. */
 const BALANCE_UNAVAILABLE = "Balance unavailable";
@@ -103,6 +72,9 @@ const SWEEP_BLOCK_LINE: Record<SweepBlock, string> = {
   nothing_to_move: CLAIM_COPY.nothingToSweep,
   requires_claim: CLAIM_COPY.cantClaim,
 };
+
+/** The existing line for a finished scan. */
+const SCAN_COMPLETE = "Scan complete for supported Stealth networks.";
 
 /** The existing retry label, reused for a row that a fresh scan can fix. */
 const RETRY_SCAN = "Retry scan";
@@ -250,6 +222,10 @@ interface StealthClaimsProps {
   ) => Promise<{ claimed: number; failed: number; pending: number }>;
   /** Funds at the user's own restealth addresses. */
   held?: readonly HeldPayment[];
+  /** Move a held row to the connected wallet (`useHeldMove`); no action without it. */
+  onMoveHeld?: (row: HeldPayment) => Promise<MoveResult>;
+  /** The connected wallet's chain: a held row on another one asks to switch first. */
+  walletChainId?: number;
   /** Payments announced and not final yet. */
   arriving?: readonly ArrivingPayment[];
   claimAllProgress?: ClaimAllProgress | null;
@@ -296,30 +272,6 @@ function leftoverLine(payment: ChainStealthPayment): string {
     ...(formatted ? [CLAIM_COPY.left(formatted)] : []),
     networkName(payment.chainId),
   ].join(" · ");
-}
-
-function PaymentAddress({ address }: { address: string }) {
-  const [feedback, setFeedback] = useState("");
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(address);
-      setFeedback("Copied");
-    } catch {
-      setFeedback("Select the address to copy it.");
-    }
-  };
-
-  return (
-    <details className="stealth-claim-address">
-      <summary>Payment details</summary>
-      <span>One-time address</span>
-      <code className="stealth-claim-addr">{address}</code>
-      <button type="button" className="send-secondary" onClick={() => void copy()}>
-        Copy address
-      </button>
-      <span role="status">{feedback}</span>
-    </details>
-  );
 }
 
 function groupPayments(payments: ChainStealthPayment[]) {
@@ -370,6 +322,8 @@ export function StealthClaims({
   onClaim,
   onClaimAll,
   held = [],
+  onMoveHeld,
+  walletChainId,
   arriving = [],
   claimAllProgress = null,
   requiresClaimCli,
@@ -484,8 +438,10 @@ export function StealthClaims({
         ? payments.length === 0
           ? arriving.length > 0
             ? CLAIM_COPY.arriving(arriving.length)
-            : "No stealth payments found"
-          : "Scan complete for supported Stealth networks."
+            : held.length > 0
+              ? SCAN_COMPLETE
+              : "No stealth payments found"
+          : SCAN_COMPLETE
         : (copy.idle ?? "Stealth funds have not been scanned in this session.");
 
   return (
@@ -579,7 +535,11 @@ export function StealthClaims({
               >
                 {CLAIM_COPY.wallet}
               </button>
-              {toWallet && <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>}
+              {toWallet ? (
+                <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>
+              ) : (
+                <p className="stealth-claim-note">{CLAIM_COPY.privateGoesTo}</p>
+              )}
             </div>
           )}
           <div className="stealth-claims-list">
@@ -842,20 +802,14 @@ export function StealthClaims({
       )}
 
       {held.length > 0 && (
-        <section className="stealth-claim-group" aria-label={CLAIM_COPY.held}>
-          <h3 className="assets-strip__sym stealth-claim-group-heading">{CLAIM_COPY.held}</h3>
-          {held.map((row) => (
-            <div key={`${row.chainId}:${row.address}:${row.token}`} className="stealth-claim-item">
-              <span className="assets-strip__amt stealth-claim-amount">
-                {amountLine(row.amount, row.token, row.chainId)}
-              </span>
-              <PaymentAddress address={row.address} />
-            </div>
-          ))}
-          <a href={HELD_FUNDS_GUIDE} target="_blank" rel="noopener noreferrer">
-            {CLAIM_COPY.heldHowTo}
-          </a>
-        </section>
+        <HeldFunds
+          held={held}
+          amountLine={(row) => amountLine(row.amount, row.token, row.chainId)}
+          authority={authority}
+          walletChainId={walletChainId}
+          onMove={walletAddress ? onMoveHeld : undefined}
+          disabled={isClaiming || isScanning || claimAllProgress !== null}
+        />
       )}
     </section>
   );

@@ -6,11 +6,13 @@
  *   "Claim all (N)" with its "Claim all now" opt-in;
  * - both opt-ins taken, so both one-line warnings show ("My wallet", "Claim all now");
  * - a spaced claim-all in progress ("Claiming privately…", "N left", Stop);
- * - an empty scan with a payment arriving, and funds held privately.
+ * - an empty scan with a payment arriving, and funds held privately;
+ * - funds held privately only, and a held row's "Move to my wallet" opened, with its
+ *   one line before the move.
  *
  * Each must fit the column: no horizontal overflow, every control inside the section,
  * each warning on at most two lines, and the destination and opt-in choices at least
- * 44 px tall to tap. The opt-in states are the component's own markup with the two
+ * 44 px tall to tap. The opt-in and move states are the component's own markup with the two
  * controls switched on in the page, as a click would.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without it;
@@ -90,6 +92,18 @@ const base = {
 };
 const list = [payment(0, "1250000"), payment(1, "20000000"), payment(2, "333000000")];
 
+const heldRow = (n: number) => ({
+  chainId: 8453,
+  address: `0x${String(n).repeat(40)}`,
+  source: `0x${String(n + 1).repeat(40)}`,
+  token: BASE_USDC,
+  amount: BigInt(n) * 1_000_000n,
+});
+const moving = {
+  onMoveHeld: () => Promise.resolve({ moved: false, reason: "busy" }) as never,
+  walletChainId: 8453,
+};
+
 const STATES = [
   { name: "list", markup: <StealthClaims {...base} payments={list} />, optIns: false },
   { name: "opt-ins", markup: <StealthClaims {...base} payments={list} />, optIns: true },
@@ -107,17 +121,22 @@ const STATES = [
         {...base}
         payments={[]}
         arriving={[{ chainId: 42161 }]}
-        held={[
-          {
-            chainId: 8453,
-            address: "0x41e58ab515f12a484b8ceeb72abff056f61a8042",
-            token: BASE_USDC,
-            amount: 1_000_000n,
-          },
-        ]}
+        held={[heldRow(1)]}
+        {...moving}
       />
     ),
     optIns: false,
+  },
+  {
+    name: "held-only",
+    markup: <StealthClaims {...base} payments={[]} held={[heldRow(1), heldRow(2)]} {...moving} />,
+    optIns: false,
+  },
+  {
+    name: "held-move",
+    markup: <StealthClaims {...base} payments={[]} held={[heldRow(1), heldRow(2)]} {...moving} />,
+    optIns: false,
+    moveOpen: true,
   },
 ] as const;
 
@@ -153,6 +172,7 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
             const [priv, wallet] = document.querySelectorAll(".stealth-claim-destination button");
             priv!.setAttribute("aria-checked", "false");
             wallet!.setAttribute("aria-checked", "true");
+            document.querySelector(".stealth-claim-note")!.remove();
             const warn = (text: string) => {
               const p = document.createElement("p");
               p.className = "stealth-claim-warning";
@@ -164,6 +184,27 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
             document.querySelector(".stealth-claim-all-row")!.append(warn(nowWarning));
           },
           { walletWarning: CLAIM_COPY.walletWarning, nowWarning: CLAIM_COPY.claimAllNowWarning },
+        );
+      }
+
+      if ("moveOpen" in state) {
+        // What a tap on the first "Move to my wallet" renders (HeldFunds markup).
+        await tab.evaluate(
+          ({ moveWarning, move }) => {
+            const open = document.querySelector<HTMLButtonElement>(
+              "[aria-label='Held privately'] .stealth-claim-action button",
+            )!;
+            open.setAttribute("aria-expanded", "true");
+            const p = document.createElement("p");
+            p.className = "stealth-claim-warning";
+            p.textContent = moveWarning;
+            const confirm = document.createElement("button");
+            confirm.type = "button";
+            confirm.className = "btn btn--primary btn--sm";
+            confirm.textContent = move;
+            open.after(p, confirm);
+          },
+          { moveWarning: CLAIM_COPY.moveWarning, move: CLAIM_COPY.move },
         );
       }
 
@@ -188,7 +229,9 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
             choice: el.classList.contains("stealth-claim-choice"),
             ...rect(el),
           })),
-          warnings: [...section.querySelectorAll(".stealth-claim-warning")].map((el) => ({
+          warnings: [
+            ...section.querySelectorAll(".stealth-claim-warning, .stealth-claim-note"),
+          ].map((el) => ({
             text: el.textContent ?? "",
             lines: lines(el),
             ...rect(el),
@@ -214,7 +257,7 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
       if (state.name === "list") {
         expect(layout.text).toContain(CLAIM_COPY.private);
         expect(layout.text).toContain(CLAIM_COPY.claimAll(3));
-        expect(layout.warnings).toEqual([]);
+        expect(layout.warnings.map((w) => w.text)).toEqual([CLAIM_COPY.privateGoesTo]);
       }
       if (state.name === "opt-ins") {
         expect(layout.warnings.map((w) => w.text)).toEqual([
@@ -230,6 +273,15 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
         expect(layout.text).toContain("Payment arriving");
         expect(layout.text).not.toContain("No stealth payments found");
         expect(layout.text).toContain(CLAIM_COPY.held);
+        expect(layout.text).toContain(CLAIM_COPY.moveToWallet);
+      }
+      if (state.name === "held-only") {
+        expect(layout.text).not.toContain("No stealth payments found");
+        expect(layout.text).toContain("Scan complete for supported Stealth networks.");
+      }
+      if (state.name === "held-move") {
+        expect(layout.warnings.map((w) => w.text)).toEqual([CLAIM_COPY.moveWarning]);
+        expect(layout.text).toContain(CLAIM_COPY.move);
       }
 
       await context.close();

@@ -126,6 +126,7 @@ describe("Stealth funds", () => {
       screen.getByRole("radio", { name: CLAIM_COPY.private }).getAttribute("aria-checked"),
     ).toBe("true");
     expect(screen.queryByText(CLAIM_COPY.walletWarning)).toBeNull();
+    expect(screen.getByText(CLAIM_COPY.privateGoesTo)).toBeTruthy();
     fireEvent.click(mainnet.getAllByRole("button", { name: "Claim" })[0]);
     await waitFor(() => expect(onClaim).toHaveBeenCalledWith(first, "private"));
     await mainnet.findByText("Claimed");
@@ -133,6 +134,7 @@ describe("Stealth funds", () => {
     // "My wallet" is the opt-in, and says what it costs.
     fireEvent.click(screen.getByRole("radio", { name: CLAIM_COPY.wallet }));
     expect(screen.getByText(CLAIM_COPY.walletWarning)).toBeTruthy();
+    expect(screen.queryByText(CLAIM_COPY.privateGoesTo)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Claim all (4)" }));
     expect(onClaimAll).toHaveBeenCalledWith(wallet, { now: false });
 
@@ -606,9 +608,19 @@ describe("Stealth funds", () => {
     rerender(
       <StealthClaims
         {...props}
-        held={[{ chainId: 8453, address: oneTimeAddress, token: baseUsdc, amount: 3_000_000n }]}
+        held={[
+          {
+            chainId: 8453,
+            address: oneTimeAddress,
+            source: oneTimeAddress,
+            token: baseUsdc,
+            amount: 3_000_000n,
+          },
+        ]}
       />,
     );
+    expect(screen.queryByText("No stealth payments found")).toBeNull();
+    expect(screen.getByText("Scan complete for supported Stealth networks.")).toBeTruthy();
     const held = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
     expect(held.getByText("3 USDC · Base")).toBeTruthy();
     expect(held.queryByRole("button", { name: "Claim" })).toBeNull();

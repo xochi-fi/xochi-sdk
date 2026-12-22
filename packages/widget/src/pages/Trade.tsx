@@ -49,6 +49,7 @@ import { useLocalActivity } from "../hooks/useLocalActivity.js";
 import { useAgentRegistry } from "../hooks/useAgentRegistry.js";
 import { useAgentStream } from "../hooks/useAgentStream.js";
 import { actionableClaims, useStealthClaim } from "../hooks/useStealthClaim.js";
+import { useHeldMove } from "../hooks/useHeldMove.js";
 import { useTrustScore } from "../hooks/useTrustScore.js";
 import { useSettlements } from "../hooks/useSettlements.js";
 import { useCapabilities } from "../hooks/useCapabilities.js";
@@ -251,6 +252,7 @@ export function Trade({
   // flag. Keys come from the app-wide StealthProvider, so Setup, Register, Scan
   // and the swap panel's send side all act on the same instance.
   const stealthClaim = useStealthClaim();
+  const moveHeld = useHeldMove(stealthClaim.getHeldKeys);
   // Effective score: 0 while trust economics is off, so the panel shows Standard.
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
@@ -886,6 +888,8 @@ export function Trade({
           onClaim={stealthClaim.claim}
           onClaimAll={stealthClaim.claimAll}
           held={stealthClaim.held}
+          onMoveHeld={moveHeld}
+          walletChainId={chainId}
           arriving={stealthClaim.arriving}
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}

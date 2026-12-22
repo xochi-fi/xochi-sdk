@@ -473,6 +473,13 @@
   color: var(--color-warning);
 }
 
+.stealth-claim-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
 .shield-progress {
   font-family: var(--font-mono);
   font-size: 0.6rem;

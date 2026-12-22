@@ -5,6 +5,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { hexToBytes, type Hex, type PublicClient } from "viem";
+import { privateKeyToAddress } from "viem/accounts";
+import { heldPrivateKey } from "./heldMove.js";
 import { MAX_RESTEALTH_HOPS, privateDestination, scanRestealth } from "./restealth.js";
 
 interface RestealthVector {
@@ -64,7 +66,9 @@ describe("scanRestealth", () => {
   it("lists a funded P'' and stops at an unclaimed hop", async () => {
     const { client, getTransactionCount } = chain({ [P2]: 5n });
     const held = await scanRestealth([source, source], KEYS, client, 8453);
-    expect(held).toEqual([{ chainId: 8453, address: P2, token: USDC, amount: 5n }]);
+    expect(held).toEqual([
+      { chainId: 8453, address: P2, source: source.owner.toLowerCase(), token: USDC, amount: 5n },
+    ]);
     // Deduplicated: one walk per source, one hop each.
     expect(getTransactionCount).toHaveBeenCalledTimes(1);
   });
@@ -73,7 +77,7 @@ describe("scanRestealth", () => {
     const P3 = privateDestination(KEYS, P2).toLowerCase();
     const { client } = chain({ [P3]: 7n }, { [P2]: 1 });
     const held = await scanRestealth([source], KEYS, client, 8453);
-    expect(held).toEqual([{ chainId: 8453, address: P3, token: USDC, amount: 7n }]);
+    expect(held).toEqual([{ chainId: 8453, address: P3, source: P2, token: USDC, amount: 7n }]);
   });
 
   it("stops after MAX_RESTEALTH_HOPS", async () => {
@@ -87,5 +91,21 @@ describe("scanRestealth", () => {
     const { client, readContract } = chain({});
     readContract.mockRejectedValueOnce(new Error("rpc down"));
     await expect(scanRestealth([source], KEYS, client, 8453)).rejects.toThrow("rpc down");
+  });
+});
+
+describe("heldPrivateKey", () => {
+  it.each(restealth.vectors)("controls the spec's P'': $name", (v) => {
+    const key = heldPrivateKey(keysOf(v), {
+      address: v.expected_stealth_address,
+      source: v.source_stealth_address,
+    });
+    expect(privateKeyToAddress(key).toLowerCase()).toBe(v.expected_stealth_address);
+  });
+
+  it("refuses a row these keys did not find", () => {
+    expect(() =>
+      heldPrivateKey(KEYS, { address: USDC, source: V.source_stealth_address }),
+    ).toThrow();
   });
 });

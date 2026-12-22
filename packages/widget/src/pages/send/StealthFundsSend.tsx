@@ -8,6 +8,7 @@ import type {
   UseStealthClaimReturn,
 } from "../../hooks/useStealthClaim.js";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
+import { CLAIM_COPY } from "../../components/claimCopy.js";
 import { classifyRecipientInput } from "../../lib/recipient/index.js";
 import { chainName } from "./addressSend.js";
 import { lookupSendRecipient, useRecipientDeps } from "./useSendRecipient.js";
@@ -16,6 +17,7 @@ export interface StealthFundsSendProps {
   claim: Pick<
     UseStealthClaimReturn,
     | "payments"
+    | "held"
     | "settledPayments"
     | "authority"
     | "isClaiming"
@@ -231,7 +233,9 @@ export function StealthFundsSend({ claim, scan, scanning, onConnect }: StealthFu
         {scanning ? "Finding payments…" : "Find Stealth payments"}
       </button>
       {claim.hasScanned && payments.length === 0 && !scanning && (
-        <p>No eligible Stealth payments found.</p>
+        <p>
+          {claim.held.length > 0 ? CLAIM_COPY.heldOnClaims : "No eligible Stealth payments found."}
+        </p>
       )}
       {payment && <p className="send-note">Public delivery on {chainName(payment.chainId)}</p>}
       <label className="send-field" htmlFor={`${id}-recipient`}>
