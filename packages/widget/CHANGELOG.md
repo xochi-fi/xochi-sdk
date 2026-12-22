@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.19.12] - 2026-12-22
+
+Pins `@xochi/client` 0.14.1.
+
+### Changed
+
+- One tap for "Switch to …": in Swap and Shielded or Stealth Send, the tap that switches the wallet to the origin chain carries on into the review once the wallet reports that chain, on the quote already held (no second quote). Public Send's review does the same and goes on to the wallet approval. The switch still runs only from that tap; a declined or failed switch keeps today's message and does nothing else. Any form edit after the tap, or a wallet that reports the chain more than 30 seconds later, drops the tap, so a switch made by hand later never opens the review on its own. Needs the `@xochi/client` change that keeps a held quote across a chain switch.
+- A bare word (no `@`, dot or prefix) is read by the destination it is typed for. Swap's Shielded zk.money field and the Shielded recipient sheet read it as a zk.money tag (`memory-rocky` as well as `@memory-rocky`), and both fields' placeholder now reads "zk.money tag" (was "@tag"). Transfer and Swap's Public and Stealth recipients assume no naming system, so a bare word stays invalid there, as before; ENS names, `.gwei`, `.wei`, 0x addresses and zk.money's own forms (`@tag`, `tag.zk.money`, a zk.money link) work wherever they did. 40 or more hex characters without `0x` (an address pasted without its prefix) is never read as a tag. `resolveRecipient` and `useSendRecipient` take the reading as `bareWord` (`"zkmoney"`, or `"ens"` for `<word>.eth`, which no destination uses yet).
+
 ## [0.19.11] - 2026-12-22
 
 ### Fixed
@@ -21,8 +30,6 @@ Pins `@xochi/client` 0.14.0, `@xochi/signer` 0.17.0 and `@xochi/widget-lib` 0.18
 - Sweep leftovers (item 533). Each Leftovers row gets "Sweep leftovers": it signs the v2 sweep proof with the payment's stealth key, prepares `action: "sweep"`, checks every served entry against balances read here (`verifySweepUserOp`), then signs and submits. It pays the destination a claim would (the private address by default, or the wallet). A sweep the service will not do shows one line instead of the button: "Too little to sweep.", "Nothing to sweep." or "Can't be claimed here.". The new categories show short lines under the row (`claim_payout_balance_short` reuses "The live balance cannot cover the verified payout." with "Retry scan"). A failed sweep never shows a server's or an exception's text: a verifier refusal reads "Unable to verify the Stealth funds transfer.", and anything unmapped reads "Something went wrong. Try again.". Owner-approved strings: `CLAIM_COPY.sweepLeftovers`, `swept`, `tooLittleToSweep`, `nothingToSweep`.
 - A failed live-balance read on the plain Claim path says "Balance unavailable" with "Retry scan" (was "The live balance cannot cover the verified payout."). Claim all stops at `claim_unavailable`, as it does at a rate limit.
 - The reviewed Send refuses before prepare when the balance it reads cannot cover the payment ("The live balance cannot cover the verified payout."), as the plain Claim does, so no sponsorship is spent on a prepare it would refuse.
-- One tap for "Switch to …": in Swap and Shielded or Stealth Send, the tap that switches the wallet to the origin chain carries on into the review once the wallet reports that chain, on the quote already held (no second quote). Public Send's review does the same and goes on to the wallet approval. The switch still runs only from that tap; a declined or failed switch keeps today's message and does nothing else. Any form edit after the tap, or a wallet that reports the chain more than 30 seconds later, drops the tap, so a switch made by hand later never opens the review on its own. Needs the `@xochi/client` change that keeps a held quote across a chain switch.
-- A bare word (no `@`, dot or prefix) is read by the destination it is typed for. Swap's Shielded zk.money field and the Shielded recipient sheet read it as a zk.money tag (`memory-rocky` as well as `@memory-rocky`), and both fields' placeholder now reads "zk.money tag" (was "@tag"). Transfer and Swap's Public and Stealth recipients assume no naming system, so a bare word stays invalid there, as before; ENS names, `.gwei`, `.wei`, 0x addresses and zk.money's own forms (`@tag`, `tag.zk.money`, a zk.money link) work wherever they did. 40 or more hex characters without `0x` (an address pasted without its prefix) is never read as a tag. `resolveRecipient` and `useSendRecipient` take the reading as `bareWord` (`"zkmoney"`, or `"ens"` for `<word>.eth`, which no destination uses yet).
 
 ### Fixed
 
