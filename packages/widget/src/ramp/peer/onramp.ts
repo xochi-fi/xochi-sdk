@@ -574,8 +574,9 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       if (!op.intentHash || op.state === "completed") return snapshot(id);
       const state = await options.driver.status(op.intentHash);
       if (op.payeePending && state !== "held" && state !== "paid" && state !== "released") {
-        // Its payee was never shown, so it was never paid: past its expiry it ends
-        // as expired, as a resume that finds it pruned does.
+        // Past its expiry it ends as expired, as a resume that finds it pruned does.
+        // The expired copy still asks whether it was paid: a reload can resume a
+        // purchase whose payee an earlier page already showed.
         if (op.expiresAt !== undefined && op.expiresAt <= now()) {
           op.payeePending = false;
           op.state = "failed";

@@ -451,15 +451,19 @@ integration) and the driver reads it as one wallet-signed
 `GET /v2/makers/{rail}/{payeeHash}`:
 
 - **Fresh purchase:** right after the intent confirms, with no extra click. The checkout
-  shows the `reveal` stage ("Sign to see who to pay (3 of 3)"). Before it reads, the
-  driver re-reads the intent on chain and requires its recorded payee to be the quote's.
-  Any other payee, or no intent read, shows nothing and leaves the purchase in doubt.
-  Curator may not have indexed a just-confirmed intent yet, so the same signed request
-  is resent after 1.5, 3 and 6 s on 403/404/409, with no new prompt. The read gives up
-  after 90 s, so an unanswered prompt cannot hold the checkout. The purchase then stays
-  in doubt with its payee pending, and **Check status** shows the payee, or reads it
-  again. A pending payee past the intent's expiry ends as expired; it was never shown,
-  so it was never paid.
+  shows the `reveal` stage ("Sign to see who to pay (3 of 3)").
+  - **Payee check:** before the read, the driver re-reads the intent on chain and requires
+    its recorded payee to be the quote's. Any other payee shows nothing and leaves the
+    purchase in doubt. A failed intent read leaves the check to **Check status**, which
+    re-reads the intent first.
+  - **Indexing wait:** Peer accepts each signature once, so a refused read cannot be
+    resent. The driver first polls Peer's public indexer (no signature) until it lists
+    the intent, at most 1.5, 3 and 6 s, then signs once.
+  - **Timeout:** the read gives up after 90 s, so an unanswered prompt cannot hold the
+    checkout. The purchase stays in doubt with its payee pending.
+  - **Check status:** joins a read still in flight, or returns its handle, with no second
+    prompt. A refused read needs a new signature on that click.
+  - **Expiry:** a pending payee past the intent's expiry ends as expired.
 - **Resumed purchase:** only when the buyer clicks **Check status** (owner-approved); see
   "Recovery (W3)".
 
