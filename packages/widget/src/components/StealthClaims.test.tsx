@@ -606,7 +606,15 @@ describe("Stealth funds", () => {
     rerender(
       <StealthClaims
         {...props}
-        held={[{ chainId: 8453, address: oneTimeAddress, token: baseUsdc, amount: 3_000_000n }]}
+        held={[
+          {
+            chainId: 8453,
+            address: oneTimeAddress,
+            source: oneTimeAddress,
+            token: baseUsdc,
+            amount: 3_000_000n,
+          },
+        ]}
       />,
     );
     const held = within(screen.getByRole("region", { name: CLAIM_COPY.held }));

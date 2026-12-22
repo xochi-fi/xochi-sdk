@@ -224,8 +224,10 @@ export interface UseStealthClaimReturn {
    */
   scan: () => Promise<void>;
   scanHistory: (range: StealthHistoryRange) => Promise<void>;
-  /** Funds at the user's own restealth destinations. Listed, not claimable here. */
+  /** Funds at the user's own restealth destinations. Moved by `useHeldMove`, not claimed. */
   held: HeldPayment[];
+  /** The keys that found a held row, while the scan's scope is current. */
+  getHeldKeys: (row: HeldPayment) => StealthKeys | null;
   /** Payments announced and not final yet. */
   arriving: ArrivingPayment[];
   /** Claim a specific stealth payment on the chain it settled on */
@@ -1563,6 +1565,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
   return {
     payments: scanner.payments,
     held: scanner.held,
+    getHeldKeys: scanner.getHeldKeys,
     arriving: scanner.arriving,
     settledPayments:
       claimState.authority === authority

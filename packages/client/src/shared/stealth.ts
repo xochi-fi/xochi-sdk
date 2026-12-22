@@ -147,6 +147,32 @@ export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>>
 };
 
 /**
+ * Delegates a held `P''` may point at for a held move (Riddler item 633): the payout pins
+ * plus Gnosis (100) and Robinhood (4663), checked 2026-12-22 by Riddler-demon (7702 live,
+ * Simple7702Account and EntryPoint v0.8 deployed). Separate from
+ * {@link TRUSTED_7702_DELEGATES} so no payout scan widens to those chains.
+ */
+export const HELD_MOVE_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
+  ...TRUSTED_7702_DELEGATES,
+  100: [SIMPLE_7702_ACCOUNT],
+  4663: [SIMPLE_7702_ACCOUNT],
+};
+
+/** Pimlico's ERC-20 paymaster for EntryPoint v0.8; Riddler refuses quotes naming any other. */
+export const PIMLICO_ERC20_PAYMASTER_V08 = "0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402";
+
+/** Where a self-pay held move may approve its fee, per chain (Riddler item 633). */
+export const TRUSTED_ERC20_PAYMASTERS: Readonly<Record<number, readonly string[]>> = {
+  1: [PIMLICO_ERC20_PAYMASTER_V08],
+  10: [PIMLICO_ERC20_PAYMASTER_V08],
+  137: [PIMLICO_ERC20_PAYMASTER_V08],
+  8453: [PIMLICO_ERC20_PAYMASTER_V08],
+  42161: [PIMLICO_ERC20_PAYMASTER_V08],
+  100: [PIMLICO_ERC20_PAYMASTER_V08],
+  4663: [PIMLICO_ERC20_PAYMASTER_V08],
+};
+
+/**
  * Whether a stealth EOA may delegate to `address` ON THIS CHAIN. Case-insensitive;
  * absent address, absent chain or an unlisted chain all return false.
  */

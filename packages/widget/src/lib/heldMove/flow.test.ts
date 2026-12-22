@@ -1,0 +1,320 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  decodeFunctionData,
+  encodeFunctionData,
+  erc20Abi,
+  getAddress,
+  recoverAddress,
+  keccak256,
+  parseAbi,
+  stringToBytes,
+  type Address,
+  type Hex,
+} from "viem";
+import { privateKeyToAddress } from "viem/accounts";
+import {
+  computeEip7702AuthorizationHash,
+  computeMetaAddressFromKeys,
+  deriveStealthKeys,
+  deriveStealthScheme1Keys,
+  encodeMetaAddress,
+  ERC5564_NATIVE_TOKEN,
+} from "@xochi/signer";
+import {
+  HELD_MOVE_7702_DELEGATES,
+  SIMPLE_7702_ACCOUNT,
+  TRUSTED_ERC20_PAYMASTERS,
+} from "@xochi/client";
+import { parseStealthMetaAddress } from "../../pages/send/stealthRecipient.js";
+import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
+import { privateDestination, type HeldPayment } from "../restealth.js";
+import { createHeldMoveClient } from "./client.js";
+import { quoteHeld, sendHeld, type HeldDeps } from "./flow.js";
+import { heldPrivateKey } from "./keys.js";
+import { newOneTimeAddress, oneTimeHolds } from "./oneTime.js";
+import { heldMoveChallenge } from "./proof.js";
+
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const SOURCE = "0x2222222222222222222222222222222222222222";
+const FRIEND: Address = "0x52c1a7d000000000000000000000000061d29a0e";
+const keys = deriveStealthKeys(`0x${"1b".repeat(65)}`);
+const passkey = deriveStealthScheme1Keys(new Uint8Array(32).fill(7));
+const recipientKeys = deriveStealthScheme1Keys(new Uint8Array(32).fill(9));
+const recipient = (() => {
+  const parsed = parseStealthMetaAddress(
+    encodeMetaAddress(computeMetaAddressFromKeys(recipientKeys, 1)),
+  );
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.recipient;
+})();
+
+const row = (owner = keys, token = USDC, amount = 1_000_000n): HeldPayment => ({
+  chainId: 8453,
+  address: privateDestination(owner, SOURCE).toLowerCase(),
+  source: SOURCE,
+  token,
+  amount,
+});
+
+function setup(options: Partial<StubOptions> = {}, held = row()) {
+  const stub = heldMoveStub({ balance: held.amount, ...options });
+  const deps: HeldDeps = {
+    client: createHeldMoveClient(stub.post),
+    balance: async () => held.amount,
+    trustedDelegates: (chainId) => HELD_MOVE_7702_DELEGATES[chainId] ?? [],
+    paymasters: (chainId) => TRUSTED_ERC20_PAYMASTERS[chainId] ?? [],
+    now: () => 1_766_000_000_000,
+    sleep: vi.fn(async () => undefined),
+  };
+  return { stub, deps, held };
+}
+
+describe("held move", () => {
+  it("prepares with a proof P'' signed, then signs the verified op and its authorization", async () => {
+    const { stub, deps, held } = setup();
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(quoted.quote.prepared.mode).toBe("self_pay");
+    expect(quoted.quote.prepared.amountOut).toBe(990_000n);
+    expect(quoted.quote.prepared.feeCap).toBe(10_000n);
+    const [request] = stub.requests.prepare;
+    expect(request).toMatchObject({
+      chainId: 8453,
+      heldAddress: held.address,
+      token: USDC,
+      destination: FRIEND.toLowerCase(),
+      sourceAddress: SOURCE,
+      proofIssuedAt: 1_766_000_000,
+    });
+    expect(request!.announcement).toBeUndefined();
+    const challenge = heldMoveChallenge({
+      chainId: 8453,
+      heldAddress: held.address,
+      token: USDC,
+      destination: FRIEND,
+      issuedAt: 1_766_000_000,
+    });
+    expect(challenge).toBe(
+      `xochi-held-move-v1:8453:${held.address}:${USDC}:${FRIEND.toLowerCase()}:1766000000`,
+    );
+    expect(
+      await recoverAddress({
+        hash: keccak256(stringToBytes(challenge)),
+        signature: request!.ownershipProof as Hex,
+      }),
+    ).toBe(getAddress(held.address));
+
+    expect(await sendHeld(quoted.quote, keys, deps)).toEqual({
+      status: "landed",
+      txHash: `0x${"ab".repeat(32)}`,
+    });
+    const [submit] = stub.requests.submit;
+    expect(
+      await recoverAddress({
+        hash: quoted.quote.prepared.userOpHash as Hex,
+        signature: submit!.signature as Hex,
+      }),
+    ).toBe(getAddress(held.address));
+    expect(
+      await recoverAddress({
+        hash: computeEip7702AuthorizationHash({
+          chainId: 8453,
+          address: SIMPLE_7702_ACCOUNT,
+          nonce: 0,
+        }) as Hex,
+        signature: submit!.authorizationSignature as Hex,
+      }),
+    ).toBe(getAddress(held.address));
+  });
+
+  it("sends no authorization after the first op", async () => {
+    const { stub, deps, held } = setup({ firstOp: false });
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    await sendHeld(quoted.quote, keys, deps);
+    expect(stub.requests.submit[0]!.authorizationSignature).toBeUndefined();
+  });
+
+  it.each(["sponsored", "native"] as const)("verifies a %s move", async (mode) => {
+    const held = row(keys, mode === "native" ? ERC5564_NATIVE_TOKEN : USDC);
+    const { stub, deps } = setup({ mode }, held);
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    expect(quoted.ok).toBe(true);
+    expect(stub.requests.prepare[0]!.token).toBe(mode === "native" ? "native" : USDC);
+  });
+
+  it("pays a recipient's one-time address and announces it, then wipes the ephemeral key", async () => {
+    const { stub, deps, held } = setup();
+    const oneTime = newOneTimeAddress(recipient);
+    const quoted = await quoteHeld(
+      { row: held, destination: oneTime.address, oneTime: { recipient, address: oneTime } },
+      keys,
+      deps,
+    );
+    if (!quoted.ok) throw new Error("refused");
+    expect(stub.requests.prepare[0]!.announcement).toEqual({
+      schemeId: 1,
+      ephemeralPubKey: oneTime.ephemeralPubKey,
+      viewTag: oneTime.viewTag,
+    });
+    expect(stub.requests.prepare[0]!.destination).toBe(oneTime.address.toLowerCase());
+    expect((await sendHeld(quoted.quote, keys, deps)).status).toBe("landed");
+    expect(oneTime.ephemeralPrivKey.every((byte) => byte === 0)).toBe(true);
+  });
+
+  it("derives a new address each time", () => {
+    const first = newOneTimeAddress(recipient);
+    const second = newOneTimeAddress(recipient);
+    expect(first.address).not.toBe(second.address);
+    expect(oneTimeHolds(recipient, first)).toBe(true);
+    expect(oneTimeHolds(recipient, { ...first, viewTag: (first.viewTag + 1) % 256 })).toBe(false);
+  });
+
+  const tamper: Array<[string, StubOptions["serve"], boolean?]> = [
+    [
+      "another destination",
+      (body) => rewriteTransfer(body, "0x9999999999999999999999999999999999999999"),
+    ],
+    [
+      "an unpinned paymaster",
+      (body) => ({
+        ...body,
+        userOperation: {
+          ...(body.userOperation as object),
+          paymaster: "0x1111111111111111111111111111111111111111",
+        },
+      }),
+    ],
+    [
+      "an untrusted delegate",
+      (body) => ({
+        ...body,
+        userOperation: {
+          ...(body.userOperation as object),
+          eip7702Auth: {
+            address: "0x1111111111111111111111111111111111111111",
+            chainId: 8453,
+            nonce: "0x0",
+          },
+        },
+      }),
+    ],
+    ["a wrong hash", (body) => ({ ...body, userOpHash: `0x${"00".repeat(32)}` })],
+    ["a fee that does not add up", (body) => ({ ...body, feeCap: "20000" })],
+    ["another chain", (body) => ({ ...body, chainId: 1 })],
+    ["a missing announce", (body) => dropLastCall(body), true],
+  ];
+
+  it.each(tamper)("refuses an op with %s", async (_name, serve, announce) => {
+    const { deps, held, stub } = setup({ serve });
+    const oneTime = newOneTimeAddress(recipient);
+    const quoted = await quoteHeld(
+      announce
+        ? { row: held, destination: oneTime.address, oneTime: { recipient, address: oneTime } }
+        : { row: held, destination: FRIEND },
+      keys,
+      deps,
+    );
+    expect(quoted).toEqual({ ok: false, refusal: null, offline: false });
+    expect(stub.requests.submit).toEqual([]);
+  });
+
+  it("refuses a one-time address its keys no longer give", async () => {
+    const { deps, held, stub } = setup();
+    const oneTime = newOneTimeAddress(recipient);
+    const forged = { ...oneTime, viewTag: (oneTime.viewTag + 1) % 256 };
+    const quoted = await quoteHeld(
+      { row: held, destination: oneTime.address, oneTime: { recipient, address: forged } },
+      keys,
+      deps,
+    );
+    expect(quoted.ok).toBe(false);
+    expect(stub.requests.prepare).toEqual([]);
+  });
+
+  it("passes Riddler's refusal and retryAfter through", async () => {
+    const { deps, held } = setup({ refuse: { code: "daily_budget_exhausted", retryAfter: 3_600 } });
+    expect(await quoteHeld({ row: held, destination: FRIEND }, keys, deps)).toEqual({
+      ok: false,
+      refusal: "daily_budget_exhausted",
+      retryAfter: 3_600,
+    });
+  });
+
+  it("says offline when the request never left", async () => {
+    const { deps, held } = setup({ offline: true });
+    expect(await quoteHeld({ row: held, destination: FRIEND }, keys, deps)).toEqual({
+      ok: false,
+      refusal: null,
+      offline: true,
+    });
+  });
+
+  it("polls a pending move with the same op, and reports a reverted fee", async () => {
+    const { stub, deps, held } = setup({
+      outcomes: [
+        { status: "pending" },
+        { status: "pending" },
+        { status: "reverted", feeCharged: 12n },
+      ],
+    });
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendHeld(quoted.quote, keys, deps)).toEqual({
+      status: "reverted",
+      feeCharged: 12n,
+    });
+    expect(new Set(stub.requests.submit.map((request) => request.signature)).size).toBe(1);
+    expect(stub.requests.submit).toHaveLength(3);
+  });
+
+  it("works for a passkey identity and refuses keys that do not own the row", async () => {
+    const held = row(passkey);
+    const { deps } = setup({}, held);
+    expect((await quoteHeld({ row: held, destination: FRIEND }, passkey, deps)).ok).toBe(true);
+    expect((await quoteHeld({ row: held, destination: FRIEND }, keys, deps)).ok).toBe(false);
+    expect(privateKeyToAddress(heldPrivateKey(passkey, held)).toLowerCase()).toBe(held.address);
+  });
+});
+
+function rewriteTransfer(body: Record<string, unknown>, to: Address) {
+  const op = body.userOperation as Record<string, unknown>;
+  const transfer = encodeFunctionData({
+    abi: erc20Abi,
+    functionName: "transfer",
+    args: [FRIEND, 990_000n],
+  });
+  const swapped = encodeFunctionData({
+    abi: erc20Abi,
+    functionName: "transfer",
+    args: [to, 990_000n],
+  });
+  return {
+    ...body,
+    userOperation: {
+      ...op,
+      callData: (op.callData as string).replace(transfer.slice(2), swapped.slice(2)),
+    },
+  };
+}
+
+const BATCH_ABI = parseAbi([
+  "function executeBatch((address target, uint256 value, bytes data)[] calls)",
+]);
+
+function dropLastCall(body: Record<string, unknown>) {
+  const op = body.userOperation as Record<string, unknown>;
+  const { args } = decodeFunctionData({ abi: BATCH_ABI, data: op.callData as Hex });
+  const [calls] = args;
+  return {
+    ...body,
+    userOperation: {
+      ...op,
+      callData: encodeFunctionData({
+        abi: BATCH_ABI,
+        functionName: "executeBatch",
+        args: [calls.slice(0, -1)],
+      }),
+    },
+  };
+}

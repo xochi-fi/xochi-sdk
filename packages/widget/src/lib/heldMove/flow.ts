@@ -1,0 +1,164 @@
+/**
+ * One held move: quote (prepare and verify) when the address is known, then on Send sign
+ * and submit what was verified, polling a pending outcome with the same op.
+ */
+
+import type { Address, Hex } from "viem";
+import { serializeSignature, sign } from "viem/accounts";
+import {
+  computeEip7702AuthorizationHash,
+  type Eip7702AuthorizationRequest,
+  type StealthKeys,
+} from "@xochi/signer";
+import type { StealthRecipient } from "../../pages/send/stealthRecipient.js";
+import type { HeldPayment } from "../restealth.js";
+import type { HeldMoveClient } from "./client.js";
+import { heldPrivateKey } from "./keys.js";
+import { oneTimeHolds, wipeOneTime, type OneTimeAddress } from "./oneTime.js";
+import { signHeldMoveProof, wireToken } from "./proof.js";
+import { verifyHeldMove, type HeldMoveExpectation } from "./verify.js";
+import type { HeldPrepared, HeldRefusal } from "./wire.js";
+
+export interface HeldQuoteInput {
+  row: HeldPayment;
+  destination: Address;
+  oneTime?: { recipient: StealthRecipient; address: OneTimeAddress };
+  fundingTxHash?: string;
+}
+
+export interface HeldDeps {
+  client: HeldMoveClient;
+  balance: (row: HeldPayment) => Promise<bigint>;
+  trustedDelegates: (chainId: number) => readonly string[];
+  paymasters: (chainId: number) => readonly string[];
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+}
+
+export interface HeldQuote {
+  input: HeldQuoteInput;
+  prepared: HeldPrepared;
+  expectation: HeldMoveExpectation;
+  authorization: Eip7702AuthorizationRequest | null;
+}
+
+export type QuoteResult =
+  | { ok: true; quote: HeldQuote }
+  | { ok: false; refusal: HeldRefusal; retryAfter?: number }
+  | { ok: false; refusal: null; offline: boolean };
+
+export type SendOutcome =
+  | { status: "landed"; txHash?: string }
+  | { status: "reverted"; feeCharged: bigint }
+  | { status: "pending" }
+  | { status: "offline" }
+  | { status: "failed" };
+
+const POLL_MS = 6_000;
+const POLLS = 20;
+const failed = (): QuoteResult => ({ ok: false, refusal: null, offline: false });
+
+export async function quoteHeld(
+  input: HeldQuoteInput,
+  keys: StealthKeys,
+  deps: HeldDeps,
+): Promise<QuoteResult> {
+  const { row, destination, oneTime } = input;
+  if (oneTime && !oneTimeHolds(oneTime.recipient, oneTime.address)) return failed();
+  let key: Hex;
+  let balance: bigint;
+  try {
+    key = heldPrivateKey(keys, row);
+    balance = await deps.balance(row);
+  } catch {
+    return failed();
+  }
+  const proofIssuedAt = Math.floor(deps.now() / 1000);
+  const ownershipProof = await signHeldMoveProof(key, {
+    chainId: row.chainId,
+    heldAddress: row.address,
+    token: row.token,
+    destination,
+    issuedAt: proofIssuedAt,
+  });
+  const answer = await deps.client.prepare({
+    chainId: row.chainId,
+    heldAddress: row.address.toLowerCase(),
+    token: wireToken(row.token),
+    destination: destination.toLowerCase(),
+    sourceAddress: row.source.toLowerCase(),
+    ownershipProof,
+    proofIssuedAt,
+    ...(input.fundingTxHash && { fundingTxHash: input.fundingTxHash }),
+    ...(oneTime && {
+      announcement: {
+        schemeId: 1 as const,
+        ephemeralPubKey: oneTime.address.ephemeralPubKey,
+        viewTag: oneTime.address.viewTag,
+      },
+    }),
+  });
+  if (!answer.ok) return answer;
+  const expectation: HeldMoveExpectation = {
+    chainId: row.chainId,
+    heldAddress: row.address,
+    token: row.token,
+    balance,
+    destination,
+    ...(oneTime && {
+      announcement: {
+        ephemeralPubKey: oneTime.address.ephemeralPubKey,
+        viewTag: oneTime.address.viewTag,
+      },
+    }),
+    trustedDelegates: deps.trustedDelegates(row.chainId),
+    paymasters: deps.paymasters(row.chainId),
+  };
+  const check = verifyHeldMove(answer.data, expectation);
+  if (!check.ok) return failed();
+  return {
+    ok: true,
+    quote: { input, prepared: answer.data, expectation, authorization: check.authorization },
+  };
+}
+
+const signHash = async (hash: Hex, privateKey: Hex) =>
+  serializeSignature(await sign({ hash, privateKey }));
+
+export async function sendHeld(
+  quote: HeldQuote,
+  keys: StealthKeys,
+  deps: Pick<HeldDeps, "client" | "sleep">,
+): Promise<SendOutcome> {
+  const { input, prepared, expectation } = quote;
+  const oneTime = input.oneTime;
+  if (oneTime && !oneTimeHolds(oneTime.recipient, oneTime.address)) return { status: "failed" };
+  const check = verifyHeldMove(prepared, expectation);
+  if (!check.ok) return { status: "failed" };
+  let key: Hex;
+  try {
+    key = heldPrivateKey(keys, input.row);
+  } catch {
+    return { status: "failed" };
+  }
+  const signature = await signHash(prepared.userOpHash as Hex, key);
+  const authorizationSignature = check.authorization
+    ? await signHash(computeEip7702AuthorizationHash(check.authorization) as Hex, key)
+    : undefined;
+  if (oneTime) wipeOneTime(oneTime.address);
+  const body = {
+    userOpHash: prepared.userOpHash,
+    signature,
+    ...(authorizationSignature && { authorizationSignature }),
+  };
+  for (let poll = 0; poll < POLLS; poll++) {
+    const answer = await deps.client.submit(body);
+    if (!answer.ok)
+      return "offline" in answer && answer.offline ? { status: "offline" } : { status: "failed" };
+    const { status, txHash, feeCharged } = answer.data;
+    if (status === "landed") return txHash ? { status, txHash } : { status };
+    if (status === "reverted") return { status, feeCharged: feeCharged ?? 0n };
+    await deps.sleep(POLL_MS);
+  }
+  return { status: "pending" };
+}
