@@ -12,7 +12,8 @@
  * The transfer goes through wagmi's connector, so the widget's own wallets and
  * the host page's wallet (lent over `@xochi/widget-lib`'s bridge, which carries
  * `eth_sendTransaction` and `wallet_switchEthereumChain`) take the same path.
- * A network switch, when needed, is its own explicit step.
+ * A network switch, when needed, runs only from the review's own tap; once the
+ * wallet reports the reviewed chain, that same tap goes on to the approval.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -180,12 +181,16 @@ export function useAddressSend(): UseAddressSendReturn {
   const order = "order" in phase ? phase.order : null;
   const needsSwitch = order !== null && chainId !== order.chainId;
 
+  // The reviewed order a "Switch to" tap moved the wallet for; that tap approves too.
+  const approveAfterSwitch = useRef<AddressSendOrder | null>(null);
+
   const switchNetwork = useCallback(async (): Promise<void> => {
     if (phase.step !== "review") return;
     const reviewed = phase.order;
     setPhase({ step: "switching", order: reviewed });
     try {
       await switchChain(config, { chainId: reviewed.chainId });
+      approveAfterSwitch.current = reviewed;
       setPhase({ step: "review", order: reviewed });
     } catch (err) {
       setPhase({
@@ -276,6 +281,22 @@ export function useAddressSend(): UseAddressSendReturn {
       busy.current = false;
     }
   };
+
+  // Runs approve() from the render that sees the wallet on the reviewed chain,
+  // so its own checks read that chain. Any other phase or order drops the tap.
+  const approveLatest = useRef(approve);
+  approveLatest.current = approve;
+  useEffect(() => {
+    const pending = approveAfterSwitch.current;
+    if (pending === null) return;
+    if (phase.step !== "review" || phase.order !== pending) {
+      if (phase.step !== "switching") approveAfterSwitch.current = null;
+      return;
+    }
+    if (needsSwitch) return;
+    approveAfterSwitch.current = null;
+    void approveLatest.current();
+  }, [phase, needsSwitch]);
 
   function finish(attempt: SendAttempt, order: AddressSendOrder, hash: Hex, success: boolean) {
     if (!recordSend(attempt, hash, success ? "completed" : "failed"))

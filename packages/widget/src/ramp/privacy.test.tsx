@@ -386,7 +386,13 @@ describe("Send with Stealth to someone else", () => {
     fireEvent.change(panel.getByLabelText("Amount"), { target: { value: "5" } });
     fireEvent.change(panel.getByLabelText("To"), { target: { value: name } });
     await panel.findByText(resolvedName, {}, WAIT);
-    expect(resolve).toHaveBeenCalledWith(name, expect.anything(), expect.anything(), 8453);
+    expect(resolve).toHaveBeenCalledWith(
+      name,
+      expect.anything(),
+      expect.anything(),
+      8453,
+      undefined,
+    );
     fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
     expect(panel.getByText("Stealth")).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));

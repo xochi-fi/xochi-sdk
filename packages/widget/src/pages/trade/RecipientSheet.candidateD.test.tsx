@@ -138,4 +138,38 @@ describe("Candidate D recipient sub-page", () => {
     const status = within(page()).getByRole("status").textContent ?? "";
     expect(status).toBe("0x0000…00AA hasn't set up stealth receiving");
   });
+
+  it("reads a bare word as a zk.money tag only on Shielded", async () => {
+    const looked: string[] = [];
+    const fieldName = {
+      public: "Name or address",
+      stealth: "Stealth address or name",
+      shielded: "zk.money @tag or profile link",
+    } as const;
+    for (const mode of ["public", "stealth", "shielded"] as const) {
+      const calls: string[] = [];
+      sheet(mode, calls);
+      const field = within(page()).getByLabelText(fieldName[mode]);
+      if (mode === "shielded") expect(field.getAttribute("placeholder")).toBe("zk.money tag");
+      fireEvent.change(field, { target: { value: "memory-rocky" } });
+      if (mode === "shielded") {
+        // The tag goes to zk.money's resolver (recorded by the chain as a
+        // non-registry eth_call).
+        await waitFor(() => expect(calls.length).toBeGreaterThan(0), { timeout: 5000 });
+        looked.push(mode);
+      } else {
+        await waitFor(
+          () =>
+            expect(within(page()).getByRole("status").textContent).toBe(
+              "Enter a recipient name or address.",
+            ),
+          { timeout: 5000 },
+        );
+        expect(calls).toEqual([]);
+      }
+      expect(done().disabled).toBe(true);
+      cleanup();
+    }
+    expect(looked).toEqual(["shielded"]);
+  });
 });

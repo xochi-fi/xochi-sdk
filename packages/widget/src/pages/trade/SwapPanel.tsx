@@ -448,7 +448,7 @@ export function SwapPanel({
           id={zkMoneyFieldId}
           className="recipient-field__input"
           value={zkMoneyInput}
-          placeholder="@tag"
+          placeholder="zk.money tag"
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}

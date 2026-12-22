@@ -136,8 +136,8 @@ it("shows the reviewed destination, network, token, exact net amount and fee bef
   expect(screen.getByText(recipient, { exact: true })).toBeTruthy();
   expect(claim.preparePayout).toHaveBeenCalledWith(payment, recipient);
   expect(claim.confirmPayout).not.toHaveBeenCalled();
-  // Resolved for the payment's chain.
-  expect(resolve).toHaveBeenCalledWith("recipient.eth", rpc, expect.anything(), 8453);
+  // Resolved for the payment's chain, with no bare-word reading (Public only).
+  expect(resolve).toHaveBeenCalledWith("recipient.eth", rpc, expect.anything(), 8453, undefined);
   fireEvent.click(confirm);
   await screen.findByText("Transfer sent.");
   expect(claim.confirmPayout).toHaveBeenCalledExactlyOnceWith(review, payment, recipient);

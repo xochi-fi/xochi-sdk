@@ -12,6 +12,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 - Full-balance claim and full sweep (Riddler item 535, draft wire): `prepareStealthClaim` takes `StealthClaimPrepareBody`: `ownershipProof` and `proofIssuedAt`, and `fullBalance` only with `action: "transfer"` (the default) or `action: "sweep"` without it; `PreparedStealthClaim.sweep` and `payoutAmount`; `SubmittedStealthClaim.payoutAmount` and `claimed`. `checkPreparedSweep` runs `@xochi/signer`'s `verifySweepUserOp` under `claim_op_unverified`; `checkPreparedClaim` takes `fullBalance` through its expectation.
 - `CLAIM_ERROR_CATEGORIES` gains the Worker's item 535 categories (`@xochi/shared` adds them in lockstep): `claim_payout_balance_short`, `claim_sweep_requires_claim`, `claim_sweep_below_minimum`, `claim_sweep_nothing_to_move`, `claim_sweep_unavailable`. `ClaimRefusalDetailsSchema`: the `details` the Worker passes through (`balance`, `to_amount` on `claim_payout_balance_short`; `value_usd`, `min_usd` on `claim_sweep_below_minimum`). `classifyClaimError` reads them from the Worker's response (`errorCategory` and `body.details`) and returns `{ category, retryable, details }`.
 
+### Changed
+
+- A held quote survives a wallet chain switch. The wallet's chain is no longer part of the trade identity (`tradeKey`) or the wallet watcher, and `decideSignPreflight` no longer refuses a quote taken while the wallet sat on another chain: the request never carries that chain and the signed EIP-712 domain binds the origin chain, which the preflight still checks before every prompt (`wrong_chain`). Switching onto the origin after quoting no longer costs a second quote (for a zk.money tag, a second one-time deposit address). An account change still resets, and so does a chain change mid-signature (`signing`, or a held intent signature awaiting the pull). A `wrong_chain` refusal clears once the wallet is on the chain it named. `decideSignPreflight`'s `quotedChainId` input is optional and ignored (deprecated); `IntentState.quotedChainId` is still recorded.
+
 ## [0.13.1] - 2026-12-20
 
 ### Added

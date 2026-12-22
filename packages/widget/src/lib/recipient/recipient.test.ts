@@ -272,13 +272,77 @@ describe("recipient resolution", () => {
     ["alice.zk.money", "zkmoney"],
     ["https://zk.money/@alice", "zkmoney"],
     ["wallet.zk.money/@alice/", "zkmoney"],
+    ["0xabc", "address"],
+    // No destination (Public, Stealth): a bare word is not a recipient.
     ["alice", "unknown"],
+    ["memory-rocky", "unknown"],
+    ["two words", "unknown"],
     [META, "stealth_meta"],
     ["alice.com", "ens"],
     ["Pay.FKEY.id", "ens"],
     ["vitalik.eth.wei", "wns"],
   ])("classifies %s as %s", (input, kind) => {
     expect(classifyRecipientInput(input)).toBe(kind);
+  });
+
+  it.each([
+    ["alice", "zkmoney", "zkmoney"],
+    ["memory-rocky", "zkmoney", "zkmoney"],
+    ["Memory-Rocky", "zkmoney", "zkmoney"],
+    ["vitalik", "zkmoney", "zkmoney"],
+    ["deadbeef", "zkmoney", "zkmoney"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa9604g", "zkmoney", "zkmoney"],
+    ["under_score", "zkmoney", "unknown"],
+    ["two words", "zkmoney", "unknown"],
+    ["vitalik", "ens", "ens"],
+    ["memory-rocky", "ens", "ens"],
+    ["two words", "ens", "unknown"],
+    // An address pasted without 0x is never a bare word, in either case.
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045", "zkmoney", "unknown"],
+    ["D8DA6BF26964AF9D7EED9E03E53415D37AA96045", "zkmoney", "unknown"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045ff", "zkmoney", "unknown"],
+    ["d8da6bf26964af9d7eed9e03e53415d37aa96045", "ens", "unknown"],
+  ] as const)("classifies the bare word %s on a %s destination as %s", (input, bareWord, kind) => {
+    expect(classifyRecipientInput(input, bareWord)).toBe(kind);
+  });
+
+  it.each(["zkmoney", "ens"] as const)(
+    "keeps every prefixed and dotted form on a %s destination",
+    (bareWord) => {
+      expect(classifyRecipientInput("@alice", bareWord)).toBe("zkmoney");
+      expect(classifyRecipientInput("alice.zk.money", bareWord)).toBe("zkmoney");
+      expect(classifyRecipientInput("alice.eth", bareWord)).toBe("ens");
+      expect(classifyRecipientInput("alice.gwei", bareWord)).toBe("gns");
+      expect(classifyRecipientInput("alice.wei", bareWord)).toBe("wns");
+      expect(classifyRecipientInput(VITALIK, bareWord)).toBe("address");
+      expect(classifyRecipientInput(META, bareWord)).toBe("stealth_meta");
+    },
+  );
+
+  it("reads a bare word as <word>.eth on an ENS-named destination", async () => {
+    const calls: string[] = [];
+    expect(
+      await resolveRecipient(" Vitalik ", deps({ calls }), undefined, undefined, "ens"),
+    ).toMatchObject({ status: "resolved", recipient: { kind: "ens", name: "vitalik.eth" } });
+    expect(calls[0]).toBe("ens:vitalik.eth");
+  });
+
+  it("never reads a bare word as a tag or a name without a destination", async () => {
+    for (const bareWord of [undefined, "ens"] as const) {
+      const calls: string[] = [];
+      const result = await resolveRecipient(
+        "memory-rocky",
+        deps({ calls }),
+        undefined,
+        undefined,
+        bareWord,
+      );
+      expect(result).not.toMatchObject({ recipient: { kind: "zkmoney" } });
+      if (bareWord === undefined) {
+        expect(result).toMatchObject({ status: "invalid" });
+        expect(calls).toEqual([]);
+      }
+    }
   });
 
   it("checksums a pasted address and resolves its primary name", async () => {
@@ -318,20 +382,24 @@ describe("recipient resolution", () => {
     expect(calls).toEqual(["resolve", "stealthMetaAddressOf"]);
   });
 
-  it.each(["@ALICE", "ALICE.zk.money", "https://zk.money/@ALICE", "zk.money/@alice"])(
-    "checks the Shielded alias %s",
-    async (input) => {
-      expect(await resolveRecipient(input, deps())).toEqual({
-        status: "resolved",
-        recipient: {
-          kind: "zkmoney",
-          input: "alice",
-          name: "alice.zk.money",
-          shieldedAlias: "alice",
-        },
-      });
-    },
-  );
+  it.each([
+    "@ALICE",
+    "ALICE",
+    " alice ",
+    "ALICE.zk.money",
+    "https://zk.money/@ALICE",
+    "zk.money/@alice",
+  ])("checks the Shielded alias %s on zk.money", async (input) => {
+    expect(await resolveRecipient(input, deps(), undefined, undefined, "zkmoney")).toEqual({
+      status: "resolved",
+      recipient: {
+        kind: "zkmoney",
+        input: "alice",
+        name: "alice.zk.money",
+        shieldedAlias: "alice",
+      },
+    });
+  });
 
   it("parses a pasted stealth meta-address without RPC", async () => {
     const calls: string[] = [];
@@ -351,14 +419,27 @@ describe("recipient resolution", () => {
     },
   );
 
-  it.each(["", "alice", "0x123", zeroAddress, "a..eth", ".gwei", "st:eth:0xdead", "@!"])(
-    "rejects invalid %s",
-    async (input) => {
-      const calls: string[] = [];
-      expect(await resolveRecipient(input, deps({ calls }))).toMatchObject({ status: "invalid" });
-      expect(calls).toEqual([]);
-    },
-  );
+  it.each(["zkmoney", "ens"] as const)("reports a missing bare word on %s", async (bareWord) => {
+    expect(await resolveRecipient("missing", deps(), undefined, undefined, bareWord)).toMatchObject(
+      { status: "not_found" },
+    );
+  });
+
+  it.each([
+    "",
+    "two words",
+    "d8da6bf26964af9d7eed9e03e53415d37aa96045",
+    "0x123",
+    zeroAddress,
+    "a..eth",
+    ".gwei",
+    "st:eth:0xdead",
+    "@!",
+  ])("rejects invalid %s", async (input) => {
+    const calls: string[] = [];
+    expect(await resolveRecipient(input, deps({ calls }))).toMatchObject({ status: "invalid" });
+    expect(calls).toEqual([]);
+  });
 
   it("sends any dotted name outside .wei and .gwei to ENS", async () => {
     const calls: string[] = [];

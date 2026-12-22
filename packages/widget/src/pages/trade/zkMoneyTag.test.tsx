@@ -255,6 +255,7 @@ async function quoteToTag(
   quote: unknown,
   connected = false,
   status = 200,
+  input?: string,
 ): Promise<Record<string, unknown>[]> {
   const bodies: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", recordingStub(quote, bodies, status));
@@ -270,7 +271,7 @@ async function quoteToTag(
   expect(account.href).toBe("https://wallet.zk.money/");
   expect(account.target).toBe("_blank");
   expect(account.rel).toBe("noopener noreferrer");
-  chooseTag(config);
+  chooseTag(config, input);
   fireEvent.change(screen.getByLabelText<HTMLInputElement>(payLabel()), {
     target: { value: "1000" },
   });
@@ -317,6 +318,34 @@ describe("zk.money destination", () => {
     expect(receipt).toContain(`@${TAG} receives 998`);
     expect(receipt).toContain("DAI");
     expect(receipt).toContain("zk.money charges about $0.40 on arrival");
+  });
+
+  it("reads a bare word in the zk.money field as the tag", async () => {
+    const bodies = await quoteToTag(taggedQuote, false, 200, TAG.toUpperCase());
+    await waitFor(() => expect(document.querySelector(".quote-details")).toBeTruthy(), WAIT);
+    expect(bodies.length).toBeGreaterThan(0);
+    for (const body of bodies) expect(body.recipient_tag).toBe(TAG);
+  });
+
+  it("never looks up an address pasted without 0x as a tag", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, bodies));
+    const { config } = await renderTrade(<SwapPanel />, { connected: true });
+    fireEvent.click(await offeredZkMoneyShortcut());
+    fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1000" } });
+    const { calls } = stubTagLookup(config);
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(tagField(), {
+        target: { value: "d8da6bf26964af9d7eed9e03e53415d37aa96045" },
+      });
+      await act(() => vi.advanceTimersByTimeAsync(QUOTE_DEBOUNCE_MS * 2));
+      expect(calls).toHaveLength(0);
+      expect(bodies).toHaveLength(0);
+      expect(document.querySelector(".quote-details")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
@@ -695,7 +724,7 @@ describe("zk.money destination", () => {
     fireEvent.click(await offeredZkMoneyShortcut());
 
     const field = tagField();
-    expect(field.placeholder).toBe("@tag");
+    expect(field.placeholder).toBe("zk.money tag");
     expect(field.labels?.[0]?.className).toBe("sr-only");
     expect(document.body.textContent).not.toContain("profile link like");
     const account = screen.getByRole("link", { name: /Create account/ });

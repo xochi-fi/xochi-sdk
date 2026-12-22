@@ -1715,7 +1715,6 @@ function signPreflight(m: Model, now: number): SignPreflight {
     hasEip712: true,
     address: m.ctx.wallet.address ?? undefined,
     quotedAddress: m.intent.quotedAddress,
-    quotedChainId: m.intent.quotedChainId,
     chainId: m.ctx.wallet.chainId ?? undefined,
     originChainId: m.ctx.fromChainId,
     expiryMs: expiry ? new Date(expiry).getTime() : 0,
@@ -2730,8 +2729,8 @@ function tradeKey(c: Context): string {
     stealthMetaAddress?.spendingPubKey ?? null,
     stealthMetaAddress?.viewingPubKey ?? null,
     stealthMetaAddress?.chainId ?? null,
+    // The wallet's chain is not part of the trade: the request never sends it.
     c.wallet.address,
-    c.wallet.chainId,
     // A code changes the price (promo) or who earns the routing layer (ref).
     normalizeQuoteCodes(c).ref ?? null,
     normalizeQuoteCodes(c).promo ?? null,
@@ -2774,21 +2773,35 @@ function settle(model: Model, now: number, fx: Effect[]): Model {
 }
 
 /**
- * A quote is bound to the account and chain it was produced under. If either
+ * A quote is bound to the account it was produced under. If the account
  * changes while a pre-execution quote is held, reset: the panel re-quotes for
- * the new wallet. An in-flight settlement is never yanked out from under, and
- * neither is a "may have moved" ending (it holds until Reset).
+ * the new wallet. A chain change alone keeps a held quote: the request never
+ * sends the wallet's chain and the EIP-712 domain binds the origin chain,
+ * which `decideSignPreflight` checks before every prompt, so switching to the
+ * origin chain after quoting needs no second quote. A chain change during a
+ * signing ceremony still resets. An in-flight settlement is never yanked out
+ * from under, and neither is a "may have moved" ending (it holds until Reset).
  */
 function watchWallet(m: Model, fx: Effect[]): Model {
   const { address, chainId } = m.ctx.wallet;
-  const { quotedAddress, quotedChainId } = m.intent;
-  const key = JSON.stringify([address, chainId, quotedAddress, quotedChainId]);
+  const { quotedAddress } = m.intent;
+  const key = JSON.stringify([address, chainId ?? null, quotedAddress]);
   if (key === m.watched.wallet) return m;
-  const next = { ...m, watched: { ...m.watched, wallet: key } };
+  const previousChainId = m.watched.wallet
+    ? (JSON.parse(m.watched.wallet) as [unknown, number | null, unknown])[1]
+    : (chainId ?? null);
+  const { refusal } = m.intent;
+  // On the chain a refusal asked for, that refusal no longer describes the quote.
+  const next =
+    refusal?.kind === "wrong_chain" && chainId === refusal.chainId
+      ? { ...m, intent: { ...m.intent, refusal: null }, watched: { ...m.watched, wallet: key } }
+      : { ...m, watched: { ...m.watched, wallet: key } };
   if (!quotedAddress) return next;
   const accountChanged = !address || address.toLowerCase() !== quotedAddress.toLowerCase();
-  const chainChanged = quotedChainId != null && chainId !== quotedChainId;
-  if (!accountChanged && !chainChanged) return next;
+  const chainChangedMidSign =
+    previousChainId !== (chainId ?? null) &&
+    (next.intent.status === "signing" || next.pendingIntentSig !== null);
+  if (!accountChanged && !chainChangedMidSign) return next;
   if (!WALLET_INTERRUPTIBLE_STATES.includes(next.intent.status) || next.intent.mayHaveMoved) {
     return next;
   }

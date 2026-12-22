@@ -536,7 +536,6 @@ describe("Tron tag allocation identity", () => {
     ["destination asset", { toToken: WETH_ARBITRUM }],
     ["settlement", { settlementPreference: "stealth" }],
     ["owner", { wallet: { ...context.wallet, address: ATTACKER } }],
-    ["wallet chain", { wallet: { ...context.wallet, chainId: 1 } }],
   ] satisfies [string, Partial<Context>][])(
     "invalidates the allocation immediately when %s changes, even without an active flight",
     (_name, changed) => {
@@ -562,6 +561,22 @@ describe("Tron tag allocation identity", () => {
       expect(call.request.allocationKey).toBe("k2");
     },
   );
+
+  it("keeps the allocation identity when only the wallet's chain changes", () => {
+    // The deposit request never carries the wallet's chain, so a switch alone
+    // is the same trade and must not mint a second Tron deposit address.
+    const s = new Session(context, DEPOSIT_CONFIG);
+    s.send({ type: "QuoteRequested", amount: AMOUNT });
+    const first = only(
+      walletCalls(s.send({ type: "AllocateRequested", key: "k1", ref: "r1" }), "ensureSession"),
+    );
+    s.send({ type: "SessionReplied", flight: first.flight, result: "refused" });
+    s.send({
+      type: "ContextChanged",
+      ctx: { ...context, wallet: { ...context.wallet, chainId: 1 } },
+    });
+    expect(s.model.allocationKey).toBe("k1");
+  });
 
   it("clears a failed allocation identity when its amount changes or is cleared", () => {
     for (const amount of ["2000000", "0"]) {
