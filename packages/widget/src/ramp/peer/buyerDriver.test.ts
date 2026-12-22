@@ -124,7 +124,10 @@ function resumeFixture(
     "event IntentSignaled(bytes32 indexed intentHash, address indexed escrow, uint256 indexed depositId, bytes32 paymentMethod, address owner, address to, uint256 amount, bytes32 fiatCurrency, uint256 conversionRate, uint256 timestamp, bytes32 groupId, address arbitrator)",
   );
   const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
-  const readPayee = vi.fn(async () => "synthetic-handle");
+  const readPayee = vi.fn(async (_intentHash: string) => ({
+    success: true,
+    responseObject: { offchainId: "synthetic-handle" },
+  }));
   const signMessage = vi.fn(async () => "0xsig" as Hex);
   const receipt = {
     status: "success",
@@ -349,8 +352,8 @@ it.each([
   if (status !== "SIGNALED") return;
   // Only the buyer's own action reads it, once.
   const handle = await revealPayee(signalHash);
-  expect(handle).toBeTruthy();
-  expect(readPayee).toHaveBeenCalledOnce();
+  expect(handle).toBe("synthetic-handle");
+  expect(readPayee).toHaveBeenCalledExactlyOnceWith(signalHash.toLowerCase());
   // Asked again: the same handle, never a second read.
   expect(await revealPayee(signalHash)).toBe(handle);
   expect(readPayee).toHaveBeenCalledOnce();
@@ -672,11 +675,38 @@ describe("Peer's intent payee answer", () => {
     ["no handle", { telegramUsername: "x" }],
     ["a non-string handle", { offchainId: 7 }],
   ])("refuses %s", (_name, row) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(intentPayee({ responseObject: row }, expected)).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+  it("logs why it refused, with key names only", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      intentPayee({ responseObject: { offchainId: "secret", processorName: "wise" } }, expected);
+      intentPayee(
+        { responseObject: { offchainId: "secret", hashedOnchainId: `0x${"4".repeat(64)}` } },
+        expected,
+      );
+      intentPayee({ responseObject: [{ offchainId: "secret" }] }, expected);
+      expect(warn.mock.calls).toEqual([
+        [
+          '[xochi-widget] Peer intent payee refused {"reason":"rail_mismatch","keys":["offchainId","processorName"]}',
+        ],
+        [
+          '[xochi-widget] Peer intent payee refused {"reason":"payee_mismatch","keys":["offchainId","hashedOnchainId"]}',
+        ],
+        ['[xochi-widget] Peer intent payee refused {"reason":"shape","keys":[]}'],
+      ]);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
+    } finally {
+      warn.mockRestore();
+    }
   });
   it("refuses an answer without a response object", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const json of [undefined, null, {}, { responseObject: "mfdroo" }])
       expect(intentPayee(json, expected)).toBeUndefined();
+    vi.restoreAllMocks();
   });
 });
 
@@ -939,7 +969,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
    */
   async function signalWithoutPayee(options: {
     /** Peer's answers to the payee read, in order; the last repeats. */
-    payee: { status: number; offchainId?: string }[];
+    payee: { status: number; offchainId?: string; errorCode?: string; row?: object }[];
     /** The payee the intent recorded on-chain; the quote's by default. */
     livePayee?: string;
     /** Holds the wallet's answer to the payee read's signature until released. */
@@ -1026,7 +1056,11 @@ describe("Peer signal without a payee in /v3/sign", () => {
         });
       const payee = options.payee[Math.min(payeeReads++, options.payee.length - 1)]!;
       return Response.json(
-        { success: payee.status === 200, responseObject: { offchainId: payee.offchainId } },
+        {
+          success: payee.status === 200,
+          ...(payee.errorCode ? { errorCode: payee.errorCode } : {}),
+          responseObject: payee.row ?? { offchainId: payee.offchainId },
+        },
         { status: payee.status },
       );
     });
@@ -1179,6 +1213,34 @@ describe("Peer signal without a payee in /v3/sign", () => {
     // The buyer's own "Check status": one new signed read.
     expect(await reveal()).toBe("payee-handle");
     expect(signatures()).toBe(3);
+  });
+
+  it("shows nothing when Peer's answer names another payee than the intent", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result, requests } = await signalWithoutPayee({
+      payee: [
+        {
+          status: 200,
+          row: { offchainId: "someone-else", hashedOnchainId: `0x${"4".repeat(64)}` },
+        },
+      ],
+    });
+    expect(result).not.toHaveProperty("paymentRecipient");
+    expect(requests).toContain(`GET /v2/makers/intent/${intentHash}`);
+    expect(warn).toHaveBeenCalledWith(
+      '[xochi-widget] Peer intent payee refused {"reason":"payee_mismatch","keys":["offchainId","hashedOnchainId"]}',
+    );
+  });
+
+  it("logs Peer refusing a wallet that does not own the intent", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result } = await signalWithoutPayee({
+      payee: [{ status: 403, errorCode: "intent_owner_is_not_linked_to_the_authenticated_caller" }],
+    });
+    expect(result).not.toHaveProperty("paymentRecipient");
+    expect(warn).toHaveBeenCalledWith(
+      '[xochi-widget] Peer payee read failed {"status":403,"code":"intent_owner_is_not_linked_to_the_authenticated_caller"}',
+    );
   });
 
   it("shows no payee, and reads none, when the intent recorded another one", async () => {

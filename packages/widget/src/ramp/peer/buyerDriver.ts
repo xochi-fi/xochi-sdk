@@ -193,16 +193,28 @@ export function intentPayee(
   expected: { payeeId: string; rail: string },
 ): string | undefined {
   const row = (json as { responseObject?: unknown } | undefined)?.responseObject;
-  if (!row || typeof row !== "object") return undefined;
+  const refuse = (reason: "shape" | "payee_mismatch" | "rail_mismatch") => {
+    // Key names only, never values: the shape is undocumented, and this is how a
+    // refusal in the field shows what Peer sent.
+    const keys = row && typeof row === "object" && !Array.isArray(row) ? Object.keys(row) : [];
+    console.warn(
+      `[xochi-widget] Peer intent payee refused ${JSON.stringify({ reason, keys: keys.slice(0, 20) })}`,
+    );
+    return undefined;
+  };
+  if (!row || typeof row !== "object" || Array.isArray(row)) return refuse("shape");
   const { offchainId, hashedOnchainId, processorName } = row as Record<string, unknown>;
   if (
     hashedOnchainId !== undefined &&
     (typeof hashedOnchainId !== "string" ||
       hashedOnchainId.toLowerCase() !== expected.payeeId.toLowerCase())
   )
-    return undefined;
-  if (processorName !== undefined && processorName !== expected.rail) return undefined;
-  return typeof offchainId === "string" ? offchainId : undefined;
+    return refuse("payee_mismatch");
+  if (processorName !== undefined && processorName !== expected.rail)
+    return refuse("rail_mismatch");
+  if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512)
+    return refuse("shape");
+  return offchainId;
 }
 
 /** A signed-intent value Peer returned that the reviewed quote does not carry. */
@@ -375,7 +387,7 @@ export function createPeerBuyerDriver(
       ownerIntents(): Promise<PeerIndexedBuyerIntent[]>;
       intent(hash: Hex): Promise<PeerChainBuyerIntent>;
       /** Absent: the signed Peer read runs (deterministic tests stub `fetch`). */
-      payee?(id: string, rail: string): Promise<string | undefined>;
+      payee?(intentHash: string): Promise<unknown>;
     };
   },
 ): PeerBuyerDriver {
@@ -458,7 +470,7 @@ export function createPeerBuyerDriver(
     let offchainId: unknown = lookup.known;
     if (offchainId === undefined) {
       if (options.resumeReads?.payee)
-        offchainId = await options.resumeReads.payee(lookup.payeeId, lookup.rail);
+        offchainId = intentPayee(await options.resumeReads.payee(hash.toLowerCase()), lookup);
       else {
         const signer = walletSigner();
         if (!signer || !(await walletIsAccount())) return undefined;

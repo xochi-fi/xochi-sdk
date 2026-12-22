@@ -449,8 +449,10 @@ Payment instructions: Peer reveals a payee only to the wallet that owns the inte
 integration). The driver reads it as one wallet-signed
 `GET /v2/makers/intent/{intentHash}`, the documented owner route. A non-owner wallet
 gets `403 intent_owner_is_not_linked_to_the_authenticated_caller`. The answer's
-`responseObject.offchainId` is the handle, refused if Peer names another payee hash
-or rail. Never use `GET /v2/makers/{rail}/{payeeHash}` for this: that route needs a
+`responseObject.offchainId` is assumed to be the handle (the shape is undocumented). It
+is refused if Peer's `hashedOnchainId` or `processorName` name another payee or rail.
+A refusal logs `[xochi-widget] Peer intent payee refused` with the reason and
+`responseObject`'s key names only. Never use `GET /v2/makers/{rail}/{payeeHash}` for this: that route needs a
 Peer API key, and it answers wallet auth with `401 maker_details_require_authentication`
 (the first live Buy, 2026-12-22).
 
