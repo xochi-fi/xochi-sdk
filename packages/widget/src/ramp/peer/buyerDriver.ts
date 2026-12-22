@@ -182,6 +182,41 @@ const PAYEE_TIMEOUT_MS = 90_000;
 const PAYEE_SUPERSEDE_MS = 180_000;
 const feeEntry = z.object({ recipient: address, fee: uint });
 
+/**
+ * The payee handle in Peer's `GET /v2/makers/intent/:intentHash` answer. The
+ * shape is not documented: the handle is read from `responseObject.offchainId`,
+ * as Peer's other maker reads return it, and refused when Peer names a different
+ * payee hash or rail than the intent recorded on-chain.
+ */
+export function intentPayee(
+  json: unknown,
+  expected: { payeeId: string; rail: string },
+): string | undefined {
+  const row = (json as { responseObject?: unknown } | undefined)?.responseObject;
+  const refuse = (reason: "shape" | "payee_mismatch" | "rail_mismatch") => {
+    // Key names only, never values: the shape is undocumented, and this is how a
+    // refusal in the field shows what Peer sent.
+    const keys = row && typeof row === "object" && !Array.isArray(row) ? Object.keys(row) : [];
+    console.warn(
+      `[xochi-widget] Peer intent payee refused ${JSON.stringify({ reason, keys: keys.slice(0, 20) })}`,
+    );
+    return undefined;
+  };
+  if (!row || typeof row !== "object" || Array.isArray(row)) return refuse("shape");
+  const { offchainId, hashedOnchainId, processorName } = row as Record<string, unknown>;
+  if (
+    hashedOnchainId !== undefined &&
+    (typeof hashedOnchainId !== "string" ||
+      hashedOnchainId.toLowerCase() !== expected.payeeId.toLowerCase())
+  )
+    return refuse("payee_mismatch");
+  if (processorName !== undefined && processorName !== expected.rail)
+    return refuse("rail_mismatch");
+  if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512)
+    return refuse("shape");
+  return offchainId;
+}
+
 /** A signed-intent value Peer returned that the reviewed quote does not carry. */
 type SignedIntentMismatch =
   | "signature_fields"
@@ -352,7 +387,7 @@ export function createPeerBuyerDriver(
       ownerIntents(): Promise<PeerIndexedBuyerIntent[]>;
       intent(hash: Hex): Promise<PeerChainBuyerIntent>;
       /** Absent: the signed Peer read runs (deterministic tests stub `fetch`). */
-      payee?(id: string, rail: string): Promise<string | undefined>;
+      payee?(intentHash: string): Promise<unknown>;
     };
   },
 ): PeerBuyerDriver {
@@ -435,18 +470,23 @@ export function createPeerBuyerDriver(
     let offchainId: unknown = lookup.known;
     if (offchainId === undefined) {
       if (options.resumeReads?.payee)
-        offchainId = await options.resumeReads.payee(lookup.payeeId, lookup.rail);
+        offchainId = intentPayee(await options.resumeReads.payee(hash.toLowerCase()), lookup);
       else {
         const signer = walletSigner();
         if (!signer || !(await walletIsAccount())) return undefined;
         if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
-        // Curator reveals a payee only to the wallet that owns the intent.
-        const json = (await walletAuth.peerWalletFetch({
-          ...signer,
-          method: "GET",
-          target: `/v2/makers/${encodeURIComponent(lookup.rail)}/${lookup.payeeId.toLowerCase()}`,
-        })) as { responseObject?: { offchainId?: unknown } } | undefined;
-        offchainId = json?.responseObject?.offchainId;
+        // Curator reveals a payee only to the wallet that owns the intent, keyed by
+        // the intent (docs.peer.xyz server-side integration, step 5). The maker
+        // route `/v2/makers/{rail}/{payeeHash}` needs a Peer API key: it answers
+        // wallet auth with 401 maker_details_require_authentication.
+        offchainId = intentPayee(
+          await walletAuth.peerWalletFetch({
+            ...signer,
+            method: "GET",
+            target: `/v2/makers/intent/${hash.toLowerCase()}`,
+          }),
+          lookup,
+        );
       }
     }
     if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512) return undefined;
