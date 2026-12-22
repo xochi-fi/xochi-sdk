@@ -99,6 +99,12 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
   - `sweep/stealth_sweep_3009.json`, `sweep/stealth_sweep_terms.json`, `sweep/stealth_sweep_announce_hook.json` (+ schemas), exported as `@xochi/spec/sweep/*.json`. Moved from Riddler (`contracts/stealth-sweeper/vectors/generate.mjs`, #1602) and generated here (`npm run generate:sweep`); the first generation is byte-identical to Riddler's files at 7e6309ed8 and bbf0de37a.
   - `SPEC.md` §2.7: the `sweep3009` nonce, the `SweepTerms` struct and domain, the permit, AnnounceHook `hookData`, chain and contract binding, what a wallet shows, and the client's pre-sign checks. §3.9: `POST /xochi/claim/sweep/quote` and `POST /xochi/claim/sweep`, recorded from the producer's OpenAPI; they are not in `wire/openapi.json` until a deployment serves them.
 
+### Removed
+
+- **The multi-claim form** (axol-io/Riddler#1606, item 422). `/xochi/claim/prepare` and `/xochi/claim/submit` take one payout per request; a body carrying `counterfactual_addresses`, `counterfactualAddresses` or `signatures` is refused with a permanent `400 claim_multi_form_refused`, because one request naming several stealth accounts links them. The single form is unchanged.
+  - `wire/openapi.json`: drops `ClaimPrepareMultiRequest`, `ClaimPrepareMultiResponse`, `ClaimSubmitMultiRequest`, `ClaimSubmitMultiResponse`, `ClaimRefusal` and the `oneOf` request/response bodies on both paths, and adds `claim_multi_form_refused` to `ErrorCode`. Applied from #1606's own generated spec diff (`packages/api/src/spec.json`, bbf0de37a..b56ae041d) ahead of the deploy; a refresh after it lands must reproduce these bytes. BREAKING for a client of the multi form; none is known (the widget, the Worker and raxol_payments use the single form).
+  - `SPEC.md` §3.2: the refusal, and the multi-form `chain_id` sentence goes.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added

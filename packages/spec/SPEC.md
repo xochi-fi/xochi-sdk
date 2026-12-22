@@ -674,16 +674,23 @@ Riddler (then a wire refresh, `wire/README.md`), and this paragraph goes with it
 the same CREATE2 address on every chain, so a `/xochi/claim/prepare` without
 `chain_id` resolves the newest claimable settlement on *any* chain, and a
 recipient paid on two chains can be handed an op for the wrong one. A client
-SHOULD send `chain_id` (the announcement's chain, the intent's `to_chain_id`);
-the multi form takes one `chain_id` for the whole set, so a claim-all over
-several chains is one request per chain. It is optional only for clients that
-predate it. `/xochi/claim/submit`'s `claimed` is `true` when the op swept the
+SHOULD send `chain_id` (the announcement's chain, the intent's `to_chain_id`).
+It is optional only for clients that predate it. `/xochi/claim/submit`'s `claimed` is `true` when the op swept the
 payout (the intent is now claimed) and `false` for an action that leaves the
 funds in place (`approve_permit2`, a non-terminal `call`); `intentId` names the
 intent whose payout the op touched. A prepare for an account whose payout is
 already claimed answers `400 bad_request` with `details.reason:
 already_claimed`: any balance still there arrived beside the payment, and it is
 not a lost record (that is the 404, remedied by `/xochi/claim/rebuild`).
+
+**One payout per claim request.** `/xochi/claim/prepare` and
+`/xochi/claim/submit` take the single form above and nothing else: one request
+naming several stealth accounts links them. A body carrying
+`counterfactual_addresses`, `counterfactualAddresses` or `signatures` is
+refused `400 claim_multi_form_refused` on both endpoints, before it is parsed
+and before anything is sponsored, so a valid single body with one of those keys
+added is refused too. The refusal is permanent: a client MUST NOT retry it and
+MUST NOT send those keys. A claim-all is N independent prepare/submit pairs.
 
 ### 3.3 Quote request fields
 
