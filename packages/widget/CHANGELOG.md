@@ -4,8 +4,16 @@
 
 ### Fixed
 
-- Buy no longer refuses Peer's `/v3/sign` signature with "Quote changed. Nothing sent. Get a new quote." because the response has no payee handle. Peer reveals a payee only to the intent's owner once the intent exists, so `/v3/sign` carries no `offchainId`, and the check that required it refused every live signature (`signature_fields`). Checkout now requires only what Peer's SDK does: a non-empty hex `signedIntent`, a positive integer `signatureExpiration` (string, or a safe JSON number), and an even-length hex `payerCommitment` (`0x` when none). After the intent confirms, it reads the payee with one wallet-signed request as the intent's owner. If that read fails, the purchase stays signaled and in doubt ("Status unknown. Don't pay again."), and "Check status" reads the payee, as for a resumed purchase; it never signals a second intent.
-- The refusal log is one plain string, readable without expanding it: `[xochi-widget] Peer signed intent refused {"reason":"signature_fields","field":"payerCommitment"}` (the field only for `signature_fields`; never a value). A failed payee read logs `[xochi-widget] Peer payee read failed` with Peer's status and error code only.
+- Buy no longer refuses Peer's `/v3/sign` signature with "Quote changed. Nothing sent. Get a new quote." because the response has no payee handle. Peer reveals a payee only to the intent's owner once the intent exists, so `/v3/sign` carries no `offchainId`, and the check that required it refused every live signature (`signature_fields`). The signature fields are now checked at least as strictly as Peer's SDK does: a non-empty, even-length hex `signedIntent`; a positive decimal `signatureExpiration` (a string, or a safe JSON number); and an even-length hex `payerCommitment` (`0x` when none).
+- The refusal log is one plain string, readable without expanding it: `[xochi-widget] Peer signed intent refused {"reason":"signature_fields","field":"payerCommitment"}`. The field appears only for `signature_fields`, and no value is ever logged.
+
+### Changed
+
+- A fresh purchase now asks for one more wallet signature, right after its transaction confirms and with no extra click: Peer's owner-only read of who to pay ("Sign to see who to pay (3 of 3)"; the earlier prompts now read "1 of 3" and "2 of 3"). A browser widget cannot avoid it without a server holding a Peer API key with maker-read permission.
+  - Before reading, the widget checks the intent's on-chain payee against the quote's. A different payee shows nothing, and the purchase stays "Status unknown. Don't pay again."
+  - If Peer has not yet seen the intent, the same signed request is resent a few times, with no new prompt.
+  - If the read fails, or the prompt goes unanswered for 90 seconds, the purchase stays signaled and in doubt. **Check status** shows the payee (a late answer needs no new prompt) and never signals a second intent. A purchase whose payee was never shown ends as expired once its intent expires.
+  - Failures log as plain strings with Peer's status and error code only: `[xochi-widget] Peer payee read failed`, `Peer intent read failed`, `Peer intent payee differs from the quote`.
 
 ## [0.19.12] - 2026-12-22
 

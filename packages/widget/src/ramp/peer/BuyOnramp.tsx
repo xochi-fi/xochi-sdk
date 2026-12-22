@@ -541,12 +541,14 @@ export function BuyOnramp({
           {pending === "checkout" && (
             <p role="status">
               {stage.stage === "sign"
-                ? "Sign the Peer request in your wallet (1 of 2)"
+                ? "Sign the Peer request in your wallet (1 of 3)"
                 : stage.stage === "send"
-                  ? "Confirm the purchase in your wallet (2 of 2)"
+                  ? "Confirm the purchase in your wallet (2 of 3)"
                   : stage.stage === "confirm"
                     ? "Confirming on Base…"
-                    : "Preparing with Peer…"}
+                    : stage.stage === "reveal"
+                      ? "Sign to see who to pay (3 of 3)"
+                      : "Preparing with Peer…"}
             </p>
           )}
           {pending === "checkout" && stage.transaction && (

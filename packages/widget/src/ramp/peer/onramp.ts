@@ -33,9 +33,11 @@ export type PeerSetupCode =
 /**
  * Where a checkout is between Confirm and the signaled intent: `sign` (Peer's
  * request signature), `send` (the intent transaction in the wallet), `confirm`
- * (waiting for Base, with the public transaction hash).
+ * (waiting for Base, with the public transaction hash), `reveal` (when `/v3/sign`
+ * carried no payee: the owner's signed read of who to pay, which follows the
+ * confirmation on its own, with no extra click).
  */
-export type PeerCheckoutStage = "sign" | "send" | "confirm";
+export type PeerCheckoutStage = "sign" | "send" | "confirm" | "reveal";
 export type BuyerPhase =
   | "review"
   | "payment"
@@ -571,8 +573,17 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       if (!op.intentHash && op.resumeBinding && op.state === "in_doubt") await rebind(op);
       if (!op.intentHash || op.state === "completed") return snapshot(id);
       const state = await options.driver.status(op.intentHash);
-      if (op.payeePending && state !== "held" && state !== "paid" && state !== "released")
+      if (op.payeePending && state !== "held" && state !== "paid" && state !== "released") {
+        // Its payee was never shown, so it was never paid: past its expiry it ends
+        // as expired, as a resume that finds it pruned does.
+        if (op.expiresAt !== undefined && op.expiresAt <= now()) {
+          op.payeePending = false;
+          op.state = "failed";
+          op.failure = "quote_expired";
+          op.intentExpired = true;
+        }
         return snapshot(id);
+      }
       if (state === "held") {
         op.state = "processing";
         op.payout = "held";

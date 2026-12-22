@@ -357,6 +357,43 @@ describe("Peer buyer provider", () => {
     expect(runtime.paymentRecipient(id)).toBe("mfdroo");
     expect(signals).toBe(1);
   });
+  it("ends a payee-pending purchase as expired once its intent expires", async () => {
+    const h = await buyerHarness();
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      desktop: true,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          return {
+            preview: h.preview,
+            paymentRecipient: "",
+            async signal() {
+              return { intentHash: "fresh-intent", expiresAt: h.clock.now + 60_000 };
+            },
+          };
+        },
+        async fulfill() {
+          throw new Error("unexpected fulfillment");
+        },
+        async status() {
+          return "pending";
+        },
+        async revealPayee() {
+          return undefined;
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.provider.preview(h.intent, h.offer);
+    await runtime.provider.approve(h.preview, context());
+    expect((await runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    h.clock.now += 60_001;
+    const expired = await runtime.provider.status(id);
+    expect(expired.peer).toMatchObject({ state: "failed", failure_code: "quote_expired" });
+    expect(runtime.paymentRecipient(id)).toBe("");
+  });
   it("never reads instructions for a purchase it did not resume, or past its expiry", async () => {
     const h = await buyerHarness();
     const revealPayee = vi.fn(async () => "@payee-handle");

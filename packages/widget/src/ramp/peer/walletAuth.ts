@@ -62,12 +62,7 @@ async function sha256Hex(text: string): Promise<string> {
 
 const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
-/**
- * One wallet-signed request: one wallet prompt. The body is serialized once and
- * that exact string is both hashed and sent. Resolves with Peer's parsed JSON;
- * a non-2xx response rejects with a bounded `PeerApiError`.
- */
-export async function peerWalletFetch(input: {
+type PeerWalletRequest = {
   baseUrl: string;
   audience: string;
   address: string;
@@ -78,7 +73,16 @@ export async function peerWalletFetch(input: {
   payload?: unknown;
   now?: () => number;
   timeoutMs?: number;
-}): Promise<unknown> {
+};
+
+/**
+ * Sign one request (one wallet prompt) and return a sender for it. Each send
+ * repeats the same signed request until its expiry, with no new prompt. The body
+ * is serialized once, and that exact string is both hashed and sent. A send
+ * resolves with Peer's parsed JSON; a non-2xx response rejects with a bounded
+ * `PeerApiError`.
+ */
+export async function peerWalletSign(input: PeerWalletRequest): Promise<() => Promise<unknown>> {
   const body = input.payload === undefined ? "" : JSON.stringify(input.payload);
   const expires = String(Math.floor((input.now ?? Date.now)() / 1000) + PEER_WALLET_EXPIRY_S);
   const signature = await input.signMessage(
@@ -91,31 +95,38 @@ export async function peerWalletFetch(input: {
       expires,
     }),
   );
-  const response = await fetch(`${input.baseUrl}${input.target}`, {
-    method: input.method,
-    headers: {
-      "X-Peer-Wallet-Address": input.address,
-      "X-Peer-Wallet-Expires": expires,
-      "X-Peer-Wallet-Signature": signature,
-      ...(input.payload === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    ...(input.payload === undefined ? {} : { body }),
-    signal: AbortSignal.timeout(input.timeoutMs ?? 10_000),
-  });
-  let json: unknown;
-  try {
-    json = await response.json();
-  } catch {
-    json = undefined;
-  }
-  if (!response.ok) {
-    const code = (json as { errorCode?: unknown } | undefined)?.errorCode;
-    throw new PeerApiError(
-      response.status,
-      typeof code === "string" && ERROR_CODE.test(code) ? code : undefined,
-    );
-  }
-  return json;
+  return async () => {
+    const response = await fetch(`${input.baseUrl}${input.target}`, {
+      method: input.method,
+      headers: {
+        "X-Peer-Wallet-Address": input.address,
+        "X-Peer-Wallet-Expires": expires,
+        "X-Peer-Wallet-Signature": signature,
+        ...(input.payload === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(input.payload === undefined ? {} : { body }),
+      signal: AbortSignal.timeout(input.timeoutMs ?? 10_000),
+    });
+    let json: unknown;
+    try {
+      json = await response.json();
+    } catch {
+      json = undefined;
+    }
+    if (!response.ok) {
+      const code = (json as { errorCode?: unknown } | undefined)?.errorCode;
+      throw new PeerApiError(
+        response.status,
+        typeof code === "string" && ERROR_CODE.test(code) ? code : undefined,
+      );
+    }
+    return json;
+  };
+}
+
+/** One wallet-signed request, sent once: one wallet prompt. */
+export async function peerWalletFetch(input: PeerWalletRequest): Promise<unknown> {
+  return (await peerWalletSign(input))();
 }
 
 /**
