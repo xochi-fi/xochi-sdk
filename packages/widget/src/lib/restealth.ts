@@ -48,7 +48,7 @@ export function privateDestination(keys: RestealthKeys, owner: string): Hex {
   return restealthDestination(keys, owner).stealthAddress as Hex;
 }
 
-async function balanceAt(client: PublicClient, token: string, holder: Hex): Promise<bigint> {
+export async function balanceAt(client: PublicClient, token: string, holder: Hex): Promise<bigint> {
   if (token.toLowerCase() === ERC5564_NATIVE_TOKEN) return client.getBalance({ address: holder });
   return client.readContract({
     address: token as Hex,

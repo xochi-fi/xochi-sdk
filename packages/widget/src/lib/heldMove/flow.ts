@@ -153,8 +153,7 @@ export async function sendHeld(
   };
   for (let poll = 0; poll < POLLS; poll++) {
     const answer = await deps.client.submit(body);
-    if (!answer.ok)
-      return "offline" in answer && answer.offline ? { status: "offline" } : { status: "failed" };
+    if (!answer.ok) return answer.refusal ? { status: "failed" } : { status: "offline" };
     const { status, txHash, feeCharged } = answer.data;
     if (status === "landed") return txHash ? { status, txHash } : { status };
     if (status === "reverted") return { status, feeCharged: feeCharged ?? 0n };

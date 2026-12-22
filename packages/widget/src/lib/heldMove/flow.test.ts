@@ -250,6 +250,22 @@ describe("held move", () => {
     });
   });
 
+  it.each([
+    ["offline", { offline: "submit" as const }, "offline"],
+    ["unreadable", { serveSubmit: () => ({ status: 500, body: "oops" }) }, "offline"],
+    [
+      "refused",
+      { serveSubmit: () => ({ status: 429, body: { error: { code: "rate_limited" } } }) },
+      "failed",
+    ],
+  ])("treats a %s submit answer as %s", async (_name, options, status) => {
+    const { stub, deps, held } = setup(options);
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status });
+    expect(stub.requests.submit).toHaveLength("offline" in options ? 0 : 1);
+  });
+
   it("polls a pending move with the same op, and reports a reverted fee", async () => {
     const { stub, deps, held } = setup({
       outcomes: [

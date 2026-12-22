@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState } from "react";
+import type { Address } from "viem";
+import type { RecipientDeps } from "../../../lib/recipient/index.js";
+import type { QuoteRefusal } from "./copy.js";
+import { discardQuote, quoteRow, type ReadyQuote, type StealthSendDeps } from "./quote.js";
+import type { SendableRow } from "./rows.js";
+import { shorten } from "./ShortAddress.js";
+import { plainTarget, resolveTarget, type Target } from "./target.js";
+
+export type QuoteState =
+  | { status: "empty" | "looking" | "not_found" | "cant_send" }
+  | { status: "refused"; refusal: QuoteRefusal }
+  | { status: "ready"; quote: ReadyQuote; label: string; invite: boolean };
+
+const LOOKUP_MS = 250;
+
+export interface QuoteRequest {
+  row: SendableRow;
+  input: string;
+  mine: boolean;
+  wallet: Address;
+  recipients: RecipientDeps | undefined;
+  deps: StealthSendDeps;
+  onRefusal: (refusal: QuoteRefusal) => void;
+}
+
+export function useStealthQuote({
+  row,
+  input,
+  mine,
+  wallet,
+  recipients,
+  deps,
+  onRefusal,
+}: QuoteRequest) {
+  const [state, setState] = useState<QuoteState>({ status: "empty" });
+  const [attempt, setAttempt] = useState(0);
+  const live = useRef<ReadyQuote | null>(null);
+  const refusalRef = useRef(onRefusal);
+  refusalRef.current = onRefusal;
+  const value = input.trim();
+
+  useEffect(() => {
+    if (!mine && !value) {
+      setState({ status: "empty" });
+      return;
+    }
+    setState({ status: "looking" });
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const target: Target = mine
+          ? plainTarget(wallet, wallet, shorten(wallet))
+          : recipients
+            ? await resolveTarget(value, row, wallet, recipients, signal)
+            : { kind: "unavailable" };
+        if (signal.aborted) return;
+        if (target.kind === "unavailable")
+          return setState({ status: "refused", refusal: "offline" });
+        if (target.kind === "not_found" || target.kind === "cant_send")
+          return setState({ status: target.kind });
+        const answer = await quoteRow(row, target, wallet, deps);
+        if (signal.aborted) {
+          if (answer.status === "ready") discardQuote(answer.quote, deps);
+          return;
+        }
+        if (answer.status === "refused") refusalRef.current(answer.refusal);
+        if (answer.status !== "ready")
+          return setState(answer.status === "refused" ? answer : { status: "cant_send" });
+        live.current = answer.quote;
+        setState({
+          status: "ready",
+          quote: answer.quote,
+          label: target.label,
+          invite: target.kind === "address",
+        });
+      })().catch(() => {
+        if (!signal.aborted) setState({ status: "refused", refusal: "unknown" });
+      });
+    }, LOOKUP_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      if (live.current) discardQuote(live.current, deps);
+      live.current = null;
+    };
+  }, [row, value, mine, wallet, recipients, deps, attempt]);
+
+  const expiresAt =
+    state.status === "ready" && state.quote.kind === "payout" ? state.quote.review.expiresAt : null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const timer = setTimeout(() => setAttempt((n) => n + 1), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+
+  /** Hands the quote to the sender: it is no longer discarded here. */
+  const take = (): ReadyQuote | null => {
+    const quote = live.current;
+    live.current = null;
+    return quote;
+  };
+  return { state, take };
+}

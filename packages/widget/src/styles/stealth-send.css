@@ -1,0 +1,295 @@
+/* Stealth send (Transfer > Stealth funds): one list, one Send screen.
+   Addresses stay on one line, shortened; tapping one shows it whole. Warnings and
+   "New address each time" use the look's --cd-warn and --cd-ok, the darker pair in
+   light (4.5:1 on the card and in the wells; stealthSend.browser.test.tsx measures). */
+
+.stealth-send {
+  --ss-warn: var(--cd-warn, var(--color-warning));
+  --ss-ok: var(--cd-ok, var(--color-success));
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+:root[data-theme="light"] .stealth-send {
+  --ss-warn: var(--cd-warn, #8a5800);
+  --ss-ok: var(--cd-ok, #146c31);
+}
+
+.stealth-send__head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.stealth-send__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--text-emphasis);
+  overflow-wrap: anywhere;
+}
+
+.stealth-send__back {
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  margin-left: -0.75rem;
+  padding: 0;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.stealth-send__note {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.stealth-send__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.stealth-send__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 56px;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.stealth-send__amount {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.stealth-send__value {
+  font-weight: 600;
+  color: var(--text-emphasis);
+  overflow-wrap: anywhere;
+}
+
+.stealth-send__chain,
+.stealth-send__status {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.stealth-send__status {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+}
+
+.stealth-send .stealth-send__row-send {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 64px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.5rem 1rem;
+}
+
+.stealth-send .stealth-send__cta {
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.stealth-send__input {
+  display: flex;
+  gap: 0;
+  min-width: 0;
+}
+
+.stealth-send__input > .send-field__control {
+  flex: 1 1 0;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.stealth-send__input > .send-icon-button {
+  margin: 0;
+  border: 1px solid var(--line-subtle);
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.stealth-send__input--bad > .send-field__control,
+.stealth-send__input--bad > .send-icon-button {
+  border-color: var(--color-error);
+}
+
+.stealth-send__match:empty {
+  display: none;
+}
+
+.stealth-addr {
+  display: block;
+  max-width: 100%;
+  min-height: 44px;
+  margin: -0.5rem 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.stealth-addr--full {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.stealth-send__ok {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--ss-ok);
+}
+
+.stealth-send__error {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--color-error);
+}
+
+.stealth-send__facts {
+  margin: 0;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.stealth-send__facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.stealth-send__facts dt {
+  color: var(--text-secondary);
+}
+
+.stealth-send__facts dd {
+  margin: 0;
+  color: var(--text-emphasis);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.stealth-send__warn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text-emphasis);
+  border: 1px solid var(--ss-warn);
+  border-radius: var(--radius-control);
+}
+
+.stealth-send__warn > svg {
+  flex: 0 0 auto;
+  color: var(--ss-warn);
+}
+
+.stealth-send .send-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.stealth-send .send-invite > .send-secondary {
+  width: 100%;
+  min-height: 48px;
+  white-space: normal;
+}
+
+.stealth-send .hold-btn {
+  color: var(--text-emphasis);
+}
+
+.stealth-send__check {
+  color: var(--ss-ok);
+}
+
+.stealth-send__link {
+  align-self: center;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0 1rem;
+  font-family: var(--font-mono);
+  color: var(--cd-link, var(--color-link, var(--cryptowave-sky)));
+}
+
+.stealth-send__progress {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  background: var(--line-subtle);
+  border-radius: 2px;
+}
+
+.stealth-send__progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: var(--line-strong);
+  animation: stealth-send-progress 1.4s ease-in-out infinite;
+}
+
+@keyframes stealth-send-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stealth-send__progress::after {
+    animation: none;
+    left: 35%;
+  }
+}

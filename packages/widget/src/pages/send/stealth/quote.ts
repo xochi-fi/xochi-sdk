@@ -1,0 +1,138 @@
+import type { Address } from "viem";
+import type { StealthKeys } from "@xochi/signer";
+import type {
+  ClaimResult,
+  ReviewedStealthPayout,
+  UseStealthClaimReturn,
+} from "../../../hooks/useStealthClaim.js";
+import {
+  quoteHeld,
+  sendHeld,
+  type HeldDeps,
+  type HeldQuote,
+  type SendOutcome,
+} from "../../../lib/heldMove/flow.js";
+import {
+  newOneTimeAddress,
+  wipeOneTime,
+  type OneTimeAddress,
+} from "../../../lib/heldMove/oneTime.js";
+import type { HeldPayment } from "../../../lib/restealth.js";
+import type { StealthRecipient } from "../stealthRecipient.js";
+import type { QuoteRefusal } from "./copy.js";
+import type { SendableRow } from "./rows.js";
+import { routeFor, type PlainTarget, type Route, type StealthTarget } from "./target.js";
+
+export interface StealthSendDeps {
+  held: HeldDeps;
+  heldKeys: (row: HeldPayment) => StealthKeys | null;
+  payout: Pick<UseStealthClaimReturn, "preparePayout" | "confirmPayout" | "discardPayout">;
+  newOneTime?: (recipient: StealthRecipient) => OneTimeAddress;
+}
+
+type Sendable = Exclude<Route, { kind: "cant_send" }>;
+
+export type ReadyQuote = { route: Sendable; fee: bigint; arrives: bigint } & (
+  | { kind: "held"; held: HeldQuote }
+  | { kind: "payout"; review: ReviewedStealthPayout }
+);
+
+export type QuoteAnswer =
+  | { status: "ready"; quote: ReadyQuote }
+  | { status: "refused"; refusal: QuoteRefusal; retryAfter?: number }
+  | { status: "cant_send" };
+
+const refused = (refusal: QuoteRefusal, retryAfter?: number): QuoteAnswer =>
+  retryAfter === undefined
+    ? { status: "refused", refusal }
+    : { status: "refused", refusal, retryAfter };
+
+export async function quoteRow(
+  row: SendableRow,
+  target: PlainTarget | StealthTarget,
+  wallet: Address,
+  deps: StealthSendDeps,
+): Promise<QuoteAnswer> {
+  const route = routeFor(target, row, wallet);
+  const answer = await quoteRoute(row, route, deps);
+  if (answer.status === "refused" && answer.refusal === "recipient_cannot_move_token")
+    return quoteRoute(row, routeFor(target, row, wallet, true), deps);
+  return answer;
+}
+
+async function quoteRoute(
+  row: SendableRow,
+  route: Route,
+  deps: StealthSendDeps,
+): Promise<QuoteAnswer> {
+  if (route.kind === "cant_send") return { status: "cant_send" };
+  if (row.kind === "payout") {
+    if (route.kind !== "plain") return { status: "cant_send" };
+    const result = await deps.payout.preparePayout(row.payment, route.target.address);
+    if (!result.success) return refused("unknown");
+    const review = result.data;
+    return {
+      status: "ready",
+      quote: { kind: "payout", route, review, fee: review.fee, arrives: review.amount },
+    };
+  }
+  const keys = deps.heldKeys(row.held);
+  if (!keys) return refused("unknown");
+  const oneTime =
+    route.kind === "one_time"
+      ? {
+          recipient: route.target.recipient,
+          address: (deps.newOneTime ?? newOneTimeAddress)(route.target.recipient),
+        }
+      : undefined;
+  const destination = oneTime
+    ? (oneTime.address.address as Address)
+    : (route as { target: PlainTarget }).target.address;
+  const quoted = await quoteHeld(
+    { row: row.held, destination, ...(oneTime && { oneTime }) },
+    keys,
+    deps.held,
+  );
+  if (!quoted.ok) {
+    if (oneTime) wipeOneTime(oneTime.address);
+    return quoted.refusal
+      ? refused(quoted.refusal, quoted.retryAfter)
+      : refused(quoted.offline ? "offline" : "unknown");
+  }
+  const { prepared } = quoted.quote;
+  const fee = prepared.mode === "sponsored" ? 0n : prepared.feeCap;
+  return {
+    status: "ready",
+    quote: { kind: "held", route, held: quoted.quote, fee, arrives: prepared.amountOut },
+  };
+}
+
+export function discardQuote(quote: ReadyQuote, deps: StealthSendDeps): void {
+  if (quote.kind === "payout") deps.payout.discardPayout();
+  else if (quote.held.input.oneTime) wipeOneTime(quote.held.input.oneTime.address);
+}
+
+const fromClaim = (result: ClaimResult): SendOutcome =>
+  result.pending
+    ? { status: "pending" }
+    : !result.success
+      ? { status: "failed" }
+      : result.txHash
+        ? { status: "landed", txHash: result.txHash }
+        : { status: "landed" };
+
+export async function sendQuote(
+  row: SendableRow,
+  quote: ReadyQuote,
+  deps: StealthSendDeps,
+): Promise<SendOutcome> {
+  if (quote.kind === "payout") {
+    if (row.kind !== "payout" || quote.route.kind !== "plain") return { status: "failed" };
+    return fromClaim(
+      await deps.payout.confirmPayout(quote.review, row.payment, quote.route.target.address),
+    );
+  }
+  if (row.kind !== "held") return { status: "failed" };
+  const keys = deps.heldKeys(row.held);
+  return keys ? sendHeld(quote.held, keys, deps.held) : { status: "failed" };
+}

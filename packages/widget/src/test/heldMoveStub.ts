@@ -38,7 +38,12 @@ export interface StubOptions {
   firstOp?: boolean;
   refuse?: { code: HeldRefusal; retryAfter?: number };
   outcomes?: Array<{ status: "landed" | "pending" | "reverted"; feeCharged?: bigint }>;
-  offline?: boolean;
+  /** `true`: every request fails to leave; `"submit"`: only submits do. */
+  offline?: boolean | "submit";
+  /** Replaces the submit answer. */
+  serveSubmit?: () => { status: number; body: unknown };
+  /** Refuse only prepares that carry an announcement (a one-time address). */
+  refuseAnnounced?: HeldRefusal;
   /** Rewrites the served body before it leaves the stub. */
   serve?: (body: Record<string, unknown>) => Record<string, unknown>;
 }
@@ -111,11 +116,14 @@ export function heldMoveStub(options: StubOptions) {
   };
   const outcomes = [...(options.outcomes ?? [{ status: "landed" as const }])];
   const post: HeldPost = async (path, body) => {
-    if (options.offline) throw new TypeError("Failed to fetch");
+    if (options.offline === true || (options.offline === "submit" && path === HELD_SUBMIT_PATH))
+      throw new TypeError("Failed to fetch");
     if (path === HELD_PREPARE_PATH) {
       const request = body as HeldPrepareRequest;
       requests.prepare.push(request);
       if (options.refuse) return { status: 422, body: { error: options.refuse } };
+      if (options.refuseAnnounced && request.announcement)
+        return { status: 422, body: { error: { code: options.refuseAnnounced } } };
       const mode = options.mode ?? "self_pay";
       const feeCap = mode === "sponsored" ? 0n : (options.feeCap ?? 10_000n);
       const amountOut = options.balance - feeCap;
@@ -155,6 +163,7 @@ export function heldMoveStub(options: StubOptions) {
     }
     if (path === HELD_SUBMIT_PATH) {
       requests.submit.push(body as HeldSubmitRequest);
+      if (options.serveSubmit) return options.serveSubmit();
       const next = outcomes.length > 1 ? outcomes.shift()! : outcomes[0]!;
       return {
         status: 200,

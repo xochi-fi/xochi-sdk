@@ -1,0 +1,64 @@
+import { formatUnits } from "viem";
+import type { ArrivingPayment, ChainStealthPayment } from "../../../hooks/useStealthScanner.js";
+import type { HeldPayment } from "../../../lib/restealth.js";
+
+export interface TokenInfo {
+  symbol: string;
+  decimals: number;
+}
+
+interface RowBase {
+  id: string;
+  chainId: number;
+  token: string;
+  amount: bigint;
+  info: TokenInfo;
+}
+
+export type SendableRow =
+  | (RowBase & { kind: "held"; held: HeldPayment })
+  | (RowBase & { kind: "payout"; payment: ChainStealthPayment });
+
+export type StealthRow = SendableRow | (RowBase & { kind: "arriving" });
+
+export interface RowSources {
+  held: readonly HeldPayment[];
+  payments: readonly ChainStealthPayment[];
+  settled: ReadonlySet<ChainStealthPayment>;
+  arriving: readonly ArrivingPayment[];
+  tokenInfo: (token: string, chainId: number) => TokenInfo | undefined;
+}
+
+export const payoutId = ({ chainId, announcement }: ChainStealthPayment) =>
+  `${chainId}:${announcement.txHash}:${String(announcement.logIndex)}`;
+
+export const heldId = ({ chainId, address, token }: HeldPayment) =>
+  `held:${chainId}:${address.toLowerCase()}:${token.toLowerCase()}`;
+
+export const formatAmount = (amount: bigint, info: TokenInfo) =>
+  `${formatUnits(amount, info.decimals)} ${info.symbol}`;
+
+export function stealthRows(sources: RowSources): StealthRow[] {
+  const known = (token: string | undefined, chainId: number, amount: bigint) => {
+    const info = token ? sources.tokenInfo(token, chainId) : undefined;
+    return info && token && amount > 0n ? { token, info, amount, chainId } : null;
+  };
+  const held = sources.held.flatMap((row) => {
+    const base = known(row.token, row.chainId, row.amount);
+    return base ? [{ ...base, kind: "held" as const, id: heldId(row), held: row }] : [];
+  });
+  const payouts = sources.payments.flatMap((payment) => {
+    if (sources.settled.has(payment) || !payment.amount) return [];
+    const base = known(payment.tokenAddress, payment.chainId, BigInt(payment.amount));
+    return base ? [{ ...base, kind: "payout" as const, id: payoutId(payment), payment }] : [];
+  });
+  const arriving = sources.arriving.flatMap((row, index) => {
+    const base = known(
+      row.token,
+      row.chainId,
+      /^\d{1,78}$/.test(row.amount ?? "") ? BigInt(row.amount ?? 0) : 0n,
+    );
+    return base ? [{ ...base, kind: "arriving" as const, id: `arriving:${index}` }] : [];
+  });
+  return [...held, ...payouts, ...arriving];
+}

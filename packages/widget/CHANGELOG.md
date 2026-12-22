@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Transfer > Stealth funds is one list of Stealth payments, held or not, and one Send screen for whole payments. A held payment moves through Riddler's held-move API (`/api/stealth/claim/held/{prepare,submit}`): the fee comes out of the payment or Riddler sponsors it, and the app rebuilds and checks the served operation (calls, amounts, pinned paymaster, EntryPoint and 7702 delegate, op hash) before signing. A recipient with Stealth gets a new one-time address each time, derived in the app and checked again before signing. Your own wallet and an address paid before take Hold to send, with a confirm step for keyboard and screen readers. A sent payment is remembered on the device (salted, no addresses), so it says Sending after a reload and cannot be sent twice.
+
 ## [0.19.21] - 2026-12-24
 
 ### Changed
