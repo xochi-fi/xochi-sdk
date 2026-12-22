@@ -7,6 +7,8 @@ export interface StealthListProps {
   locked: boolean;
   scanning: boolean;
   sent: (row: StealthRow) => boolean;
+  tooSmall?: (row: StealthRow) => boolean;
+  blocked?: (row: StealthRow) => boolean;
   refusals: ReadonlyMap<string, QuoteRefusal>;
   error?: string | null;
   onUnlock: () => void;
@@ -19,6 +21,8 @@ export function StealthList({
   locked,
   scanning,
   sent,
+  tooSmall = () => false,
+  blocked = () => false,
   refusals,
   error,
   onUnlock,
@@ -69,6 +73,8 @@ export function StealthList({
                 <RowAction
                   row={row}
                   sent={sent(row)}
+                  tooSmall={tooSmall(row)}
+                  blocked={blocked(row)}
                   refusal={refusals.get(row.id)}
                   onSend={onSend}
                 />
@@ -89,15 +95,28 @@ export function StealthList({
 function RowAction({
   row,
   sent,
+  tooSmall,
+  blocked,
   refusal,
   onSend,
 }: {
   row: StealthRow;
   sent: boolean;
+  tooSmall: boolean;
+  blocked: boolean;
   refusal: QuoteRefusal | undefined;
   onSend: (row: SendableRow) => void;
 }) {
-  const status = row.kind === "arriving" ? COPY.arriving : sent ? COPY.sending : rowStatus(refusal);
+  const status =
+    row.kind === "arriving"
+      ? COPY.arriving
+      : sent
+        ? COPY.sending
+        : tooSmall
+          ? COPY.tooSmall
+          : blocked
+            ? COPY.cantSend
+            : rowStatus(refusal);
   if (status) return <span className="stealth-send__status">{status}</span>;
   if (row.kind === "arriving") return null;
   return (

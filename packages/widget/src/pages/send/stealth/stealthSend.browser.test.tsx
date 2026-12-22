@@ -64,14 +64,19 @@ const refusals = new Map<string, QuoteRefusal>([
 
 const FRIEND = "0x52c1A7d000000000000000000000000061d29A0e";
 const WALLET = "0x7bE4c09F000000000000000000000000D35a21c8";
-const plain = (address: string, own = false, paidBefore = false, invite = true): QuoteState => ({
+const plain = (
+  address: string,
+  own = false,
+  paidBefore = false,
+  [fee, arrives] = [10_000n, 19_990_000n],
+): QuoteState => ({
   status: "ready",
   label: "alice.eth",
-  invite,
+  invite: true,
   quote: {
     kind: "payout",
-    fee: own || !paidBefore ? 10_000n : 0n,
-    arrives: own || !paidBefore ? 19_990_000n : 20_000_000n,
+    fee,
+    arrives,
     route: {
       kind: "plain",
       target: { kind: "address", address, own, paidBefore, label: "alice.eth" },
@@ -150,7 +155,12 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
   { name: "07-recipient-has-stealth", markup: form(oneTime) },
   {
     name: "07b-paid-before",
-    markup: form(plain(FRIEND, false, true), "bob.eth", false, rows[3] as SendableRow),
+    markup: form(
+      plain(FRIEND, false, true, [0n, 50_000_000n]),
+      "bob.eth",
+      false,
+      rows[3] as SendableRow,
+    ),
   },
   { name: "08-refused", markup: form({ status: "refused", refusal: "daily_budget_exhausted" }) },
   { name: "08b-cant-send", markup: form({ status: "cant_send" }, "st:eth:0x02…") },

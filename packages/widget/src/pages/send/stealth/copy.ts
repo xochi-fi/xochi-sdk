@@ -1,4 +1,4 @@
-import type { HeldRefusal } from "../../../lib/heldMove/wire.js";
+import type { HeldCode } from "../../../lib/heldMove/wire.js";
 
 /** Words from the stealth-send design. `NEW:` marks a string awaiting the owner's approval. */
 export const STEALTH_SEND_COPY = {
@@ -51,7 +51,7 @@ export const STEALTH_SEND_COPY = {
   back: "Back",
 } as const;
 
-export type QuoteRefusal = HeldRefusal | "offline" | "unknown";
+export type QuoteRefusal = HeldCode | "offline" | "unknown";
 
 /** List status for a row whose last quote was refused, when the design names one. */
 export function rowStatus(refusal: QuoteRefusal | undefined): string | null {
@@ -65,6 +65,8 @@ const LATER: ReadonlySet<QuoteRefusal> = new Set([
   "sponsorship_unavailable",
   "paymaster_refused",
   "rate_limited",
+  "bundler_unavailable",
+  "temporarily_unavailable",
   "offline",
   "unknown",
 ]);

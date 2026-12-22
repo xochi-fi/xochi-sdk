@@ -30,6 +30,25 @@ export const HELD_REFUSALS = [
 
 export type HeldRefusal = (typeof HELD_REFUSALS)[number];
 
+/**
+ * Submit answers by HTTP status: 422 (and the multi-claim 400) never broadcast; 503
+ * (bundler_unavailable, temporarily_unavailable, rate_limited) resubmit the same op after
+ * `retryAfter`; 410 (prepare_expired) and anything else say nothing about broadcast.
+ */
+const SUBMIT_CODES = [
+  "bundler_refused",
+  "authorization_signature_required",
+  "authorization_signature_invalid",
+  "validation",
+  "bundler_unavailable",
+  "temporarily_unavailable",
+  "prepare_expired",
+] as const;
+
+const HELD_CODES = [...HELD_REFUSALS, ...SUBMIT_CODES] as const;
+
+export type HeldCode = (typeof HELD_CODES)[number];
+
 const bigint = z
   .string()
   .regex(/^\d{1,78}$/u)
@@ -64,12 +83,21 @@ export const heldPrepareSchema = z.object({
   amountOut: bigint,
   feeCap: bigint,
   carriesRecipientCredit: z.boolean().optional(),
+  validUntil: z
+    .union([
+      z
+        .string()
+        .regex(/^\d{1,12}$/u)
+        .transform(Number),
+      z.null(),
+    ])
+    .optional(),
 });
 
 export type HeldPrepared = z.infer<typeof heldPrepareSchema>;
 
 export const heldRefusalSchema = z.object({
-  code: z.enum(HELD_REFUSALS),
+  code: z.enum(HELD_CODES),
   retryAfter: z.number().int().nonnegative().max(86_400).optional(),
 });
 

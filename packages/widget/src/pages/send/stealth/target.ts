@@ -2,6 +2,7 @@ import { getAddress, isAddress, zeroAddress, type Address } from "viem";
 import { classifyRecipientInput, type RecipientDeps } from "../../../lib/recipient/index.js";
 import { hasStealthClaim } from "../../../lib/stealthClaimMarks.js";
 import { ANNOUNCE_CHAINS } from "../../../lib/heldMove/wire.js";
+import type { HeldMoveFlags } from "../../../lib/heldMove/capabilities.js";
 import { parseStealthMetaAddress, type StealthRecipient } from "../stealthRecipient.js";
 import { lookupSendRecipient } from "../useSendRecipient.js";
 import type { SendableRow } from "./rows.js";
@@ -70,16 +71,24 @@ function usable(address: string, row: SendableRow): Address | undefined {
   return address.toLowerCase() === row.token.toLowerCase() ? undefined : getAddress(address);
 }
 
+/**
+ * A held move announces only where Riddler pins the announcer and says it can. A claimable
+ * payout (P') can't announce here yet: `preparePayout` sends no announcement, so it takes
+ * the normal address whatever `claimAnnouncement` says.
+ */
+const oneTimeAllowed = (row: SendableRow, flags: HeldMoveFlags) =>
+  row.kind === "held" && flags.heldMoveAnnouncement && ANNOUNCE_CHAINS.has(row.chainId);
+
 /** A one-time address only where the move can announce it; else the normal address, shown. */
 export function routeFor(
   target: PlainTarget | StealthTarget,
   row: SendableRow,
   wallet: Address,
+  flags: HeldMoveFlags,
   refused = false,
 ): Route {
   if (target.kind === "address") return { kind: "plain", target };
-  if (!refused && row.kind === "held" && ANNOUNCE_CHAINS.has(row.chainId))
-    return { kind: "one_time", target };
+  if (!refused && oneTimeAllowed(row, flags)) return { kind: "one_time", target };
   return target.normal
     ? { kind: "plain", target: plainTarget(target.normal, wallet, target.label) }
     : { kind: "cant_send" };

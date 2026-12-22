@@ -22,6 +22,7 @@ export interface QuoteRequest {
   recipients: RecipientDeps | undefined;
   deps: StealthSendDeps;
   onRefusal: (refusal: QuoteRefusal) => void;
+  onQuote?: (quote: ReadyQuote) => void;
 }
 
 export function useStealthQuote({
@@ -32,12 +33,15 @@ export function useStealthQuote({
   recipients,
   deps,
   onRefusal,
+  onQuote,
 }: QuoteRequest) {
   const [state, setState] = useState<QuoteState>({ status: "empty" });
   const [attempt, setAttempt] = useState(0);
   const live = useRef<ReadyQuote | null>(null);
   const refusalRef = useRef(onRefusal);
   refusalRef.current = onRefusal;
+  const quoteRef = useRef(onQuote);
+  quoteRef.current = onQuote;
   const value = input.trim();
 
   useEffect(() => {
@@ -69,6 +73,7 @@ export function useStealthQuote({
         if (answer.status !== "ready")
           return setState(answer.status === "refused" ? answer : { status: "cant_send" });
         live.current = answer.quote;
+        quoteRef.current?.(answer.quote);
         setState({
           status: "ready",
           quote: answer.quote,

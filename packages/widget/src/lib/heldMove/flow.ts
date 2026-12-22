@@ -17,7 +17,7 @@ import { heldPrivateKey } from "./keys.js";
 import { oneTimeHolds, wipeOneTime, type OneTimeAddress } from "./oneTime.js";
 import { signHeldMoveProof, wireToken } from "./proof.js";
 import { verifyHeldMove, type HeldMoveExpectation } from "./verify.js";
-import type { HeldPrepared, HeldRefusal } from "./wire.js";
+import type { HeldCode, HeldPrepared } from "./wire.js";
 
 export interface HeldQuoteInput {
   row: HeldPayment;
@@ -44,7 +44,7 @@ export interface HeldQuote {
 
 export type QuoteResult =
   | { ok: true; quote: HeldQuote }
-  | { ok: false; refusal: HeldRefusal; retryAfter?: number }
+  | { ok: false; refusal: HeldCode; retryAfter?: number }
   | { ok: false; refusal: null; offline: boolean };
 
 export type SendOutcome =
@@ -98,7 +98,11 @@ export async function quoteHeld(
       },
     }),
   });
-  if (!answer.ok) return answer;
+  if (!answer.ok) {
+    if (answer.refusal === null) return { ok: false, refusal: null, offline: answer.offline };
+    const { refusal, retryAfter } = answer;
+    return retryAfter === undefined ? { ok: false, refusal } : { ok: false, refusal, retryAfter };
+  }
   const expectation: HeldMoveExpectation = {
     chainId: row.chainId,
     heldAddress: row.address,
@@ -151,9 +155,17 @@ export async function sendHeld(
     signature,
     ...(authorizationSignature && { authorizationSignature }),
   };
-  for (let poll = 0; poll < POLLS; poll++) {
+  for (let attempt = 0; attempt < POLLS; attempt++) {
     const answer = await deps.client.submit(body);
-    if (!answer.ok) return answer.refusal ? { status: "failed" } : { status: "offline" };
+    if (!answer.ok) {
+      if (answer.refusal === null && answer.offline) return { status: "offline" };
+      const status = "status" in answer ? answer.status : undefined;
+      if (status === 422 || status === 400) return { status: "failed" };
+      if (status !== 503) return { status: "pending" };
+      const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
+      await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
+      continue;
+    }
     const { status, txHash, feeCharged } = answer.data;
     if (status === "landed") return txHash ? { status, txHash } : { status };
     if (status === "reverted") return { status, feeCharged: feeCharged ?? 0n };

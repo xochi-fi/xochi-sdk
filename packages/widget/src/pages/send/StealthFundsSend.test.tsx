@@ -14,11 +14,16 @@ import { HOLD_MS } from "../../components/HoldButton.js";
 import { privateDestination, type HeldPayment } from "../../lib/restealth.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
+import type { HeldMoveFlags } from "../../lib/heldMove/capabilities.js";
 import { StealthFundsSend, type StealthFundsSendProps } from "./StealthFundsSend.js";
 
 const rpc = vi.hoisted(() => ({ mainnetClient: {}, clientFor: () => undefined }));
 const resolve = vi.hoisted(() => vi.fn());
 const balance = vi.hoisted(() => ({ value: 0n }));
+const chain = vi.hoisted(() => ({ time: 0n, nonce: 0n }));
+const CONFIG = vi.hoisted(() => ({
+  chains: [{ id: 8453, nativeCurrency: { symbol: "ETH", decimals: 18 } }],
+}));
 
 vi.mock("../../lib/recipient/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/recipient/index.js")>()),
@@ -26,12 +31,14 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => ({
 }));
 vi.mock("wagmi", () => ({
   useAccount: () => ({ isConnected: true, address: WALLET }),
-  useConfig: () => ({ chains: [{ id: 8453, nativeCurrency: { symbol: "ETH", decimals: 18 } }] }),
+  useConfig: () => CONFIG,
 }));
 vi.mock("@wagmi/core", () => ({
   getPublicClient: () => ({
-    readContract: async () => balance.value,
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "getNonce" ? chain.nonce : balance.value,
     getBalance: async () => balance.value,
+    getBlock: async () => ({ timestamp: chain.time }),
   }),
 }));
 vi.mock("./useSendRecipient.js", async (importOriginal) => ({
@@ -99,7 +106,9 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
   } satisfies StealthFundsSendProps["claim"];
 }
 
-function mount(stub: Partial<StubOptions> = {}, claim = claimOf()) {
+const ON: HeldMoveFlags = { heldMove: true, heldMoveAnnouncement: true, claimAnnouncement: true };
+
+function mount(stub: Partial<StubOptions> = {}, claim = claimOf(), flags = ON) {
   balance.value = held.amount;
   const riddler = heldMoveStub({ balance: held.amount, ...stub });
   const scan = vi.fn();
@@ -110,6 +119,7 @@ function mount(stub: Partial<StubOptions> = {}, claim = claimOf()) {
       scan={scan}
       scanning={false}
       onShare={onShare}
+      flags={flags}
       heldPost={riddler.post}
     />,
   );
@@ -121,7 +131,11 @@ const type = (value: string) =>
   fireEvent.change(screen.getByRole("textbox", { name: "Name or address" }), { target: { value } });
 const sendButton = () => screen.getByRole("button", { name: "Send" });
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  chain.time = 0n;
+  chain.nonce = 0n;
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -171,13 +185,16 @@ describe("send", () => {
     expect(screen.getByText("19.99 USDC")).toBeTruthy();
     expect(screen.getByText("Must accept USDC on Base.")).toBeTruthy();
     expect(riddler.requests.prepare[0]?.announcement).toBeUndefined();
+    balance.value = 4_000n;
     fireEvent.click(sendButton());
     expect(await screen.findByText("Sent 19.99 USDC")).toBeTruthy();
     expect(screen.getByText("To alice.eth")).toBeTruthy();
     expect(screen.getByRole("link", { name: "View" })).toBeTruthy();
     expect(riddler.requests.submit).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByText("Sending")).toBeTruthy();
+    expect(await screen.findByText("0.004 USDC")).toBeTruthy();
+    expect(screen.getByText("Too small")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send 0\.004 USDC/ })).toBeNull();
   });
 
   it("says when no wallet is found", async () => {
@@ -274,9 +291,96 @@ describe("send", () => {
     fireEvent.click(sendButton());
     expect((await screen.findByRole("status")).textContent).toBe("Offline. Don't send again.");
     view.unmount();
-    render(<StealthFundsSend claim={claim} scan={vi.fn()} scanning={false} />);
+    const reload = () =>
+      render(<StealthFundsSend claim={claim} scan={vi.fn()} scanning={false} flags={ON} />);
+    const again = reload();
     expect(screen.getByText("Sending")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Send 20 USDC/ })).toBeNull();
+    chain.time = 1_766_000_300n;
+    again.unmount();
+    reload();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText("Sending")).toBeTruthy();
+    cleanup();
+    chain.time = 1_766_000_301n;
+    reload();
+    expect(await screen.findByRole("button", { name: /^Send 20 USDC/ })).toBeTruthy();
+    expect(screen.queryByText("Sending")).toBeNull();
+  });
+
+  it("shows Not sent when the op was never broadcast", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    mount({ serveSubmit: () => ({ status: 422, body: { error: { code: "bundler_refused" } } }) });
+    openSend();
+    type("alice.eth");
+    await screen.findByRole("button", { name: getAddress(FRIEND) });
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole("alert")).textContent).toBe("Your payment is still here.");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("button", { name: /^Send 20 USDC/ })).toBeTruthy();
+  });
+
+  it("keeps Sending after a 410 until validUntil passes", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    const { view, claim } = mount({
+      serveSubmit: () => ({ status: 410, body: { error: { code: "prepare_expired" } } }),
+    });
+    openSend();
+    type("alice.eth");
+    await screen.findByRole("button", { name: getAddress(FRIEND) });
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole("status")).textContent).toBe("Don't send again.");
+    view.unmount();
+    chain.time = 1_766_000_301n;
+    render(<StealthFundsSend claim={claim} scan={vi.fn()} scanning={false} flags={ON} />);
+    expect(await screen.findByRole("button", { name: /^Send 20 USDC/ })).toBeTruthy();
+  });
+
+  it("keeps a native move Sending until the EntryPoint nonce moves", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    const native = {
+      ...held,
+      token: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      amount: 10n ** 16n,
+    };
+    const { view, claim } = mount(
+      { mode: "native", feeCap: 10n ** 14n, balance: native.amount, offline: "submit" },
+      claimOf({ held: [native] }),
+    );
+    balance.value = native.amount;
+    openSend(/^Send 0\.01 ETH/);
+    type("alice.eth");
+    await screen.findByRole("button", { name: getAddress(FRIEND) });
+    fireEvent.click(sendButton());
+    await screen.findByText("Offline. Don't send again.");
+    view.unmount();
+    chain.time = 2_000_000_000n;
+    const reload = () =>
+      render(<StealthFundsSend claim={claim} scan={vi.fn()} scanning={false} flags={ON} />);
+    reload();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText("Sending")).toBeTruthy();
+    cleanup();
+    chain.nonce = 1n;
+    reload();
+    expect(await screen.findByRole("button", { name: /^Send 0\.01 ETH/ })).toBeTruthy();
+  });
+
+  it("offers no Send for a held row worth less than a move costs", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    const small = {
+      ...held,
+      address: privateDestination(keys, FRIEND).toLowerCase(),
+      amount: 150_000n,
+    };
+    mount({}, claimOf({ held: [held, small] }));
+    expect(screen.getByRole("button", { name: "Send 0.15 USDC, Base" })).toBeTruthy();
+    openSend();
+    type("alice.eth");
+    await screen.findByText("0.01 USDC");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("Too small")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send 0.15 USDC, Base" })).toBeNull();
   });
 
   it("sends a claimable payment to a plain address through the payout claim", async () => {
@@ -307,6 +411,32 @@ describe("send", () => {
       payment,
       getAddress(FRIEND),
     );
+  });
+});
+
+describe("capabilities", () => {
+  it("offers no held move until Riddler says heldMove", () => {
+    mount({}, claimOf(), { ...ON, heldMove: false });
+    expect(screen.getByText("Can't be sent.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send 20 USDC/ })).toBeNull();
+  });
+
+  it("pays the normal address, shown, until Riddler says heldMoveAnnouncement", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+    const { riddler } = mount({}, claimOf(), { ...ON, heldMoveAnnouncement: false });
+    openSend();
+    type("alice.eth");
+    expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
+    expect(screen.queryByText("New address each time")).toBeNull();
+    expect(riddler.requests.prepare.every((request) => !request.announcement)).toBe(true);
+  });
+
+  it("says a pasted Stealth address can't be sent without heldMoveAnnouncement", async () => {
+    resolve.mockResolvedValue(named(meta, undefined, meta));
+    mount({}, claimOf(), { ...ON, heldMoveAnnouncement: false });
+    openSend();
+    type(meta);
+    expect((await screen.findByRole("alert")).textContent).toBe("Can't be sent.");
   });
 });
 

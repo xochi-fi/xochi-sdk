@@ -1,3 +1,4 @@
+import { z } from "zod";
 /** The held-move client: two POSTs, every answer parsed before use. */
 
 import {
@@ -8,7 +9,7 @@ import {
   heldSubmitSchema,
   type HeldPrepared,
   type HeldPrepareRequest,
-  type HeldRefusal,
+  type HeldCode,
   type HeldSubmitRequest,
   type HeldSubmitted,
 } from "./wire.js";
@@ -17,8 +18,9 @@ export type HeldPost = (path: string, body: unknown) => Promise<{ status: number
 
 export type HeldAnswer<T> =
   | { ok: true; data: T }
-  | { ok: false; refusal: HeldRefusal; retryAfter?: number }
-  | { ok: false; refusal: null; offline: boolean };
+  | { ok: false; refusal: HeldCode; retryAfter?: number; status: number }
+  | { ok: false; refusal: null; offline: true }
+  | { ok: false; refusal: null; offline: false; retryAfter?: number; status?: number };
 
 export interface HeldMoveClient {
   prepare: (request: HeldPrepareRequest) => Promise<HeldAnswer<HeldPrepared>>;
@@ -28,15 +30,21 @@ export interface HeldMoveClient {
 const offline = (): HeldAnswer<never> => ({ ok: false, refusal: null, offline: true });
 const unknown = (): HeldAnswer<never> => ({ ok: false, refusal: null, offline: false });
 
-function refusalOf(body: unknown): HeldAnswer<never> | null {
-  const parsed = heldRefusalSchema.safeParse(
-    typeof body === "object" && body !== null && "error" in body ? body.error : body,
-  );
-  if (!parsed.success) return null;
-  const { code, retryAfter } = parsed.data;
-  return retryAfter === undefined
-    ? { ok: false, refusal: code }
-    : { ok: false, refusal: code, retryAfter };
+const retryAfterSchema = z.object({ retryAfter: z.number().int().nonnegative().max(86_400) });
+
+function refusalOf(status: number, body: unknown): HeldAnswer<never> {
+  const error = typeof body === "object" && body !== null && "error" in body ? body.error : body;
+  const parsed = heldRefusalSchema.safeParse(error);
+  if (parsed.success) {
+    const { code, retryAfter } = parsed.data;
+    return retryAfter === undefined
+      ? { ok: false, refusal: code, status }
+      : { ok: false, refusal: code, retryAfter, status };
+  }
+  const wait = retryAfterSchema.safeParse(error);
+  return wait.success
+    ? { ok: false, refusal: null, offline: false, status, retryAfter: wait.data.retryAfter }
+    : { ok: false, refusal: null, offline: false, status };
 }
 
 async function call<T>(
@@ -55,7 +63,7 @@ async function call<T>(
     const parsed = parse(answer.body);
     return parsed.success ? { ok: true, data: parsed.data } : unknown();
   }
-  return refusalOf(answer.body) ?? unknown();
+  return refusalOf(answer.status, answer.body);
 }
 
 export function createHeldMoveClient(post: HeldPost): HeldMoveClient {

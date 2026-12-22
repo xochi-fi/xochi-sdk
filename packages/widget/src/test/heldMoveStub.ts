@@ -41,7 +41,9 @@ export interface StubOptions {
   /** `true`: every request fails to leave; `"submit"`: only submits do. */
   offline?: boolean | "submit";
   /** Replaces the submit answer. */
-  serveSubmit?: () => { status: number; body: unknown };
+  serveSubmit?: (attempt: number) => { status: number; body: unknown } | undefined;
+  /** Served `validUntil` (unix seconds); native moves get null. */
+  validUntil?: number;
   /** Refuse only prepares that carry an announcement (a one-time address). */
   refuseAnnounced?: HeldRefusal;
   /** Rewrites the served body before it leaves the stub. */
@@ -158,12 +160,14 @@ export function heldMoveStub(options: StubOptions) {
         amountOut: amountOut.toString(),
         feeCap: feeCap.toString(),
         carriesRecipientCredit: false,
+        validUntil: mode === "native" ? null : String(options.validUntil ?? 1_766_000_300),
       };
       return { status: 200, body: options.serve ? options.serve(served) : served };
     }
     if (path === HELD_SUBMIT_PATH) {
       requests.submit.push(body as HeldSubmitRequest);
-      if (options.serveSubmit) return options.serveSubmit();
+      const served = options.serveSubmit?.(requests.submit.length - 1);
+      if (served) return served;
       const next = outcomes.length > 1 ? outcomes.shift()! : outcomes[0]!;
       return {
         status: 200,

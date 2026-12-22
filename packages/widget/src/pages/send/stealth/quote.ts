@@ -20,6 +20,7 @@ import {
 import type { HeldPayment } from "../../../lib/restealth.js";
 import type { StealthRecipient } from "../stealthRecipient.js";
 import type { QuoteRefusal } from "./copy.js";
+import type { HeldMoveFlags } from "../../../lib/heldMove/capabilities.js";
 import type { SendableRow } from "./rows.js";
 import { routeFor, type PlainTarget, type Route, type StealthTarget } from "./target.js";
 
@@ -27,6 +28,7 @@ export interface StealthSendDeps {
   held: HeldDeps;
   heldKeys: (row: HeldPayment) => StealthKeys | null;
   payout: Pick<UseStealthClaimReturn, "preparePayout" | "confirmPayout" | "discardPayout">;
+  flags: HeldMoveFlags;
   newOneTime?: (recipient: StealthRecipient) => OneTimeAddress;
 }
 
@@ -53,10 +55,11 @@ export async function quoteRow(
   wallet: Address,
   deps: StealthSendDeps,
 ): Promise<QuoteAnswer> {
-  const route = routeFor(target, row, wallet);
+  if (row.kind === "held" && !deps.flags.heldMove) return { status: "cant_send" };
+  const route = routeFor(target, row, wallet, deps.flags);
   const answer = await quoteRoute(row, route, deps);
   if (answer.status === "refused" && answer.refusal === "recipient_cannot_move_token")
-    return quoteRoute(row, routeFor(target, row, wallet, true), deps);
+    return quoteRoute(row, routeFor(target, row, wallet, deps.flags, true), deps);
   return answer;
 }
 

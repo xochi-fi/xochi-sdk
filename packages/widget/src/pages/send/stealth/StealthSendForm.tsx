@@ -14,6 +14,7 @@ export interface StealthSendFormProps {
   deps: StealthSendDeps;
   onBack: () => void;
   onRefusal: (refusal: QuoteRefusal) => void;
+  onQuote?: (quote: ReadyQuote) => void;
   onSend: (quote: ReadyQuote, label: string) => void;
 }
 
@@ -24,6 +25,7 @@ export function StealthSendForm({
   deps,
   onBack,
   onRefusal,
+  onQuote,
   onSend,
 }: StealthSendFormProps) {
   const [input, setInput] = useState("");
@@ -36,6 +38,7 @@ export function StealthSendForm({
     recipients,
     deps,
     onRefusal,
+    onQuote,
   });
   const edit = (value: string) => {
     setMine(false);
