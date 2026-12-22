@@ -198,7 +198,7 @@ interface Operation {
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
   proof?: PeerBuyerPaymentProof;
-  /** Resumed and active, but its payment instructions wait for the buyer's action. */
+  /** Active (resumed, or signaled before its payee was read); instructions wait for the buyer. */
   payeePending?: boolean;
   capture?: Promise<boolean>;
   stopCapture?: () => void;
@@ -498,13 +498,18 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           if (transactionHash) op.signalTransaction = transactionHash;
           notifyCheckout(preview.operation_id);
         });
-        op.paymentRecipient = signaled.paymentRecipient ?? op.paymentRecipient;
-        if (!op.paymentRecipient) throw new Error("invalid_request");
         op.intentHash = signaled.intentHash;
         op.expiresAt = signaled.expiresAt;
         op.signaledAt = signaled.signaledAt ?? now();
-        op.state = "action_required";
-        op.phase = "payment";
+        op.paymentRecipient = signaled.paymentRecipient ?? op.paymentRecipient;
+        if (op.paymentRecipient) {
+          op.state = "action_required";
+          op.phase = "payment";
+        } else if (options.driver.revealPayee) {
+          // The intent exists but its payee could not be read yet: the buyer's own
+          // "Check status" reads it (`revealPayment`). Never a second intent.
+          op.payeePending = true;
+        } else throw new Error("invalid_request");
       } catch (error) {
         if (error instanceof PeerPresubmitFailure) {
           finishCheckout(preview.operation_id, op);

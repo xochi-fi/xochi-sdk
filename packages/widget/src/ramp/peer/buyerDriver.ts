@@ -188,14 +188,68 @@ type SignedIntentMismatch =
   | "delivered"
   | "transaction";
 
+/** A `/v3/sign` signature field that was missing or malformed. */
+type SignatureField = "signedIntent" | "signatureExpiration" | "payerCommitment" | "offchainId";
+
 /**
- * Refuse a signed intent before the wallet transaction. Logged with a bounded
- * reason only (never a value, address or Peer's response), so a refusal in the
- * field names the check that failed.
+ * Refuse a signed intent before the wallet transaction. Logged as one plain
+ * string (a collapsed console object hides it) with a bounded reason and, for
+ * `signature_fields`, the field name only: never a value, address or Peer's
+ * response.
  */
-function signedIntentRefused(reason: SignedIntentMismatch): PeerPresubmitFailure {
-  console.warn("[xochi-widget] Peer signed intent refused", { reason });
+function signedIntentRefused(
+  reason: SignedIntentMismatch,
+  field?: SignatureField,
+): PeerPresubmitFailure {
+  console.warn(
+    `[xochi-widget] Peer signed intent refused ${JSON.stringify(field ? { reason, field } : { reason })}`,
+  );
   return new PeerPresubmitFailure("quote_changed");
+}
+
+const evenHex = /^0x(?:[0-9a-fA-F]{2})*$/;
+
+/**
+ * The signature fields of a `/v3/sign` response, as the SDK's `apiSignIntentV3`
+ * reads them: the curator signature, its expiration (in `intentData`, else top
+ * level; Peer may send a JSON number) and the OrchestratorV4 `payerCommitment`
+ * (`0x` when none). `offchainId` is optional: Peer reveals a payee only to the
+ * intent's owner once the intent exists (docs.peer.xyz/developer/server-side-integration),
+ * so a response without it is read after the signal instead.
+ */
+export function signedIntentFields(response: walletAuth.PeerSignedIntent): {
+  signature: Hex;
+  expiration: string;
+  payerCommitment: Hex;
+  offchainId?: string;
+} {
+  if (
+    typeof response.signedIntent !== "string" ||
+    !/^0x(?:[0-9a-fA-F]{2})+$/.test(response.signedIntent)
+  )
+    throw signedIntentRefused("signature_fields", "signedIntent");
+  const raw = response.intentData?.signatureExpiration ?? response.signatureExpiration;
+  const expiration = typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : raw;
+  if (typeof expiration !== "string" || !/^[1-9][0-9]{0,19}$/.test(expiration))
+    throw signedIntentRefused("signature_fields", "signatureExpiration");
+  const payerCommitment = response.intentData?.payerCommitment;
+  if (typeof payerCommitment !== "string" || !evenHex.test(payerCommitment))
+    throw signedIntentRefused("signature_fields", "payerCommitment");
+  const { offchainId } = response;
+  if (offchainId === undefined || offchainId === null || offchainId === "")
+    return {
+      signature: response.signedIntent,
+      expiration,
+      payerCommitment: payerCommitment as Hex,
+    };
+  if (typeof offchainId !== "string" || offchainId.length > 512)
+    throw signedIntentRefused("signature_fields", "offchainId");
+  return {
+    signature: response.signedIntent,
+    expiration,
+    payerCommitment: payerCommitment as Hex,
+    offchainId,
+  };
 }
 
 /**
@@ -303,8 +357,34 @@ export function createPeerBuyerDriver(
     baseApiUrl: urls[environment],
   });
   const bindings = new Map<string, Binding>();
-  /** Resumed intents whose payee handle the buyer has not asked for yet. */
+  /** Owned intents (resumed, or signaled without a payee) whose handle is not read yet. */
   const resumePayees = new Map<string, { payeeId: string; rail: string }>();
+  /**
+   * The payee handle of an intent this wallet owns: one wallet-signed read, since
+   * curator reveals a payee only to the intent's owner. `undefined` when unavailable.
+   */
+  async function revealPayee(hash: string): Promise<string | undefined> {
+    const lookup = resumePayees.get(hash);
+    if (!lookup) return undefined;
+    let offchainId: unknown;
+    if (options.resumeReads?.payee)
+      offchainId = await options.resumeReads.payee(lookup.payeeId, lookup.rail);
+    else {
+      const signer = walletSigner();
+      if (!signer || !(await walletIsAccount())) return undefined;
+      if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
+      // Curator reveals a payee only to the wallet that owns the intent.
+      const json = (await walletAuth.peerWalletFetch({
+        ...signer,
+        method: "GET",
+        target: `/v2/makers/${encodeURIComponent(lookup.rail)}/${lookup.payeeId.toLowerCase()}`,
+      })) as { responseObject?: { offchainId?: unknown } } | undefined;
+      offchainId = json?.responseObject?.offchainId;
+    }
+    if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512) return undefined;
+    resumePayees.delete(hash);
+    return offchainId;
+  }
   function storage() {
     return options.resumeStorage ?? globalThis.localStorage;
   }
@@ -549,15 +629,7 @@ export function createPeerBuyerDriver(
             throw signFailure(error);
           });
         requireFreshQuote();
-        const expiry = response.intentData?.signatureExpiration ?? response.signatureExpiration;
-        if (
-          !response.offchainId ||
-          response.offchainId.length > 512 ||
-          !expiry ||
-          !/^[1-9][0-9]*$/.test(expiry) ||
-          !response.intentData?.payerCommitment
-        )
-          throw signedIntentRefused("signature_fields");
+        const signedFields = signedIntentFields(response);
         const referralFees = signedReferralFees(
           response,
           {
@@ -569,9 +641,9 @@ export function createPeerBuyerDriver(
           BigInt(preview.receive.atomic),
         );
         const tx = await sdk.signalIntent.prepare({
-          gatingServiceSignature: response.signedIntent,
-          signatureExpiration: expiry,
-          payerCommitment: response.intentData.payerCommitment as Hex,
+          gatingServiceSignature: signedFields.signature,
+          signatureExpiration: signedFields.expiration,
+          payerCommitment: signedFields.payerCommitment,
           depositId: BigInt(q.intent.depositId),
           amount: q.signalIntentAmount,
           toAddress: intent.recipient as Address,
@@ -589,7 +661,7 @@ export function createPeerBuyerDriver(
             throw signedIntentRefused("transaction");
           throw error;
         });
-        return { tx, paymentRecipient: response.offchainId };
+        return { tx, paymentRecipient: signedFields.offchainId };
       }
       return {
         preview,
@@ -707,10 +779,30 @@ export function createPeerBuyerDriver(
             payeeDetails: q.intent.payeeDetails,
             signalBlock: receipt.blockNumber,
           });
+          let paymentRecipient = approval.paymentRecipient;
+          if (!paymentRecipient) {
+            // Peer signed without the payee: it reveals one only to the intent's owner,
+            // which this wallet now is. A failed read leaves the payee for the buyer's
+            // own "Check status" (onramp `revealPayment`), never a second intent.
+            resumePayees.set(event.args.intentHash, {
+              payeeId: q.intent.payeeDetails,
+              rail: offer.rail.id,
+            });
+            paymentRecipient = await revealPayee(event.args.intentHash).catch((error: unknown) => {
+              console.warn(
+                `[xochi-widget] Peer payee read failed ${JSON.stringify(
+                  error instanceof walletAuth.PeerApiError
+                    ? { status: error.status, code: error.code ?? null }
+                    : { kind: error instanceof Error ? error.name : "unknown" },
+                )}`,
+              );
+              return undefined;
+            });
+          }
           return {
             intentHash: event.args.intentHash,
             expiresAt: Number(event.args.timestamp + BigInt(intentExpiry as bigint)) * 1000,
-            paymentRecipient: approval.paymentRecipient,
+            ...(paymentRecipient ? { paymentRecipient } : {}),
             signaledAt: Number(event.args.timestamp) * 1000,
           };
         },
@@ -855,29 +947,7 @@ export function createPeerBuyerDriver(
       };
       return result;
     },
-    async revealPayee(hash) {
-      const lookup = resumePayees.get(hash);
-      if (!lookup) return undefined;
-      let offchainId: unknown;
-      if (options.resumeReads?.payee)
-        offchainId = await options.resumeReads.payee(lookup.payeeId, lookup.rail);
-      else {
-        const signer = walletSigner();
-        if (!signer || !(await walletIsAccount())) return undefined;
-        if (await isContractWallet().catch(() => true)) throw new PeerContractWallet();
-        // Curator reveals a payee only to the wallet that owns the intent.
-        const json = (await walletAuth.peerWalletFetch({
-          ...signer,
-          method: "GET",
-          target: `/v2/makers/${encodeURIComponent(lookup.rail)}/${lookup.payeeId.toLowerCase()}`,
-        })) as { responseObject?: { offchainId?: unknown } } | undefined;
-        offchainId = json?.responseObject?.offchainId;
-      }
-      if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512)
-        return undefined;
-      resumePayees.delete(hash);
-      return offchainId;
-    },
+    revealPayee,
     async fulfill(hash, proof) {
       const binding = bindings.get(hash);
       if (!binding) throw new Error("invalid_request");

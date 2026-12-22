@@ -308,6 +308,55 @@ describe("Peer buyer provider", () => {
     await runtime.revealPayment(id);
     expect(revealPayee).toHaveBeenCalledOnce();
   });
+  it("keeps a fresh intent signaled without its payee for the buyer's own reveal", async () => {
+    const h = await buyerHarness();
+    let signals = 0;
+    const reveals: string[] = [];
+    const runtime = createPeerOnrampProvider({
+      extension: h.extension,
+      desktop: true,
+      now: () => h.clock.now,
+      driver: {
+        async quote() {
+          // Peer's /v3/sign carries no payee: it is revealed to the intent's owner only.
+          return {
+            preview: h.preview,
+            paymentRecipient: "",
+            async signal() {
+              signals++;
+              return { intentHash: "fresh-intent", expiresAt: h.clock.now + 120_000 };
+            },
+          };
+        },
+        async fulfill() {
+          throw new Error("unexpected fulfillment");
+        },
+        async status() {
+          return "pending";
+        },
+        async revealPayee(hash) {
+          reveals.push(hash);
+          return "mfdroo";
+        },
+      },
+    });
+    runtimes.push(runtime);
+    const id = h.preview.operation_id;
+    await runtime.provider.preview(h.intent, h.offer);
+    const signaled = await runtime.provider.approve(h.preview, context());
+    // Signaled, never failed or re-signaled: in doubt until the buyer asks.
+    expect(signaled.peer.state).toBe("in_doubt");
+    expect(signals).toBe(1);
+    expect(runtime.paymentRecipient(id)).toBe("");
+    expect((await runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    expect(reveals).toEqual([]);
+    await runtime.revealPayment(id);
+    expect(reveals).toEqual(["fresh-intent"]);
+    expect((await runtime.provider.status(id)).peer.state).toBe("action_required");
+    expect(runtime.phase(id)).toBe("payment");
+    expect(runtime.paymentRecipient(id)).toBe("mfdroo");
+    expect(signals).toBe(1);
+  });
   it("never reads instructions for a purchase it did not resume, or past its expiry", async () => {
     const h = await buyerHarness();
     const revealPayee = vi.fn(async () => "@payee-handle");

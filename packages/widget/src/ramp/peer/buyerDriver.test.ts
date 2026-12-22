@@ -16,7 +16,12 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem";
-import { createPeerBuyerDriver, peerRecipientTransfer, signedReferralFees } from "./buyerDriver.js";
+import {
+  createPeerBuyerDriver,
+  peerRecipientTransfer,
+  signedIntentFields,
+  signedReferralFees,
+} from "./buyerDriver.js";
 import { PeerContractWallet, PeerIdentityRequired } from "./onramp.js";
 import { buildRampIntent } from "../availability/model.js";
 import recorded from "./fixtures/usd-best-by-platform.json";
@@ -628,9 +633,83 @@ describe("Peer's signed service fee", () => {
           5000000n,
         ),
       ).toThrow("quote_changed");
-      expect(warn).toHaveBeenCalledWith("[xochi-widget] Peer signed intent refused", {
-        reason: "deposit",
-      });
+      // One plain string: a collapsed console object hid the reason in the field.
+      expect(warn).toHaveBeenCalledWith(
+        '[xochi-widget] Peer signed intent refused {"reason":"deposit"}',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("Peer's /v3/sign signature fields", () => {
+  const signature = `0x${"ab".repeat(65)}` as const;
+  // The shape Peer's SDK reads (SignIntentV3ResponseObject): the payee is not in it,
+  // since curator reveals a payee only to the intent's owner, after the signal.
+  const live = {
+    signedIntent: signature,
+    intentData: {
+      signatureExpiration: "1766400000",
+      payerCommitment: "0x",
+      referralFees: [{ recipient: `0x${"5".repeat(40)}`, fee: "29500000000000000" }],
+      amount: "5151983",
+      conversionRate: "997500000000000000",
+      depositId: "11452",
+      recipientAddress: "0x1111111111111111111111111111111111111111",
+    },
+  } as walletAuth.PeerSignedIntent;
+
+  it("accepts Peer's response without a payee handle", () => {
+    expect(signedIntentFields(live)).toEqual({
+      signature,
+      expiration: "1766400000",
+      payerCommitment: "0x",
+    });
+    expect(signedIntentFields({ ...live, offchainId: null })).not.toHaveProperty("offchainId");
+  });
+
+  it("reads the expiration where the SDK does, as a string or a safe JSON number", () => {
+    const top = { ...live, intentData: { ...live.intentData, signatureExpiration: undefined } };
+    expect(signedIntentFields({ ...top, signatureExpiration: "42" }).expiration).toBe("42");
+    expect(
+      signedIntentFields({
+        ...live,
+        intentData: { ...live.intentData, signatureExpiration: 1766400000 },
+      }).expiration,
+    ).toBe("1766400000");
+  });
+
+  it("keeps a payee handle Peer did send, and a payer commitment", () => {
+    const fields = signedIntentFields({
+      ...live,
+      offchainId: "mfdroo",
+      intentData: { ...live.intentData, payerCommitment: "0xabcd" },
+    });
+    expect(fields).toMatchObject({ offchainId: "mfdroo", payerCommitment: "0xabcd" });
+  });
+
+  it.each([
+    ["signedIntent", { signedIntent: "0x" }],
+    ["signedIntent", { signedIntent: "0xabc" }],
+    ["signedIntent", { signedIntent: undefined }],
+    ["signatureExpiration", { intentData: { ...live.intentData, signatureExpiration: "0" } }],
+    ["signatureExpiration", { intentData: { ...live.intentData, signatureExpiration: 1.5 } }],
+    ["signatureExpiration", { intentData: { ...live.intentData, signatureExpiration: 2 ** 60 } }],
+    ["signatureExpiration", { intentData: { ...live.intentData, signatureExpiration: "-1" } }],
+    ["payerCommitment", { intentData: { ...live.intentData, payerCommitment: undefined } }],
+    ["payerCommitment", { intentData: { ...live.intentData, payerCommitment: "0xabc" } }],
+    ["offchainId", { offchainId: "x".repeat(513) }],
+    ["offchainId", { offchainId: 7 }],
+  ])("refuses a bad %s and logs the field as plain text", (field, change) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(() =>
+        signedIntentFields({ ...live, ...change } as unknown as walletAuth.PeerSignedIntent),
+      ).toThrow("quote_changed");
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `[xochi-widget] Peer signed intent refused {"reason":"signature_fields","field":"${field}"}`,
+      );
     } finally {
       warn.mockRestore();
     }
@@ -805,6 +884,191 @@ describe("Peer request auth in the driver", () => {
       peer: { status: 403, errorCode: "intent_identity_required" },
     });
     expect(delegated.error).toBeInstanceOf(PeerIdentityRequired);
+  });
+});
+
+describe("Peer signal without a payee in /v3/sign", () => {
+  const caller = "0x1111111111111111111111111111111111111111";
+  const intentHash = `0x${"7".repeat(64)}` as Hex;
+  const payeeId = `0x${"3".repeat(64)}`;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * A real quote, Peer's `/v3/sign` answered in the SDK's response shape (no
+   * `offchainId`), and a Base receipt carrying the matching `IntentSignaled`.
+   */
+  async function signalWithoutPayee(payee: { status: number; offchainId?: string }) {
+    const config = peerConfiguration();
+    const intent = buildRampIntent({
+      direction: "onramp",
+      amount: "25000000",
+      currency: "USD",
+      recipient: caller,
+      settlement: config.settlement,
+    });
+    const source = recorded.responseObject.platformQuotes.find((row) => row.platform === "wise")!;
+    const terms = {
+      ...source.bestQuote!,
+      intent: {
+        ...source.bestQuote!.intent,
+        toAddress: caller,
+        depositId: 123,
+        escrowAddress: config.escrow,
+        payeeDetails: payeeId,
+      },
+    };
+    const expiry = new Date(Date.now() + 20_000).toISOString();
+    const reads = {
+      bestByPlatform: async () => ({
+        ...recorded,
+        responseObject: {
+          ...recorded.responseObject,
+          quoteExpiresAt: expiry,
+          platformQuotes: [{ ...source, bestQuote: terms }],
+        },
+      }),
+      quote: async () => ({
+        ...recorded,
+        responseObject: {
+          ...recorded.responseObject,
+          quoteExpiresAt: expiry,
+          platformQuotes: undefined,
+          quotes: [terms],
+        },
+      }),
+    };
+    const { offers } = await fetchPeerCapabilities(intent, { reads });
+    const amount = BigInt(terms.signalIntentAmount);
+    // Peer's service fee as one signed 18-decimal fraction leaving exactly the reviewed USDC.
+    const withheld = amount - BigInt(terms.tokenAmount);
+    const fee = (withheld * 10n ** 18n + amount - 1n) / amount;
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      requests.push(`${init?.method ?? "GET"} ${path}`);
+      if (path === "/v3/sign")
+        return Response.json({
+          success: true,
+          responseObject: {
+            signedIntent: `0x${"ab".repeat(65)}`,
+            intentData: {
+              signatureExpiration: "1766400000",
+              payerCommitment: "0x",
+              referralFees: [{ recipient: `0x${"5".repeat(40)}`, fee: fee.toString() }],
+              amount: terms.signalIntentAmount,
+              conversionRate: terms.conversionRate,
+              depositId: "123",
+              recipientAddress: caller,
+            },
+          },
+        });
+      return Response.json(
+        { success: payee.status === 200, responseObject: { offchainId: payee.offchainId } },
+        { status: payee.status },
+      );
+    });
+    const { Zkp2pClient: SDK } = await vi.importActual<typeof peerSdk>("@zkp2p/sdk");
+    vi.spyOn(peerSdk, "Zkp2pClient").mockImplementation(
+      class extends SDK {
+        constructor(...args: ConstructorParameters<typeof SDK>) {
+          super(...args);
+          this.signalIntent.prepare = (async () => ({
+            to: config.orchestrator as Address,
+            data: "0x" as const,
+            value: 0n,
+            chainId: 8453,
+          })) as never;
+        }
+      } as never,
+    );
+    const signalEvent = parseAbiItem(
+      "event IntentSignaled(bytes32 indexed intentHash, address indexed escrow, uint256 indexed depositId, bytes32 paymentMethod, address owner, address to, uint256 amount, bytes32 fiatCurrency, uint256 conversionRate, uint256 timestamp, bytes32 groupId, address arbitrator)",
+    );
+    const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
+    const timestamp = BigInt(Math.floor(Date.now() / 1000));
+    const receipt = {
+      status: "success",
+      blockNumber: 9n,
+      logs: [
+        {
+          address: config.orchestrator,
+          topics: encodeEventTopics({
+            abi: [signalEvent],
+            eventName: "IntentSignaled",
+            args: { intentHash, escrow: config.escrow as Address, depositId: 123n },
+          }),
+          data: encodeAbiParameters(params, [
+            config.rails.wise.paymentMethodHash as Hex,
+            caller,
+            caller,
+            amount,
+            resolveFiatCurrencyBytes32("USD") as Hex,
+            BigInt(terms.conversionRate),
+            timestamp,
+            `0x${"0".repeat(64)}`,
+            other,
+          ]),
+          blockNumber: 9n,
+          blockHash: `0x${"9".repeat(64)}`,
+          logIndex: 0,
+          transactionHash: `0x${"8".repeat(64)}`,
+          transactionIndex: 0,
+          removed: false,
+        },
+      ],
+    };
+    let signatures = 0;
+    const driver = createPeerBuyerDriver({
+      wallet: {
+        account: { address: caller },
+        signMessage: async () => {
+          signatures++;
+          return "0xsig" as Hex;
+        },
+        sendTransaction: async () => `0x${"8".repeat(64)}` as Hex,
+        getChainId: async () => 8453,
+        getAddresses: async () => [caller],
+      } as unknown as WalletClient,
+      publicClient: {
+        chain: { id: 8453 },
+        getCode: async () => undefined,
+        waitForTransactionReceipt: async () => receipt,
+        readContract: async () => 3600n,
+      } as unknown as PublicClient,
+      reads,
+      resumeStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    });
+    const quote = await driver.quote(intent, offers[0]!);
+    const result = await quote.signal();
+    return { result, requests, signatures, reveal: () => driver.revealPayee!(intentHash) };
+  }
+
+  it("signals, then reads the payee as the intent's owner", async () => {
+    const { result, requests, signatures } = await signalWithoutPayee({
+      status: 200,
+      offchainId: "payee-handle",
+    });
+    expect(result).toMatchObject({ intentHash, paymentRecipient: "payee-handle" });
+    expect(requests).toEqual(["POST /v3/sign", `GET /v2/makers/wise/${payeeId}`]);
+    // Peer's request signature, then the owner's payee read.
+    expect(signatures).toBe(2);
+  });
+
+  it("returns the signaled intent without a payee when the read fails; the buyer reveals it later", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result, reveal } = await signalWithoutPayee({ status: 503 });
+    expect(result.intentHash).toBe(intentHash);
+    expect(result).not.toHaveProperty("paymentRecipient");
+    expect(warn).toHaveBeenCalledWith(
+      '[xochi-widget] Peer payee read failed {"status":503,"code":null}',
+    );
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ success: true, responseObject: { offchainId: "payee-handle" } }),
+    );
+    expect(await reveal()).toBe("payee-handle");
   });
 });
 
