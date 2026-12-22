@@ -97,7 +97,13 @@ const rpcs: Record<string, Array<string | undefined>> = {
     "https://arb1.arbitrum.io/rpc",
   ],
   optimism: [env.optimism, "https://optimism-rpc.publicnode.com", "https://mainnet.optimism.io"],
-  base: [env.base, "https://base-rpc.publicnode.com", "https://mainnet.base.org"],
+  // PublicNode has answered Base reads with 403 (2026-12-22): two fallbacks.
+  base: [
+    env.base,
+    "https://base-rpc.publicnode.com",
+    "https://mainnet.base.org",
+    "https://base.drpc.org",
+  ],
   polygon: [env.polygon, "https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"],
   robinhood: [env.robinhood, "https://rpc.mainnet.chain.robinhood.com"],
   arc: [ARC_BROWSER_RPC_URL ?? "https://rpc.mainnet.arc.io"],

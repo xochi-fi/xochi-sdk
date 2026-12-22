@@ -19,6 +19,7 @@ import {
 import {
   createPeerBuyerDriver,
   peerRecipientTransfer,
+  intentPayee,
   signedIntentFields,
   signedReferralFees,
 } from "./buyerDriver.js";
@@ -379,7 +380,8 @@ it("reads a resumed payee with one wallet signature, only for an intent resume f
     expect(signMessage).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledOnce();
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`https://api.zkp2p.xyz/v2/makers/venmo/${payeeId}`);
+    // The owner's route, keyed by the intent: the maker route needs a Peer API key.
+    expect(url).toBe(`https://api.zkp2p.xyz/v2/makers/intent/${signalHash.toLowerCase()}`);
     expect(init.method).toBe("GET");
     expect(Object.keys(init.headers as object).sort()).toEqual([
       "X-Peer-Wallet-Address",
@@ -387,7 +389,7 @@ it("reads a resumed payee with one wallet signature, only for an intent resume f
       "X-Peer-Wallet-Signature",
     ]);
     expect((signMessage.mock.calls[0] as unknown as [{ message: string }])[0].message).toContain(
-      `Target: /v2/makers/venmo/${payeeId}`,
+      `Target: /v2/makers/intent/${signalHash.toLowerCase()}`,
     );
     // Revealed once: asking again returns the same handle, with no read or prompt.
     expect(await revealPayee(signalHash)).toBe("@payee-handle");
@@ -643,6 +645,38 @@ describe("Peer's signed service fee", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe("Peer's intent payee answer", () => {
+  const expected = { payeeId: `0x${"c6".repeat(32)}`, rail: "revolut" };
+  it("reads the handle, and checks any payee hash or rail Peer names", () => {
+    expect(intentPayee({ responseObject: { offchainId: "mfdroo" } }, expected)).toBe("mfdroo");
+    expect(
+      intentPayee(
+        {
+          responseObject: {
+            offchainId: "mfdroo",
+            hashedOnchainId: expected.payeeId.toUpperCase().replace("0X", "0x"),
+            processorName: "revolut",
+          },
+        },
+        expected,
+      ),
+    ).toBe("mfdroo");
+  });
+  it.each([
+    ["another payee hash", { offchainId: "x", hashedOnchainId: `0x${"4".repeat(64)}` }],
+    ["another rail", { offchainId: "x", processorName: "wise" }],
+    ["a non-string hash", { offchainId: "x", hashedOnchainId: 7 }],
+    ["no handle", { telegramUsername: "x" }],
+    ["a non-string handle", { offchainId: 7 }],
+  ])("refuses %s", (_name, row) => {
+    expect(intentPayee({ responseObject: row }, expected)).toBeUndefined();
+  });
+  it("refuses an answer without a response object", () => {
+    for (const json of [undefined, null, {}, { responseObject: "mfdroo" }])
+      expect(intentPayee(json, expected)).toBeUndefined();
   });
 });
 
@@ -1113,7 +1147,7 @@ describe("Peer signal without a payee in /v3/sign", () => {
       indexedAfter: 0,
     });
     expect(result).toMatchObject({ intentHash, paymentRecipient: "payee-handle" });
-    expect(requests).toEqual(["POST /v3/sign", `GET /v2/makers/wise/${payeeId}`]);
+    expect(requests).toEqual(["POST /v3/sign", `GET /v2/makers/intent/${intentHash}`]);
     // Peer's request signature, then the owner's payee read, which follows the
     // confirmation on its own (no click) under its own stage.
     expect(signatures()).toBe(2);

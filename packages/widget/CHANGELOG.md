@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Buy shows who to pay after the intent confirms. The payee read went to Peer's `GET /v2/makers/{rail}/{payeeHash}`, a route that needs a Peer API key and answers a wallet-signed request with `401 maker_details_require_authentication`. So the first live purchase stopped at "Status unknown" with no payee, and "Check status" failed the same way. It now uses Peer's documented owner route, `GET /v2/makers/intent/{intentHash}`, with the same single wallet signature. The handle is refused if Peer names another payee hash or rail than the intent recorded. The resumed-purchase reveal uses the same route.
+- Base reads fall back to `base.drpc.org` after PublicNode and `mainnet.base.org`. PublicNode answered a live purchase with 403.
+
 ## [0.19.13] - 2026-12-22
 
 ### Fixed

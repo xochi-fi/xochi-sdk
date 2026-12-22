@@ -444,11 +444,15 @@ production with a throwaway, unfunded local key and a stub `window.peer`. On
 scheme. A funded end-to-end run needs the Peer extension, an enrolled payment account
 and explicitly approved Base mainnet funds (Peer has no testnet).
 
-Payment instructions: Peer reveals a payee only to the wallet that owns the intent
-(unsigned reads get `401 maker_details_require_authentication`, 2026-12-14), so
+Payment instructions: Peer reveals a payee only to the wallet that owns the intent, so
 `/v3/sign` carries no `offchainId` (2026-12-22, docs.peer.xyz server-side
-integration) and the driver reads it as one wallet-signed
-`GET /v2/makers/{rail}/{payeeHash}`:
+integration). The driver reads it as one wallet-signed
+`GET /v2/makers/intent/{intentHash}`, the documented owner route. A non-owner wallet
+gets `403 intent_owner_is_not_linked_to_the_authenticated_caller`. The answer's
+`responseObject.offchainId` is the handle, refused if Peer names another payee hash
+or rail. Never use `GET /v2/makers/{rail}/{payeeHash}` for this: that route needs a
+Peer API key, and it answers wallet auth with `401 maker_details_require_authentication`
+(the first live Buy, 2026-12-22).
 
 - **Fresh purchase:** right after the intent confirms, with no extra click. The checkout
   shows the `reveal` stage ("Sign to see who to pay (3 of 3)").
