@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `TRUSTED_STEALTH_FACTORIES` lists Polygon (137) with the v0.8 `SIMPLE_ACCOUNT_FACTORY` (Riddler item 368). Checked read-only on two 137 RPCs against Ethereum, Base and Arbitrum One: the same runtime codehash, account implementation and v0.8 EntryPoint, and the same `getAddress` counterfactuals. `trustedStealthChains()` now returns `[1, 137, 8453, 42161]`, so a client that scans and claims by it covers 137 too, through `claim/prepare` and `claim/submit` only. `TRUSTED_7702_DELEGATES` is unchanged: 137 has no `address(P')` claim.
+
 ## [0.14.1] - 2026-12-22
 
 ### Changed
