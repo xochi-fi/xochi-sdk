@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+Pins `@xochi/client` 0.14.2: Polygon (137) joins the trusted stealth chains, so scan and claim cover payouts there.
+
 ## [0.19.15] - 2026-12-23
 
 ### Added
