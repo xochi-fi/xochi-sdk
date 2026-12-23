@@ -496,9 +496,7 @@ describe("wallet high-fee preference", () => {
       fireEvent.click(screen.getByRole("button", { name: "Reset high-fee preference" }));
     });
 
-    expect(screen.getByRole("status").textContent).toBe(
-      "High-fee preference cleared for this wallet.",
-    );
+    expect(screen.getByRole("status").textContent).toBe("Cleared for this wallet.");
     expect(api.calls.find(({ method }) => method === "DELETE")).toMatchObject({
       url: expect.stringMatching(/\/api\/user\/high-fee-acknowledgement$/),
       headers: { authorization: "Bearer wallet.session.jwt" },

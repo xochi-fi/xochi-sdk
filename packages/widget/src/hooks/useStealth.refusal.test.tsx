@@ -304,7 +304,7 @@ describe("stealth key signature", () => {
     });
 
     expect(ok).toBe(false);
-    expect(result.current.error).toMatch(/signs with its own key/);
+    expect(result.current.error).toMatch(/signature doesn't match its address/);
     expect(result.current.getKeys()).toBeNull();
     expect(result.current.keyStatus).toBe("none");
     expect(localStorage.getItem(CACHE_KEY)).toBeNull();

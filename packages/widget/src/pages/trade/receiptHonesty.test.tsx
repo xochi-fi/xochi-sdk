@@ -227,7 +227,7 @@ const bps = (text: string | null | undefined): number => {
 describe("the headline states the exact payout, or a refund", () => {
   it("states the exact payout with the refund outcome, and calls nothing all-in", () => {
     const container = receipt();
-    expect(shownText(container)).toContain("Receive 998 USDC, paid as quoted or fully refunded.");
+    expect(shownText(container)).toContain("Receive 998 USDC, or a full refund.");
     // The fees figure is behind the rate line: at rest, the payout against the
     // pay amount and the gap line carry the cost.
     expect(shownText(container)).not.toMatch(/Fees/);
@@ -252,9 +252,7 @@ describe("the gap line is graded by glyph and word, never colour alone", () => {
     await waitFor(() => expect(gapLine(container)).toContain("4.7% below market (~$0.94)"), WAIT);
     expect(gapLine(container)).toContain(SEVERITY_GLYPH.severe);
     expect(gapLine(container)).toContain("High");
-    expect(shownText(container)).toContain(
-      "Receive 4,035.11 RAXOL, paid as quoted or fully refunded.",
-    );
+    expect(shownText(container)).toContain("Receive 4,035.11 RAXOL, or a full refund.");
   });
 
   it("marks a gap above 1% with a single ! and a spoken word", async () => {
@@ -280,9 +278,7 @@ describe("the gap line is graded by glyph and word, never colour alone", () => {
     // The offline fallback carries no RAXOL. No feed means no comparison:
     // no line, never a zero gap or a "$0.00".
     const container = receipt(raxolProps("4035110000000000000000"));
-    expect(shownText(container)).toContain(
-      "Receive 4,035.11 RAXOL, paid as quoted or fully refunded.",
-    );
+    expect(shownText(container)).toContain("Receive 4,035.11 RAXOL, or a full refund.");
     expect(gapLine(container)).toBeNull();
     expect(shownText(container)).not.toMatch(/below market/);
     fireEvent.click(drawerToggle());
@@ -594,7 +590,7 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
                   .value,
             ]).toEqual([null, null, "998"])
           : expect(document.querySelector(".quote-headline__main")?.textContent).toBe(
-              "Receive 998 USDC, paid as quoted or fully refunded.",
+              "Receive 998 USDC, or a full refund.",
             ),
       WAIT,
     );

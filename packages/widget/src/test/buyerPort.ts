@@ -81,6 +81,7 @@ export async function buyerHarness(
     fulfills = 0,
     quotes = 0;
   let payout: Awaited<ReturnType<PeerBuyerDriver["status"]>> = "pending";
+  let readStatus: () => ReturnType<PeerBuyerDriver["status"]> = async () => payout;
   let signalError: unknown;
   /** Holds a signal in its `confirm` stage until released (`holdSignal`). */
   let signalGate: Promise<void> | undefined;
@@ -177,9 +178,7 @@ export async function buyerHarness(
       fulfills++;
       chain.fulfilled = true;
     },
-    async status() {
-      return payout;
-    },
+    status: () => readStatus(),
     async resume(binding) {
       resumes++;
       lookups.push(binding);
@@ -289,6 +288,10 @@ export async function buyerHarness(
     resumes: () => resumes,
     reveals: () => reveals,
     lookups,
+    /** Replaces every later status read, e.g. with one that fails. */
+    setStatus: (read: typeof readStatus) => {
+      readStatus = read;
+    },
     setPayout: (value: typeof payout) => {
       payout = value;
     },

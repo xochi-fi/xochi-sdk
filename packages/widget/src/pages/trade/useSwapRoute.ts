@@ -23,7 +23,6 @@ import { expandedTradeRoutes } from "../../config.js";
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
-  EXTENDED_CHAIN_NAMES,
   isCantonDestinationChainId,
   isSelectableChainId,
   isTronChainId,
@@ -213,8 +212,7 @@ export interface RoutePair {
  * What the panel says when a cross-coin pair is unknown because the solver's
  * route list did not load (the `unknown` verdict).
  */
-export const ROUTE_LIST_UNAVAILABLE =
-  "Couldn't load route capabilities. Retry to see the supported chains, tokens and privacy options.";
+export const ROUTE_LIST_UNAVAILABLE = "Couldn't load routes.";
 
 /**
  * Why the direction flip is unavailable for this pair under a host's policy,
@@ -527,7 +525,7 @@ export function useSwapRoute({
   const selectedAvailability: ResolvedRouteAvailability = useMemo(
     () =>
       selectedDestination === null
-        ? { status: "unavailable", reason: "zk.money is not advertised as a destination." }
+        ? { status: "unavailable", reason: "zk.money is unavailable here." }
         : routeModel.resolve(selectedOrigin, selectedDestination),
     [routeModel, selectedDestination, selectedOrigin],
   );
@@ -605,12 +603,12 @@ export function useSwapRoute({
       ) {
         return {
           state: "unsupported",
-          reason: `This site doesn't offer ${token.symbol} as a send token.`,
+          reason: `${token.symbol} can't be sent here.`,
         };
       }
       if (zkMoneyDestination) {
         return routeModel.zkMoneyDestination === null
-          ? { state: "unsupported", reason: "zk.money is not advertised as a destination." }
+          ? { state: "unsupported", reason: "zk.money is unavailable here." }
           : pairAvailability(routeModel.resolve(origin, routeModel.zkMoneyDestination));
       }
       const destination = chainDestination(toToken);
@@ -646,7 +644,7 @@ export function useSwapRoute({
       ) {
         return {
           state: "unsupported",
-          reason: `This site doesn't offer ${token.symbol} as a receive token.`,
+          reason: `${token.symbol} can't be received here.`,
         };
       }
       const current = routeModel.resolve(selectedOrigin, destination);
@@ -668,11 +666,11 @@ export function useSwapRoute({
   const originChainBlockedReason = useCallback(
     (chainId: ExtendedChainId): string | null => {
       if (!isSelectableChainId(chainId) || !sourceChainIds.includes(chainId)) {
-        return `${EXTENDED_CHAIN_NAMES[chainId]} is not available as a send network.`;
+        return "Can't send from here.";
       }
       const tokens = originTokensByChain.get(chainId) ?? [];
       const token = tokens.find((candidate) => candidate.symbol === fromToken.symbol) ?? tokens[0];
-      if (!token) return `Nothing can be sent from ${EXTENDED_CHAIN_NAMES[chainId]} here.`;
+      if (!token) return "No tokens to send here.";
       const availability = classifyOriginToken(token);
       return availability.state === "unsupported"
         ? (availability.reason ?? "Route unavailable")
@@ -684,11 +682,11 @@ export function useSwapRoute({
   const destinationChainBlockedReason = useCallback(
     (chainId: ExtendedChainId): string | null => {
       if (!isSelectableChainId(chainId) || !destinationChainIds.includes(chainId)) {
-        return `${EXTENDED_CHAIN_NAMES[chainId]} is not available as a receive network.`;
+        return "Can't receive here.";
       }
       const tokens = destinationTokensByChain.get(chainId) ?? [];
       const token = tokens.find((candidate) => candidate.symbol === toToken.symbol) ?? tokens[0];
-      if (!token) return `Nothing can be received on ${EXTENDED_CHAIN_NAMES[chainId]} here.`;
+      if (!token) return "No tokens to receive here.";
       const availability = classifyDestinationToken(token);
       return availability.state === "unsupported"
         ? (availability.reason ?? "Route unavailable")
@@ -791,10 +789,10 @@ export function useSwapRoute({
     : cantonDestination
       ? CANTON_PUBLIC_ONLY_LINE
       : routeModel.zkMoneyDestination === null
-        ? "zk.money is not advertised."
+        ? "zk.money is unavailable."
         : zkMoneyRoute?.status !== "available"
           ? (zkMoneyRoute?.reason ?? "zk.money route unavailable.")
-          : "This site doesn't offer zk.money for this route.";
+          : "No zk.money on this route.";
 
   const selectZkMoneyDestination = (): void => {
     if (zkMoneyDestination || !zkMoneyOffered || !zkMoneyToken || !isSelectableToken(zkMoneyToken))
@@ -1028,14 +1026,14 @@ export function useSwapRoute({
         sameTokenDeployment(candidate, token),
       )
         ? { state: "available" }
-        : { state: "unsupported", reason: "This exact route is not available in live Stealth." },
+        : { state: "unsupported", reason: "No Stealth on this route." },
     [liveStealthTokensByChain],
   );
   const liveStealthChainBlockedReason = useCallback(
     (chainId: ExtendedChainId): string | null =>
       isSelectableChainId(chainId) && liveStealthTokensByChain.has(chainId)
         ? null
-        : "No live Stealth receive assets are available on this network for this send token.",
+        : "No Stealth tokens on this network.",
     [liveStealthTokensByChain],
   );
 
@@ -1106,14 +1104,14 @@ export function useSwapRoute({
           ? { state: "available" }
           : {
               state: "unsupported",
-              reason: "This send asset is not available in live capabilities.",
+              reason: "Token unavailable.",
             },
       chainBlockedReason: (chainId) =>
         liveStealthStatus === "live" &&
         isSelectableChainId(chainId) &&
         originTokensByChain.has(chainId)
           ? null
-          : "This send network is not available in live capabilities.",
+          : "Network unavailable.",
       handleTokenChange: handleStealthOriginTokenChange,
       handleChainChange: handleStealthOriginChainChange,
     },

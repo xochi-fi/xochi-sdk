@@ -142,7 +142,7 @@ function PairingView({ pairing, onBack }: { pairing: Pairing; onBack: () => void
         <p role="status">Preparing {wallet.name}…</p>
       ) : mobile ? (
         <>
-          <p role="status">Opening {wallet.name}. Approve the connection there.</p>
+          <p role="status">Approve in {wallet.name}.</p>
           <a className="cd-wallet-picker__open" href={deepLink ?? uri}>
             Open {wallet.name}
           </a>
@@ -292,7 +292,7 @@ export function CandidateDWalletPicker({ open, onClose }: CandidateDWalletPicker
             )}
           </>
         )}
-        {error && <p role="alert">Wallet connection failed. Try again or choose another wallet.</p>}
+        {error && <p role="alert">Connection failed. Try again.</p>}
       </section>
     </div>,
     document.body,

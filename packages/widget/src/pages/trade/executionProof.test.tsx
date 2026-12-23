@@ -174,17 +174,13 @@ describe("signed payout held through execution", () => {
 
   it("says the tab is safe to close, but only once the order is with the solver", async () => {
     await openFlow("executing");
-    expect(
-      screen.getByText(
-        "Safe to close this tab. The order continues and Activity keeps the result.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("Safe to close.")).toBeTruthy();
     cleanup();
 
     // During awaiting-wallet nothing has been submitted, so closing the tab
     // WOULD end the order. Promising otherwise there is the failure mode.
     await openFlow("signing");
-    expect(screen.queryByText(/Safe to close this tab/)).toBeNull();
+    expect(screen.queryByText(/Safe to close/)).toBeNull();
   });
 
   it("lets a user cancel a wallet prompt that cannot be approved", async () => {
@@ -248,7 +244,7 @@ describe("solver round renders handles only (R19)", () => {
 
   it("renders each solver handle and no figure from its bid", () => {
     const { container } = render(<SolverRace raceEvents={frames} settled />);
-    expect(screen.getByText("Sealed intent. The order skips the public mempool.")).toBeTruthy();
+    expect(screen.getByText("Skips the public mempool.")).toBeTruthy();
     // The handles ARE the content.
     expect(container.textContent).toContain("riddler-a");
     expect(container.textContent).toContain("riddler-b");
@@ -266,7 +262,7 @@ describe("solver round renders handles only (R19)", () => {
     // No race telemetry for the route, a dead socket, or no stream topic. The
     // sealed-intent line is true regardless; invented competitors are not.
     const { container } = render(<SolverRace raceEvents={[]} settled={false} />);
-    expect(container.textContent).toContain("Sealed intent. The order skips the public mempool.");
+    expect(container.textContent).toContain("Skips the public mempool.");
     expect(container.querySelectorAll(".solver-race__lane")).toHaveLength(0);
   });
 });

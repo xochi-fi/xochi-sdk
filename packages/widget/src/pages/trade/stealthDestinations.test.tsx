@@ -153,9 +153,7 @@ describe("live Stealth receive choices", () => {
     expect(payAmount().value).toBe("");
     expect(unit(sendRow())).toBe("USDC on Base");
     expect(unit(receiveRow())).toBe("USDC on Base");
-    expect(guidance().textContent).toContain(
-      "USDC on Base to USDC on Base isn't a live Stealth pair.",
-    );
+    expect(guidance().textContent).toContain("No Stealth on this pair.");
     if (candidateD())
       // Candidate D: the To card's amount names the guidance as its description.
       expect(
@@ -226,7 +224,7 @@ describe("live Stealth receive choices", () => {
       expect(unit(sendRow())).toBe("USDC on Base");
       expect(payAmount().value).toBe("");
       expect(stealthSelected()).toBe("true");
-      expect(guidance().textContent).not.toContain("isn't a live Stealth pair");
+      expect(guidance().textContent).not.toContain("No Stealth on this pair");
       expectNoSignatures(walletMethods);
       return;
     }
@@ -256,7 +254,7 @@ describe("live Stealth receive choices", () => {
     expect(payAmount().value).toBe("");
     expect(stealthSelected()).toBe("true");
     expect(document.activeElement).toBe(trigger);
-    expect(guidance().textContent).not.toContain("isn't a live Stealth pair");
+    expect(guidance().textContent).not.toContain("No Stealth on this pair");
     expectNoSignatures(walletMethods);
   });
 
@@ -264,7 +262,7 @@ describe("live Stealth receive choices", () => {
     await openFrame(`fromChain=${fromChainId}&toChain=8453&settlement=stealth`);
     await waitForLiveGuidance();
     expect(unit(receiveRow())).toBe("USDC on Base");
-    expect(guidance().textContent).not.toContain("isn't a live Stealth pair");
+    expect(guidance().textContent).not.toContain("No Stealth on this pair");
     if (candidateD()) {
       const live = await liveDeployments(receiveRow());
       expect(live.filter((choice) => choice.endsWith(" on Base"))).toEqual(["USDC on Base"]);
@@ -289,7 +287,7 @@ describe("live Stealth receive choices", () => {
     }
     await waitFor(() => expect(unit(sendRow())).toBe("USDC on Base"), WAIT);
     expect(unit(receiveRow())).toBe("USDC on Base");
-    expect(guidance().textContent).toContain("isn't a live Stealth pair");
+    expect(guidance().textContent).toContain("No Stealth on this pair");
     expect(stealthSelected()).toBe("true");
     expect(payAmount().value).toBe("");
     expect(await receiveNetworkNames()).toEqual(["Base", "Ethereum"]);
@@ -303,7 +301,7 @@ describe("live Stealth receive choices", () => {
       await waitForLiveGuidance();
       expect(unit(receiveRow())).toBe(`USDC on ${toChainId === 10 ? "Optimism" : "Arbitrum"}`);
       expect(stealthSelected()).toBe("true");
-      expect(guidance().textContent).toContain("isn't a live Stealth pair");
+      expect(guidance().textContent).toContain("No Stealth on this pair");
       expect(await receiveNetworkNames()).toEqual(["Base", "Ethereum"]);
       await changeNetwork(toChainId === 10 ? "Optimism" : "Arbitrum", "Ethereum", receiveRow());
       await waitFor(() => expect(unit(receiveRow())).toBe("USDC on Ethereum"), WAIT);
@@ -371,7 +369,7 @@ describe("live Stealth receive choices", () => {
       "fromChain=8453&sell=USDC&toChain=8453&buy=USDC&settlement=stealth&lock=toChain,buy",
     );
     await waitFor(
-      () => expect(guidance()?.textContent).toContain("No live Stealth destinations"),
+      () => expect(guidance()?.textContent).toContain("No Stealth routes for USDC here."),
       WAIT,
     );
     expect(unit(sendRow())).toBe("USDC on Base");
@@ -388,7 +386,10 @@ describe("live Stealth receive choices", () => {
       ...LIVE_CAPABILITIES,
       source: "fallback",
     });
-    await waitFor(() => expect(guidance()?.textContent).toContain("couldn't be verified"), WAIT);
+    await waitFor(
+      () => expect(guidance()?.textContent).toContain("Stealth routes unavailable."),
+      WAIT,
+    );
     expect(stealthSelected()).toBe("true");
     if (candidateD()) {
       // Nothing is offered as a live choice from fallback data.

@@ -78,11 +78,9 @@ describe("World ID first-run recovery copy", () => {
         network="Base Sepolia"
       />,
     );
-    expect(screen.getAllByText(/Checking your World ID proof/)).toHaveLength(2);
+    expect(screen.getAllByText(/Checking your World ID proof/)).toHaveLength(1);
     act(() => vi.advanceTimersByTime(20_000));
-    expect(
-      screen.getByText("No prompt? Turn off other wallet extensions, then retry."),
-    ).toBeTruthy();
+    expect(screen.getByText("No prompt? Turn off other wallets.")).toBeTruthy();
   });
 
   it("labels a malformed staging response as the simulator's test answer", async () => {

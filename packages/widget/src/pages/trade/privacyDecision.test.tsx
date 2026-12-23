@@ -267,7 +267,7 @@ describe("zk.money privacy shortcut", () => {
     const reasonId = shielded.getAttribute("aria-describedby");
     expect(reasonId).toBeTruthy();
     const reason = reasonId ? document.getElementById(reasonId) : null;
-    expect(reason?.textContent).toBe("zk.money is not advertised.");
+    expect(reason?.textContent).toBe("zk.money is unavailable.");
     expect(modeCaption()?.textContent).toBe("Recipient and amount visible");
   });
 });
@@ -307,7 +307,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect(selected()).toEqual(["Stealth"]);
     expect(payAmount().value).toBe("");
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
-      "isn't a live Stealth",
+      "No Stealth on this pair",
     );
     const connect = connectCta();
     expect(connect.disabled).toBe(false);
@@ -356,7 +356,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     await waitFor(
       () =>
         expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
-          "No live Stealth destinations",
+          "No Stealth routes for USDC here.",
         ),
       WAIT,
     );
@@ -437,7 +437,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     await waitFor(
       () =>
         expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
-          "No live Stealth destinations",
+          "No Stealth routes for USDC here.",
         ),
       WAIT,
     );
@@ -497,7 +497,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     fireEvent.click(mode("Stealth"));
     expect(selected()).toEqual(["Stealth"]);
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
-      "couldn't be verified",
+      "Stealth routes unavailable.",
     );
     expect(document.body.textContent).not.toMatch(/temporarily unavailable/i);
     expect(screen.queryByText(/Stealth pays out on/)).toBeNull();
@@ -528,7 +528,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect((mode("Stealth") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(mode("Stealth"));
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
-      "couldn't be verified",
+      "Stealth routes unavailable.",
     );
   });
 
@@ -554,7 +554,7 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect(selected()).toEqual(["Stealth"]);
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
-      "couldn't be verified",
+      "Stealth routes unavailable.",
     );
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
@@ -655,10 +655,10 @@ describe("education never blocks the form", () => {
     await renderTrade(<SwapPanel />);
     const toggle = screen.getByRole("button", { name: /How it works/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("The order skips the public mempool.")).toBeNull();
+    expect(screen.queryByText("Skips the public mempool.")).toBeNull();
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("The order skips the public mempool.")).toBeTruthy();
+    expect(screen.getByText("Skips the public mempool.")).toBeTruthy();
   });
 });

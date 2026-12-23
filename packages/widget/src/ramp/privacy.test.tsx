@@ -221,7 +221,7 @@ describe("Buy (onramp) through a current host", () => {
       h.extension.deliver(capture);
     });
     // Confirming the captured payment on Base follows on its own.
-    await screen.findByText("USDC received", {}, WAIT);
+    await screen.findByText("25 USDC bought", {}, WAIT);
 
     const events = channels.frame.posted.filter((m) => m.includes('"ramp:'));
     expect(events.length).toBeGreaterThan(0);
@@ -315,11 +315,11 @@ describe("Send to a payment app through a current host", () => {
     for (const count of [1, 2]) {
       await approveInWallet(port, count);
     }
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
 
     const check = async (headline: string) => {
       fireEvent.click(screen.getByRole("button", { name: "Check status" }));
-      await screen.findByText(headline, { selector: "strong" }, WAIT);
+      await screen.findByText(headline, {}, WAIT);
     };
     Object.assign(port.maker.facts, {
       remaining: "15000000",
@@ -327,7 +327,7 @@ describe("Send to a payment app through a current host", () => {
       filled: "10000000",
       activeIntents: 1,
     });
-    await check("Partly paid out");
+    await check("10 of 25 paid · 10 to withdraw");
     Object.assign(port.maker.facts, {
       remaining: "0",
       unmatched: "0",
@@ -335,7 +335,7 @@ describe("Send to a payment app through a current host", () => {
       activeIntents: 0,
       closed: true,
     });
-    await check("Paid out");
+    await check("Paid");
 
     expect(channels.frame.posted.some((m) => m.includes("ramp:started"))).toBe(true);
     expectClean([
@@ -400,7 +400,7 @@ describe("Send with Stealth to someone else", () => {
     const card = screen.getByRole("region", { name: "Send quote" });
     const payee = await within(card).findByRole("region", { name: "Stealth recipient" }, WAIT);
     expect(within(payee).getByText(resolvedName)).toBeTruthy();
-    expect(payee.textContent).toMatch(/Xochi sees the recipient's meta-address/);
+    expect(payee.textContent).toMatch(/Xochi can still link them/);
     await waitFor(() => expect(requests.length).toBeGreaterThan(0), WAIT);
     const quoteWireText = JSON.stringify(requests);
     expect(quoteWireText).not.toContain(name);
@@ -485,7 +485,7 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} store={store} />);
     await screen.findByRole("button", { name: "Hold to buy" });
     fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
-    await screen.findByText(/Status unknown\. Don’t pay again\./, {}, WAIT);
+    await screen.findByText(/Don’t pay again\./, {}, WAIT);
 
     // The reload: page and provider gone, storage and the host's frame remain.
     cleanup();
@@ -501,7 +501,7 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
         store={store}
       />,
     );
-    await screen.findByText(/Status unknown\. Don’t pay again\./, {}, WAIT);
+    await screen.findByText(/Don’t pay again\./, {}, WAIT);
     h.chain.findable = true;
     fireEvent.click(screen.getByRole("button", { name: "Check status" }));
     await screen.findByRole("button", { name: "Capture payment in Peer" }, WAIT);
@@ -558,13 +558,13 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
       </OfframpPortContext>,
       { connected: true },
     );
-    await screen.findByText("Checking status", { selector: "strong" }, WAIT);
+    await screen.findByText("Deposit unconfirmed", {}, WAIT);
     const form = within(screen.getByRole("form", { name: "Attach transaction" }));
     fireEvent.change(form.getByLabelText(/^Transaction hash/), {
       target: { value: port.lastHash },
     });
     fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
 
     const events = rampEvents(channels.frame);
     expect(events.filter((e) => e.name === "ramp:started")).toHaveLength(1);
@@ -581,7 +581,7 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     for (const count of [1, 2]) {
       await approveInWallet(port, count);
     }
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
     const check = async () => {
       fireEvent.click(screen.getByRole("button", { name: "Check status" }));
       await waitFor(
@@ -598,7 +598,7 @@ describe("interruptions keep one lifecycle and leak nothing", () => {
     const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(form.getByLabelText(/^USDC to withdraw/), { target: { value: "10" } });
     fireEvent.click(form.getByRole("button", { name: "Withdraw" }));
-    await screen.findByText(/Next: Withdraw unmatched USDC/, {}, WAIT);
+    await screen.findByRole("button", { name: "Approve in wallet" }, WAIT);
     await approveInWallet(port, 3);
     Object.assign(port.maker.facts, {
       remaining: "0",

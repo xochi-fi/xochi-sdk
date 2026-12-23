@@ -52,7 +52,7 @@ const STATES = [
 const notice = (hint: number): string =>
   renderToStaticMarkup(
     <ErrorDisplay
-      error="Not enough liquidity for this route."
+      error="Not enough liquidity."
       onRetry={() => {}}
       quoteFailure
       errorCategory="no_liquidity"

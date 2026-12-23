@@ -665,9 +665,7 @@ describe("a failed status read", () => {
     nodeDown.on = true;
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.statusError).not.toBeNull(), { timeout: 15_000 });
-    expect(result.current.statusError).toBe(
-      "Could not reach Base Sepolia. Check your connection, then try again.",
-    );
+    expect(result.current.statusError).toBe("Network unreachable. Try again.");
   }, 30_000);
 });
 

@@ -89,7 +89,7 @@ describe("a host that drops Peer", () => {
     expect(modeNames()).toEqual(["Swap"]);
     fireEvent.click(tab("Activity"));
     const recovery = await screen.findByRole("region", { name: "Purchase to recover" }, WAIT);
-    expect(recovery.textContent).toMatch(/Wise/);
+    expect(within(recovery).getByRole("img", { name: /Wise/ })).toBeTruthy();
     // Recovery only: nothing here reads rails or starts a purchase.
     expect(within(recovery).queryByRole("radio")).toBeNull();
     expect(within(recovery).queryByLabelText("USDC to receive")).toBeNull();
@@ -112,7 +112,7 @@ describe("a host that drops Peer", () => {
       connected: true,
     });
     fireEvent.click(tab("Activity"));
-    await screen.findByText("Received", {}, WAIT);
+    await screen.findByText("Done", {}, WAIT);
     expect(screen.queryByRole("region", { name: "Purchase to recover" })).toBeNull();
   });
 
@@ -136,7 +136,7 @@ describe("a host that drops Peer", () => {
     for (const count of [1, 2]) {
       await approveInWallet(port, count);
     }
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
     cleanup();
 
     // The rollback: the host now leaves Peer out. A reload, then Activity.
@@ -170,7 +170,7 @@ describe("a host that drops Peer", () => {
     expect(capabilities).not.toHaveBeenCalled();
     expect(preview).not.toHaveBeenCalled();
     releaseStatus();
-    await within(recovery).findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await within(recovery).findByText("Finding a buyer", {}, WAIT);
     expect(port.maker.deposits).toBe(1);
     expect(port.signed).toHaveLength(2);
   });

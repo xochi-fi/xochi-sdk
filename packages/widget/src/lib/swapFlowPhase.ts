@@ -3,8 +3,8 @@
  *
  * The phase itself (`phaseFromStatus`) is the machine's (@xochi/client); this
  * module holds what the flow surfaces derive around it: the delivered-while-
- * settling backstop and the failure-reference payload used by the "Copy
- * details" affordance and the support mailto.
+ * settling backstop and the failure-reference payload behind "Copy
+ * order details" and the report.
  */
 
 import { getTokenInfoForChain } from "@xochi/client";
@@ -86,7 +86,7 @@ export function buildFailureRef(input: Omit<SwapFailureRef, "timestamp">): SwapF
   return { ...input, timestamp: new Date().toISOString() };
 }
 
-/** Human-readable reference block for clipboard + email body. */
+/** Human-readable reference block for the clipboard. */
 export function formatFailureRef(ref: SwapFailureRef): string {
   return [
     "Xochi swap issue",
@@ -132,11 +132,4 @@ export function buildHistoryFailureRef(
     wallet,
     appVersion,
   });
-}
-
-/** Prefilled support email link carrying the failure reference. */
-export function supportMailto(ref: SwapFailureRef): string {
-  const subject = encodeURIComponent(`Xochi swap issue (${ref.intentId ?? "no-id"})`);
-  const body = encodeURIComponent(formatFailureRef(ref));
-  return `mailto:hello@xochi.fi?subject=${subject}&body=${body}`;
 }

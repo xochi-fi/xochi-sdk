@@ -85,11 +85,11 @@ const SETTLEMENT_FIX_BUTTON: Record<SettlementFix, string> = {
   setup: "Set up Stealth",
   quote: "Updating quote...",
   destination: "Choose a Stealth destination",
-  route: "Choose another privacy mode",
-  unavailable: "Choose an available privacy mode",
+  route: "Try another route",
+  unavailable: "Mode unavailable",
   route_loading: "Loading routes",
   route_unavailable: "Retry route data",
-  public_only: "Use Public for Canton",
+  public_only: "Choose another network",
 };
 
 // Intent statuses at or past submission -- only these are logged to the local
@@ -381,7 +381,7 @@ export function useSwapFlow({
         intent.receipt.phase === "may-have-moved" ||
         !["idle", "quoting", "quoted", "expired", "failed"].includes(intent.status))
     ) {
-      showToast("Finish your current swap before funding Cash out.", "error");
+      showToast("Finish your current swap first.", "error");
       return;
     }
 
@@ -417,7 +417,7 @@ export function useSwapFlow({
       prefill.stealthRecipient === undefined &&
       !prefill.swapRecipientRetry
     ) {
-      showToast("That send paid someone else's stealth keys. Start it again from Send.", "error");
+      showToast("Start that Stealth send again from Send.", "error");
       return;
     }
     if (prefill.stealthRecipient !== undefined && prefill.settlement !== "stealth") {
@@ -951,7 +951,7 @@ export function useSwapFlow({
         submitAfterSwitch.current = { chainId: fromChainId, at: Date.now() };
         setSwitches((n) => n + 1);
       } catch {
-        showToast(`Switch the wallet to ${EXTENDED_CHAIN_NAMES[fromChainId]} to continue`, "error");
+        showToast(`Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`, "error");
       }
       return;
     }
@@ -961,12 +961,12 @@ export function useSwapFlow({
     }
     if (intent.canAllocateDepositRoute) {
       if (insufficientBalance) {
-        showToast(`Not enough ${fromToken.symbol} to cover this swap`, "error");
+        showToast(`Not enough ${fromToken.symbol}`, "error");
         return;
       }
       if (excessiveSlippage) {
         showToast(
-          `This trade would lose over ${MAX_PRICE_IMPACT_PERCENT}% to fees and price. Increase the amount.`,
+          `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
           "error",
         );
         return;
@@ -986,16 +986,16 @@ export function useSwapFlow({
       return;
     }
     if (quoteStale) {
-      showToast("Updating the quote for the new amount", "info");
+      showToast("Updating quote…", "info");
       return;
     }
     if (insufficientBalance) {
-      showToast(`Not enough ${fromToken.symbol} to cover this swap`, "error");
+      showToast(`Not enough ${fromToken.symbol}`, "error");
       return;
     }
     if (excessiveSlippage) {
       showToast(
-        `This trade would lose over ${MAX_PRICE_IMPACT_PERCENT}% to fees and price. Increase the amount.`,
+        `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
         "error",
       );
       return;
@@ -1214,8 +1214,13 @@ export function useSwapFlow({
         }
       : null;
   const tagDestination = destination.recipientTag !== undefined;
+  // A name fits the button; an address does not, and Confirm shows it to check.
   const namedSwapLabel =
-    !tagDestination && swapRecipientLabel ? `Swap to ${swapRecipientLabel}` : undefined;
+    tagDestination || !swapRecipientLabel
+      ? undefined
+      : /^(0x|st:eth:|T[1-9A-HJ-NP-Za-km-z]{4})/.test(swapRecipientLabel)
+        ? "Review swap"
+        : `Swap to ${swapRecipientLabel}`;
   const ctaChoice: string | SwapCta = flowReopenable
     ? "View order progress"
     : !isConnected

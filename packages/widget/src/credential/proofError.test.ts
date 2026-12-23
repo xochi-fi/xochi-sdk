@@ -48,7 +48,7 @@ describe("describeProofError", () => {
       } as never),
     );
     expect(describeProofError(error, "Base Sepolia")).toBe(
-      "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
+      "Add ETH on Base Sepolia for gas, then resend.",
     );
   });
 
@@ -62,7 +62,7 @@ describe("describeProofError", () => {
     const error = write(new ContractFunctionRevertedError({ abi: ABI, functionName: "x" }));
     (error.cause as { cause?: unknown }).cause = node;
     expect(error.message.split("\n")[0]).toMatch(/reverted/);
-    expect(describeProofError(error, "Base Sepolia")).toMatch(/^Not enough ETH on Base Sepolia/);
+    expect(describeProofError(error, "Base Sepolia")).toMatch(/^Add ETH on Base Sepolia/);
   });
 
   it.each(["Out of gas: gas required exceeds allowance: 0", "gas required exceeds allowance (0)"])(
@@ -73,7 +73,7 @@ describe("describeProofError", () => {
         url: "http://rpc",
         error: { code: -32000, message: words },
       });
-      expect(describeProofError(write(node), "Base Sepolia")).toMatch(/^Not enough ETH/);
+      expect(describeProofError(write(node), "Base Sepolia")).toMatch(/^Add ETH/);
     },
   );
 
@@ -120,9 +120,7 @@ describe("describeProofError", () => {
       new CredentialTxRevertedError(`0x249f${"0".repeat(56)}9623`),
       "Base Sepolia",
     );
-    expect(said).toBe(
-      "Sent, but it reverted on chain (tx 0x249f..9623). Nothing was recorded; prove again.",
-    );
+    expect(said).toBe("Reverted (tx 0x249f…9623). Nothing recorded; prove again.");
   });
 
   it("reads a bare EIP-1193 rejection (code 4001) as declined", () => {
@@ -151,7 +149,7 @@ describe("describeProofError", () => {
         return describeProofError(error, "Base Sepolia");
       },
     );
-    expect(said).toBe("Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.");
+    expect(said).toBe("Add ETH on Base Sepolia for gas, then resend.");
   });
 
   it("reads an undecoded revert without words as no reason, and with words as its reason", async () => {
@@ -204,24 +202,24 @@ describe("describeProofError", () => {
   it("asks to switch when the wallet refuses or fails to switch network", () => {
     const error = new SwitchChainError(new BaseError("An error occurred."));
     expect(describeProofError(error, "Base Sepolia")).toBe(
-      "Your wallet is on another network. Switch to Base Sepolia, then try again.",
+      "Switch to Base Sepolia, then try again.",
     );
   });
 
   it("says a wallet on another network to switch, without viem's chain ids", () => {
     const error = new ChainMismatchError({ chain: baseSepolia, currentChainId: 1 });
     const said = describeProofError(error, "Base Sepolia");
-    expect(said).toBe("Your wallet is on another network. Switch to Base Sepolia, then try again.");
+    expect(said).toBe("Switch to Base Sepolia, then try again.");
     expect(said).not.toMatch(/[\u2013\u2014]|id:/);
   });
 
   it("says the network or the issuer could not be reached", () => {
     expect(describeProofError(new HttpRequestError({ url: "http://rpc" }), "Base Sepolia")).toBe(
-      "Could not reach Base Sepolia. Check your connection, then try again.",
+      "Network unreachable. Try again.",
     );
     expect(
       describeProofError(new TimeoutError({ body: {}, url: "http://rpc" }), "Base Sepolia"),
-    ).toBe("Could not reach Base Sepolia. Check your connection, then try again.");
+    ).toBe("Network unreachable. Try again.");
     expect(describeProofError(new TypeError("Failed to fetch"), "Base Sepolia")).toBe(
       "Could not reach the credential issuer. Check your connection, then try again.",
     );

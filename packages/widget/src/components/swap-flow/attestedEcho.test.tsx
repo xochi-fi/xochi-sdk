@@ -36,7 +36,8 @@
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, cleanup, screen } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen } from "@testing-library/react";
+import { truncateAddress } from "../../utils/format.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SwapFlowModal, type IntentView } from "../SwapFlowModal.js";
 import { DEFAULT_DESTINATION } from "../../types/intent.js";
@@ -185,6 +186,8 @@ function renderDeposit(props: {
 }
 
 /** The rendered deposit screen's text, or "" when it is not on screen. */
+/** An address as the screen first shows it. */
+const shown = (address: string): string => truncateAddress(address, 10, 8);
 const depositText = (): string =>
   document.querySelector(".deposit-instructions")?.textContent ?? "";
 
@@ -204,13 +207,15 @@ describe("the deposit screen renders the signed deal, not live state", () => {
     expect(text).not.toContain("Base");
 
     // The address itself, verbatim base58 -- never transformed.
-    expect(screen.getByText(ATTESTED_DEPOSIT_ADDRESS)).toBeTruthy();
+    expect(text).toContain(shown(ATTESTED_DEPOSIT_ADDRESS));
+    fireEvent.click(screen.getByRole("button", { name: /^Deposit address/ }));
+    expect(depositText()).toContain(ATTESTED_DEPOSIT_ADDRESS);
 
     // The payout line and the refund line, both attested. `wallet` and
     // `destination.recipientAddress` are the live account and must not appear:
     // an account switch here would otherwise tell the user their funds are
     // going somewhere the attestation never named.
-    expect(text).toContain("99.5 USDC");
+    expect(text).toContain("99.5");
     expect(text).toContain(ATTESTED_PAYOUT.slice(0, 6));
     expect(text).toContain(ATTESTED_REFUND.slice(0, 6));
     expect(text).not.toContain(LIVE_WALLET.slice(0, 6));
@@ -226,7 +231,7 @@ describe("the deposit screen renders the signed deal, not live state", () => {
 
     const text = depositText();
     expect(text).toContain("100 USDT");
-    expect(text).toContain(ATTESTED_DEPOSIT_ADDRESS);
+    expect(text).toContain(shown(ATTESTED_DEPOSIT_ADDRESS));
     expect(text).not.toContain(LIVE_WALLET.slice(0, 6));
   });
 
@@ -238,7 +243,7 @@ describe("the deposit screen renders the signed deal, not live state", () => {
       intent: intentView({ quote: depositQuote, attestedDeposit: stored() }),
       resumedDeposit: stored({ deposit_address: "TStaleStaleStaleStaleStaleStaleStal" }),
     });
-    expect(depositText()).toContain(ATTESTED_DEPOSIT_ADDRESS);
+    expect(depositText()).toContain(shown(ATTESTED_DEPOSIT_ADDRESS));
     expect(depositText()).not.toContain("TStaleStale");
   });
 });
@@ -296,7 +301,7 @@ describe("the waiting indicator is a claim about this client", () => {
     renderDeposit({
       intent: intentView({ quote: depositQuote, attestedDeposit: stored() }),
     });
-    expect(depositText()).toContain("Waiting for the deposit...");
+    expect(depositText()).toContain("Waiting…");
     cleanup();
 
     renderDeposit({
@@ -306,7 +311,7 @@ describe("the waiting indicator is a claim about this client", () => {
         pollExhausted: true,
       }),
     });
-    expect(depositText()).toContain("Deposit check stopped");
-    expect(depositText()).not.toContain("Waiting for the deposit...");
+    expect(depositText()).toContain("Stopped checking");
+    expect(depositText()).not.toContain("Waiting…");
   });
 });

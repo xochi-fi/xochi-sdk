@@ -392,7 +392,7 @@ describe("send reports", () => {
       }),
     ).toMatchObject({ stage: "approve", code: "wallet_rejected" });
     expect(
-      sendDiagReport({ step: "review", order, notice: "You declined the network switch." }),
+      sendDiagReport({ step: "review", order, notice: "Network switch declined." }),
     ).toMatchObject({ stage: "switch", code: "wallet_rejected" });
   });
 });

@@ -40,11 +40,11 @@ export const AMOUNT_TOO_SMALL_TITLE = "Amount too small";
  */
 export const MAY_HAVE_MOVED_NOTICE = {
   title: "Funds may have moved",
-  detail: "This order did not complete. Check Activity before trading again.",
+  detail: "Check Activity first.",
 } as const;
 
 /** The SDK's safe failure verdict; after submission it requires not_executed. */
-export const NO_FUNDS_MOVED_NOTICE = "No funds moved. Get a new quote to try again.";
+export const NO_FUNDS_MOVED_NOTICE = "No funds moved.";
 
 /** Category -> status glyph, from the shared vocabulary (src/lib/glyphs.ts). */
 export const ERROR_ART = STATUS_GLYPH;
@@ -68,20 +68,19 @@ function httpCopy(status: number): Copy {
     case 403:
       return {
         message: "Access denied",
-        suggestion: "This action requires additional permissions",
         category: "forbidden",
       };
     case 404:
       return {
         message: "Not found",
-        suggestion: "The intent or resource no longer exists",
+        suggestion: "This order no longer exists",
         category: "notfound",
       };
     default:
       return status >= 500
         ? {
             message: "Server error",
-            suggestion: "Something went wrong on our end",
+            suggestion: "Try again.",
             category: "generic",
           }
         : { message: `Error (${status})`, category: "generic" };
@@ -93,20 +92,19 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
     case "auth":
       return {
         message: "Authorization failed",
-        suggestion: "The session may have expired. Sign in again, or retry in a moment.",
+        suggestion: "Sign in again.",
         category: "auth",
       };
     case "in_doubt":
       return {
         message: "Still finishing this swap",
-        suggestion:
-          "We're checking this onchain. Give it a few minutes and check back, and don't resubmit.",
+        suggestion: "Don't resubmit. Check back in a few minutes.",
         category: "unavail",
       };
     case "no_liquidity":
       return {
-        message: "Not enough liquidity for this route",
-        suggestion: "Try a smaller amount or check again later.",
+        message: "Not enough liquidity",
+        suggestion: "Try less, or try later.",
         category: "liquidity",
       };
     case "wallet_rejected":
@@ -130,19 +128,19 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
     case "busy":
       return {
         message: "Temporarily busy",
-        suggestion: "This usually clears in a few seconds. Try again, or pick a different chain.",
+        suggestion: "Try again in a few seconds.",
         category: "unavail",
       };
     case "pricing_unavailable":
       return {
         message: "Pricing temporarily unavailable",
-        suggestion: "We couldn't verify a current price for this trade. Try again shortly.",
+        suggestion: "Try again shortly.",
         category: "unavail",
       };
     case "solver_timeout":
       return {
         message: "Solver response timed out",
-        suggestion: "The solver took too long to respond. Try again shortly.",
+        suggestion: "Try again shortly.",
         category: "unavail",
       };
     case "request_rejected":
@@ -150,7 +148,7 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
         message: "Couldn't submit this trade",
         suggestion: failure.field
           ? `The solver rejected part of the request: ${failure.field}`
-          : "The solver couldn't accept this request. Check the values sent and try again.",
+          : "Check the amounts and try again.",
         category: "generic",
       };
     case "quote_expired":
@@ -158,7 +156,7 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
     case "token_unresolved":
       return {
         message: "Couldn't price this route",
-        suggestion: "Something went wrong on our end pricing this trade. Try again in a moment.",
+        suggestion: "Try again in a moment.",
         category: "unavail",
       };
     case "pair_unsupported":
@@ -172,7 +170,7 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
     case "settlement_unavailable":
       return {
         message: "Not offered on this route",
-        suggestion: "Send it Public, or try another route.",
+        suggestion: "Try another route.",
         category: "liquidity",
       };
     case "amount_too_large":
@@ -186,7 +184,7 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
     case "slippage":
       return {
         message: "Price moved too much",
-        suggestion: "Increase slippage tolerance in settings",
+        suggestion: "Get a new quote",
         category: "slippage",
       };
     case "rate_limited":
@@ -198,7 +196,7 @@ function copyFor(failure: Failure, originTokens: readonly string[]): Copy {
     case "verification_unavailable":
       return {
         message: "Verification unavailable",
-        suggestion: "This is temporarily down. Try again shortly.",
+        suggestion: "Try again shortly.",
         category: "unavail",
       };
     case "http":
@@ -242,7 +240,7 @@ export function getErrorInfo(
   }
   if (category === "pre_positioning") {
     return {
-      message: "Liquidity is being replenished for this route",
+      message: "Liquidity is refilling",
       suggestion: "Try again shortly.",
       category: "liquidity",
       art: ERROR_ART.liquidity,

@@ -209,9 +209,7 @@ describe.skipIf(!available)("a failed send keeps the proof (local 84532)", () =>
     await setBalance(0n);
     act(() => result.current.answerSubmit(true));
     await waitFor(() => expect(result.current.error).not.toBeNull(), { timeout: 60_000 });
-    expect(result.current.error).toBe(
-      "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
-    );
+    expect(result.current.error).toBe("Add ETH on Base Sepolia for gas, then resend.");
     await waitFor(() => expect(result.current.phase).toBe("confirming"));
     // The same proof, still on offer: nothing asked of the issuer again.
     expect(result.current.pending).toEqual(proof);
@@ -256,7 +254,7 @@ describe.skipIf(!available)("a failed send keeps the proof (local 84532)", () =>
     await waitFor(() => expect(result.current.phase).toBe("idle"));
     expect(result.current.pending).toBeNull();
     expect(result.current.error).toBe(
-      `Sent, but it reverted on chain (tx ${hash.slice(0, 6)}..${hash.slice(-4)}). Nothing was recorded; prove again.`,
+      `Reverted (tx ${hash.slice(0, 6)}…${hash.slice(-4)}). Nothing recorded; prove again.`,
     );
     expect(await getTransactionCount(publicClient, { address: HOLDER })).toBe(nonce + 1);
     unmount();

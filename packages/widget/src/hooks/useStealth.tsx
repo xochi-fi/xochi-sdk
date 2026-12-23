@@ -72,8 +72,7 @@ import type { StealthMetaAddress, ChainId } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 
 /** Said when a wallet's key signature does not recover to its own address. */
-const OWN_KEY_REQUIRED =
-  "Stealth needs a wallet that signs with its own key; this wallet's signature does not match its address.";
+const OWN_KEY_REQUIRED = "This wallet can't use Stealth: its signature doesn't match its address.";
 /** The only Error texts setup shows as they are: the widget's and the signer's own reasons. */
 const SHOWN_SETUP_ERRORS: ReadonlySet<string> = new Set([
   OWN_KEY_REQUIRED,
@@ -654,7 +653,7 @@ function useStealthState(): UseStealthReturn {
             : isUserRejection(err)
               ? WALLET_DECLINED
               : timedOut
-                ? "The wallet didn't respond. Some mobile browsers (DuckDuckGo) block the request -- try Safari or Coinbase Wallet."
+                ? "No wallet response. Try Safari or Coinbase Wallet."
                 : err instanceof Error && SHOWN_SETUP_ERRORS.has(err.message)
                   ? err.message
                   : "Failed to initialize stealth keys";

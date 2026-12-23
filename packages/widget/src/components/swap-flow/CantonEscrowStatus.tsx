@@ -125,14 +125,12 @@ export function CantonEscrowStatus({
 
       {WAITING.has(view.progress) && !view.refundOpen && refundAt && (
         <p className="timeline-overdue">
-          Without a verified delivery, the refund opens{" "}
+          If not delivered, refund opens{" "}
           <time dateTime={refundAt.toISOString()}>{REFUND_TIME.format(refundAt)}</time>.
         </p>
       )}
       {WAITING.has(view.progress) && !refundAt && lockReadFailed && (
-        <p className="timeline-overdue">
-          The escrow could not be read, so the refund time is not shown yet.
-        </p>
+        <p className="timeline-overdue">Refund time unavailable: escrow unread.</p>
       )}
 
       {view.refundOpen && !refundTxHash && (

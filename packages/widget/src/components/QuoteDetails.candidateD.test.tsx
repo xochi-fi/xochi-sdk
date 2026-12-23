@@ -150,8 +150,8 @@ describe("Candidate D quote rows", () => {
     expect(line.textContent).toContain("Payout short: 4.0% under the amount sent");
     expect(line.querySelector("svg")).not.toBeNull();
     fireEvent.click(within(line).getByRole("button", { name: "About the shortfall" }));
-    const advice = screen.getByText(/about 4\.0% less than the amount sent/);
-    expect(advice.textContent).toContain("Increase the amount so more is received.");
+    const advice = screen.getByText(/about 4\.0% less than you send/);
+    expect(advice.textContent).toContain("Increase the amount.");
   });
 
   it("leaves classic's receipt as it was", () => {

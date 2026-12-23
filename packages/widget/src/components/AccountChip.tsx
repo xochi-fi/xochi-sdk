@@ -8,6 +8,7 @@
  * the chip opens the chain switcher instead of being a dead button.
  */
 
+import { truncateAddress } from "../utils/format.js";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { EXTENDED_CHAIN_NAMES } from "@xochi/client";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
@@ -19,7 +20,7 @@ export function AccountChip() {
       {({ account, chain, mounted, openAccountModal, openChainModal }) => {
         if (!mounted || !account || !chain) return null;
 
-        const shortAddress = `${account.address.slice(0, 6)}...${account.address.slice(-4)}`;
+        const shortAddress = truncateAddress(account.address);
         const knownChain = chain.unsupported ? undefined : (chain.id as ExtendedChainId);
         const chainName =
           knownChain === undefined

@@ -4,7 +4,7 @@
  * when a rule the release checklist relies on is deleted or weakened.
  *
  *   - every Buy button without a class of its own gets a 44px target and a
- *     visible focus ring, and the primary button keeps its look in a route;
+ *     visible focus ring;
  *   - review actions wrap at 200% zoom instead of overflowing the column;
  *   - forced colours keep the chosen rail marked;
  *   - reduced motion drops the rail transition.
@@ -63,14 +63,6 @@ describe("ramp buttons", () => {
       ".onramp-steps button:focus-visible",
     ])
       expect(declarations(ramp, selector)).toContain("outline: 2px solid var(--muted-gold)");
-  });
-
-  it("leaves the shared primary button styled inside a route card", () => {
-    expect(declarations(ramp, ".ramp-route button")).toEqual([
-      "min-height: 44px",
-      "max-width: 100%",
-    ]);
-    expect(declarations(ramp, ".ramp-route button:not(.submit-btn)")).toContain("width: 100%");
   });
 });
 

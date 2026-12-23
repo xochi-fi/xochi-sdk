@@ -277,11 +277,11 @@ export function IntentTimeline({
         <p className="timeline-overdue">
           {isStealth
             ? stealthPayee === "other"
-              ? "The funds landed at a one-time stealth address only the recipient can spend from. They claim it with their own stealth keys. Safe to close this."
-              : "The funds landed at a one-time stealth address that only the connected wallet can spend from. The claim is still being set up. Safe to close this."
+              ? "Only the recipient can claim it. Safe to close."
+              : "Only your wallet can claim it. Safe to close."
             : tabsShown
-              ? "Funds arrived. Finalizing the last step. Safe to close this and check Activity."
-              : "Funds arrived. Finalizing the last step. Safe to close this."}
+              ? "Safe to close. See Activity."
+              : "Safe to close."}
         </p>
       )}
 

@@ -2,14 +2,16 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
+import type { MakerPhase } from "../peer/index.js";
 import {
   approveFailureReport,
+  CASH_OUT_SLOW_MS,
   canaryCapError,
+  cashOutProgress,
   estimateSecondsLeft,
   formatEstimate,
   maskPayee,
   payeeError,
-  progressSteps,
   usdcDecimal,
 } from "./model.js";
 import {
@@ -54,7 +56,7 @@ describe("amounts and estimates", () => {
     expect(usdcDecimal("25000000")).toBe("25");
     expect(usdcDecimal("1500001")).toBe("1.500001");
     expect(usdcDecimal("1")).toBe("0.000001");
-    expect(formatEstimate("24750000", "USD", 6)).toBe("about 24.75 USD");
+    expect(formatEstimate("24750000", "USD", 6)).toBe("≈ 24.75 USD");
   });
   it("treats an estimate at its expiry as stale", () => {
     const expires_at = new Date(10_000).toISOString();
@@ -113,16 +115,46 @@ describe("referral code", () => {
 });
 
 describe("progress", () => {
-  it("walks the forward path and keeps returned off it", () => {
-    expect(progressSteps("matched").map((s) => s.state)).toEqual([
-      "done",
-      "done",
-      "current",
-      "upcoming",
-      "upcoming",
-    ]);
-    expect(progressSteps("delivered").every((s) => s.state === "done")).toBe(true);
-    expect(progressSteps(undefined).every((s) => s.state === "upcoming")).toBe(true);
+  const at = (phase: MakerPhase | undefined, elapsedMs = 0) => {
+    const { step, state, label } = cashOutProgress(phase, elapsedMs);
+    return [step, state, label];
+  };
+  it("walks the forward path, keeps returned off it, and never invents an estimate", () => {
+    expect(at(undefined)).toEqual([0, "waiting", "Deposit in wallet"]);
+    expect(at("awaiting_buyer")).toEqual([1, "running", "Finding a buyer"]);
+    expect(at("matched")).toEqual([2, "running", "Buyer is paying you"]);
+    expect(at("delivered")).toEqual([3, "done", "Paid"]);
+    expect(at("returned")).toEqual([1, "stopped", "Withdrawn"]);
+  });
+  it("turns slow after 30 minutes without a buyer, and only without one", () => {
+    expect(at("awaiting_buyer", CASH_OUT_SLOW_MS - 1)[1]).toBe("running");
+    expect(at("awaiting_buyer", CASH_OUT_SLOW_MS)).toEqual([1, "slow", "Still finding a buyer"]);
+    expect(at("matched", CASH_OUT_SLOW_MS * 4)[1]).toBe("running");
+  });
+  it("fills the payment step with what the chain shows as paid", () => {
+    expect(
+      cashOutProgress("delivering", 0, { deposited: "25000000", filled: "10000000" }),
+    ).toMatchObject({ step: 2, label: "10 of 25 paid", fraction: 0.4 });
+  });
+  it("says a split order's sums once, on one line", () => {
+    const label = (phase: MakerPhase, amounts: Record<string, string>) =>
+      cashOutProgress(phase, 0, { deposited: "25000000", filled: "10000000", ...amounts }).label;
+    expect(label("delivering", { withdrawable: "10000000" })).toBe(
+      "10 of 25 paid · 10 to withdraw",
+    );
+    expect(label("delivering", { withdrawable: "0", withdrawn: "15000000" })).toBe(
+      "10 of 25 paid · 15 withdrawn",
+    );
+    expect(label("returned", { withdrawn: "15000000" })).toBe("10 of 25 paid");
+    expect(label("returned", { filled: "0", withdrawn: "25000000" })).toBe("Withdrawn");
+    // Long figures are cut so the line still fits.
+    expect(
+      label("delivering", {
+        deposited: "2500123456",
+        filled: "1250500000",
+        withdrawable: "1249623456",
+      }),
+    ).toBe("1.2k of 2.5k paid · 1.2k to withdraw");
   });
 });
 

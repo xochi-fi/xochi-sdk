@@ -1,8 +1,8 @@
 /**
  * Human-readable status copy for a swap in the activity feed / order view.
  *
- * The badge (getSwapStatusBadge) gives a one-word chip; this gives the fuller,
- * headline and optional detail for a submitted swap. Display the fill bound
+ * The row's status word is one word; this gives the fuller headline and
+ * optional detail for a submitted swap. Display the fill bound
  * from the original quote while the destination leg is in progress.
  */
 
@@ -22,6 +22,8 @@ export interface SwapStateCopy {
   /** Optional supporting line (fill bound, reassurance, refund detail). */
   detail?: string;
   detailExpiresInMs?: number;
+  /** The late escalation: who to ask, once waiting alone is no answer. */
+  support?: string;
 }
 
 export interface SwapStateInput {
@@ -76,13 +78,12 @@ const STUCK = "Still settling. Need help? hello@xochi.fi";
  * true: the funds arrived, the last step is late, here is who to ask.
  */
 const DELIVERED_STUCK_THRESHOLD_MS = 3_600_000;
-const DELIVERED_STUCK =
-  "Funds arrived. The last step is taking longer than usual. If it has not cleared soon, email hello@xochi.fi.";
+const DELIVERED_STUCK = "Funds arrived. Last step is slow. Need help? hello@xochi.fi";
 /**
  * Paid on Aztec, completed only by the recipient's signed receipt. Waiting is on
  * the recipient, not on us, so no elapsed time turns it into a support case.
  */
-const AWAITING_RECIPIENT = "Shielded payout sent. Waiting for the recipient to confirm receipt.";
+const AWAITING_RECIPIENT = "Shielded payout sent. Recipient must confirm.";
 
 /** In-flight states where a fill bound or slow reassurance applies. */
 const IN_FLIGHT: ReadonlySet<IntentStatus> = new Set([
@@ -96,10 +97,10 @@ const IN_FLIGHT: ReadonlySet<IntentStatus> = new Set([
 export function describeFillDelay(
   elapsedMs: number,
   expectedFillSeconds?: number,
-): Pick<SwapStateCopy, "detail" | "detailExpiresInMs"> {
+): Pick<SwapStateCopy, "detail" | "detailExpiresInMs" | "support"> {
   const overdueAt = fillOverdueThresholdMs(expectedFillSeconds);
   const stuckAt = Math.max(STUCK_THRESHOLD_MS, overdueAt);
-  if (elapsedMs >= stuckAt) return { detail: STUCK };
+  if (elapsedMs >= stuckAt) return { detail: STUCK, support: STUCK };
   if (elapsedMs >= overdueAt) {
     return { detail: SLOW, detailExpiresInMs: stuckAt - elapsedMs };
   }
@@ -132,9 +133,9 @@ export function describeSwapState(
   const age = elapsedMs ?? 0;
   const deliveredStuck = inFlight && settled && age >= DELIVERED_STUCK_THRESHOLD_MS;
 
-  let progressDetail: Pick<SwapStateCopy, "detail" | "detailExpiresInMs"> = {};
+  let progressDetail: Pick<SwapStateCopy, "detail" | "detailExpiresInMs" | "support"> = {};
   if (deliveredStuck) {
-    progressDetail = { detail: DELIVERED_STUCK };
+    progressDetail = { detail: DELIVERED_STUCK, support: DELIVERED_STUCK };
   } else if (inFlight && funded && !settled) {
     // Older and server-only rows have an age but no confirmed fill clock.
     // Keep escalation available without presenting a quote countdown.
@@ -169,7 +170,7 @@ export function describeSwapState(
           : `Refunded${target ? ` to ${target}` : ""}`,
         detail: target
           ? (refundReason ?? undefined)
-          : `${refundReason ? `${refundReason} ` : ""}If you sent from an exchange, contact it if the refund is not credited.`,
+          : `${refundReason ? `${refundReason} ` : ""}Sent from an exchange? Contact it if not credited.`,
       };
     }
     case "failed":

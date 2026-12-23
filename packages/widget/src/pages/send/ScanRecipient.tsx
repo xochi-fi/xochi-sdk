@@ -157,10 +157,7 @@ export function ScanRecipient({ onScan }: { onScan: (value: string) => void }) {
         <div className="send-scan" id={panelId}>
           {phase === "consent" ? (
             <div className="send-scan__panel">
-              <p>
-                Use your camera to scan a recipient QR code. You can enter or paste the recipient
-                instead.
-              </p>
+              <p>Scan the recipient's QR code.</p>
               <div className="send-scan__actions">
                 <button
                   ref={start}
@@ -195,7 +192,7 @@ export function ScanRecipient({ onScan }: { onScan: (value: string) => void }) {
             </div>
           ) : phase === "error" ? (
             <div className="send-scan__panel">
-              <p role="status">Camera unavailable. Enter or paste the recipient instead.</p>
+              <p role="status">Camera unavailable. Paste the recipient.</p>
               <div className="send-scan__actions">
                 <button ref={retry} type="button" className="send-secondary" onClick={startCamera}>
                   Try camera again
@@ -212,7 +209,7 @@ export function ScanRecipient({ onScan }: { onScan: (value: string) => void }) {
             </div>
           ) : (
             <div className="send-scan__panel">
-              <p role="status">Camera on. Point it at the recipient QR code.</p>
+              <p role="status">Point at the QR code.</p>
               <video
                 ref={video}
                 aria-label="Camera preview for recipient QR scan"

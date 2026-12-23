@@ -199,6 +199,10 @@ export function formatRampTime(value: string | number | Date, dateOnly = false):
       : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+/** "Jan 6": a day within weeks, so the year says nothing. */
+export const formatRampDay = (value: Date): string =>
+  value.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+
 /** One card per offer, at `now`. Only `checkRampOffer` can make a card selectable. */
 export function railCard(
   offer: RampOffer,
@@ -312,13 +316,13 @@ export function rampFacts(direction: RampDirection): string[] {
   const shared = [
     "Transfers, amounts and addresses are public.",
     `The ${direction === "offramp" ? "buyer" : "seller"} sees your name and payment info.`,
-    "Peer handles your payment data and must be online.",
+    "Peer handles your payment data.",
   ];
   return direction === "onramp"
     ? [
         ...shared,
         "No refund for expired or unverifiable payments.",
-        "Without Peer stake, Venmo and PayPal payouts can be held 14 days.",
+        "No Peer stake: Venmo and PayPal can be held 14 days.",
       ]
     : ["Your own account only.", ...shared, "Rates can change. Payouts can arrive in parts."];
 }

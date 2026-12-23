@@ -28,7 +28,7 @@ describe("credentialSummary", () => {
     expect(credentialSummary({ ...base, refused: true, statusError: "boom" })).toMatchObject({
       action: null,
       refreshError: null,
-      summary: expect.stringMatching(/wallet connected in the widget/) as unknown,
+      summary: expect.stringMatching(/^Connect a wallet in the widget/) as unknown,
     });
   });
 
@@ -54,7 +54,7 @@ describe("credentialSummary", () => {
       { statusError: "RPC down" },
     );
     expect(shown.summary).toMatch(/^Verified on Base Sepolia until t90000/);
-    expect(shown.refreshError).toBe("Could not refresh: RPC down. Showing the status as of t1000.");
+    expect(shown.refreshError).toBe("Could not refresh: RPC down. Last checked t1000.");
   });
 
   it("tells a revoked attestation apart from an expired one", () => {
@@ -104,7 +104,7 @@ describe("credentialSummary", () => {
       }),
     ).toMatchObject({
       action: "Renew",
-      note: "Expires soon: renew to stay verified.",
+      note: "Expires soon.",
     });
     expect(
       at({
@@ -144,7 +144,7 @@ describe("credentialSummary", () => {
       ),
     ).toMatchObject({
       summary: "Your compliance proof on Base Sepolia was revoked.",
-      note: "Prove your compliance again to be verified.",
+      note: null,
       action: "Prove compliance (2 of 3) again",
     });
     expect(credentialSummary({ ...base, proof, statusError: "RPC down" }).summary).toBe(
@@ -171,7 +171,7 @@ describe("credentialRefusalNotice", () => {
 
   it("says what happened and when to retry (also for the action), with a support line", () => {
     expect(notice("RATE_LIMITED_IP_DAILY_NEW_HOLDER", 3_600_000)).toEqual({
-      message: "Daily limit reached on your network. Try again tomorrow.",
+      message: "Daily limit reached. Try tomorrow.",
       detail: "Daily limit · RATE_LIMITED_IP_DAILY_NEW_HOLDER · HTTP 429",
       tone: "wait",
       retry: "after t1003620",
@@ -261,9 +261,7 @@ describe("credentialRefusalNotice", () => {
       const shown = notice(code, 600_000);
       expect(shown.retry, code).toBe("after t1000620");
       if (code === "RATE_LIMITED_IP_DAILY_NEW_HOLDER") {
-        expect(shown.message, code).toBe(
-          "Daily limit reached on your network. Try again tomorrow.",
-        );
+        expect(shown.message, code).toBe("Daily limit reached. Try tomorrow.");
       } else if (code === "RATE_LIMITED_IP") {
         expect(shown.message, code).toMatch(/\. Try again at t1000620\.$/);
       } else {

@@ -113,12 +113,8 @@ describe("execution safety disclosures", () => {
   it("flow modal while the order is not sent", async () => {
     const receipt = { phase: "not-sent", signing: { kind: "submitted" } } as const;
     for (const [pollExhausted, notice, note] of [
-      [
-        false,
-        "Checking the order…",
-        "This tab will not resend the order. Keep it open to see how it ends.",
-      ],
-      [true, null, "This tab will not resend the order and has stopped checking it."],
+      [false, "Checking the order…", "This tab won't resend. Keep it open for the result."],
+      [true, null, "Stopped checking. This tab won't resend."],
     ] as const) {
       await renderFlow(flowIntent({ status: "executing", pollExhausted, receipt }));
       expect(screen.getByRole("heading", { name: "Not sent" })).toBeTruthy();
@@ -145,14 +141,12 @@ describe("execution safety disclosures", () => {
     );
     expect(screen.getByRole("heading", { name: "Swap did not complete" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Funds may have moved" })).toBeTruthy();
-    expect(document.querySelector(".swap-result__desc")?.textContent).toBe(
-      "This order did not complete. Check Activity before trading again.",
-    );
+    expect(document.querySelector(".swap-result__desc")?.textContent).toBe("Check Activity first.");
     const buttons = screen
       .getAllByRole("button")
       .map((b) => b.textContent)
       .filter((name) => name !== "");
-    expect(buttons).toEqual(["Copy details", "Close"]);
+    expect(buttons).toEqual(["11111111-1…11111111", "Close", "Report a bug"]);
     expect(screen.queryByRole("button", { name: /retry|try again|new quote/i })).toBeNull();
     expect(document.body.textContent ?? "").not.toMatch(/refund|Nothing was lost/i);
     expect(document.body.textContent ?? "").not.toMatch(FUNDS_CLAIM);
@@ -173,7 +167,7 @@ describe("execution safety disclosures", () => {
       }),
     );
     expect(noticeText()).toBeNull();
-    expect(safenoteText()).toBe("Keep this tab open until the solver accepts the order.");
+    expect(safenoteText()).toBe("Keep this tab open until accepted.");
     expect(document.querySelector(".solver-race")).not.toBeNull();
     expect(document.body.textContent ?? "").not.toMatch(/Safe to close/);
     expect(document.body.textContent ?? "").not.toMatch(FUNDS_CLAIM);
@@ -191,9 +185,7 @@ describe("execution safety disclosures", () => {
         flowIntent({ status: "executing", receipt: { phase: "submitting", signing } }),
       );
       expect(noticeText()).toMatch(notice);
-      expect(safenoteText()).toBe(
-        "Keep this tab open. If it closes, this tab will not resend the order.",
-      );
+      expect(safenoteText()).toBe("Keep this tab open, or the order won't resend.");
       expect(document.querySelector(".solver-race")).toBeNull();
       expect(document.body.textContent ?? "").not.toMatch(/Safe to close/);
       expect(document.body.textContent ?? "").not.toMatch(FUNDS_CLAIM);
@@ -209,8 +201,6 @@ describe("execution safety disclosures", () => {
       }),
     );
     expect(noticeText()).toBeNull();
-    expect(safenoteText()).toBe(
-      "Safe to close this tab. The order continues and Activity keeps the result.",
-    );
+    expect(safenoteText()).toBe("Safe to close.");
   });
 });

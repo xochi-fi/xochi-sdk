@@ -190,7 +190,7 @@ it("reads a missing host extension as on the host's own page, with no handoff", 
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={runtime} />);
   await checkout();
   // The host waits up to 1 s for a late injection before answering.
-  await screen.findByText(/Peer extension is unavailable on this page/, undefined, {
+  await screen.findByText(/Peer extension/, undefined, {
     timeout: 3_000,
   });
   expect(screen.queryByText(/inside this embedded widget/)).toBeNull();

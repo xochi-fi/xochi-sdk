@@ -263,7 +263,7 @@
    artboard's segmented well; the
    chosen segment is the lit surface, as in the credential proof choice. The
    classic 44 px height stays. */
-:root[data-look="candidate-d"] :is(.trade-modes, .bug-report-sheet__kind) {
+:root[data-look="candidate-d"] :is(.trade-modes) {
   gap: 4px;
   padding: 4px;
   background: var(--cd-well-strong);
@@ -271,7 +271,7 @@
   border-radius: 4px;
 }
 
-:root[data-look="candidate-d"] :is(.trade-modes, .bug-report-sheet__kind) .type-btn {
+:root[data-look="candidate-d"] :is(.trade-modes) .type-btn {
   padding: 0 8px;
   font-size: 12px;
   font-weight: 500;
@@ -283,7 +283,7 @@
 }
 
 :root[data-look="candidate-d"]
-  :is(.trade-modes, .bug-report-sheet__kind)
+  :is(.trade-modes)
   .type-btn:is([aria-selected="true"], [aria-pressed="true"]) {
   font-weight: 600;
   color: var(--cd-t2);
@@ -292,22 +292,12 @@
 }
 
 :root[data-look="candidate-d"]
-  :is(.trade-modes, .bug-report-sheet__kind)
+  :is(.trade-modes)
   .type-btn:is([aria-selected="true"], [aria-pressed="true"]):focus-visible {
   box-shadow:
     inset 0 0 0 1px var(--cd-sel-bd),
     0 0 0 2px var(--obsidian),
     0 0 0 4px var(--cd-ring);
-}
-
-/* Report a bug's Bug / Feedback toggle: neither is pressed by default, so
-   an unpressed choice reads as available, not disabled. */
-:root[data-look="candidate-d"] .bug-report-sheet__kind .type-btn {
-  color: var(--cd-t3);
-}
-
-:root[data-look="candidate-d"] .bug-report-sheet__kind .type-btn[aria-pressed="true"] {
-  color: var(--cd-t4);
 }
 
 /* Transfer's funding choice, named on its own line: "Pay with", then the choice. */

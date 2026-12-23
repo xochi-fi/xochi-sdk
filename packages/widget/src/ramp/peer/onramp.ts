@@ -210,6 +210,8 @@ interface Operation {
   closedByBuyer?: boolean;
   /** The buyer cancelled the intent from this widget (`cancelPurchase`). */
   cancelled?: boolean;
+  /** What `hasNews` just read, for the status read that follows it. */
+  answered?: Awaited<ReturnType<PeerBuyerDriver["status"]>>;
   /** A cancel transaction was sent; its outcome may be unknown. Never payable again. */
   cancelSent?: boolean;
   /** A capture was opened in Peer: the buyer may have paid. Sticky. */
@@ -614,10 +616,12 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     },
     async status(id) {
       const op = operation(id);
+      const answered = op.answered;
+      op.answered = undefined;
       if (!op.intentHash && op.resumeBinding && op.state === "in_doubt") await rebind(op);
       // Closed by the buyer (after the expiry warning, or cancelled): final.
       if (!op.intentHash || op.state === "completed" || op.closedByBuyer) return snapshot(id);
-      const state = await options.driver.status(op.intentHash);
+      const state = answered ?? (await options.driver.status(op.intentHash));
       if (op.payeePending && state !== "held" && state !== "paid" && state !== "released") {
         // Past its expiry it ends as expired, as a resume that finds it pruned does.
         // The expired copy still asks whether it was paid: a reload can resume a
@@ -810,6 +814,22 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return snapshot(id);
     },
     cancelled: (id: string) => operations.get(id)?.cancelled === true,
+    /**
+     * Whether a status read would now move this purchase on. A read that fails,
+     * or answers nothing new, is not news, so a timed check never turns a known
+     * state into an unknown one. The answer is kept for the read that follows.
+     */
+    async hasNews(id: string): Promise<boolean> {
+      const op = operations.get(id);
+      if (!op) return false;
+      // Already unknown: any read can only improve it.
+      if (op.state !== "processing" || !op.intentHash) return true;
+      const state = await options.driver.status(op.intentHash).catch(() => "unknown" as const);
+      if (state === "unknown" || state === "pending") return false;
+      if (state === "held" && op.payout === "held") return false;
+      op.answered = state;
+      return true;
+    },
     /**
      * Whether the buyer may dismiss this purchase locally: its status is unknown
      * and nothing is in flight (no capture, fulfillment or cancel under way). An

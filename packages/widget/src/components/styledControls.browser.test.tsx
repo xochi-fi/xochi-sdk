@@ -1,7 +1,7 @@
 /**
- * The support code and the high-fee review card in Playwright Chromium with
- * the shipped stylesheet, Candidate D and classic, dark and light: the code
- * field and every button carry the theme's own surface and ink, never the
+ * The high-fee review card in Playwright Chromium with
+ * the shipped stylesheet, Candidate D and classic, dark and light: every
+ * button carries the theme's own surface and ink, never the
  * browser's default white control.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { QuoteSupportCode } from "./QuoteSupportCode.js";
 import { HighFeeReviewCard } from "../pages/trade/HighFeeReviewCard.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,7 +52,6 @@ const card = renderToStaticMarkup(
     dismiss={() => {}}
   />,
 );
-const code = renderToStaticMarkup(<QuoteSupportCode code="af0c360eb393b12557b9957940494d8f" />);
 
 const LOOKS = [
   { look: "candidate-d", theme: "dim" },
@@ -62,7 +60,7 @@ const LOOKS = [
   { look: null, theme: "light" },
 ] as const;
 
-describe.skipIf(!available)("support code and high-fee card controls", () => {
+describe.skipIf(!available)("high-fee card controls", () => {
   let browser: Browser;
   const css = stylesheet(resolve(SRC, "index.css"));
 
@@ -78,7 +76,7 @@ describe.skipIf(!available)("support code and high-fee card controls", () => {
     const attrs = `${look ? ` data-look="${look}"` : ""}${theme === "light" ? ' data-theme="light"' : ""}`;
     await tab.setContent(
       `<!doctype html><html${attrs}><head><style>${css}</style></head>` +
-        `<body style="margin:0"><main style="width:420px">${card}${code}</main></body></html>`,
+        `<body style="margin:0"><main style="width:420px">${card}</main></body></html>`,
     );
     const controls = await tab.evaluate(() =>
       [...document.querySelectorAll("main button, main input")].map((element) => {
@@ -96,8 +94,6 @@ describe.skipIf(!available)("support code and high-fee card controls", () => {
     expect(controls.map((control) => control.name)).toEqual([
       "Sign in to review high fees",
       "Not now",
-      "Support code",
-      "Copy support code",
     ]);
     const userAgentFace = ["rgb(239, 239, 239)", "rgb(255, 255, 255)"];
     for (const control of controls) {
@@ -106,9 +102,6 @@ describe.skipIf(!available)("support code and high-fee card controls", () => {
         `${control.name} keeps the browser's default face`,
       ).toBe(false);
     }
-    const field = controls.find((control) => control.name === "Support code")!;
-    expect(field.border).toBe("solid");
-    expect(field.color).not.toBe("rgb(0, 0, 0)");
   });
 
   it("gives the high-fee card one full-width, centred primary", async () => {

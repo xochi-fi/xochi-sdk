@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatRawAmount, formatTokenAmount, payoutFieldDecimals, safeBigInt } from "./format.js";
+import { formatTokenAmount, payoutFieldDecimals, safeBigInt } from "./format.js";
 
 // Regression: a USD-formatted estimatedGasCost ("0.05") reached a wei BigInt()
 // call in QuoteDetails/TransactionPreview and white-screened the trade view.
@@ -30,44 +30,6 @@ describe("safeBigInt", () => {
 // Characterization tests: pin the exact behavior of the raw-amount formatter
 // extracted from OrderHistory/ActivityFeed (string input, up to 4 decimals,
 // trailing zeros trimmed, no separators, "..." on invalid input).
-describe("formatRawAmount", () => {
-  it("formats whole numbers without a decimal part", () => {
-    expect(formatRawAmount("1000000", 6)).toBe("1");
-    expect(formatRawAmount("1000000000000000000", 18)).toBe("1");
-    expect(formatRawAmount("0", 18)).toBe("0");
-  });
-
-  it("shows up to 4 decimal places", () => {
-    expect(formatRawAmount("1234567890123456789", 18)).toBe("1.2345");
-    expect(formatRawAmount("123456", 6)).toBe("0.1234");
-  });
-
-  it("trims trailing zeros in the fractional part", () => {
-    expect(formatRawAmount("1500000", 6)).toBe("1.5");
-    expect(formatRawAmount("1050000", 6)).toBe("1.05");
-  });
-
-  it("does not use thousands separators", () => {
-    expect(formatRawAmount("1234000000", 6)).toBe("1234");
-  });
-
-  // Quirk: a fraction smaller than the 4-decimal display window still renders
-  // padded zeros rather than collapsing to the whole number.
-  it("renders padded zeros for sub-precision fractions", () => {
-    expect(formatRawAmount("1000001", 6)).toBe("1.0000");
-  });
-
-  it("returns ellipsis for non-integer input", () => {
-    expect(formatRawAmount("not-a-number", 18)).toBe("...");
-    expect(formatRawAmount("1.5", 18)).toBe("...");
-  });
-
-  // Quirk: BigInt("") is 0n (does not throw), so empty string is "0", not "...".
-  it("treats empty string as zero", () => {
-    expect(formatRawAmount("", 18)).toBe("0");
-  });
-});
-
 describe("payoutFieldDecimals", () => {
   // The 390px payout field holds 9 characters at its type floor (#16
   // regression: "14,205.38" at 13px clipped its last digit). Every payout below

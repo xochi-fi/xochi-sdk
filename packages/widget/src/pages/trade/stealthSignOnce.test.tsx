@@ -385,7 +385,7 @@ describe("Stealth swap signatures", () => {
   it("blocks unavailable self identity but accepts a recipient without sender setup", async () => {
     localStorage.setItem(STEALTH_IDENTITY_STORAGE_PREFIX + TEST_ACCOUNT.toLowerCase(), "{}");
     const { prompts, quotes } = await openStealthOrder(signableQuote);
-    await screen.findByText(/Stealth receiving identity is unavailable/, {}, WAIT);
+    await screen.findByText(/Stealth unavailable\. Check Transfer/, {}, WAIT);
     expect(submitButton().disabled).toBe(true);
     fireEvent.click(submitButton());
     expect(quotes).toEqual([]);
@@ -606,10 +606,7 @@ describe("Stealth swap signatures", () => {
     const { prompts } = await openStealthOrder(refusedQuote);
     await waitFor(() => expect(submitButton().disabled).toBe(false), WAIT);
     await confirmStealthSetup(prompts);
-    await waitFor(
-      () => expect(screen.getByText("Stealth isn't available for this route")).toBeTruthy(),
-      WAIT,
-    );
+    await waitFor(() => expect(screen.getByText("No Stealth on this route")).toBeTruthy(), WAIT);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(prompts.filter((method) => KEY_PROMPTS.has(method))).toHaveLength(1);
     expectNoPublicFallback();

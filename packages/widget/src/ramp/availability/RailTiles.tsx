@@ -12,8 +12,11 @@ import {
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
 import { useOverlayFrameExtent } from "../../lib/frameExtent.js";
-import { railLogo, selectedRailIcon } from "../../assets/rails/index.js";
-import { formatRampTime, RAIL_NAMES, type RailCard } from "./model.js";
+import { CheckIcon } from "../../components/Icons.js";
+import { RailMark } from "../../components/Marks.js";
+import { RailLogo } from "../../components/RailLogo.js";
+import { railLogo } from "../../assets/rails/index.js";
+import { RAIL_NAMES, type RailCard } from "./model.js";
 import { WIDGET_LOOK } from "../../config.js";
 
 const PREVIEW_GAP = 6;
@@ -31,25 +34,6 @@ interface RailPickerProps {
   setup?: (close: () => void) => ReactNode;
   choices?: (close: () => void) => ReactNode;
   disabled?: boolean;
-}
-
-function RailLogo({ id }: { id: string }) {
-  const logo = railLogo(id);
-  if (!logo) return <span className="ramp-tile__icon-slot" aria-hidden="true" />;
-  return (
-    <span
-      className="ramp-tile__icon-slot ramp-tile__logo"
-      style={
-        {
-          "--rail-logo": `url("${logo.light}")`,
-          "--rail-icon-dim": selectedRailIcon(logo.brandColor, "#12121a"),
-          "--rail-icon-dark": selectedRailIcon(logo.brandColor, "#080808"),
-          "--rail-icon-light": selectedRailIcon(logo.brandColor, "#f5f3ef"),
-        } as CSSProperties
-      }
-      aria-hidden="true"
-    />
-  );
 }
 
 export function RailTileContent({
@@ -76,7 +60,7 @@ export function RailTileContent({
       </span>
       {selected && (
         <span className="ramp-tile__check" aria-hidden="true">
-          ✓
+          <CheckIcon />
         </span>
       )}
     </>
@@ -187,9 +171,9 @@ function ProviderStack({
 }
 
 function availabilityClue(guest: boolean | undefined, availability: string | undefined): string {
-  if (guest) return "Connect wallet to check offers for this amount.";
+  if (guest) return "Connect to check offers.";
   if (availability) return availability.endsWith(".") ? availability : `${availability}.`;
-  return "Availability comes from the latest Peer check.";
+  return "";
 }
 
 function CandidateDRailPicker({
@@ -209,19 +193,17 @@ function CandidateDRailPicker({
   const names = shown.map(({ name }) => name);
   const availableCount = cards.filter((card) => card.selectable).length;
   const setupCount = cards.filter((card) => card.state === "setup_required").length;
-  const unavailableCount = cards.length - availableCount - setupCount;
   const summary = selected
     ? selected.name
     : cards.length
       ? [
           availableCount ? `${availableCount} offer${availableCount === 1 ? "" : "s"}` : undefined,
           setupCount ? `${setupCount} setup` : undefined,
-          unavailableCount ? `${unavailableCount} unavailable` : undefined,
         ]
           .filter(Boolean)
           .join(" · ")
       : guest
-        ? "Check after connect"
+        ? "Connect first"
         : (availability ?? `${catalog.length} supported`);
   const previewSummary = cards.length ? summary : `${catalog.length} supported`;
   const clue = availabilityClue(guest, availability);
@@ -288,7 +270,7 @@ function CandidateDRailPicker({
         ref={trigger}
         type="button"
         className="prefs-row ramp-picker__trigger ramp-picker__trigger--providers"
-        aria-label={`${title}: ${names.join(", ")}. ${clue}`}
+        aria-label={`${title}: ${names.join(", ")}.${clue ? ` ${clue}` : ""}`}
         aria-haspopup="dialog"
         aria-expanded={dialogOpen && canOpen}
         aria-disabled={!canOpen}
@@ -336,7 +318,7 @@ function CandidateDRailPicker({
           >
             <strong>{previewSummary}</strong>
             <span>{names.join(", ")}</span>
-            <small>{clue}</small>
+            {clue && <small>{clue}</small>}
           </div>,
           document.body,
         )}
@@ -457,11 +439,7 @@ function RailPickerSheet({
               className="ramp-picker__unavailable"
               open={(WIDGET_LOOK !== "candidate-d" && !choices && !setup) || undefined}
             >
-              <summary>
-                {WIDGET_LOOK === "candidate-d"
-                  ? `Unavailable apps (${String(unavailable.length)})`
-                  : "Unavailable apps"}
-              </summary>
+              <summary>Not available yet</summary>
               <UnavailableRails cards={unavailable} />
             </details>
           )}
@@ -531,51 +509,23 @@ export function RailChoice({
   );
 }
 
-const SHORT_REASONS: Record<RailCard["state"], string> = {
-  available: "",
-  setup_required: "Set up in Peer",
-  temporarily_unavailable: "No offer",
-  not_supported: "Unsupported",
-  availability_unknown: "Unconfirmed",
-  expired: "Expired",
-};
-
+/** Each reason once, then the logos it holds back; an app without a logo shows its name. */
 function UnavailableRails({ cards }: { cards: RailCard[] }) {
-  if (!cards.length) return null;
-  const unconfirmed = cards.filter((card) => card.state === "availability_unknown");
+  const reasons = [...new Set(cards.map((card) => card.reason))];
   return (
-    <section className="ramp-unavailable" aria-label="Unavailable apps">
-      {unconfirmed.length > 0 && (
-        <details>
-          <summary>
-            <span>Unconfirmed: {unconfirmed.map((card) => card.name).join(", ")}</span>
-            <small className="ramp-unavailable__reason">Not confirmed by Peer yet</small>
-          </summary>
-          <ul>
-            {unconfirmed.map((card) => (
-              <li key={card.id}>
-                <strong>{card.name}</strong> {card.reason}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {cards
-        .filter((card) => card.state !== "availability_unknown")
-        .map((card) => (
-          <details key={card.id}>
-            <summary>
-              <RailLogo id={card.id} />
-              <strong>{card.name}</strong>
-              <span>{SHORT_REASONS[card.state]}</span>
-              {card.retryAfter && <span>Retry after {formatRampTime(card.retryAfter)}</span>}
-            </summary>
-            <p>
-              <strong>{card.status}.</strong> {card.reason}
-            </p>
-            {card.next && <p>{card.next}</p>}
-          </details>
-        ))}
-    </section>
+    <ul className="ramp-unavailable">
+      {reasons.map((reason) => (
+        <li key={reason}>
+          <span className="ramp-unavailable__reason">{reason}</span>
+          <span className="ramp-unavailable__apps">
+            {cards
+              .filter((card) => card.reason === reason)
+              .map((card) => (
+                <RailMark key={card.id} id={card.id} label={card.name} />
+              ))}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

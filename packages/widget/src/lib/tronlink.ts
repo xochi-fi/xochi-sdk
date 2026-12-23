@@ -159,11 +159,11 @@ export function describeTronOutcome(outcome: Exclude<TronAddressOutcome, { kind:
     case "unavailable":
       return "TronLink is not installed in this browser.";
     case "rejected":
-      return "TronLink was not allowed to share the address.";
+      return "TronLink access declined.";
     case "locked":
       return "Unlock TronLink and pick an account, then try again.";
     case "malformed":
-      return "TronLink gave back something that is not a Tron address.";
+      return "TronLink returned an invalid address.";
     case "failed":
       return "Could not reach TronLink. Try again.";
   }

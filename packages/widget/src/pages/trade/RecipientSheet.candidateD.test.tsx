@@ -85,10 +85,10 @@ const done = (): HTMLButtonElement =>
 
 describe("Candidate D recipient sub-page", () => {
   it.each([
-    ["public", "Name or address", /wallet address.*ENS, \.wei or \.gwei/],
+    ["public", "Name or address", /Address, ENS, \.wei or \.gwei/],
     // Stealth has no hint line (item 527): the placeholder says what to paste.
     ["stealth", "Stealth address or name", /^$/],
-    ["shielded", "zk.money @tag or profile link", /profile link like zk\.money\/@tag/],
+    ["shielded", "zk.money @tag or profile link", /@tag or zk\.money\/@tag/],
   ] as const)(
     "describes supported %s recipients under the focused field",
     (mode, name, description) => {
@@ -130,13 +130,14 @@ describe("Candidate D recipient sub-page", () => {
       target: { value: ADDRESS.toLowerCase() },
     });
     await waitFor(
-      () => expect(within(page()).getByRole("status").textContent).toMatch(/stealth receiving/),
+      () =>
+        expect(within(page()).getByRole("status").textContent).toMatch(/can't receive Stealth yet/),
       { timeout: 5000 },
     );
     expect(done().disabled).toBe(true);
     // The line names the address once: no chip repeating it beside the reason.
     const status = within(page()).getByRole("status").textContent ?? "";
-    expect(status).toBe("0x0000…00AA hasn't set up stealth receiving");
+    expect(status).toBe("0x00000000…000000AA can't receive Stealth yet");
   });
 
   it("reads a bare word as a zk.money tag only on Shielded", async () => {

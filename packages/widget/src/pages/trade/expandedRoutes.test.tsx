@@ -264,7 +264,7 @@ async function chooseBitcoin() {
   fireEvent.click(network("Arbitrum"));
   const bitcoin = await screen.findByRole("button", { name: "Bitcoin" }, WAIT);
   fireEvent.click(bitcoin);
-  return await screen.findByLabelText("Bitcoin recipient address", {}, WAIT);
+  return await screen.findByLabelText("Recipient address", {}, WAIT);
 }
 
 afterEach(() => {
@@ -540,7 +540,7 @@ it("requires a Solana recipient and keeps firm pricing separate from execution",
   const { quotes, executions } = await setup([payout(SOL, "SOL", "native", "firm", false)]);
   fireEvent.click(network("Arbitrum"));
   fireEvent.click(await screen.findByRole("button", { name: "Solana" }, WAIT));
-  const recipient = await screen.findByLabelText("Solana recipient address", {}, WAIT);
+  const recipient = await screen.findByLabelText("Recipient address", {}, WAIT);
   fireEvent.change(recipient, { target: { value: bitcoinRecipient } });
   fireEvent.change(pay(), { target: { value: "100" } });
   expect(screen.getByText("Enter a valid Solana address")).toBeTruthy();

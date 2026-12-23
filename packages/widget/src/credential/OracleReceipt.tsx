@@ -128,13 +128,13 @@ export function ReceiptCardView({
         <span className="credential-receipt-text">{card.proven}</span>
       </Row>
       <Row term="By">
-        <span className="credential-receipt-text">
-          {card.by.provider}
-          {card.by.root !== null && (
-            <span className="credential-receipt-faint"> root {card.by.root}</span>
-          )}
-        </span>
+        <span className="credential-receipt-text">{card.by.provider}</span>
       </Row>
+      {card.by.root !== null && (
+        <Row term="Root" oneLine>
+          <span className="credential-receipt-faint">{card.by.root}</span>
+        </Row>
+      )}
       <Row term="On" oneLine>
         <Link link={on.oracle} label={`Oracle ${on.oracle.text} on the explorer`} />
         {on.tx === "missing" ? (

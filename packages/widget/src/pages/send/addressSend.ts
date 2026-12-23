@@ -89,7 +89,7 @@ export function checkSendAmount(
     amount = parseTokenAmount(typed, token.decimals);
   } catch {
     return {
-      error: `Enter an amount in ${token.symbol}, up to ${token.decimals} decimals`,
+      error: `Up to ${token.decimals} decimals`,
     } as const;
   }
   if (amount <= 0n) return { error: "Enter an amount above zero" } as const;

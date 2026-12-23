@@ -71,7 +71,7 @@ function deferredRead() {
   return finish;
 }
 
-const publication = () => screen.queryByRole("button", { name: "Publish wallet lookup" });
+const publication = () => screen.queryByRole("button", { name: "Make me findable" });
 
 beforeEach(() => {
   mocks.account.address = "0x1111111111111111111111111111111111111111";
@@ -125,10 +125,10 @@ describe("Receive setup", () => {
 
 describe("Receive wallet lookup", () => {
   it.each([
-    [OFF, "Wallet lookup off on checked networks", true],
+    [OFF, "Wallet lookup off", true],
     [published(META), "Wallet lookup on · Ethereum", false],
-    [published(OTHER_META), "Stealth payments go to another wallet", false],
-    [published(OTHER_META, 8453), "Stealth payments go to another wallet", false],
+    [published(OTHER_META), "Lookup points to another wallet", false],
+    [published(OTHER_META, 8453), "Lookup points to another wallet", false],
     [{ status: "unknown" }, "Wallet lookup status unavailable", false],
   ])("reports verified status %j", async (result, label, publish) => {
     mocks.read.mockResolvedValue(result);
@@ -159,33 +159,31 @@ describe("Receive wallet lookup", () => {
   it("drops the Claims review intent when the wallet changes", async () => {
     mocks.read.mockResolvedValue(OFF);
     const { rerender } = render(<Receive reviewRequested />);
-    await screen.findByRole("region", { name: "Publish wallet lookup?" });
+    await screen.findByRole("region", { name: "Make me findable?" });
     mocks.account.address = "0x2222222222222222222222222222222222222222";
     rerender(<Receive reviewRequested />);
-    await screen.findByRole("button", { name: "Publish wallet lookup" });
+    await screen.findByRole("button", { name: "Make me findable" });
     expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
   });
 
   it("ignores an approval check that completes after a wallet switch", async () => {
     mocks.read.mockResolvedValue(OFF);
     const { rerender } = render(<Receive />);
-    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Make me findable" }));
     const finish = deferredRead();
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
     mocks.account.address = "0x2222222222222222222222222222222222222222";
     rerender(<Receive />);
     await act(async () => finish(OFF));
     expect(mocks.send).not.toHaveBeenCalled();
-    await screen.findByRole("button", { name: "Publish wallet lookup" });
+    await screen.findByRole("button", { name: "Make me findable" });
   });
 
   it("requires unlocking before a locked legacy address can be published", async () => {
     mocks.keysReady = false;
     mocks.read.mockResolvedValue(OFF);
     render(<Receive />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Unlock Stealth to publish wallet lookup" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Unlock to be findable" }));
     expect(mocks.initialize).toHaveBeenCalled();
     expect(publication()).toBeNull();
     expect(mocks.send).not.toHaveBeenCalled();
@@ -194,7 +192,7 @@ describe("Receive wallet lookup", () => {
   it("refuses a stale local authority after the final registry read without a rerender", async () => {
     mocks.read.mockResolvedValue(OFF);
     render(<Receive />);
-    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Make me findable" }));
     const finish = deferredRead();
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
     expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
@@ -204,8 +202,8 @@ describe("Receive wallet lookup", () => {
     const back = screen.getByRole<HTMLButtonElement>("button", { name: "Back" });
     expect(back.disabled).toBe(false);
     fireEvent.click(back);
-    expect(screen.queryByRole("region", { name: "Publish wallet lookup?" })).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    expect(screen.queryByRole("region", { name: "Make me findable?" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Make me findable" }));
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Confirm in wallet" }).disabled,
     ).toBe(false);
@@ -215,9 +213,9 @@ describe("Receive wallet lookup", () => {
   it("requires a fresh review when the registry entry changes before confirmation", async () => {
     mocks.read.mockResolvedValueOnce(OFF).mockResolvedValueOnce(published(OTHER_META));
     render(<Receive />);
-    fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Make me findable" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
-    await screen.findByText("Stealth payments go to another wallet");
+    await screen.findByText("Lookup points to another wallet");
     expect(mocks.send).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
   });

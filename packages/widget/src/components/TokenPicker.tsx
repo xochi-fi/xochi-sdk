@@ -722,7 +722,7 @@ export function TokenPicker({
               const reason =
                 pickable || transferRow
                   ? null
-                  : pairAvailabilityHint(row.deployments[0]!.availability, row.symbol);
+                  : pairAvailabilityHint(row.deployments[0]!.availability);
               return (
                 <button
                   key={row.symbol}
@@ -806,7 +806,7 @@ export function TokenPicker({
                 ? null
                 : pickable
                   ? null
-                  : pairAvailabilityHint(row.availability, row.token.symbol);
+                  : pairAvailabilityHint(row.availability);
               return (
                 <button
                   key={`${row.token.chainId}-${row.token.address}`}
@@ -838,10 +838,12 @@ export function TokenPicker({
                       </span>
                     ) : (
                       <span className="cd-picker__muted">
-                        {reason ?? networkLine(row.token.chainId)}
-                        {reason === null && address !== null && (
-                          <span aria-hidden="true"> · {shortAddress(address)}</span>
-                        )}
+                        {reason ??
+                          (address !== null ? (
+                            <span aria-hidden="true">{shortAddress(address)}</span>
+                          ) : (
+                            networkLine(row.token.chainId)
+                          ))}
                       </span>
                     )}
                   </span>

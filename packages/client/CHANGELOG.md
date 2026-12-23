@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Changed
+
+- The Tron USDC liquidity notice is shorter (`shared/destination-liquidity.ts`).
+
 ## [0.14.2] - 2026-12-23
 
 ### Added

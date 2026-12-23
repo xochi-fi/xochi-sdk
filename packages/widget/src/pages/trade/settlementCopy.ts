@@ -32,7 +32,7 @@ export const MODE_META: Record<SettlementType, string> = {
  * cannot link sender and recipient.
  */
 export const STEALTH_PRIVACY_LIMITS =
-  "Stealth hides the recipient from public view. Xochi sees the recipient's meta-address and uses it to derive the one-time address, so it can link the payment to them. Stealth does not hide your funding transaction, amount or timing.";
+  "Hides the recipient onchain. Xochi can still link them. Funding, amount and timing stay visible.";
 
 /**
  * Shown before the key-derivation signature. The signature is the key seed
@@ -70,8 +70,7 @@ export const SETTLEMENT_FIX_LINE: Record<SettlementFix, string> = {
  * 1,000 tokens), so the sentence never calls that figure exact: "paid as
  * quoted" carries the guarantee without claiming the rounded number is it.
  */
-export const payoutHeadline = (payout: string): string =>
-  `Receive ${payout}, paid as quoted or fully refunded.`;
+export const payoutHeadline = (payout: string): string => `Receive ${payout}, or a full refund.`;
 
 /** The same guarantee where no figure is shown (the configurator's preview). */
 export const PAYOUT_GUARANTEE = "Receive exactly the quoted amount, or a full refund.";

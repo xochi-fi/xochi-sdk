@@ -140,11 +140,7 @@ async function openTrade() {
     walletChainId: BASE,
     tokenBalance: 1_000_000_000n,
   });
-  const recipient = await screen.findByLabelText<HTMLInputElement>(
-    "Canton recipient party",
-    {},
-    WAIT,
-  );
+  const recipient = await screen.findByLabelText<HTMLInputElement>("Recipient party", {}, WAIT);
   const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount");
   if (!pay) throw new Error("Missing pay amount");
   fireEvent.change(pay, { target: { value: "100" } });
@@ -195,11 +191,7 @@ it("fills the receive form from an allowlisted host after the exact route is sel
       walletChainId: BASE,
       tokenBalance: 1_000_000_000n,
     });
-    const recipient = await screen.findByLabelText<HTMLInputElement>(
-      "Canton recipient party",
-      {},
-      WAIT,
-    );
+    const recipient = await screen.findByLabelText<HTMLInputElement>("Recipient party", {}, WAIT);
     expect(recipient.value).toBe(PARTY);
     const amount = document.querySelector<HTMLInputElement>("#swap-pay-amount");
     if (!amount) throw new Error("Missing pay amount");
@@ -248,11 +240,7 @@ it("connects through the host, never the frame's own wallet, and retries after a
       walletChainId: BASE,
       tokenBalance: 1_000_000_000n,
     });
-    const recipient = await screen.findByLabelText<HTMLInputElement>(
-      "Canton recipient party",
-      {},
-      WAIT,
-    );
+    const recipient = await screen.findByLabelText<HTMLInputElement>("Recipient party", {}, WAIT);
     const amount = document.querySelector<HTMLInputElement>("#swap-pay-amount");
     if (!amount) throw new Error("Missing pay amount");
     fireEvent.change(amount, { target: { value: "100" } });
@@ -343,7 +331,7 @@ it("keeps Canton chain metadata out of the Receive picker without a CC token or 
   fireEvent.click(receive);
   const picker = await screen.findByRole("dialog", { name: "Select network for Receive" }, WAIT);
   expect(picker.textContent).not.toContain("Canton");
-  expect(screen.queryByLabelText("Canton recipient party")).toBeNull();
+  expect(screen.queryByLabelText("Recipient party")).toBeNull();
   expect(quote).not.toHaveBeenCalled();
 });
 

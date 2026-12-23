@@ -89,7 +89,7 @@ export function PrivacyPanel({
           {trustScore}/100
           {candidateD && (
             <InfoTip label="About your trust score" className="cd-info--inline">
-              <p>Trust score. Prove trust to raise it and lower your fee.</p>
+              <p>Prove trust to lower your fee.</p>
             </InfoTip>
           )}
         </span>
@@ -147,7 +147,7 @@ export function PrivacyPanel({
             Stealth
             {candidateD && (
               <InfoTip label="About Stealth receiving" className="cd-info--inline">
-                <p>Sign once. Payments sent to your Stealth address land here to claim.</p>
+                <p>Sign once. Stealth payments land here.</p>
               </InfoTip>
             )}
           </span>

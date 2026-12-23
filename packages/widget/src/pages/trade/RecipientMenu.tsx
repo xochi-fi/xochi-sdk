@@ -34,17 +34,12 @@ interface Choice {
 
 /**
  * The words for "the From wallet receives", on the button and the menu's row
- * alike. Public pays the wallet itself, so it is named with its short address;
- * stealth pays a one-time address of the wallet's, not this one.
+ * alike. Public pays the wallet itself; stealth pays a one-time address of the
+ * wallet's, not this one.
  */
-export function selfRecipientLabel(
-  mode: "public" | "stealth" | "shielded",
-  address?: string | null,
-): string {
+export function selfRecipientLabel(mode: "public" | "stealth" | "shielded"): string {
   if (mode === "stealth") return "New Stealth address";
-  if (mode !== "public" || address === undefined || address === null || address.length < 10)
-    return "Your wallet";
-  return `Your wallet (${address.slice(0, 6)}…${address.slice(-4)})`;
+  return "Your wallet";
 }
 
 /** The menu's choices for a settlement (the artboard's labels). */
@@ -52,7 +47,6 @@ export function recipientChoices(
   mode: "public" | "stealth" | "shielded",
   connected: boolean,
   recipientSet = false,
-  address?: string | null,
 ): Choice[] {
   // The button says the same words while the From wallet receives: the menu
   // offers it by them, first, and checked.
@@ -64,7 +58,7 @@ export function recipientChoices(
   if (mode === "shielded") return [{ id: "enter", label: "Enter zk.money @tag" }];
   return [
     ...(connected || recipientSet
-      ? [{ id: "self" as const, label: selfRecipientLabel(mode, connected ? address : null) }]
+      ? [{ id: "self" as const, label: selfRecipientLabel(mode) }]
       : []),
     { id: "enter", label: "Enter name or address" },
   ];
@@ -76,7 +70,6 @@ export function RecipientMenu({
   current,
   connected,
   recipientSet = false,
-  address,
   disabled,
   onChoose,
   onReceiveWithStealth,
@@ -90,8 +83,6 @@ export function RecipientMenu({
   connected: boolean;
   /** A recipient other than the wallet is chosen: it can be cleared while disconnected. */
   recipientSet?: boolean;
-  /** The connected wallet's address: the public "Your wallet" row names it. */
-  address?: string | null;
   disabled: boolean;
   onChoose: (choice: RecipientChoice) => void;
   /** Candidate D's secondary handoff to the Receive surface. */
@@ -101,7 +92,7 @@ export function RecipientMenu({
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const itemsRef = useRef<HTMLDivElement>(null);
-  const choices = recipientChoices(mode, connected, recipientSet, address);
+  const choices = recipientChoices(mode, connected, recipientSet);
   // -1 when the choice in force is not offered (no wallet, nothing entered):
   // then nothing is checked, and the first choice is the menu's tab stop.
   const checked = choices.findIndex((choice) => choice.id === current);
@@ -213,7 +204,7 @@ export function RecipientMenu({
               className="cd-menu__item"
               onClick={() => pick(choice.id)}
             >
-              <ChoiceLabel label={choice.label} />
+              {choice.label}
             </button>
           ))}
           {onReceiveWithStealth !== undefined && (
@@ -233,19 +224,5 @@ export function RecipientMenu({
         </div>
       )}
     </span>
-  );
-}
-
-/**
- * A choice's words, its "(0x60FB…7ef0)" kept on one line: a narrow menu wraps
- * before the address, never inside it.
- */
-function ChoiceLabel({ label }: { label: string }) {
-  const split = /^(.*) (\([^()]*\))$/.exec(label);
-  if (split === null) return <>{label}</>;
-  return (
-    <>
-      {split[1]} <span className="cd-menu__nowrap">{split[2]}</span>
-    </>
   );
 }

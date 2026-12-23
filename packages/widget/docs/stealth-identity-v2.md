@@ -168,23 +168,24 @@ publication restrictions can appear during rollback.
 
 Draft screen copy for review. Several controls already use these strings:
 
-| Screen         | Text                                                   |
-| -------------- | ------------------------------------------------------ |
-| A title        | Protect Stealth with a passkey                         |
-| A body         | Your passkey unlocks Stealth on this device.           |
-| A button       | Create passkey                                         |
-| B title        | Save your backup and recovery code                     |
-| B body         | Keep both to restore Stealth if you lose this passkey. |
-| B buttons      | Copy code / Download backup                            |
-| B confirm      | I saved both                                           |
-| Unlock link    | Use recovery code                                      |
-| C title        | Restore Stealth                                        |
-| C fields       | Backup file / Recovery code                            |
-| C button       | Restore                                                |
-| C error        | Code or backup doesn't match.                          |
-| Migrate banner | Move Stealth to a passkey                              |
-| Migrate body   | Old payments stay claimable. New ones use the passkey. |
-| Migrate button | Move now                                               |
+| Screen         | Text                                                    |
+| -------------- | ------------------------------------------------------- |
+| A title        | Protect Stealth with a passkey                          |
+| A body         | Your passkey unlocks Stealth on this device.            |
+| A button       | Create passkey                                          |
+| B title        | Save your backup and recovery code                      |
+| B body         | Keep both to restore Stealth if you lose this passkey.  |
+| B buttons      | Copy code / Download backup                             |
+| B confirm      | I saved both                                            |
+| Unlock link    | Use recovery code                                       |
+| C title        | Restore Stealth                                         |
+| C fields       | Backup file / Recovery code                             |
+| C button       | Restore                                                 |
+| C check        | Is this your saved address? Restore only if it matches. |
+| C error        | Code or backup doesn't match.                           |
+| Migrate banner | Move Stealth to a passkey                               |
+| Migrate body   | Old payments stay claimable. New ones use the passkey.  |
+| Migrate button | Move now                                                |
 
 The independently reviewed `STEALTH_SIGNER_UNSUPPORTED` copy update changes the live
 refusal to “Stealth needs a standard wallet. Smart wallets can't hold stealth keys yet.”

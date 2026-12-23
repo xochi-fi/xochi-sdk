@@ -197,15 +197,13 @@ describe("adding Robinhood from the swap panel", () => {
       ),
     );
     fireEvent(window, new Event("pageshow"));
-    await screen.findByText("Still waiting for MetaMask to reply to the add request.");
+    await screen.findByText("Waiting for MetaMask…");
     expect(getAccount(config).chainId).toBe(mainnet.id);
     expect(screen.getByRole("button", { name: "Switch to Robinhood" })).toHaveProperty(
       "disabled",
       true,
     );
-    expect(
-      screen.getByText(/disconnect and reconnect MetaMask in the site’s wallet menu/),
-    ).toBeTruthy();
+    expect(screen.getByText(/Check again, or reconnect MetaMask/)).toBeTruthy();
     const recheck = screen.getByRole("button", { name: "Check network again" });
     const stalled = vi.fn(() => new Promise(() => {}));
     wallet.readChain = stalled;
@@ -254,9 +252,7 @@ describe("adding Robinhood from the swap panel", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getAccount(config).chainId).toBe(mainnet.id);
     expect(nextAdd.isConnected).toBe(true);
-    expect(
-      screen.queryByText("Still waiting for MetaMask to reply to the add request."),
-    ).toBeNull();
+    expect(screen.queryByText("Waiting for MetaMask…")).toBeNull();
   });
 
   it("takes over a pending switch and verifies the chain after explicit approval", async () => {
@@ -291,9 +287,9 @@ describe("adding Robinhood from the swap panel", () => {
       ],
     });
     fireEvent(window, new Event("pageshow"));
-    await screen.findByText("Still waiting for MetaMask to reply to the add request.");
+    await screen.findByText("Waiting for MetaMask…");
     approve();
-    await screen.findByText("MetaMask confirmed the add request. Checking the active network.");
+    await screen.findByText("Added. Checking the network…");
     wallet.chain = "0x1237";
     fireEvent.click(screen.getByRole("button", { name: "Check network again" }));
     await waitFor(() => expect(getAccount(config).chainId).toBe(robinhood.id));
@@ -306,10 +302,10 @@ describe("adding Robinhood from the swap panel", () => {
   it("keeps the swap gated and explains how to retry after add leaves the chain inactive", async () => {
     const { config, request, addButton } = await renderRobinhood();
     fireEvent.click(addButton);
-    await screen.findByText("MetaMask confirmed the add request. Checking the active network.");
+    await screen.findByText("Added. Checking the network…");
     expect(screen.queryByText(/Still waiting for MetaMask to reply/)).toBeNull();
     expect(screen.getByRole("button", { name: "Check network again" })).toBeTruthy();
-    await screen.findByText(/Robinhood is still inactive/, {}, { timeout: 4_000 });
+    await screen.findByText(/Robinhood added\. Select it in MetaMask/, {}, { timeout: 4_000 });
     expect(addButton).toHaveProperty("disabled", false);
     expect(getAccount(config).chainId).toBe(mainnet.id);
     expect(request.mock.calls.some(([args]) => args.method === "wallet_switchEthereumChain")).toBe(
@@ -323,7 +319,7 @@ describe("adding Robinhood from the swap panel", () => {
       throw { code: 4001, message: "Rejected" };
     };
     fireEvent.click(addButton);
-    await screen.findByText(/You declined the network request/);
+    await screen.findByText(/Declined\. Try adding Robinhood again/);
     expect(addButton).toHaveProperty("disabled", false);
     expect(getAccount(config).chainId).toBe(mainnet.id);
     wallet.addNetwork = () => {

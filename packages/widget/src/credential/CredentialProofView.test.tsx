@@ -289,12 +289,12 @@ describe("confirm step", () => {
         hook={state({
           phase: "confirming",
           pending,
-          error: "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
+          error: "Add ETH on Base Sepolia for gas, then resend.",
         })}
       />,
     );
     // Once, inside the confirm's actions, right above Send proof which retries it.
-    const shown = screen.getAllByText(/^Not enough ETH on Base Sepolia/);
+    const shown = screen.getAllByText(/^Add ETH on Base Sepolia/);
     expect(shown).toHaveLength(1);
     const alert = screen.getByRole("alert");
     expect(alert).toBe(shown[0]);
@@ -362,8 +362,8 @@ describe("refusal tones", () => {
     expect(box?.getAttribute("role")).toBe("status");
     const action = container.querySelector<HTMLButtonElement>(".credential-proof-action");
     expect(action?.disabled).toBe(true);
-    expect(action?.textContent).toMatch(/^Prove credential after \S/);
-    // The time is in the sentence too, readable outside the disabled button.
+    expect(action?.textContent).toBe("Prove credential");
+    // The time is in the sentence, readable outside the disabled button.
     expect(box?.textContent).toMatch(/^Too many requests for this wallet; try again after \S/);
     expect(box?.textContent).toContain("Rate limit · RATE_LIMITED_HOLDER · HTTP 429");
     const details = box?.querySelector("summary");
@@ -387,10 +387,10 @@ describe("refusal tones", () => {
     const action = container.querySelector(".credential-proof-action");
     const dated = formatRetry(Math.ceil(retryAtMs / 60_000) * 60, NOW_MS);
     expect(dated).toMatch(/[A-Za-z]{3} \d{1,2}/);
-    expect(action?.textContent).toBe(`Prove credential after ${dated}`);
+    expect(action?.textContent).toBe("Prove credential");
     expect(action?.classList.contains("credential-proof-action--wait")).toBe(true);
     expect(container.querySelector(".credential-proof-refusal")?.textContent).toContain(
-      "Daily limit reached on your network. Try again tomorrow.",
+      "Daily limit reached. Try tomorrow.",
     );
   });
 

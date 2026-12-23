@@ -13,6 +13,7 @@ import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib
  * the transaction log.
  */
 
+import { WarningIcon } from "../../components/Icons.js";
 import { estimateUsdFrom, usePrices } from "../../hooks/usePrices.js";
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
 import {
@@ -69,7 +70,6 @@ import { modeIcon } from "../../components/SettlementIcons.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
 import { ErrorDisplay } from "../../components/ErrorDisplay.js";
 import { BugReport } from "../../components/BugReport.js";
-import { QuoteSupportCode } from "../../components/QuoteSupportCode.js";
 import { WrapModal } from "../../components/WrapModal.js";
 import { SwapFlowModal } from "../../components/SwapFlowModal.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
@@ -129,6 +129,8 @@ interface SwapPanelProps {
   sendRecipient?: ResolvedRecipient;
   /** Fired once when a stealth swap settles, so the receive panel can auto-scan. */
   onStealthSettled?: () => void;
+  /** Show Activity; absent where the widget has no Activity tab. */
+  onOpenActivity?: () => void;
   onStealthReceive?: () => void;
   /**
    * The stealth receipt's Claim payment, when the host widget handles it itself
@@ -168,6 +170,7 @@ export function SwapPanel({
   prefill,
   sendRecipient,
   onStealthSettled,
+  onOpenActivity,
   onStealthReceive,
   onGoToClaims,
   howItWorks = true,
@@ -324,7 +327,7 @@ export function SwapPanel({
     highFeeReview && highFeeReview !== dismissedHighFeeReview
       ? highFeeTerms(highFeeReview.quote, fromToken, toToken)
       : null;
-  const { connector, address: accountAddress } = useAccount();
+  const { connector } = useAccount();
   // Candidate D: each side's value in dollars, from live prints only (never
   // a fallback price stated as a value).
   const { livePrices } = usePrices();
@@ -383,15 +386,11 @@ export function SwapPanel({
       if (error instanceof HostWalletDisconnectedError) {
         setRobinhoodNotice("");
       } else if (error instanceof WalletChainUnchangedError) {
-        setRobinhoodNotice(
-          "MetaMask confirmed the add request, but Robinhood is still inactive for this site. Select Robinhood Chain in MetaMask or try Switch to Robinhood again.",
-        );
+        setRobinhoodNotice("Robinhood added. Select it in MetaMask.");
       } else if (error instanceof UserRejectedRequestError) {
-        setRobinhoodNotice("You declined the network request. You can try adding Robinhood again.");
+        setRobinhoodNotice("Declined. Try adding Robinhood again.");
       } else {
-        setRobinhoodNotice(
-          "Could not add Robinhood. Check that MetaMask is connected and try again.",
-        );
+        setRobinhoodNotice("Could not add Robinhood. Try again.");
       }
     } finally {
       addingRobinhoodRef.current = false;
@@ -913,11 +912,9 @@ export function SwapPanel({
                   )}
                   {howItWorks && candidateD && (
                     <InfoTip label="How it works">
-                      <p>The order skips the public mempool.</p>
-                      {!isNonEvmOrigin && !zkMoneyDestination && (
-                        <p>No deposits, no account. Sign from your own wallet.</p>
-                      )}
-                      <p>Privacy is part of the trading fee, never an extra charge.</p>
+                      <p>Skips the public mempool.</p>
+                      {!isNonEvmOrigin && !zkMoneyDestination && <p>No deposits, no account.</p>}
+                      <p>Privacy is included in the fee.</p>
                     </InfoTip>
                   )}
                   {howItWorks && !candidateD && (
@@ -934,15 +931,11 @@ export function SwapPanel({
                 <div id={explainerId} className="trade-explainer" hidden={!showExplainer}>
                   {showExplainer && (
                     <ul className="trade-explainer__note">
-                      <li>The order skips the public mempool.</li>
-                      <li>A solver fills it at the quoted price.</li>
-                      {!isNonEvmOrigin && !zkMoneyDestination && (
-                        <li>No deposits, no account. Sign from your own wallet.</li>
-                      )}
-                      <li>Privacy is part of the trading fee, never an extra charge.</li>
-                      <li>
-                        The fee pays the solver, Xochi and the app or agent that routed the order.
-                      </li>
+                      <li>Skips the public mempool.</li>
+                      <li>Filled at the quoted price.</li>
+                      {!isNonEvmOrigin && !zkMoneyDestination && <li>No deposits, no account.</li>}
+                      <li>Privacy is included in the fee.</li>
+                      <li>The fee pays the solver, Xochi and the referring app.</li>
                     </ul>
                   )}
                 </div>
@@ -1001,7 +994,7 @@ export function SwapPanel({
             {stealthSetupFailure ? (
               <span>{stealthSetupFailure}</span>
             ) : notice === "shielded_soon" || settlement === "shielded" ? (
-              <span>Shielded is unavailable for this route.</span>
+              <span>No Shielded on this route.</span>
             ) : null}
           </div>
 
@@ -1026,13 +1019,12 @@ export function SwapPanel({
           {!sendRecipient && !swapRecipient && stealthRecipient && settlement === "stealth" && (
             <section className="stealth-payee-note" aria-label="Stealth recipient">
               <p>
-                <strong>Pays someone else's stealth keys.</strong> The payout lands at a one-time
-                address only they can find and claim. It will not appear in your Claims.
+                <strong>Pays someone else's stealth keys.</strong> Only they can claim it.
               </p>
               <MetaAddressValue encoded={stealthRecipient.encoded} />
               <p>{STEALTH_PRIVACY_LIMITS}</p>
               <button type="button" className="send-secondary" onClick={clearStealthRecipient}>
-                Pay my own keys instead
+                Pay me instead
               </button>
             </section>
           )}
@@ -1241,9 +1233,7 @@ export function SwapPanel({
               <span className="wrap-nudge__icon" aria-hidden="true">
                 i
               </span>
-              <p className="wrap-nudge__text">
-                Xochi trades WETH, not native ETH. Wrap the {nativeEthDisplay} ETH 1:1 to trade it.
-              </p>
+              <p className="wrap-nudge__text">Wrap {nativeEthDisplay} ETH to WETH to trade it.</p>
               <button
                 type="button"
                 className="wrap-nudge__action"
@@ -1319,14 +1309,12 @@ export function SwapPanel({
                           ? "Resolving recipient…"
                           : recipientRetryFailed
                             ? "Choose recipient"
-                            : toLabel ||
-                              selfRecipientLabel(selectedMode, isConnected ? accountAddress : null)
+                            : toLabel || selfRecipientLabel(selectedMode)
                       }
                       mode={selectedMode}
                       current={swapRecipient ? "enter" : "self"}
                       connected={isConnected}
                       recipientSet={Boolean(swapRecipient)}
-                      address={isConnected ? accountAddress : null}
                       disabled={flowOpen || flowReopenable}
                       onReceiveWithStealth={
                         onStealthReceive &&
@@ -1537,7 +1525,7 @@ export function SwapPanel({
                   "Checking Stealth routes…"
                 ) : stealthDestinationGuidance.status === "unavailable" ? (
                   <>
-                    Stealth routes couldn't be verified.
+                    Stealth routes unavailable.
                     {routeCheck.status === "unknown" && (
                       <div className="settlement-caption__notice">
                         <button
@@ -1551,18 +1539,11 @@ export function SwapPanel({
                     )}
                   </>
                 ) : stealthDestinationGuidance.chainIds.length === 0 ? (
-                  <>
-                    No live Stealth destinations are available for {fromToken.symbol} on{" "}
-                    {EXTENDED_CHAIN_NAMES[fromChainId]} within this widget's settings.
-                  </>
+                  <>No Stealth routes for {fromToken.symbol} here.</>
                 ) : (
                   <>
                     {!stealthDestinationGuidance.selectedPairSupported && (
-                      <>
-                        {fromToken.symbol} on {EXTENDED_CHAIN_NAMES[fromChainId]} to{" "}
-                        {toToken.symbol} on {EXTENDED_CHAIN_NAMES[toChainId]} isn't a live Stealth
-                        pair.{" "}
-                      </>
+                      <>No Stealth on this pair. </>
                     )}
                     {!sendRecipient && !stealthDestinationGuidance.selectedPairSupported && (
                       <>Choose {liveStealthChainNames}.</>
@@ -1634,7 +1615,7 @@ export function SwapPanel({
               <div className="recipient-field">
                 <div className="recipient-field__head">
                   <label className="recipient-field__label" htmlFor="swap-refund">
-                    {EXTENDED_CHAIN_NAMES[fromChainId]} refund address (optional)
+                    Refund address (optional)
                   </label>
                   {isTronChainId(fromChainId) && (
                     <button
@@ -1678,8 +1659,8 @@ export function SwapPanel({
                   </span>
                 ) : (
                   <span className="recipient-field__hint">
-                    If the swap cannot go through, we send it back here. Use a self-custody wallet,
-                    not an exchange. Leave blank to send it back to the sending address.
+                    Refunds go here, or to the sending address if blank. Don't use an exchange
+                    address.
                   </span>
                 )}
               </div>
@@ -1692,10 +1673,11 @@ export function SwapPanel({
             {thinDestination && (
               <div className="error-display error-display--liquidity" role="status">
                 <div className="error-content">
-                  <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
+                  <span className="error-icon">
+                    <WarningIcon />
+                  </span>
                   <div className="error-text">
                     <span className="error-title">{thinDestination.headline}</span>
-                    <span className="error-suggestion">{thinDestination.detail}</span>
                     {!sendRecipient && canSwitchDestination && (
                       <button
                         type="button"
@@ -1719,8 +1701,7 @@ export function SwapPanel({
               <div className="recipient-field">
                 <div className="recipient-field__head">
                   <label className="recipient-field__label" htmlFor="swap-recipient">
-                    {EXTENDED_CHAIN_NAMES[toChainId]} recipient{" "}
-                    {cantonDestination ? "party" : "address"}
+                    Recipient {cantonDestination ? "party" : "address"}
                   </label>
                   {isTronChainId(toChainId) && (
                     <button
@@ -1758,7 +1739,7 @@ export function SwapPanel({
                     isTronChainId(toChainId)
                       ? "T..."
                       : cantonDestination
-                        ? "name::1220... (public only)"
+                        ? "name::1220..."
                         : "Recipient address"
                   }
                   value={recipientAddress}
@@ -1795,15 +1776,11 @@ export function SwapPanel({
                   // normal (fresh address, first payment), so it is stated
                   // plainly and never styled as a problem.
                   <span className="recipient-field__hint">
-                    This address holds{" "}
-                    {formatTokenAmount(recipientBalance.balance ?? 0n, toToken.decimals, 2)}{" "}
+                    Holds {formatTokenAmount(recipientBalance.balance ?? 0n, toToken.decimals, 2)}{" "}
                     {toToken.symbol}.
                   </span>
                 ) : (
-                  <span className="recipient-field__hint">
-                    Where should we send the {toToken.symbol}? Paste the{" "}
-                    {EXTENDED_CHAIN_NAMES[toChainId]} address.
-                  </span>
+                  <span className="recipient-field__hint">Paste the receiving address.</span>
                 )}
                 {cantonDestination && (
                   <>
@@ -1945,10 +1922,9 @@ export function SwapPanel({
               <div className="error-content">
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
                 <div className="error-text">
-                  <span className="error-title">Amount too small to be worth it</span>
+                  <span className="error-title">Amount too small</span>
                   <span className="error-suggestion">
-                    Over {MAX_PRICE_IMPACT_PERCENT}% of this trade would go to fees and network
-                    costs. Increase the amount so more is received.
+                    Over {MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.
                   </span>
                 </div>
               </div>
@@ -1969,13 +1945,13 @@ export function SwapPanel({
                 <div className="error-content">
                   <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
                   <div className="error-text">
-                    <span className="error-title">Stealth isn't available for this route</span>
+                    <span className="error-title">No Stealth on this route</span>
                     {/* The solver's served reason, verbatim, when it sent one
                         (R16); our generic line otherwise. Capped like every
                         other upstream sentence this panel prints. */}
                     <span className="error-suggestion">
                       {sendRecipient
-                        ? "Go back to Send to change the route."
+                        ? "Change the route in Transfer."
                         : stealthRefusalReason
                           ? truncateServedReason(stealthRefusalReason)
                           : "Try another route."}
@@ -2023,9 +1999,7 @@ export function SwapPanel({
                   )}
                 </p>
                 {locked("amount") ? (
-                  <p className="decline-guidance__hint">
-                    The site embedding this widget sets the amount.
-                  </p>
+                  <p className="decline-guidance__hint">This site sets the amount.</p>
                 ) : amountGuidance.prefillAmount !== null && amountGuidance.minimumUsd !== null ? (
                   <button
                     type="button"
@@ -2037,8 +2011,7 @@ export function SwapPanel({
                 ) : null}
                 {amountGuidance.fineprintUsd !== null && (
                   <p className="decline-guidance__fineprint">
-                    Route minimums move with network costs; the live floor is about $
-                    {amountGuidance.fineprintUsd.toFixed(2)}.
+                    Live minimum: about ${amountGuidance.fineprintUsd.toFixed(2)}.
                   </p>
                 )}
               </div>
@@ -2128,8 +2101,8 @@ export function SwapPanel({
                 <>
                   <p role="status">
                     {robinhoodAddAcknowledged
-                      ? "MetaMask confirmed the add request. Checking the active network."
-                      : "Still waiting for MetaMask to reply to the add request."}
+                      ? "Added. Checking the network…"
+                      : "Waiting for MetaMask…"}
                   </p>
                   <button
                     type="button"
@@ -2139,10 +2112,7 @@ export function SwapPanel({
                     Check network again
                   </button>
                   {waitingForRobinhood && !robinhoodAddAcknowledged && (
-                    <p>
-                      If MetaMask showed an approval, check the network again. If the wait
-                      continues, disconnect and reconnect MetaMask in the site’s wallet menu.
-                    </p>
+                    <p>Approved it? Check again, or reconnect MetaMask.</p>
                   )}
                 </>
               ) : (
@@ -2245,19 +2215,15 @@ export function SwapPanel({
             !excessiveSlippage &&
             !QUOTE_BUSY_STATES.includes(intent.status) &&
             (intent.error || intent.quoteSupportCode) ? (
-              <div key={intent.quoteSupportCode ?? "quote_failed"}>
-                {intent.quoteSupportCode && <QuoteSupportCode code={intent.quoteSupportCode} />}
-                <BugReport
-                  screen="quote_failed"
-                  candidateD={candidateD}
-                  code={intent.quoteSupportCode}
-                />
-              </div>
+              <BugReport
+                key={intent.quoteSupportCode ?? "quote_failed"}
+                screen="quote_failed"
+                code={intent.quoteSupportCode}
+              />
             ) : (
               <BugReport
                 key={sendRecipient ? "send" : "swap"}
                 screen={sendRecipient ? "send" : "swap"}
-                candidateD={candidateD}
               />
             ))}
         </div>
@@ -2275,16 +2241,6 @@ export function SwapPanel({
         // longer be handed an intent fact that disagrees with the intent
         // (see IntentView's note on attestedDeposit).
         intent={intent}
-        failureSupport={
-          <div key={intent.intentSupportCode ?? "intent_failed"}>
-            {intent.intentSupportCode && <QuoteSupportCode code={intent.intentSupportCode} />}
-            <BugReport
-              screen="intent_failed"
-              candidateD={candidateD}
-              code={intent.intentSupportCode}
-            />
-          </div>
-        }
         fromAmount={amountBigInt.toString()}
         fromSymbol={fromToken.symbol}
         fromDecimals={fromToken.decimals}
@@ -2295,6 +2251,11 @@ export function SwapPanel({
         toChainId={toChainId}
         destination={flowDestination}
         swapRecipientLabel={flowDestination.swapRecipientLabel}
+        recipientValue={
+          flowDestination.type === "stealth"
+            ? (flowDestination.sendRecipient ?? flowDestination.swapRecipient)?.stealthMetaAddress
+            : (flowDestination.sendRecipient ?? flowDestination.swapRecipient)?.address
+        }
         stealthPayee={flowStealthPayee}
         isCrossChain={isCrossChain}
         expectedFillSeconds={expectedFillSeconds}
@@ -2311,6 +2272,14 @@ export function SwapPanel({
           setFirstStealthSwap(false);
           handleCloseFlow();
         }}
+        onOpenActivity={
+          onOpenActivity &&
+          (() => {
+            setFirstStealthSwap(false);
+            handleCloseFlow();
+            onOpenActivity();
+          })
+        }
         onStartOver={() => {
           setFirstStealthSwap(false);
           handleStartOver();

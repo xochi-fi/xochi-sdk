@@ -77,9 +77,9 @@ describe("submitNotice", () => {
     const shown = notice(TEST);
     expect(shown.headline).toBe("Permanent public record on Base Sepolia testnet; costs gas.");
     expect(shown.details).toEqual([
-      "Public: wallet 0x7099...79C8, Provider 1, test (no KYC), root.",
+      "Public: wallet 0x7099…79C8, Provider 1, test (no KYC), root.",
       "Private: attribute, expiry, documents, trades.",
-      "Filed under EU, a label only; counts 24 h.",
+      "EU (label only); lasts 24 h.",
     ]);
     expect(shown.deadline).toBe("send by t3400");
     expect(shown.confirm).toBe("Send proof");
@@ -92,9 +92,7 @@ describe("submitNotice", () => {
   });
 
   it("names the configured jurisdiction slot", () => {
-    expect(notice(TEST, { jurisdictionId: 3 }).details[2]).toBe(
-      "Filed under SG, a label only; counts 24 h.",
-    );
+    expect(notice(TEST, { jurisdictionId: 3 }).details[2]).toBe("SG (label only); lasts 24 h.");
   });
 
   it("labels a credential without the test attribute by its type only", () => {
@@ -125,7 +123,7 @@ describe("labels", () => {
 
   it("names the provider from config, with its id", () => {
     expect(notice(TEST, { providerNames: NAMES }).details[0]).toBe(
-      "Public: wallet 0x7099...79C8, Xochi test issuer #1, test (no KYC), root.",
+      "Public: wallet 0x7099…79C8, Xochi test issuer #1, test (no KYC), root.",
     );
   });
 
@@ -142,16 +140,9 @@ describe("labels", () => {
     expect(isTestnet(undefined)).toBe(false);
   });
 
-  it("says the provider issued a credential but no proof was recorded", () => {
-    expect(unsentNote("declined", 1n)).toBe(
-      "Cancelled. Provider 1 issued a credential, but no proof was recorded.",
-    );
-    expect(unsentNote("expired", 1n)).toBe(
-      "The proof expired before it was sent. Provider 1 issued a credential, but no proof was recorded. Prove again.",
-    );
-    expect(unsentNote("declined", 1n, NAMES)).toBe(
-      "Cancelled. Xochi test issuer issued a credential, but no proof was recorded.",
-    );
+  it("says nothing was recorded when nothing was sent", () => {
+    expect(unsentNote("declined")).toBe("Cancelled. Nothing recorded.");
+    expect(unsentNote("expired")).toBe("Proof expired. Nothing recorded. Prove again.");
   });
 });
 
@@ -215,7 +206,7 @@ describe("0x09 copy", () => {
     });
     expect(notice.headline).toBe("Permanent public record on Base Sepolia testnet; costs gas.");
     expect(notice.details).toEqual([
-      "Public: wallet 0x14dC...9955, Providers 1, 2; test signals, no screening done.",
+      "Public: wallet 0x14dC…9955, Providers 1, 2; test signals, no screening done.",
       "Private: scores, documents, trades.",
       // Not "a label only": 0x09 proves risk under the threshold.
       "Risk under the US threshold, signed by 2 of 3; counts 24 h.",
@@ -240,19 +231,7 @@ describe("0x09 copy", () => {
     });
     expect(named.headline).toBe("New permanent record on Ethereum Sepolia testnet; costs gas.");
     expect(named.details[0]).toBe(
-      "Public: wallet 0x14dC...9955, Xochi test issuer, Test signer B; test signals, no screening done.",
-    );
-  });
-
-  it("says who signed when nothing was sent", () => {
-    expect(unsentNote("declined", { signers: [1n, 2n] })).toBe(
-      "Cancelled. Providers 1, 2 signed, but no proof was recorded.",
-    );
-    expect(unsentNote("expired", { signers: [2n] })).toBe(
-      "The proof expired before it was sent. Provider 2 signed, but no proof was recorded. Prove again.",
-    );
-    expect(unsentNote("declined", { signers: [2n, 3n] }, NAMES)).toBe(
-      "Cancelled. Test signer B, Test signer C signed, but no proof was recorded.",
+      "Public: wallet 0x14dC…9955, Xochi test issuer, Test signer B; test signals, no screening done.",
     );
   });
 });

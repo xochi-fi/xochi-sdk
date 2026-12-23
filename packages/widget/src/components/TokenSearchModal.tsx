@@ -664,7 +664,7 @@ export function TokenSearchModal({
                       selectedToken.chainId === token.chainId;
                     const selectable = isSelectable(availability);
                     const badge = pairBadgeLabel(availability);
-                    const hint = pairAvailabilityHint(availability, token.symbol);
+                    const hint = pairAvailabilityHint(availability);
                     const menu = tokenMenu(token);
                     return (
                       <div

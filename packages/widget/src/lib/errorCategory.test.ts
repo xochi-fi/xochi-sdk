@@ -55,7 +55,7 @@ describe("errorCategory: structured 503 bodies retain their specific transient c
     });
     expect(info).toMatchObject({
       message: "Pricing temporarily unavailable",
-      suggestion: "We couldn't verify a current price for this trade. Try again shortly.",
+      suggestion: "Try again shortly.",
       canRetry: true,
       category: "unavail",
     });
@@ -69,7 +69,7 @@ describe("errorCategory: structured 503 bodies retain their specific transient c
     });
     expect(info).toMatchObject({
       message: "Solver response timed out",
-      suggestion: "The solver took too long to respond. Try again shortly.",
+      suggestion: "Try again shortly.",
       canRetry: true,
       category: "unavail",
     });
@@ -190,9 +190,7 @@ describe("errorCategory: validation_failed names the field, not the route", () =
   it("falls back to plain copy when the reason carries no detail", () => {
     const info = getErrorInfo("validation_failed");
     expect(info.message).toBe("Couldn't submit this trade");
-    expect(info.suggestion).toBe(
-      "The solver couldn't accept this request. Check the values sent and try again.",
-    );
+    expect(info.suggestion).toBe("Check the amounts and try again.");
   });
 
   // The quote path serves `classifyDecline` prose, not the raw reason, so the
@@ -350,7 +348,7 @@ describe("errorCategory: in-doubt settlement is non-retryable, clean failures re
     expect(info.canRetry).toBe(false);
     // Must not fall through to "Quote expired" on the "request a new quote" wording.
     expect(info.message).not.toBe("Quote expired");
-    expect(info.suggestion).toContain("don't resubmit");
+    expect(info.suggestion).toContain("Don't resubmit");
   });
 
   // Fund-safety ordering: an in-doubt reason that ALSO mentions "liquidity" must

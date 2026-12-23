@@ -73,9 +73,9 @@ describe("SwapResult tag lookup failures", () => {
       errorCategory: "tag_resolution_unavailable",
       recipientTag: "memory-rocky",
     });
-    expect(out).toContain("We can&#x27;t look up @memory-rocky right now. Please try again.");
+    expect(out).toContain("Can&#x27;t look up @memory-rocky. Try again.");
     expect(out).toContain("Retry lookup");
-    expect(out).not.toMatch(/HTTP|Rate limit|Temporarily busy|Copy details|Report|Try again/);
+    expect(out).not.toMatch(/HTTP|Rate limit|Temporarily busy|Copy details|Report/);
   });
 
   it("does not offer another lookup for a missing tag", () => {
@@ -83,7 +83,7 @@ describe("SwapResult tag lookup failures", () => {
       errorCategory: "tag_unresolved",
       recipientTag: "memory-rocky",
     });
-    expect(out).toContain("We couldn&#x27;t find @memory-rocky. Check the spelling.");
+    expect(out).toContain("@memory-rocky not found. Check the spelling.");
     expect(out).not.toMatch(/Retry|Try again|Copy details|Report/);
   });
 });
@@ -106,10 +106,9 @@ describe("SwapResult pending (in-doubt downgrade)", () => {
       }),
     );
 
-  it("shows the safe-to-close in-doubt copy, never a failure", () => {
+  it("shows the in-doubt copy, never a failure", () => {
     const out = renderPending();
     expect(out).toContain("Still confirming");
-    expect(out).toContain("Safe to close this");
     expect(out).not.toContain("Swap failed");
   });
 
@@ -133,7 +132,6 @@ describe("SwapResult pending (in-doubt downgrade)", () => {
     );
     expect(out).toContain("Funds delivered");
     expect(out).not.toContain("Still confirming");
-    expect(out).toContain("Safe to close this");
   });
 
   it("offers no Retry affordance", () => {
