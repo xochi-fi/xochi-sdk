@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- Buy no longer refuses Peer's signature with "Quote changed" when the fees Peer signed leave the buyer more USDC than the reviewed quote. The check required the USDC left after the signed fees to equal the quote exactly. Now it refuses only when the buyer would receive less. More (a smaller signed fee, or a split that rounds up) is accepted, and the payout check after fulfillment accepts at least the reviewed USDC. An empty signed list where the quote charged a fee is still refused before the wallet opens, and a held payout must equal the fulfilled amount.
+- Both outcomes log the compared numbers, amounts and fee fractions only, never an address: `[xochi-widget] Peer signed intent refused {"reason":"delivered","amount":…,"receive":…,"delivered":…,"fees":[…]}`, or `Peer signed fees leave more than quoted {…}`.
 - A move to a Stealth address keeps Stealth after a failed quote or a reload. The mode is saved with the purchase before the first quote. Another person's address is not saved; the card asks for it again.
 - A cancelled or finished Buy no longer shows its old quote above the result.
 - Cash out names the withdrawal step instead of "Finding a buyer" while it waits for the wallet.
