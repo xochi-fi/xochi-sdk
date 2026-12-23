@@ -58,6 +58,8 @@ export async function buyerHarness(
   account: string = ACCOUNT,
   /** How long the selected offer stays valid (Peer's local cap is 30 s). */
   offerTtlMs = 20_000,
+  /** The recorded offer to buy through. */
+  rail = "wise",
 ) {
   const clock = { now };
   const extension = new MemoryExtension();
@@ -75,7 +77,7 @@ export async function buyerHarness(
     if (row.bestQuote) row.bestQuote.intent.toAddress = account;
   const reads = { bestByPlatform: async () => raw, quote: async () => raw };
   const result = await fetchPeerCapabilities(intent, { reads, now: () => clock.now });
-  const offer = result.offers.find((row) => row.rail.id === "wise")!;
+  const offer = result.offers.find((row) => row.rail.id === rail)!;
   const economics = result.estimates.find((row) => row.offerId === offer.offer_id)!;
   let signals = 0,
     fulfills = 0,
@@ -121,6 +123,8 @@ export async function buyerHarness(
     disclosures: offer.disclosures,
   };
   const enrollments: { rail: string; capture: PeerIdentityCapture }[] = [];
+  /** The params of each proof fulfilled, in order. */
+  const proofs: Record<string, string | number | boolean>[] = [];
   let enrollError: unknown;
   const driver: PeerBuyerDriver = {
     async enroll(rail, capture) {
@@ -176,6 +180,7 @@ export async function buyerHarness(
       if (proof.encryptedSessionMaterial !== privateMaterial)
         throw new Error("fulfill: wrong session material");
       fulfills++;
+      proofs.push(proof.params);
       chain.fulfilled = true;
     },
     status: () => readStatus(),
@@ -223,7 +228,7 @@ export async function buyerHarness(
   const params = { selection: crypto.randomUUID() };
   function capture(): PeerMetadataMessage {
     return {
-      platform: "wise",
+      platform: rail,
       requestId: crypto.randomUUID(),
       expiresAt: now + 60_000,
       metadata: [
@@ -259,6 +264,7 @@ export async function buyerHarness(
     privateHash,
     goodCapture,
     counts: () => ({ signals, fulfills }),
+    proofs: () => proofs,
     /** Intents cancelled through the driver. */
     cancels: () => cancels,
     /** Hold the next cancel at its wallet prompt; the result settles it. */

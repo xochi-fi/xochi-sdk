@@ -27,7 +27,7 @@ import { buildQrSvg } from "../../lib/qr.js";
 import { formatRampDay, formatRampTime } from "../availability/model.js";
 import { useStepFocus } from "../stepFocus.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
-import { peerPaymentGuide } from "./paymentGuide.js";
+import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
 import { baseTxUrl } from "./TxReceipt.js";
 import { isUserRejection } from "../../lib/signFailure.js";
 
@@ -46,7 +46,10 @@ export interface OnrampStepsProps {
   heldSince?: string;
   /** Set when this view was rebuilt from local state after a reload or a lost runtime. */
   resumed?: boolean;
-  /** The exact amount to pay, every provider decimal (e.g. "25.996971 USD"). Never rounded. */
+  /**
+   * The quote's exact fiat, every provider decimal (e.g. "25.996971 USD"). The
+   * step shows it rounded UP to whole cents, the amount a payment app can send.
+   */
   pay?: string;
   /** The public Base transaction that signaled the intent: the shareable receipt. */
   transaction?: string;
@@ -163,11 +166,14 @@ export function OnrampSteps({
   const peer = snapshot.peer;
   const otherWallet = connected !== undefined && connected.toLowerCase() !== wallet;
   const cancelled = runtime.cancelled(id);
+  // What a payment app can send: the quote rounded up to whole cents (3.09119 -> 3.10 USD).
+  const payable = pay ? peerPayable(pay) : undefined;
+  const send = payable ? `${payable.amount} ${payable.currency}` : pay;
   const progress = buyProgress(snapshot, phase, {
     cancelled,
     cancelling: cancelling || runtime.cancelPending(id),
     submitted,
-    pay,
+    pay: send,
   });
   const title = progress.label;
   const latest = useRef(snapshot);
@@ -402,7 +408,20 @@ export function OnrampSteps({
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
-            <AddressValue value={recipient} label="Account" copyLabel="Copy account" boxed />
+            // The amount (large) beside the account: both copyable, one row.
+            <div className="onramp-guide__pay">
+              {guide && (
+                <AddressValue
+                  value={`${guide.amount} ${guide.currency}`}
+                  short={`${guide.amount} ${guide.currency}`}
+                  copyValue={guide.amount}
+                  label="Amount"
+                  copyLabel={`Copy amount ${guide.amount}`}
+                  boxed
+                />
+              )}
+              <AddressValue value={recipient} label="Account" copyLabel="Copy account" boxed />
+            </div>
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}

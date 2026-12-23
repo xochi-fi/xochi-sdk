@@ -9,7 +9,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BuyOnramp } from "./BuyOnramp.js";
 import { buyerHarness } from "../../test/buyerPort.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
-import { peerPaymentGuide } from "./paymentGuide.js";
+import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
+import { formatUnits } from "viem";
 
 const runtimes: PeerOnrampRuntime[] = [];
 afterEach(() => {
@@ -17,8 +18,8 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.dispose();
 });
 
-async function atPaymentStep() {
-  const h = await buyerHarness(Date.now());
+async function atPaymentStep(rail?: string) {
+  const h = await buyerHarness(Date.now(), undefined, undefined, rail);
   runtimes.push(h.runtime);
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   fireEvent.click(await screen.findByRole("button", { name: "Hold to buy" }));
@@ -27,29 +28,63 @@ async function atPaymentStep() {
 }
 
 describe("Peer payment guide", () => {
-  it("names the exact amount, the currency and the rail's exclusions", () => {
-    const guide = peerPaymentGuide("revolut", "3.415765 USD", "mfdroo");
-    expect(guide.summary).toBe("Your Revolut account, USD only.");
+  const guideFor = (rail: string, pay: string, handle: string) => {
+    const guide = peerPaymentGuide(rail, pay, handle);
+    if (!guide) throw new Error(`no guide for ${pay}`);
+    return guide;
+  };
+
+  it("names the amount to send, the currency and the rail's exclusions", () => {
+    const guide = guideFor("revolut", "3.415765 USD", "mfdroo");
+    expect(guide.summary).toBe("Your Revolut account. Pay in USD, not your local currency.");
+    expect([guide.amount, guide.currency]).toEqual(["3.42", "USD"]);
     const texts = guide.rules.map((rule) => rule.text);
-    expect(texts).toContain("Send exactly 3.415765 USD in a single payment, in USD.");
+    expect(texts).toContain("Send exactly 3.42 USD in a single payment, in USD.");
     expect(texts).toContain(
       "Don't convert currency: a payment in another currency is penalized 3%.",
     );
     expect(texts).toContain("Don't pay from a Revolut Business account.");
     expect(texts).toContain("Don't pay from a joint or shared Revolut account.");
     expect(guide.rules.filter((rule) => rule.kind === "dont").length).toBeGreaterThanOrEqual(5);
-    expect(guide.link).toBe("https://revolut.me/mfdroo");
+  });
+
+  // revolut.me prefills its form from `amount` (minor units) and `currency`;
+  // without them it opens in the payee's base currency (an SGD payee, live).
+  it.each([
+    ["3.09119 USD", "3.10", "https://revolut.me/mfdroo?amount=310&currency=USD"],
+    ["4.2 SGD", "4.20", "https://revolut.me/mfdroo?amount=420&currency=SGD"],
+    ["12.000001 CAD", "12.01", "https://revolut.me/mfdroo?amount=1201&currency=CAD"],
+    ["25 EUR", "25.00", "https://revolut.me/mfdroo?amount=2500&currency=EUR"],
+    ["500.5 JPY", "501", "https://revolut.me/mfdroo?amount=501&currency=JPY"],
+  ])("prefills %s in the Revolut link as %s", (pay, amount, link) => {
+    const guide = guideFor("revolut", pay, "mfdroo");
+    expect(guide.amount).toBe(amount);
+    expect(guide.currency).toBe(pay.slice(-3));
+    expect(guide.link).toBe(link);
+    expect(guide.summary).toBe(
+      `Your Revolut account. Pay in ${pay.slice(-3)}, not your local currency.`,
+    );
+  });
+
+  it("rounds up to the currency's minor unit, never down", () => {
+    expect(peerPayable("3.09 USD")).toMatchObject({ amount: "3.09", minor: 309n });
+    expect(peerPayable("3.090001 USD")).toMatchObject({ amount: "3.10", minor: 310n });
+    expect(peerPayable("0.001 USD")).toMatchObject({ amount: "0.01", minor: 1n });
+    expect(peerPayable("7 JPY")).toMatchObject({ amount: "7", minor: 7n, digits: 0 });
+    expect(peerPayable("3.09 usd")).toBeUndefined();
+    expect(peerPayable("-1 USD")).toBeUndefined();
+    expect(peerPaymentGuide("revolut", "abc", "mfdroo")).toBeUndefined();
   });
 
   it("links only a plain Revolut handle, and no rail without a known link", () => {
-    expect(peerPaymentGuide("revolut", "1 USD", "a/b?c").link).toBeUndefined();
-    expect(peerPaymentGuide("wise", "1 USD", "someone").link).toBeUndefined();
+    expect(guideFor("revolut", "1 USD", "a/b?c").link).toBeUndefined();
+    expect(guideFor("wise", "1 USD", "someone").link).toBeUndefined();
     // Every rail keeps the shared rules.
-    expect(peerPaymentGuide("wise", "1 USD", "someone").rules.map((r) => r.text)).toContain(
-      "Send exactly 1 USD in a single payment, in USD.",
+    expect(guideFor("wise", "1 USD", "someone").rules.map((r) => r.text)).toContain(
+      "Send exactly 1.00 USD in a single payment, in USD.",
     );
     // Revolut's balance and currency-penalty rules stay Revolut's: Zelle has no balance.
-    const zelle = peerPaymentGuide("zelle", "1 USD", "a@b.c")
+    const zelle = guideFor("zelle", "1 USD", "a@b.c")
       .rules.map((r) => r.text)
       .join(" ");
     expect(zelle).not.toMatch(/balance|penaliz/);
@@ -59,13 +94,29 @@ describe("Peer payment guide", () => {
 describe("Buy's payment step", () => {
   it("shows the rules in one line with the list behind its info button, and no checkbox", async () => {
     await atPaymentStep();
-    expect(screen.getByText(/^Your Wise account, USD only\./)).toBeTruthy();
+    expect(
+      screen.getByText(/^Your Wise account\. Pay in USD, not your local currency\./),
+    ).toBeTruthy();
     // The no-refund warning stays visible, not only behind the info button.
     expect(screen.getByText(/Late or unverifiable: no refund\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Payment rules" })).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     // Wise has no confirmed payment link: none is offered.
     expect(screen.queryByRole("link", { name: /^Open in/ })).toBeNull();
+  });
+
+  it("shows the amount to send in its currency, with a copy button and the currency warning", async () => {
+    const h = await atPaymentStep("revolut");
+    const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
+    expect(screen.getByText(`${payable.amount} USD`)).toBeTruthy();
+    expect(screen.getByRole("button", { name: `Copy amount ${payable.amount}` })).toBeTruthy();
+    expect(screen.getByText(/Pay in USD, not your local currency\./)).toBeTruthy();
+    // The step names the same payable amount, never the provider's six decimals.
+    expect(screen.getAllByText(`Pay exactly ${payable.amount} USD`).length).toBeGreaterThan(0);
+    const link = screen.getByRole("link", { name: "Open in Revolut" }) as HTMLAnchorElement;
+    expect(link.href).toBe(
+      `https://revolut.me/${h.privateRecipient}?amount=${payable.minor}&currency=USD`,
+    );
   });
 
   it("disarms an armed cancel when the buyer comes back from the payment app", async () => {
