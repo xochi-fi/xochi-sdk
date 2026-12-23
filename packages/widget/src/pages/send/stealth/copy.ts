@@ -1,9 +1,9 @@
 import type { HeldCode } from "../../../lib/heldMove/wire.js";
 
-/** Words from the stealth-send design. `NEW:` marks a string awaiting the owner's approval. */
+/** Words from the stealth-send design, as approved by the owner. */
 export const STEALTH_SEND_COPY = {
+  /** Screen readers only: the Stealth funds chip already names the list. */
   title: "Stealth",
-  subtitle: "Separate from your wallet.",
   send: "Send",
   sending: "Sending",
   tryTomorrow: "Try tomorrow",
@@ -21,8 +21,8 @@ export const STEALTH_SEND_COPY = {
   free: "Free",
   arrives: "Arrives",
   mustAccept: (symbol: string, chain: string) => `Must accept ${symbol} on ${chain}.`,
-  linksWallet: "Publicly links your wallet.",
-  linksLast: "Links to your last payment.",
+  linksWallet: "Publicly links wallet.",
+  linksLast: "Links to last payment.",
   newAddress: "New address each time",
   hold: "Hold to send",
   holding: "Keep holding",
@@ -30,34 +30,55 @@ export const STEALTH_SEND_COPY = {
   dontSendAgain: "Don't send again.",
   offline: "Offline. Don't send again.",
   sentTitle: (amount: string) => `Sent ${amount}`,
+  sentWord: "Sent",
+  to: "To",
   sentTo: (to: string) => `To ${to}`,
   done: "Done",
   view: "View",
   notSent: "Not sent",
   stillHere: "Your payment is still here.",
+  /** A failed send that still cost a fee (fee_charged above 0). */
+  stillHereMinus: (amount: string) => `Still here, minus ${amount}.`,
   tryAgain: "Try again",
   feeHigh: "Fees are high. Try later.",
-  budget: "Try tomorrow (limit resets at 00:00 UTC)",
+  budget: "Try tomorrow.",
   notFree: "Can't be sent free.",
-  /** NEW: fee_charged above 0 on a failed send (the design names it, without the exact words). */
-  feeTaken: (amount: string) => `Fee taken: ${amount}`,
-  /** NEW: a refusal the design table leaves out and retrying cannot fix; a pasted `st:` with no normal address. */
+  /** A token or network that can't be sent. */
   cantSend: "Can't be sent.",
-  /** NEW: a refusal that may pass later (rate limit, paymaster, sponsor down, lookup down). */
+  /** An address that can't be paid, including a Stealth recipient with no new address possible. */
+  cantPay: "Can't pay this address.",
+  /** A refusal that may pass later (rate limit, paymaster, sponsor down, sending switched off). */
   tryLater: "Try later.",
+  /** A lookup or quote that could not reach the network. */
+  offlineShort: "Offline.",
   /** The clipboard button's label, as in SendForm. */
   paste: "Paste",
-  /** NEW (screen-reader label only): the back arrow. */
+  /** Screen-reader label only: the back arrow. */
   back: "Back",
 } as const;
 
 export type QuoteRefusal = HeldCode | "offline" | "unknown";
 
-/** List status for a row whose last quote was refused, when the design names one. */
-export function rowStatus(refusal: QuoteRefusal | undefined): string | null {
-  if (refusal === "daily_budget_exhausted") return STEALTH_SEND_COPY.tryTomorrow;
-  if (refusal === "fee_too_high") return STEALTH_SEND_COPY.tooSmall;
-  return null;
+/** A refusal as the list remembers it: until the next 00:00 UTC, when daily limits reset. */
+export interface RefusalMark {
+  refusal: QuoteRefusal;
+  until: number;
+}
+
+export const nextUtcMidnight = (now: number) => {
+  const day = new Date(now);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
+};
+
+export const markRefusal = (refusal: QuoteRefusal, now = Date.now()): RefusalMark => ({
+  refusal,
+  until: nextUtcMidnight(now),
+});
+
+/** List status for a row whose last quote was refused, while the refusal holds. */
+export function rowStatus(mark: RefusalMark | undefined, now = Date.now()): string | null {
+  if (!mark || now >= mark.until) return null;
+  return mark.refusal === "daily_budget_exhausted" ? STEALTH_SEND_COPY.tryTomorrow : null;
 }
 
 const LATER: ReadonlySet<QuoteRefusal> = new Set([
@@ -67,13 +88,24 @@ const LATER: ReadonlySet<QuoteRefusal> = new Set([
   "rate_limited",
   "bundler_unavailable",
   "temporarily_unavailable",
-  "offline",
   "unknown",
 ]);
+
+/** Refusals about the destination, not the token or network. */
+const ADDRESS: ReadonlySet<QuoteRefusal> = new Set([
+  "destination_invalid",
+  "announcement_invalid",
+  "recipient_cannot_move_token",
+]);
+
+/** Whether a retry of the same quote may pass: Send becomes Try again. */
+export const passing = (refusal: QuoteRefusal) => refusal === "offline" || LATER.has(refusal);
 
 export function refusalWords(refusal: QuoteRefusal): string {
   if (refusal === "fee_too_high") return STEALTH_SEND_COPY.feeHigh;
   if (refusal === "daily_budget_exhausted") return STEALTH_SEND_COPY.budget;
   if (refusal === "free_move_used" || refusal === "not_eligible") return STEALTH_SEND_COPY.notFree;
+  if (refusal === "offline") return STEALTH_SEND_COPY.offlineShort;
+  if (ADDRESS.has(refusal)) return STEALTH_SEND_COPY.cantPay;
   return LATER.has(refusal) ? STEALTH_SEND_COPY.tryLater : STEALTH_SEND_COPY.cantSend;
 }

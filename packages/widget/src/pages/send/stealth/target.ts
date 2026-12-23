@@ -18,7 +18,6 @@ export interface PlainTarget {
 export interface StealthTarget {
   kind: "stealth";
   recipient: StealthRecipient;
-  normal?: Address;
   label: string;
 }
 
@@ -32,7 +31,7 @@ export type Target =
 export type Route =
   | { kind: "plain"; target: PlainTarget }
   | { kind: "one_time"; target: StealthTarget }
-  | { kind: "cant_send" };
+  | { kind: "cant_pay" };
 
 export function plainTarget(address: Address, wallet: Address, label: string): PlainTarget {
   const own = address.toLowerCase() === wallet.toLowerCase();
@@ -59,8 +58,7 @@ export async function resolveTarget(
   const normal = !networkMismatch && recipient.address ? usable(recipient.address, row) : undefined;
   if (recipient.stealthMetaAddress) {
     const parsed = parseStealthMetaAddress(recipient.stealthMetaAddress);
-    if (parsed.ok)
-      return { kind: "stealth", recipient: parsed.recipient, label, ...(normal && { normal }) };
+    if (parsed.ok) return { kind: "stealth", recipient: parsed.recipient, label };
   }
   if (recipient.shieldedAlias || networkMismatch) return { kind: "cant_send" };
   return normal ? plainTarget(normal, wallet, label) : { kind: "not_found" };
@@ -73,26 +71,22 @@ function usable(address: string, row: SendableRow): Address | undefined {
 
 /**
  * A held move announces only where Riddler pins the announcer and says it can. A claimable
- * payout (P') announces through `/claim/prepare` once `claimAnnouncement` is on; Riddler
- * answers `chain_unsupported` where it has no announcer, and the quote then takes the
- * normal address.
+ * payout (P') announces through `/claim/prepare` once `claimAnnouncement` is on.
  */
 const oneTimeAllowed = (row: SendableRow, flags: HeldMoveFlags) =>
   row.kind === "held"
     ? flags.heldMoveAnnouncement && ANNOUNCE_CHAINS.has(row.chainId)
     : flags.claimAnnouncement;
 
-/** A one-time address only where the move can announce it; else the normal address, shown. */
+/**
+ * A recipient with Stealth is paid only at a new one-time address. Where none can be used,
+ * the payment is refused: never their normal, public address (owner's decision).
+ */
 export function routeFor(
   target: PlainTarget | StealthTarget,
   row: SendableRow,
-  wallet: Address,
   flags: HeldMoveFlags,
-  refused = false,
 ): Route {
   if (target.kind === "address") return { kind: "plain", target };
-  if (!refused && oneTimeAllowed(row, flags)) return { kind: "one_time", target };
-  return target.normal
-    ? { kind: "plain", target: plainTarget(target.normal, wallet, target.label) }
-    : { kind: "cant_send" };
+  return oneTimeAllowed(row, flags) ? { kind: "one_time", target } : { kind: "cant_pay" };
 }

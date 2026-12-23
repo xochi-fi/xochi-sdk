@@ -8,9 +8,11 @@ import {
   deriveStealthKeys,
   deriveStealthScheme1Keys,
   encodeMetaAddress,
+  ERC5564_NATIVE_TOKEN,
 } from "@xochi/signer";
 import type { ChainStealthPayment } from "../../hooks/useStealthScanner.js";
 import { HOLD_MS } from "../../components/HoldButton.js";
+import { CONFIRM_GUARD_MS } from "./stealth/HoldToSend.js";
 import { privateDestination, type HeldPayment } from "../../lib/restealth.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
@@ -151,7 +153,8 @@ describe("list", () => {
         arriving: [{ chainId: 8453, token: USDC, amount: "12000000" }],
       }),
     );
-    expect(screen.getByText("Separate from your wallet.")).toBeTruthy();
+    expect(screen.queryByText("Separate from your wallet.")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Stealth" }).className).toBe("sr-only");
     expect(screen.getByRole("button", { name: "Send 20 USDC, Base" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send 1.25 USDC, Base" })).toBeTruthy();
     expect(screen.getByText("12 USDC")).toBeTruthy();
@@ -223,24 +226,27 @@ describe("send", () => {
     expect(await screen.findByText("Sent 19.99 USDC")).toBeTruthy();
   });
 
-  it("shows the normal address when Riddler refuses a new one", async () => {
-    resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
-    const { riddler } = mount({ refuseAnnounced: "recipient_cannot_move_token" });
-    openSend();
-    type("alice.eth");
-    expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
-    expect(screen.queryByText("New address each time")).toBeNull();
-    expect(riddler.requests.prepare.map((request) => request.destination)).toContain(
-      FRIEND.toLowerCase(),
-    );
-  });
+  it.each(["recipient_cannot_move_token", "chain_unsupported", "announcement_invalid"] as const)(
+    "never falls back to the public address when Riddler refuses a new one (%s)",
+    async (code) => {
+      resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+      const { riddler } = mount({ refuseAnnounced: code });
+      openSend();
+      type("alice.eth");
+      expect((await screen.findByRole("alert")).textContent).toBe("Can't pay this address.");
+      expect(sendButton()).toHaveProperty("disabled", true);
+      expect(screen.queryByRole("button", { name: getAddress(FRIEND) })).toBeNull();
+      expect(riddler.requests.prepare).toHaveLength(1);
+      expect(riddler.requests.prepare[0]?.destination).not.toBe(FRIEND.toLowerCase());
+    },
+  );
 
-  it("says a pasted Stealth address can't be sent when no new address is possible", async () => {
+  it("says a pasted Stealth address can't be paid when no new address is possible", async () => {
     resolve.mockResolvedValue(named(meta, undefined, meta));
     mount({ refuseAnnounced: "recipient_cannot_move_token" });
     openSend();
     type(meta);
-    expect((await screen.findByRole("alert")).textContent).toBe("Can't be sent.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Can't pay this address.");
     expect(sendButton()).toHaveProperty("disabled", true);
   });
 
@@ -250,7 +256,7 @@ describe("send", () => {
     mount();
     openSend();
     type("bob.eth");
-    expect(await screen.findByText("Links to your last payment.")).toBeTruthy();
+    expect(await screen.findByText("Links to last payment.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Invite to Stealth" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hold to send" })).toBeTruthy();
   });
@@ -260,12 +266,48 @@ describe("send", () => {
     mount({ refuse: { code: "daily_budget_exhausted", retryAfter: 3600 } });
     openSend();
     type("alice.eth");
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "Try tomorrow (limit resets at 00:00 UTC)",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Try tomorrow.");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByText("Try tomorrow")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Send 20 USDC/ })).toBeNull();
+  });
+
+  it("lets Try tomorrow expire at 00:00 UTC", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 23, 23, 59, 59, 800) });
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    mount({ refuse: { code: "daily_budget_exhausted", retryAfter: 60 } });
+    openSend();
+    type("alice.eth");
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("Try tomorrow")).toBeTruthy();
+    vi.setSystemTime(Date.UTC(2026, 11, 24, 0, 0, 1));
+    expect(
+      await screen.findByRole("button", { name: /^Send 20 USDC/ }, { timeout: 4000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Try tomorrow")).toBeNull();
+  });
+
+  it("does not turn Fees are high into Too small on the list", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    mount({ refuse: { code: "fee_too_high" } });
+    openSend();
+    type("alice.eth");
+    expect((await screen.findByRole("alert")).textContent).toBe("Fees are high. Try later.");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByText("Too small")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Send 20 USDC/ })).toBeTruthy();
+  });
+
+  it("turns Send into Try again for a refusal that may pass, and says Offline.", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    const { riddler } = mount({ refuse: { code: "rate_limited" } });
+    openSend();
+    type("alice.eth");
+    expect((await screen.findByRole("alert")).textContent).toBe("Try later.");
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() => expect(riddler.requests.prepare).toHaveLength(2));
   });
 
   it("keeps the payment and names the fee taken when the move fails on-chain", async () => {
@@ -275,11 +317,15 @@ describe("send", () => {
     type("alice.eth");
     await screen.findByRole("button", { name: getAddress(FRIEND) });
     fireEvent.click(sendButton());
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "Your payment is still here. Fee taken: 0.012 USDC",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe("Still here, minus 0.012 USDC.");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Not sent" }));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(screen.getByRole("textbox", { name: "Name or address" })).toBeTruthy();
+    // The recipient is kept.
+    expect(screen.getByRole("textbox", { name: "Name or address" })).toHaveProperty(
+      "value",
+      "alice.eth",
+    );
+    expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
   });
 
   it("says offline after Send and keeps the row Sending across a reload", async () => {
@@ -384,7 +430,7 @@ describe("send", () => {
   });
 
   it("sends a claimable payment to a plain address through the payout claim", async () => {
-    resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
     const review = {
       destination: getAddress(FRIEND),
       chainId: 8453,
@@ -399,11 +445,13 @@ describe("send", () => {
       preparePayout: vi.fn(async () => ({ success: true as const, data: review })),
       confirmPayout: vi.fn(async () => ({ success: true, txHash: `0x${"ef".repeat(32)}` })),
     });
-    mount({}, claim, { ...ON, claimAnnouncement: false });
+    mount({}, claim);
     openSend(/^Send 1\.25 USDC/);
     type("alice.eth");
     expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
     expect(screen.getByText("Free")).toBeTruthy();
+    // A free send arrives whole: no Arrives line.
+    expect(screen.queryByText("Arrives")).toBeNull();
     fireEvent.click(sendButton());
     expect(await screen.findByText("Sent 1.25 USDC")).toBeTruthy();
     expect(claim.confirmPayout).toHaveBeenCalledExactlyOnceWith(
@@ -411,6 +459,68 @@ describe("send", () => {
       payment,
       getAddress(FRIEND),
     );
+  });
+});
+
+describe("focus, progress and amounts", () => {
+  it("moves focus to each new screen's heading, not on first render", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    mount();
+    expect(document.activeElement).toBe(document.body);
+    openSend();
+    expect(document.activeElement?.tagName).toBe("H2");
+    expect(document.activeElement?.textContent).toMatch(/^Send 20 USDC/);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Stealth" }));
+  });
+
+  it("shows a progress bar, named for screen readers, while it looks up", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    resolve.mockReturnValue(new Promise((done) => (answer = done)));
+    mount();
+    openSend();
+    type("alice.eth");
+    const bar = await screen.findByRole("progressbar");
+    expect(bar.getAttribute("aria-labelledby")).toBe(
+      screen.getByRole("textbox", { name: "Name or address" }).id,
+    );
+    answer(named("alice.eth", FRIEND));
+    await screen.findByRole("button", { name: getAddress(FRIEND) });
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("says Offline. when the lookup can't reach the network", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    mount({ offline: true });
+    openSend();
+    type("alice.eth");
+    expect((await screen.findByRole("alert")).textContent).toBe("Offline.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("shortens a long amount to 6 significant digits, whole on tap", () => {
+    const eth: HeldPayment = {
+      ...held,
+      token: ERC5564_NATIVE_TOKEN,
+      amount: 1_234_567_890_123_456_789n,
+    };
+    balance.value = eth.amount;
+    render(
+      <StealthFundsSend
+        claim={claimOf({ held: [eth] })}
+        scan={vi.fn()}
+        scanning={false}
+        flags={ON}
+        heldPost={heldMoveStub({ balance: eth.amount }).post}
+      />,
+    );
+    const amount = screen.getByRole("button", { name: "1.234567890123456789 ETH" });
+    expect(amount.textContent).toBe("1.23456 ETH");
+    fireEvent.click(amount);
+    expect(amount.textContent).toBe("1.234567890123456789 ETH");
+    expect(
+      screen.getByRole("button", { name: "Send 1.234567890123456789 ETH, Base" }),
+    ).toBeTruthy();
   });
 });
 
@@ -465,8 +575,8 @@ describe("claimable payout to a Stealth recipient", () => {
     );
   });
 
-  it.each(["chain_unsupported", "recipient_cannot_move_token"])(
-    "shows the normal address when the claim can't announce (%s)",
+  it.each(["chain_unsupported", "recipient_cannot_move_token", "announcement_invalid"])(
+    "never falls back to the public address when the claim can't announce (%s)",
     async (reason) => {
       resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
       const claim = payoutClaim((destination, announcement) =>
@@ -475,62 +585,60 @@ describe("claimable payout to a Stealth recipient", () => {
       mount({}, claim);
       openSend(/^Send 1\.25 USDC/);
       type("alice.eth");
-      expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
-      expect(screen.queryByText("New address each time")).toBeNull();
-      expect(vi.mocked(claim.preparePayout).mock.calls.at(-1)?.slice(1)).toEqual([
-        getAddress(FRIEND),
-      ]);
+      expect((await screen.findByRole("alert")).textContent).toBe("Can't pay this address.");
+      expect(sendButton()).toHaveProperty("disabled", true);
+      expect(claim.preparePayout).toHaveBeenCalledTimes(1);
     },
   );
 
-  it.each([
-    ["announcement_invalid", "Can't be sent."],
-    ["announcement_unchecked", "Try later."],
-  ])("says %s in the held move's words", async (reason, words) => {
-    resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
-    const claim = payoutClaim(() => refusedWith(reason));
-    mount({}, claim);
-    openSend(/^Send 1\.25 USDC/);
-    type("alice.eth");
-    expect((await screen.findByRole("alert")).textContent).toBe(words);
-    expect(claim.preparePayout).toHaveBeenCalledTimes(1);
-  });
+  it.each([["announcement_unchecked", "Try later."]])(
+    "says %s in the held move's words",
+    async (reason, words) => {
+      resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+      const claim = payoutClaim(() => refusedWith(reason));
+      mount({}, claim);
+      openSend(/^Send 1\.25 USDC/);
+      type("alice.eth");
+      expect((await screen.findByRole("alert")).textContent).toBe(words);
+      expect(claim.preparePayout).toHaveBeenCalledTimes(1);
+    },
+  );
 
-  it("pays the normal address, shown, until Riddler says claimAnnouncement", async () => {
+  it("can't pay a Stealth recipient until Riddler says claimAnnouncement", async () => {
     resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
     const claim = payoutClaim((destination) => ({ success: true, data: reviewFor(destination) }));
     mount({}, claim, { ...ON, claimAnnouncement: false });
     openSend(/^Send 1\.25 USDC/);
     type("alice.eth");
-    expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
-    expect(screen.queryByText("New address each time")).toBeNull();
-    expect(vi.mocked(claim.preparePayout).mock.calls.every((call) => call.length === 2)).toBe(true);
+    expect((await screen.findByRole("alert")).textContent).toBe("Can't pay this address.");
+    expect(sendButton()).toHaveProperty("disabled", true);
+    expect(claim.preparePayout).not.toHaveBeenCalled();
   });
 });
 
 describe("capabilities", () => {
   it("offers no held move until Riddler says heldMove", () => {
     mount({}, claimOf(), { ...ON, heldMove: false });
-    expect(screen.getByText("Can't be sent.")).toBeTruthy();
+    expect(screen.getByText("Try later.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Send 20 USDC/ })).toBeNull();
   });
 
-  it("pays the normal address, shown, until Riddler says heldMoveAnnouncement", async () => {
+  it("can't pay a Stealth recipient until Riddler says heldMoveAnnouncement", async () => {
     resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
     const { riddler } = mount({}, claimOf(), { ...ON, heldMoveAnnouncement: false });
     openSend();
     type("alice.eth");
-    expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
-    expect(screen.queryByText("New address each time")).toBeNull();
-    expect(riddler.requests.prepare.every((request) => !request.announcement)).toBe(true);
+    expect((await screen.findByRole("alert")).textContent).toBe("Can't pay this address.");
+    expect(sendButton()).toHaveProperty("disabled", true);
+    expect(riddler.requests.prepare).toHaveLength(0);
   });
 
-  it("says a pasted Stealth address can't be sent without heldMoveAnnouncement", async () => {
+  it("says a pasted Stealth address can't be paid without heldMoveAnnouncement", async () => {
     resolve.mockResolvedValue(named(meta, undefined, meta));
     mount({}, claimOf(), { ...ON, heldMoveAnnouncement: false });
     openSend();
     type(meta);
-    expect((await screen.findByRole("alert")).textContent).toBe("Can't be sent.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Can't pay this address.");
   });
 });
 
@@ -539,20 +647,31 @@ describe("own wallet", () => {
     const mounted = mount(stub);
     openSend();
     fireEvent.click(screen.getByRole("button", { name: "My wallet" }));
-    expect(await screen.findByText("Publicly links your wallet.")).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "Name or address" })).toHaveProperty(
-      "value",
-      "My wallet",
-    );
+    expect(await screen.findByText("Publicly links wallet.")).toBeTruthy();
+    const field = screen.getByRole("textbox", { name: "Name or address" });
+    expect(field).toHaveProperty("value", "My wallet");
+    expect(document.activeElement).toBe(field);
     return mounted;
   }
+
+  it("clears My wallet whole on the first edit", async () => {
+    await toMyWallet();
+    const field = screen.getByRole("textbox", { name: "Name or address" });
+    fireEvent.change(field, { target: { value: "My walle" } });
+    expect(field).toHaveProperty("value", "");
+    expect(screen.queryByText("No wallet found.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "My wallet" }));
+    await screen.findByText("Publicly links wallet.");
+    fireEvent.change(field, { target: { value: "My walleta" } });
+    expect(field).toHaveProperty("value", "a");
+  });
 
   it("checks the final address: a typed own address gets the warning too", async () => {
     resolve.mockResolvedValue(named(WALLET, WALLET));
     mount();
     openSend();
     type(WALLET);
-    expect(await screen.findByText("Publicly links your wallet.")).toBeTruthy();
+    expect(await screen.findByText("Publicly links wallet.")).toBeTruthy();
   });
 
   it("gives keyboard and screen-reader users a confirm step", async () => {
@@ -562,9 +681,18 @@ describe("own wallet", () => {
     const confirm = screen.getByRole("button", { name: "Send" });
     expect(document.activeElement).toBe(confirm);
     fireEvent.keyDown(confirm, { key: "Escape" });
+    vi.useFakeTimers({ toFake: ["performance"] });
     fireEvent.click(screen.getByRole("button", { name: "Hold to send" }));
+    // A double tap: the second lands on the confirm button within 0.5 s and is ignored.
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(riddler.requests.submit).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Send" }).className).toContain("send-secondary");
+    vi.advanceTimersByTime(CONFIRM_GUARD_MS);
+    vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Sent 19.99 USDC")).toBeTruthy();
+    expect(screen.getByText("To My wallet")).toBeTruthy();
+    expect(document.activeElement).toBe(document.getElementById("stealth-sent-title"));
   });
 
   it("sends on a full hold and cancels when let go early", async () => {

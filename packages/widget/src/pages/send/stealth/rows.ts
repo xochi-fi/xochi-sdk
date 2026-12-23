@@ -35,8 +35,26 @@ export const payoutId = ({ chainId, announcement }: ChainStealthPayment) =>
 export const heldId = ({ chainId, address, token }: HeldPayment) =>
   `held:${chainId}:${address.toLowerCase()}:${token.toLowerCase()}`;
 
-export const formatAmount = (amount: bigint, info: TokenInfo) =>
+/** The whole amount, every digit. */
+export const formatFull = (amount: bigint, info: TokenInfo) =>
   `${formatUnits(amount, info.decimals)} ${info.symbol}`;
+
+const SIGNIFICANT = 6;
+
+/** At most 6 significant digits, rounded down; the whole integer part always shows. */
+export function shortUnits(amount: bigint, decimals: number): string {
+  const full = formatUnits(amount, decimals);
+  const [whole = "0", fraction = ""] = full.split(".");
+  if (!fraction) return whole;
+  const lead = whole === "0" ? (/^0*/u.exec(fraction)?.[0].length ?? 0) : 0;
+  const keep = whole === "0" ? lead + SIGNIFICANT : Math.max(0, SIGNIFICANT - whole.length);
+  const kept = fraction.slice(0, keep).replace(/0+$/u, "");
+  return kept ? `${whole}.${kept}` : whole;
+}
+
+/** The amount as shown: shortened to 6 significant digits (see {@link formatFull}). */
+export const formatAmount = (amount: bigint, info: TokenInfo) =>
+  `${shortUnits(amount, info.decimals)} ${info.symbol}`;
 
 export function stealthRows(sources: RowSources): StealthRow[] {
   const known = (token: string | undefined, chainId: number, amount: bigint) => {

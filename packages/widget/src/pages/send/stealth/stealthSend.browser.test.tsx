@@ -18,7 +18,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StealthRecipient } from "../stealthRecipient.js";
-import type { QuoteRefusal } from "./copy.js";
+import { markRefusal, type RefusalMark } from "./copy.js";
 import type { ReadyQuote } from "./quote.js";
 import type { SendableRow, StealthRow } from "./rows.js";
 import { StealthList } from "./StealthList.js";
@@ -47,6 +47,7 @@ if (!available && process.env.CI) {
 
 const USDC = { symbol: "USDC", decimals: 6 };
 const EURC = { symbol: "EURC", decimals: 6 };
+const ETH = { symbol: "ETH", decimals: 18 };
 const row = (id: string, chainId: number, amount: bigint, info = USDC) =>
   ({ id, kind: "held", chainId, token: "0x1", amount, info, held: {} }) as unknown as SendableRow;
 const rows: StealthRow[] = [
@@ -55,12 +56,10 @@ const rows: StealthRow[] = [
   row("c", 8453, 5_000_000n),
   row("d", 8453, 50_000_000n, EURC),
   row("e", 8453, 10_000n),
+  row("g", 8453, 1_234_567_890_123_456_789n, ETH),
   { ...row("f", 8453, 12_000_000n), kind: "arriving" } as StealthRow,
 ];
-const refusals = new Map<string, QuoteRefusal>([
-  ["d", "daily_budget_exhausted"],
-  ["e", "fee_too_high"],
-]);
+const refusals = new Map<string, RefusalMark>([["d", markRefusal("daily_budget_exhausted")]]);
 
 const FRIEND = "0x52c1A7d000000000000000000000000061d29A0e";
 const WALLET = "0x7bE4c09F000000000000000000000000D35a21c8";
@@ -72,6 +71,7 @@ const plain = (
 ): QuoteState => ({
   status: "ready",
   label: "alice.eth",
+  to: own ? { kind: "mine" } : { kind: "name", label: "alice.eth" },
   invite: true,
   quote: {
     kind: "payout",
@@ -86,6 +86,7 @@ const plain = (
 const oneTime: QuoteState = {
   status: "ready",
   label: "alice.eth",
+  to: { kind: "name", label: "alice.eth" },
   invite: false,
   quote: {
     kind: "held",
@@ -99,6 +100,7 @@ const oneTime: QuoteState = {
 };
 
 const noop = () => undefined;
+const money = (amount: bigint) => ({ amount, info: USDC, chainId: 8453 });
 const form = (
   state: QuoteState,
   input = "alice.eth",
@@ -114,6 +116,7 @@ const form = (
     onEdit={noop}
     onMine={noop}
     onPaste={noop}
+    onRetry={noop}
     onSend={noop}
   />
 );
@@ -123,6 +126,7 @@ const list = (props: Partial<Parameters<typeof StealthList>[0]> = {}) => (
     locked={false}
     scanning={false}
     sent={(r) => r.id === "c"}
+    tooSmall={(r) => r.id === "e"}
     refusals={refusals}
     onUnlock={noop}
     onShare={noop}
@@ -140,17 +144,34 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
   { name: "03-to-a-friend", markup: form(plain(FRIEND)) },
   { name: "04-my-wallet", markup: form(plain(WALLET, true), "", true) },
   { name: "04b-holding", markup: form(plain(WALLET, true), "", true), holding: true },
-  { name: "05-sending", markup: status({ kind: "sending", amount: "20 USDC", offline: false }) },
-  { name: "05b-offline", markup: status({ kind: "sending", amount: "20 USDC", offline: true }) },
+  {
+    name: "05-sending",
+    markup: status({ kind: "sending", ...money(20_000_000n), offline: false }),
+  },
+  {
+    name: "05b-offline",
+    markup: status({ kind: "sending", ...money(20_000_000n), offline: true }),
+  },
   {
     name: "06-sent",
     markup: status({
       kind: "sent",
-      amount: "19.99 USDC",
-      to: "alice.eth",
-      chainId: 8453,
+      ...money(19_990_000n),
+      to: { kind: "name", label: "alice.eth" },
       txHash: `0x${"ab".repeat(32)}`,
     }),
+  },
+  {
+    name: "06b-sent-to-address",
+    markup: status({
+      kind: "sent",
+      ...money(19_990_000n),
+      to: { kind: "address", address: FRIEND },
+    }),
+  },
+  {
+    name: "06c-sent-to-my-wallet",
+    markup: status({ kind: "sent", ...money(20_000_000n), to: { kind: "mine" } }),
   },
   { name: "07-recipient-has-stealth", markup: form(oneTime) },
   {
@@ -163,11 +184,16 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
     ),
   },
   { name: "08-refused", markup: form({ status: "refused", refusal: "daily_budget_exhausted" }) },
-  { name: "08b-cant-send", markup: form({ status: "cant_send" }, "st:eth:0x02…") },
+  { name: "08b-cant-pay", markup: form({ status: "cant_pay" }, "st:eth:0x02…") },
+  { name: "08c-offline", markup: form({ status: "refused", refusal: "offline" }) },
+  {
+    name: "08d-long-amount",
+    markup: form({ status: "empty" }, "", false, rows[5] as SendableRow),
+  },
   { name: "09-not-found", markup: form({ status: "not_found" }, "alise.eth") },
   { name: "10-locked", markup: list({ locked: true }) },
   { name: "11-empty", markup: list({ rows: [] }) },
-  { name: "12-not-sent", markup: status({ kind: "not_sent", feeTaken: "0.012 USDC" }) },
+  { name: "12-not-sent", markup: status({ kind: "not_sent", feeTaken: 12_000n, info: USDC }) },
 ];
 
 const VIEWS = [
@@ -177,6 +203,19 @@ const VIEWS = [
 ] as const;
 const THEMES = ["dim", "dark", "light"] as const;
 const SHOT_THEMES: Record<string, string> = { dim: "dark", light: "light" };
+
+/** Logos are module paths under vitest: inline them so the page shows them. */
+const ROOT = resolve(SRC, "..");
+const withImages = (html: string) =>
+  html.replace(/src="([^"]+)"/g, (match, path: string) => {
+    const file = resolve(ROOT, `.${path.replace(/\?.*$/u, "")}`);
+    const type = file.endsWith(".png") ? "image/png" : "image/svg+xml";
+    try {
+      return `src="data:${type};base64,${readFileSync(file).toString("base64")}"`;
+    } catch {
+      return match;
+    }
+  });
 
 type Rgba = [number, number, number, number];
 const luminance = ([r, g, b]: Rgba) => {
@@ -225,7 +264,7 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
       `<!doctype html><html data-look="candidate-d" data-theme="${theme}" style="font-size:${16 * scale}px">` +
         `<head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
         `<body style="margin:0;background:var(--obsidian)"><main style="padding:12px">` +
-        `<div class="send-card">${renderToStaticMarkup(screen.markup)}</div></main></body></html>`,
+        `<div class="send-card">${withImages(renderToStaticMarkup(screen.markup))}</div></main></body></html>`,
     );
     if (screen.holding)
       await tab.evaluate(() => {

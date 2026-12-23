@@ -8,9 +8,24 @@ import { shorten } from "./ShortAddress.js";
 import { plainTarget, resolveTarget, type Target } from "./target.js";
 
 export type QuoteState =
-  | { status: "empty" | "looking" | "not_found" | "cant_send" }
+  | { status: "empty" | "looking" | "not_found" | "cant_send" | "cant_pay" }
   | { status: "refused"; refusal: QuoteRefusal }
-  | { status: "ready"; quote: ReadyQuote; label: string; invite: boolean };
+  | { status: "ready"; quote: ReadyQuote; label: string; to: SentTo; invite: boolean };
+
+/** Who a sent payment went to, as the Sent screen names them. */
+export type SentTo =
+  | { kind: "mine" }
+  | { kind: "address"; address: string }
+  | { kind: "name"; label: string };
+
+function sentTo(quote: ReadyQuote, label: string): SentTo {
+  const route = quote.route;
+  if (route.kind !== "plain") return { kind: "name", label };
+  if (route.target.own) return { kind: "mine" };
+  return label.toLowerCase() === shorten(route.target.address).toLowerCase()
+    ? { kind: "address", address: route.target.address }
+    : { kind: "name", label };
+}
 
 const LOOKUP_MS = 250;
 
@@ -62,22 +77,24 @@ export function useStealthQuote({
         if (signal.aborted) return;
         if (target.kind === "unavailable")
           return setState({ status: "refused", refusal: "offline" });
-        if (target.kind === "not_found" || target.kind === "cant_send")
-          return setState({ status: target.kind });
-        const answer = await quoteRow(row, target, wallet, deps);
+        if (target.kind === "not_found") return setState({ status: "not_found" });
+        // An address this payment can't go to (zk.money, another network, a shielded alias).
+        if (target.kind === "cant_send") return setState({ status: "cant_pay" });
+        const answer = await quoteRow(row, target, deps);
         if (signal.aborted) {
           if (answer.status === "ready") discardQuote(answer.quote, deps);
           return;
         }
         if (answer.status === "refused") refusalRef.current(answer.refusal);
         if (answer.status !== "ready")
-          return setState(answer.status === "refused" ? answer : { status: "cant_send" });
+          return setState(answer.status === "refused" ? answer : { status: answer.status });
         live.current = answer.quote;
         quoteRef.current?.(answer.quote);
         setState({
           status: "ready",
           quote: answer.quote,
           label: target.label,
+          to: sentTo(answer.quote, target.label),
           invite: target.kind === "address",
         });
       })().catch(() => {
@@ -106,5 +123,7 @@ export function useStealthQuote({
     live.current = null;
     return quote;
   };
-  return { state, take };
+  /** Quote the same recipient again (Try again on a refusal that may pass). */
+  const retry = () => setAttempt((n) => n + 1);
+  return { state, take, retry };
 }

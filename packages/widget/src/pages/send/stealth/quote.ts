@@ -33,7 +33,7 @@ export interface StealthSendDeps {
   newOneTime?: (recipient: StealthRecipient) => OneTimeAddress;
 }
 
-type Sendable = Exclude<Route, { kind: "cant_send" }>;
+type Sendable = Exclude<Route, { kind: "cant_pay" }>;
 
 interface OneTime {
   recipient: StealthRecipient;
@@ -48,7 +48,8 @@ export type ReadyQuote = { route: Sendable; fee: bigint; arrives: bigint } & (
 export type QuoteAnswer =
   | { status: "ready"; quote: ReadyQuote }
   | { status: "refused"; refusal: QuoteRefusal; retryAfter?: number }
-  | { status: "cant_send" };
+  | { status: "cant_send" }
+  | { status: "cant_pay" };
 
 const refused = (refusal: QuoteRefusal, retryAfter?: number): QuoteAnswer =>
   retryAfter === undefined
@@ -58,21 +59,21 @@ const refused = (refusal: QuoteRefusal, retryAfter?: number): QuoteAnswer =>
 export async function quoteRow(
   row: SendableRow,
   target: PlainTarget | StealthTarget,
-  wallet: Address,
   deps: StealthSendDeps,
 ): Promise<QuoteAnswer> {
   if (row.kind === "held" && !deps.flags.heldMove) return { status: "cant_send" };
-  const route = routeFor(target, row, wallet, deps.flags);
+  const route = routeFor(target, row, deps.flags);
   const answer = await quoteRoute(row, route, deps);
-  if (answer.status === "refused" && rerouted(row, answer.refusal))
-    return quoteRoute(row, routeFor(target, row, wallet, deps.flags, true), deps);
+  // A one-time address Riddler can't announce leaves nothing to pay: never the public one.
+  if (route.kind === "one_time" && answer.status === "refused" && unannounced(answer.refusal))
+    return { status: "cant_pay" };
   return answer;
 }
 
-/** Refusals of the one-time address that leave the normal address to try. */
-const rerouted = (row: SendableRow, refusal: QuoteRefusal) =>
+const unannounced = (refusal: QuoteRefusal) =>
+  refusal === "chain_unsupported" ||
   refusal === "recipient_cannot_move_token" ||
-  (row.kind === "payout" && refusal === "chain_unsupported");
+  refusal === "announcement_invalid";
 
 /** A refused announced claim, in the held move's words (`announcement_unchecked` may pass later). */
 function claimRefusal(category: string | undefined): QuoteRefusal {
@@ -99,7 +100,7 @@ async function quoteRoute(
   route: Route,
   deps: StealthSendDeps,
 ): Promise<QuoteAnswer> {
-  if (route.kind === "cant_send") return { status: "cant_send" };
+  if (route.kind === "cant_pay") return { status: "cant_pay" };
   if (row.kind === "payout") {
     const oneTime = oneTimeFor(route, deps);
     const result = oneTime

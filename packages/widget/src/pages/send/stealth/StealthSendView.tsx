@@ -1,10 +1,12 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { chainName } from "../addressSend.js";
 import { StealthInvite } from "../StealthInvite.js";
 import { BackButton } from "./BackButton.js";
-import { refusalWords, STEALTH_SEND_COPY as COPY } from "./copy.js";
+import { Amount } from "./Amount.js";
+import { passing, refusalWords, STEALTH_SEND_COPY as COPY } from "./copy.js";
 import { HoldToSend } from "./HoldToSend.js";
-import { formatAmount, type SendableRow } from "./rows.js";
+import { AssetMark, useFocusOnOpen } from "./Logos.js";
+import type { SendableRow } from "./rows.js";
 import { ShortAddress } from "./ShortAddress.js";
 import type { QuoteState } from "./useStealthQuote.js";
 
@@ -13,10 +15,13 @@ export interface StealthSendViewProps {
   input: string;
   mine: boolean;
   state: QuoteState;
+  /** Move focus to the heading on open. */
+  focus?: boolean;
   onBack: () => void;
   onEdit: (value: string) => void;
   onMine: () => void;
   onPaste: () => void;
+  onRetry?: () => void;
   onSend: () => void;
 }
 
@@ -25,13 +30,18 @@ export function StealthSendView({
   input,
   mine,
   state,
+  focus = false,
   onBack,
   onEdit,
   onMine,
   onPaste,
+  onRetry,
   onSend,
 }: StealthSendViewProps) {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useFocusOnOpen(heading, focus);
   const ready = state.status === "ready" ? state : null;
   const route = ready?.quote.route;
   const plain = route?.kind === "plain" ? route.target : null;
@@ -41,22 +51,29 @@ export function StealthSendView({
       ? COPY.notFound
       : state.status === "cant_send"
         ? COPY.cantSend
-        : state.status === "refused"
-          ? refusalWords(state.refusal)
-          : null;
+        : state.status === "cant_pay"
+          ? COPY.cantPay
+          : state.status === "refused"
+            ? refusalWords(state.refusal)
+            : null;
+  const retry = state.status === "refused" && passing(state.refusal) && onRetry ? onRetry : null;
 
   return (
     <section className="stealth-send" aria-labelledby={`${id}-title`}>
       <div className="stealth-send__head">
         <BackButton onClick={onBack} />
-        <h2 id={`${id}-title`} className="stealth-send__title">
-          {COPY.sendTitle(formatAmount(row.amount, row.info))}
+        <h2 id={`${id}-title`} className="stealth-send__title" tabIndex={-1} ref={heading}>
+          {COPY.send} <AssetMark symbol={row.info.symbol} chainId={row.chainId} />
+          <Amount amount={row.amount} info={row.info} />
+          <span className="sr-only">, {chainName(row.chainId)}</span>
         </h2>
       </div>
       <div
         className={`stealth-send__input${state.status === "not_found" ? " stealth-send__input--bad" : ""}`}
       >
         <input
+          ref={field}
+          id={`${id}-field`}
           className="send-field__control"
           aria-label={COPY.placeholder}
           placeholder={COPY.placeholder}
@@ -66,6 +83,7 @@ export function StealthSendView({
           value={mine ? COPY.myWallet : input}
           aria-invalid={state.status === "not_found" || undefined}
           aria-describedby={problem ? `${id}-problem` : undefined}
+          aria-busy={state.status === "looking" || undefined}
           onChange={(event) => onEdit(event.target.value)}
         />
         <button
@@ -88,6 +106,14 @@ export function StealthSendView({
           </svg>
         </button>
       </div>
+      {state.status === "looking" && (
+        <div
+          className="stealth-send__progress"
+          role="progressbar"
+          aria-busy="true"
+          aria-labelledby={`${id}-field`}
+        />
+      )}
       <div aria-live="polite" className="stealth-send__match">
         {route?.kind === "one_time" && <p className="stealth-send__ok">{COPY.newAddress}</p>}
         {plain && <ShortAddress value={plain.address} />}
@@ -98,7 +124,14 @@ export function StealthSendView({
         </p>
       )}
       {!mine && !input.trim() && (
-        <button type="button" className="send-secondary stealth-send__cta" onClick={onMine}>
+        <button
+          type="button"
+          className="send-secondary stealth-send__cta"
+          onClick={() => {
+            onMine();
+            field.current?.focus();
+          }}
+        >
           {COPY.myWallet}
         </button>
       )}
@@ -106,12 +139,23 @@ export function StealthSendView({
         <dl className="stealth-send__facts">
           <div>
             <dt>{COPY.fee}</dt>
-            <dd>{ready.quote.fee === 0n ? COPY.free : formatAmount(ready.quote.fee, row.info)}</dd>
+            <dd>
+              {ready.quote.fee === 0n ? (
+                COPY.free
+              ) : (
+                <Amount amount={ready.quote.fee} info={row.info} />
+              )}
+            </dd>
           </div>
-          <div>
-            <dt>{COPY.arrives}</dt>
-            <dd>{formatAmount(ready.quote.arrives, row.info)}</dd>
-          </div>
+          {/* A free send arrives whole: the title already says how much. */}
+          {ready.quote.fee !== 0n && (
+            <div>
+              <dt>{COPY.arrives}</dt>
+              <dd>
+                <Amount amount={ready.quote.arrives} info={row.info} />
+              </dd>
+            </div>
+          )}
         </dl>
       )}
       {plain && !warning && (
@@ -137,7 +181,11 @@ export function StealthSendView({
         </p>
       )}
       {plain?.paidBefore && !plain.own && ready?.invite && <StealthInvite />}
-      {warning ? (
+      {retry ? (
+        <button type="button" className="submit-btn send-cta stealth-send__cta" onClick={retry}>
+          {COPY.tryAgain}
+        </button>
+      ) : warning ? (
         <HoldToSend disabled={!ready} describedBy={`${id}-warn`} onConfirm={onSend} />
       ) : (
         <button

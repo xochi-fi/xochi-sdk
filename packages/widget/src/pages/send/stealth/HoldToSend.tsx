@@ -5,6 +5,9 @@ import { STEALTH_SEND_COPY as COPY } from "./copy.js";
 /** A press shorter than this is a tap (or a screen reader's): it opens the confirm step. */
 export const TAP_MS = 300;
 
+/** The confirm button ignores presses this soon after it shows, so a double tap can't skip the hold. */
+export const CONFIRM_GUARD_MS = 500;
+
 export function HoldToSend({
   disabled,
   describedBy,
@@ -19,6 +22,7 @@ export function HoldToSend({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pressedAt = useRef<number | null>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const shownAt = useRef(0);
 
   const stop = () => {
     clearTimeout(timer.current);
@@ -41,7 +45,7 @@ export function HoldToSend({
     return (
       <button
         type="button"
-        className="submit-btn send-cta stealth-send__cta"
+        className="send-secondary stealth-send__cta stealth-send__confirm"
         aria-describedby={describedBy}
         ref={confirmRef}
         disabled={disabled}
@@ -49,6 +53,7 @@ export function HoldToSend({
           if (event.key === "Escape") setConfirming(false);
         }}
         onClick={() => {
+          if (performance.now() - shownAt.current < CONFIRM_GUARD_MS) return;
           setConfirming(false);
           onConfirm();
         }}
@@ -84,7 +89,10 @@ export function HoldToSend({
         const pressed = pressedAt.current;
         pressedAt.current = null;
         if (disabled) return;
-        if (pressed === null || performance.now() - pressed < TAP_MS) setConfirming(true);
+        if (pressed === null || performance.now() - pressed < TAP_MS) {
+          shownAt.current = performance.now();
+          setConfirming(true);
+        }
       }}
     >
       <span className="hold-btn__fill" aria-hidden="true" />
