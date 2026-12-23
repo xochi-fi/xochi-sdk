@@ -633,7 +633,10 @@ const CASH_OUT_PHASE = {
 };
 
 function purchaseStatus(purchase: RampOperationSummary): string {
-  if (purchase.abandoned) return "Abandoned, no transfer submitted";
+  if (purchase.abandoned)
+    return purchase.submitted
+      ? "Dismissed here, outcome unknown"
+      : "Abandoned, no transfer submitted";
   if (purchase.payout_state === "held") {
     const release = heldReleaseEstimate(purchase);
     return release

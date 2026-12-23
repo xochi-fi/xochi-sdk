@@ -5,9 +5,11 @@
 ### Fixed
 
 - A resumed Buy no longer stays "Status unknown" and blocks every new purchase when its intent is gone.
-  - **Finding the intent:** "Check status" now finds the intent from the purchase's own Base transaction (the summary's `signal_tx`) when the local resume checkpoint is missing or no longer matches. The first live purchase's was.
-  - **Reading the outcome:** the outcome comes from Peer's indexer first, then the chain. An intent no longer open (cancelled in Peer or here, or expired) reads "Closed (cancelled or expired). Paid already? Contact Peer support." Its final state stays on screen, but it no longer holds Buy back. A fulfilled one reconciles as before. A network error stays unknown rather than guessing.
-- Every resumed purchase that is unknown, failed or not loadable offers "Dismiss" ("Hides it here only. Paid? Ask Peer support."). It marks the local record dismissed so Buy is free again; nothing on-chain or at Peer changes.
+  - **Finding the intent:** with no local resume checkpoint, "Check status" finds the intent from the purchase's own Base transaction (the summary's `signal_tx`).
+  - **Reading the outcome:** it calls the intent over only when the orchestrator no longer holds it AND Peer's indexer says how. A cancelled or expired intent reads "Closed (cancelled or expired). Paid already? Contact Peer support.", stays on screen and no longer holds Buy back. A fulfilled one reconciles as before.
+  - **Otherwise unknown:** a lagging or failing indexer, a network error, or a manual release stays unknown.
+  - **Never reopened:** a checkpoint that was read and rejected is never reopened for payment.
+- A resumed purchase whose status stays unknown, with nothing in flight, or that cannot load, offers "Dismiss" ("Hides it here only. Paid? Ask Peer support."). It frees Buy and changes nothing on-chain or at Peer. Activity then reads "Dismissed here, outcome unknown". Another wallet's purchase is never dismissed.
 - A resumed purchase whose intent is still open offers "Cancel order". Its two-step confirm warns that a payment already sent is lost.
 
 ## [0.19.16] - 2026-12-23

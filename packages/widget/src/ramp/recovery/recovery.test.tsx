@@ -251,6 +251,8 @@ it("requires the original wallet, offering abandonment only for an unsubmitted f
     <ResumeOnramp summary={getRampSummary("op_w3b")!} connected={OTHER} runtime={h.runtime} />,
   );
   expect(screen.queryByRole("button", { name: /Discard/ })).toBeNull();
+  // Another wallet's (or a disconnected browser's) purchase is never dismissed here.
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   expect(screen.getByText(/Status unknown. Don’t pay again./)).toBeTruthy();
   expect(h.resumes()).toBe(0);
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
@@ -347,6 +349,10 @@ it("lets the buyer dismiss a purchase whose status stays unknown", async () => {
   // Nothing was signaled, sent or cancelled.
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
   expect(h.cancels()).toBe(0);
+  // Activity says what it is: a signaled purchase dismissed here, not "nothing sent".
+  cleanup();
+  render(<RampActivityList ramps={listRampSummaries()} wallet={ACCOUNT} />);
+  expect(screen.getByRole("listitem").textContent).toContain("Dismissed here, outcome unknown");
 });
 
 it("offers Cancel order on a resumed purchase whose intent is still open", async () => {

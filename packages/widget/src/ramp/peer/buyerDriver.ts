@@ -10,8 +10,6 @@ import {
   type PreparedTransaction,
 } from "@zkp2p/sdk";
 import {
-  BaseError,
-  ContractFunctionRevertedError,
   erc20Abi,
   formatUnits,
   parseEventLogs,
@@ -403,6 +401,7 @@ export function createPeerBuyerDriver(
   const config = peerConfiguration(options);
   const environment = options.environment ?? PEER_ENVIRONMENT;
   const escrowAbi = getContracts(8453, environment).abis.escrowV2;
+  const orchestratorAbi = getContracts(8453, environment).abis.orchestratorV4;
   if (!escrowAbi) throw new Error("capabilities_unavailable");
   const account = options.wallet.account;
   if (!account || options.publicClient.chain?.id !== 8453) throw new Error("invalid_request");
@@ -729,15 +728,37 @@ export function createPeerBuyerDriver(
     return result;
   }
   /**
+   * The intent as this deployment's orchestrator holds it: a single direct read,
+   * so a network error throws instead of reading as some other source's revert.
+   * A closed intent (cancelled, pruned or fulfilled) reads with a zero owner.
+   */
+  async function orchestratorIntent(
+    hash: Hex,
+  ): Promise<Partial<PeerChainBuyerIntent> & { owner?: string }> {
+    if (options.resumeReads) return options.resumeReads.intent(hash);
+    if (!orchestratorAbi) throw new Error("capabilities_unavailable");
+    return (await options.publicClient.readContract({
+      address: config.orchestrator as Address,
+      abi: orchestratorAbi,
+      functionName: "getIntent",
+      args: [hash],
+    })) as Partial<PeerChainBuyerIntent> & { owner?: string };
+  }
+  /**
    * Re-find the intent from the public signal transaction the summary kept, when
-   * the local checkpoint is gone or no longer matches. The receipt must be this
-   * wallet's own signal on this orchestrator, for this rail and currency. Then
-   * the chain decides: an intent still open is active (its payee is the one it
-   * recorded), and one no longer open is over (cancelled or pruned reads as
-   * expired; the indexer's FULFILLED as fulfilled).
+   * the local checkpoint cannot. The receipt must hold exactly one `IntentSignaled`
+   * of this wallet's on this orchestrator, escrow, rail and currency.
+   *
+   * Over only on a positive close: the orchestrator no longer holds the intent AND
+   * Peer's indexer says how (`PRUNED`: cancelled or expired; `FULFILLED`: paid
+   * out, verified by `status()`). Anything else (`MANUALLY_RELEASED`, a lagging or
+   * failing indexer, a failed read) stays unknown. An open intent resumes as
+   * active only when no checkpoint exists: a checkpoint that was read and rejected
+   * (another payee or other terms) is never overridden here.
    */
   async function resumeFromSignal(
     lookup: PeerResumeBinding,
+    allowActive: boolean,
   ): Promise<PeerResumeResult | undefined> {
     try {
       const rail = config.rails[lookup.rail];
@@ -749,11 +770,11 @@ export function createPeerBuyerDriver(
         !same(receipt.to, config.orchestrator)
       )
         return undefined;
-      const event = parseEventLogs({
+      const events = parseEventLogs({
         abi: buyerEvents,
         eventName: "IntentSignaled",
         logs: receipt.logs,
-      }).find(
+      }).filter(
         (log) =>
           same(log.address, config.orchestrator) &&
           same(log.args.owner, account!.address) &&
@@ -762,9 +783,25 @@ export function createPeerBuyerDriver(
           same(log.args.paymentMethod, rail.paymentMethodHash) &&
           same(log.args.fiatCurrency, resolveFiatCurrencyBytes32(lookup.currency)),
       );
-      if (!event) return undefined;
+      if (events.length !== 1) return undefined;
+      const event = events[0]!;
       const hash = event.args.intentHash;
-      const over = (row?: PeerIndexedBuyerIntent): PeerResumeResult => {
+      const live = await orchestratorIntent(hash);
+      if (!live.owner || /^0x0{40}$/i.test(live.owner)) {
+        const rows = await (
+          options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address)
+        ).catch((error: unknown) => {
+          console.warn(
+            `[xochi-widget] Peer indexer read failed ${JSON.stringify({
+              kind: error instanceof Error ? error.name : "unknown",
+            })}`,
+          );
+          return undefined;
+        });
+        const row = rows?.find((r) => same(r.intentHash, hash)) as
+          | PeerIndexedBuyerIntent
+          | undefined;
+        if (row?.status === "PRUNED") return { kind: "expired" };
         if (
           row?.status === "FULFILLED" &&
           row.fulfillTxHash &&
@@ -786,30 +823,10 @@ export function createPeerBuyerDriver(
           });
           return { kind: "fulfilled", intentHash: hash };
         }
-        // Cancelled (here or in Peer) or pruned: never paid out through this intent.
-        return { kind: "expired" };
-      };
-      const row = (
-        await (
-          options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address)
-        ).catch(() => [])
-      ).find((r) => same(r.intentHash, hash)) as PeerIndexedBuyerIntent | undefined;
-      if (row?.status === "PRUNED" || row?.status === "FULFILLED") return over(row);
-      let live: Partial<PeerChainBuyerIntent> & { owner?: string };
-      try {
-        live = (await liveIntent(hash)) as Partial<PeerChainBuyerIntent> & { owner?: string };
-      } catch (error) {
-        // The orchestrator reverts for an intent it no longer holds (cancelled,
-        // pruned or fulfilled, e.g. `InvalidEscrow`); a network error is not that.
-        if (
-          error instanceof BaseError &&
-          error.walk((e) => e instanceof ContractFunctionRevertedError)
-        )
-          return over(row);
-        throw error;
+        return undefined;
       }
-      if (!live.owner || /^0x0{40}$/i.test(live.owner)) return over(row);
       if (
+        !allowActive ||
         !same(live.owner, account!.address) ||
         !live.payeeId ||
         !hex32.safeParse(live.payeeId).success ||
@@ -1305,7 +1322,17 @@ export function createPeerBuyerDriver(
         );
         return undefined;
       });
-      return found ?? (lookup.signalTx ? resumeFromSignal(lookup) : undefined);
+      if (found || !lookup.signalTx) return found;
+      // A checkpoint that exists was read and rejected: the fallback may then only
+      // find the intent closed, never reopen it for payment.
+      let hasCheckpoint = false;
+      try {
+        hasCheckpoint =
+          !!lookup.operationId && storage().getItem(resumeKey(lookup.operationId)) !== null;
+      } catch {
+        hasCheckpoint = true;
+      }
+      return resumeFromSignal(lookup, !hasCheckpoint);
     },
     revealPayee,
     async cancel(hash, onSending) {

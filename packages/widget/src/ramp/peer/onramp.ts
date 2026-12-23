@@ -810,6 +810,17 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return snapshot(id);
     },
     cancelled: (id: string) => operations.get(id)?.cancelled === true,
+    /**
+     * Whether the buyer may dismiss this purchase locally: its status is unknown
+     * and nothing is in flight (no capture, fulfillment or cancel under way). An
+     * operation this runtime does not hold (nothing loaded) may be dismissed.
+     */
+    dismissible: (id: string) => {
+      const op = operations.get(id);
+      return (
+        !op || (op.state === "in_doubt" && !op.capture && !op.fulfillAttempted && !op.cancelSent)
+      );
+    },
     /** A cancel was sent but not confirmed: the buyer must not pay. */
     cancelPending: (id: string) => {
       const op = operations.get(id);

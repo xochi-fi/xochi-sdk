@@ -525,22 +525,25 @@ the prompt.
 
 ## Recovery (W3)
 
-Resume first re-finds the intent from the local checkpoint. When that finds nothing, it
-falls back to the summary's public signal transaction (`signal_tx`):
+Resume first re-finds the intent from the local checkpoint. When no checkpoint exists,
+it falls back to the summary's public signal transaction (`signal_tx`):
 
-- **Receipt:** it must be this wallet's own `IntentSignaled` on this orchestrator,
-  escrow, rail and currency.
-- **Indexer first:** Peer's indexer status decides (`PRUNED` is over, `FULFILLED` is
-  fulfilled).
-- **Then the chain:** the orchestrator's revert (`InvalidEscrow`) for an intent it no
-  longer holds also means over. An open intent resumes as active, and its on-chain
-  payee is the one revealed.
-- **Errors:** a network error leaves it unknown.
-- **When over:** an over intent stays on screen but no longer blocks Buy (its summary
-  is marked terminal).
-- **Dismiss:** "Dismiss" is always offered for an unknown, failed or unloadable
-  resumed purchase. It marks the local summary dismissed (`abandoned`) and changes
-  nothing on-chain.
+- **Receipt:** it must hold exactly one `IntentSignaled` of this wallet's on this
+  orchestrator, escrow, rail and currency.
+- **Over only on a positive close:** the orchestrator's own `getIntent` reads a zero
+  owner (one direct read, so a network error throws and stays unknown), and Peer's
+  indexer says how. `PRUNED` (cancelled or expired) reads as over. `FULFILLED` is
+  fulfilled, with the payout checked by `status()`. Anything else stays unknown: a
+  lagging or failing indexer, or `MANUALLY_RELEASED`.
+- **Open intent:** it resumes as active, with its on-chain payee revealed only when
+  the buyer asks, and only when no checkpoint existed. A checkpoint that was read and
+  rejected (another payee or other terms) is never overridden.
+- **When over:** an over intent keeps its final state on screen ("Closed (cancelled or
+  expired)...", with "Didn't pay. Close") but no longer blocks Buy (its summary is
+  marked terminal).
+- **Dismiss:** offered only for the connected wallet's purchase whose status is unknown
+  with nothing in flight, or that cannot load. It marks the summary `abandoned`
+  (Activity: "Dismissed here, outcome unknown") and changes nothing on-chain.
 
 `ramp/recovery/summaries.ts` keeps one sanitized summary per operation under
 `xochi_local_ramps`: widget-minted `operation_id`, public bound wallet, rail id and

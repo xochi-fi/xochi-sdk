@@ -7,8 +7,6 @@ import {
 } from "@zkp2p/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  BaseError,
-  ContractFunctionRevertedError,
   encodeAbiParameters,
   encodeEventTopics,
   erc20Abi,
@@ -363,12 +361,11 @@ it.each([
 
 describe("resume from the purchase transaction, without a checkpoint", () => {
   // The owner's state: the summary kept the public signal transaction, but the
-  // local checkpoint is gone or no longer matches.
-  it("reads an intent cancelled in Peer as over", async () => {
-    const { resume, checkpoints } = resumeFixture("PRUNED", exact, exact, {
-      ...exact,
-      owner: "0x0000000000000000000000000000000000000000" as Address,
-    });
+  // local checkpoint is gone.
+  const closed = { ...exact, owner: "0x0000000000000000000000000000000000000000" as Address };
+
+  it("reads an intent cancelled in Peer as over: closed on-chain, PRUNED in the indexer", async () => {
+    const { resume, checkpoints } = resumeFixture("PRUNED", exact, exact, closed);
     checkpoints.clear();
     expect(await resume(lookup)).toBeUndefined();
     expect(await resume({ ...lookup, signalTx: txHash })).toEqual({ kind: "expired" });
@@ -384,20 +381,23 @@ describe("resume from the purchase transaction, without a checkpoint", () => {
     expect(await revealPayee(signalHash)).toBe("synthetic-handle");
   });
 
-  it("reads the orchestrator's revert for a gone intent as over, when the indexer lags", async () => {
-    // Base's getIntent reverts (InvalidEscrow) for an intent it no longer holds.
-    const reverted = new BaseError("getIntent reverted", {
-      cause: new ContractFunctionRevertedError({ abi: [], functionName: "getIntent" }),
+  it("never reopens an intent whose checkpoint was read and rejected", async () => {
+    // Another payee than the reviewed one: the checkpoint path refuses it, and the
+    // fallback must not show it either.
+    const { resume } = resumeFixture("SIGNALED", exact, exact, {
+      ...exact,
+      payeeId: `0x${"9".repeat(64)}` as Hex,
     });
-    const gone = Object.defineProperty({}, "owner", {
-      enumerable: true,
-      get() {
-        throw reverted;
-      },
-    }) as unknown as typeof exact;
-    const { resume, checkpoints } = resumeFixture("SIGNALED", exact, exact, gone);
+    expect(await resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+
+  it.each([
+    ["the indexer has not seen it close", "SIGNALED"],
+    ["the indexer says it was released by hand", "MANUALLY_RELEASED"],
+  ] as const)("stays unknown for a closed intent when %s", async (_name, status) => {
+    const { resume, checkpoints } = resumeFixture(status as never, exact, exact, closed);
     checkpoints.clear();
-    expect(await resume({ ...lookup, signalTx: txHash })).toEqual({ kind: "expired" });
+    expect(await resume({ ...lookup, signalTx: txHash })).toBeUndefined();
   });
 
   it("stays unknown when the chain cannot be read", async () => {
@@ -408,14 +408,14 @@ describe("resume from the purchase transaction, without a checkpoint", () => {
       },
     }) as unknown as typeof exact;
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { resume, checkpoints } = resumeFixture("SIGNALED", exact, exact, down);
+    const { resume, checkpoints } = resumeFixture("PRUNED", exact, exact, down);
     checkpoints.clear();
     expect(await resume({ ...lookup, signalTx: txHash })).toBeUndefined();
     vi.restoreAllMocks();
   });
 
   it("ignores a transaction that is not a well-formed hash", async () => {
-    const { resume, checkpoints } = resumeFixture("PRUNED");
+    const { resume, checkpoints } = resumeFixture("PRUNED", exact, exact, closed);
     checkpoints.clear();
     expect(await resume({ ...lookup, signalTx: "0x1234" })).toBeUndefined();
   });

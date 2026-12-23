@@ -183,10 +183,7 @@ export function ResumeOnramp({
         {facts}
         <p role="alert">Reconnect {short(summary.wallet)} to continue</p>
         {summary.submitted ? (
-          <>
-            {summary.state === "in_doubt" && <p>Status unknown. Don’t pay again.</p>}
-            {dismiss}
-          </>
+          summary.state === "in_doubt" && <p>Status unknown. Don’t pay again.</p>
         ) : (
           <>
             <p>Nothing sent</p>
@@ -261,12 +258,15 @@ export function ResumeOnramp({
         </button>
       )}
       {
-        // Always a way out of a purchase this browser cannot settle: status
-        // unknown, failed or over, or not loadable at all.
-        (failed ||
-          (snapshot &&
-            !snapshot.terminal &&
-            (snapshot.peer.state === "in_doubt" || snapshot.peer.state === "failed"))) &&
+        // A way out of a purchase this browser cannot settle: status unknown, or
+        // not loadable at all. A closed one ends with "Didn't pay. Close" instead.
+        // Only this wallet's, and never while a capture, fulfillment or cancel runs.
+        runtime &&
+          (failed ||
+            (snapshot &&
+              !snapshot.terminal &&
+              snapshot.peer.state === "in_doubt" &&
+              runtime.dismissible(id))) &&
           dismiss
       }
     </section>

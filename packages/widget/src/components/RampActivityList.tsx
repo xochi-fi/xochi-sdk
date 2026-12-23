@@ -13,7 +13,8 @@ import { heldReleaseEstimate } from "../ramp/recovery/summaries.js";
 import { formatTimeAgo, formatTokenAmount } from "../utils/format.js";
 
 function label(row: RampOperationSummary): string {
-  if (row.abandoned) return "Abandoned, no transfer submitted";
+  if (row.abandoned)
+    return row.submitted ? "Dismissed here, outcome unknown" : "Abandoned, no transfer submitted";
   if (row.payout_state === "held") {
     const release = heldReleaseEstimate(row);
     return release
