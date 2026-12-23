@@ -24,7 +24,7 @@ import { boundedPeerRead, peerConfiguration } from "./discovery.js";
 import { peerAttestationOrigin } from "./environment.js";
 import { digest, normalizePeerQuotes } from "./normalization.js";
 import type { PeerDiscoveryOptions } from "./types.js";
-import type { PeerBuyerDriver, PeerResumeResult } from "./onramp.js";
+import type { PeerBuyerDriver, PeerResumeBinding, PeerResumeResult } from "./onramp.js";
 import {
   PeerContractWallet,
   peerIdentityAction,
@@ -401,6 +401,7 @@ export function createPeerBuyerDriver(
   const config = peerConfiguration(options);
   const environment = options.environment ?? PEER_ENVIRONMENT;
   const escrowAbi = getContracts(8453, environment).abis.escrowV2;
+  const orchestratorAbi = getContracts(8453, environment).abis.orchestratorV4;
   if (!escrowAbi) throw new Error("capabilities_unavailable");
   const account = options.wallet.account;
   if (!account || options.publicClient.chain?.id !== 8453) throw new Error("invalid_request");
@@ -581,6 +582,290 @@ export function createPeerBuyerDriver(
       ]);
     } finally {
       clearTimeout(timer);
+    }
+  }
+  /**
+   * Re-find a signaled intent from the local resume checkpoint: indexer and chain
+   * reads by the public owner address. The intent hash is re-derived here and
+   * never persisted by the widget.
+   */
+  async function resumeFromCheckpoint(
+    lookup: PeerResumeBinding,
+  ): Promise<PeerResumeResult | undefined> {
+    if (!lookup.operationId) return undefined;
+    let checkpoint: z.infer<typeof resumeCheckpoint>;
+    try {
+      checkpoint = resumeCheckpoint.parse(
+        JSON.parse(storage().getItem(resumeKey(lookup.operationId)) ?? "null"),
+      );
+    } catch {
+      return undefined;
+    }
+    if (
+      checkpoint.payAtomic !== lookup.payAtomic ||
+      checkpoint.receiveAtomic !== lookup.receiveAtomic ||
+      !Number.isSafeInteger(lookup.approvedAfter) ||
+      checkpoint.after < lookup.approvedAfter ||
+      checkpoint.before < checkpoint.after ||
+      checkpoint.before - checkpoint.after > submissionWindowMs
+    )
+      return undefined;
+    const rail = config.rails[lookup.rail];
+    if (!rail) return undefined;
+    const currency = resolveFiatCurrencyBytes32(lookup.currency);
+    const rows = (
+      await (options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address))
+    ).filter(
+      (row) =>
+        same(row.owner, account!.address) &&
+        same(row.toAddress, lookup.wallet) &&
+        same(row.orchestratorAddress, config.orchestrator) &&
+        !!row.paymentMethodHash &&
+        same(row.paymentMethodHash, rail.paymentMethodHash) &&
+        same(row.fiatCurrency, currency) &&
+        uint.safeParse(row.signalTimestamp).success &&
+        Number(row.signalTimestamp) >= Math.floor(checkpoint.after / 1000) &&
+        Number(row.signalTimestamp) <= Math.floor(checkpoint.before / 1000) &&
+        uint.safeParse(row.amount).success &&
+        uint.safeParse(row.conversionRate).success &&
+        uint.safeParse(row.depositId).success &&
+        termsDigest({
+          owner: row.owner,
+          to: row.toAddress,
+          escrow: config.escrow,
+          depositId: BigInt(row.depositId),
+          amount: BigInt(row.amount),
+          conversionRate: BigInt(row.conversionRate),
+          paymentMethod: row.paymentMethodHash,
+          fiatCurrency: row.fiatCurrency,
+        }) === checkpoint.terms,
+    );
+    // Ambiguity is never resolved by guessing: two candidates stay in doubt.
+    if (rows.length !== 1) return undefined;
+    const row = rows[0];
+    const hash = row.intentHash as Hex;
+    if (!hex32.safeParse(hash).success || !hex32.safeParse(row.signalTxHash).success)
+      return undefined;
+    // Terminal indexer statuses are subject to the same receipt identity and
+    // original economic binding as active intents.
+    const receipt = await confirmed(row.signalTxHash as Hex);
+    if (
+      !same(receipt.from, account!.address) ||
+      !receipt.to ||
+      !same(receipt.to, config.orchestrator)
+    )
+      return undefined;
+    const event = parseEventLogs({
+      abi: buyerEvents,
+      eventName: "IntentSignaled",
+      logs: receipt.logs,
+    }).find((log) => same(log.address, config.orchestrator) && same(log.args.intentHash, hash));
+    if (
+      !event ||
+      termsDigest(event.args) !== checkpoint.terms ||
+      event.args.timestamp.toString() !== row.signalTimestamp
+    )
+      return undefined;
+    if (row.status === "PRUNED") return { kind: "expired" };
+    if (row.status === "FULFILLED") {
+      if (!row.fulfillTxHash || !/^0x[0-9a-fA-F]{64}$/.test(row.fulfillTxHash)) return undefined;
+      bindings.set(hash, {
+        intent: {
+          recipient: lookup.wallet,
+          fiat: { kind: "fiat", currency: lookup.currency, decimals: 6 },
+        },
+        depositId: BigInt(row.depositId),
+        amount: BigInt(row.amount),
+        expectedNetAmount: BigInt(lookup.receiveAtomic),
+        conversionRate: BigInt(row.conversionRate),
+        paymentMethod: rail.paymentMethodHash,
+        payeeDetails: "",
+        signalBlock: receipt.blockNumber,
+        fulfillHash: row.fulfillTxHash as Hex,
+      });
+      return { kind: "fulfilled", intentHash: hash };
+    }
+    if (row.status !== "SIGNALED") return undefined;
+    const live = options.resumeReads
+      ? await options.resumeReads.intent(hash)
+      : (await sdk.getIntent(hash)).intent;
+    if (
+      !live.payeeId ||
+      !hex32.safeParse(live.payeeId).success ||
+      termsDigest(live) !== checkpoint.terms ||
+      digest([checkpoint.terms, live.payeeId.toLowerCase()]) !== checkpoint.payee ||
+      live.timestamp !== event.args.timestamp
+    )
+      return undefined;
+    const period = await options.publicClient.readContract({
+      address: config.escrow as Address,
+      abi: escrowAbi!,
+      functionName: "intentExpirationPeriod",
+      blockNumber: receipt.blockNumber,
+    });
+    bindings.set(hash, {
+      intent: {
+        recipient: lookup.wallet,
+        fiat: { kind: "fiat", currency: lookup.currency, decimals: 6 },
+      },
+      depositId: live.depositId,
+      amount: live.amount,
+      expectedNetAmount: BigInt(lookup.receiveAtomic),
+      conversionRate: live.conversionRate,
+      paymentMethod: live.paymentMethod,
+      payeeDetails: live.payeeId,
+      signalBlock: receipt.blockNumber,
+    });
+    // The payee handle is not read here: resume runs on load and never prompts.
+    // `revealPayee` reads it, one wallet signature, when the buyer asks.
+    resumePayees.set(hash, { payeeId: live.payeeId, rail: lookup.rail });
+    const result: PeerResumeResult = {
+      kind: "active",
+      intentHash: hash,
+      signaledAt: Number(live.timestamp) * 1000,
+      expiresAt: Number(live.timestamp + BigInt(period as bigint)) * 1000,
+    };
+    return result;
+  }
+  /**
+   * The intent as this deployment's orchestrator holds it: a single direct read,
+   * so a network error throws instead of reading as some other source's revert.
+   * A closed intent (cancelled, pruned or fulfilled) reads with a zero owner.
+   */
+  async function orchestratorIntent(
+    hash: Hex,
+  ): Promise<Partial<PeerChainBuyerIntent> & { owner?: string }> {
+    if (options.resumeReads) return options.resumeReads.intent(hash);
+    if (!orchestratorAbi) throw new Error("capabilities_unavailable");
+    return (await options.publicClient.readContract({
+      address: config.orchestrator as Address,
+      abi: orchestratorAbi,
+      functionName: "getIntent",
+      args: [hash],
+    })) as Partial<PeerChainBuyerIntent> & { owner?: string };
+  }
+  /**
+   * Re-find the intent from the public signal transaction the summary kept, when
+   * the local checkpoint cannot. The receipt must hold exactly one `IntentSignaled`
+   * of this wallet's on this orchestrator, escrow, rail and currency.
+   *
+   * Over only on a positive close: the orchestrator no longer holds the intent AND
+   * Peer's indexer says how (`PRUNED`: cancelled or expired; `FULFILLED`: paid
+   * out, verified by `status()`). Anything else (`MANUALLY_RELEASED`, a lagging or
+   * failing indexer, a failed read) stays unknown. An open intent resumes as
+   * active only when no checkpoint exists: a checkpoint that was read and rejected
+   * (another payee or other terms) is never overridden here.
+   */
+  async function resumeFromSignal(
+    lookup: PeerResumeBinding,
+    allowActive: boolean,
+  ): Promise<PeerResumeResult | undefined> {
+    try {
+      const rail = config.rails[lookup.rail];
+      if (!rail || !hex32.safeParse(lookup.signalTx).success) return undefined;
+      const receipt = await confirmed(lookup.signalTx as Hex);
+      if (
+        !same(receipt.from, account!.address) ||
+        !receipt.to ||
+        !same(receipt.to, config.orchestrator)
+      )
+        return undefined;
+      const events = parseEventLogs({
+        abi: buyerEvents,
+        eventName: "IntentSignaled",
+        logs: receipt.logs,
+      }).filter(
+        (log) =>
+          same(log.address, config.orchestrator) &&
+          same(log.args.owner, account!.address) &&
+          same(log.args.to, lookup.wallet) &&
+          same(log.args.escrow, config.escrow) &&
+          same(log.args.paymentMethod, rail.paymentMethodHash) &&
+          same(log.args.fiatCurrency, resolveFiatCurrencyBytes32(lookup.currency)),
+      );
+      if (events.length !== 1) return undefined;
+      const event = events[0]!;
+      const hash = event.args.intentHash;
+      const live = await orchestratorIntent(hash);
+      if (!live.owner || /^0x0{40}$/i.test(live.owner)) {
+        const rows = await (
+          options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address)
+        ).catch((error: unknown) => {
+          console.warn(
+            `[xochi-widget] Peer indexer read failed ${JSON.stringify({
+              kind: error instanceof Error ? error.name : "unknown",
+            })}`,
+          );
+          return undefined;
+        });
+        const row = rows?.find((r) => same(r.intentHash, hash)) as
+          | PeerIndexedBuyerIntent
+          | undefined;
+        if (row?.status === "PRUNED") return { kind: "expired" };
+        if (
+          row?.status === "FULFILLED" &&
+          row.fulfillTxHash &&
+          hex32.safeParse(row.fulfillTxHash).success
+        ) {
+          bindings.set(hash, {
+            intent: {
+              recipient: lookup.wallet,
+              fiat: { kind: "fiat", currency: lookup.currency, decimals: 6 },
+            },
+            depositId: event.args.depositId,
+            amount: event.args.amount,
+            expectedNetAmount: BigInt(lookup.receiveAtomic),
+            conversionRate: event.args.conversionRate,
+            paymentMethod: rail.paymentMethodHash,
+            payeeDetails: "",
+            signalBlock: receipt.blockNumber,
+            fulfillHash: row.fulfillTxHash as Hex,
+          });
+          return { kind: "fulfilled", intentHash: hash };
+        }
+        return undefined;
+      }
+      if (
+        !allowActive ||
+        !same(live.owner, account!.address) ||
+        !live.payeeId ||
+        !hex32.safeParse(live.payeeId).success ||
+        live.timestamp === undefined
+      )
+        return undefined;
+      const period = await options.publicClient.readContract({
+        address: config.escrow as Address,
+        abi: escrowAbi!,
+        functionName: "intentExpirationPeriod",
+        blockNumber: receipt.blockNumber,
+      });
+      bindings.set(hash, {
+        intent: {
+          recipient: lookup.wallet,
+          fiat: { kind: "fiat", currency: lookup.currency, decimals: 6 },
+        },
+        depositId: event.args.depositId,
+        amount: event.args.amount,
+        expectedNetAmount: BigInt(lookup.receiveAtomic),
+        conversionRate: event.args.conversionRate,
+        paymentMethod: rail.paymentMethodHash,
+        payeeDetails: live.payeeId,
+        signalBlock: receipt.blockNumber,
+      });
+      resumePayees.set(hash, { payeeId: live.payeeId.toLowerCase(), rail: lookup.rail });
+      return {
+        kind: "active",
+        intentHash: hash,
+        signaledAt: Number(live.timestamp) * 1000,
+        expiresAt: Number(live.timestamp + BigInt(period as bigint)) * 1000,
+      };
+    } catch (error) {
+      console.warn(
+        `[xochi-widget] Peer resume by signal failed ${JSON.stringify({
+          kind: error instanceof Error ? error.name : "unknown",
+        })}`,
+      );
+      return undefined;
     }
   }
   function storage() {
@@ -1028,143 +1313,31 @@ export function createPeerBuyerDriver(
       };
     },
     async resume(lookup) {
-      // Read-only: indexer and chain reads by the public owner address. The intent
-      // hash is re-derived here and never persisted by the widget.
       if (!same(lookup.wallet, account.address)) return undefined;
-      if (!lookup.operationId) return undefined;
-      let checkpoint: z.infer<typeof resumeCheckpoint>;
-      try {
-        checkpoint = resumeCheckpoint.parse(
-          JSON.parse(storage().getItem(resumeKey(lookup.operationId)) ?? "null"),
+      const found = await resumeFromCheckpoint(lookup).catch((error: unknown) => {
+        console.warn(
+          `[xochi-widget] Peer resume lookup failed ${JSON.stringify({
+            kind: error instanceof Error ? error.name : "unknown",
+          })}`,
         );
-      } catch {
         return undefined;
-      }
-      if (
-        checkpoint.payAtomic !== lookup.payAtomic ||
-        checkpoint.receiveAtomic !== lookup.receiveAtomic ||
-        !Number.isSafeInteger(lookup.approvedAfter) ||
-        checkpoint.after < lookup.approvedAfter ||
-        checkpoint.before < checkpoint.after ||
-        checkpoint.before - checkpoint.after > submissionWindowMs
-      )
-        return undefined;
-      const rail = config.rails[lookup.rail];
-      if (!rail) return undefined;
-      const currency = resolveFiatCurrencyBytes32(lookup.currency);
-      const rows = (
-        await (options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account.address))
-      ).filter(
-        (row) =>
-          same(row.owner, account.address) &&
-          same(row.toAddress, lookup.wallet) &&
-          same(row.orchestratorAddress, config.orchestrator) &&
-          !!row.paymentMethodHash &&
-          same(row.paymentMethodHash, rail.paymentMethodHash) &&
-          same(row.fiatCurrency, currency) &&
-          uint.safeParse(row.signalTimestamp).success &&
-          Number(row.signalTimestamp) >= Math.floor(checkpoint.after / 1000) &&
-          Number(row.signalTimestamp) <= Math.floor(checkpoint.before / 1000) &&
-          uint.safeParse(row.amount).success &&
-          uint.safeParse(row.conversionRate).success &&
-          uint.safeParse(row.depositId).success &&
-          termsDigest({
-            owner: row.owner,
-            to: row.toAddress,
-            escrow: config.escrow,
-            depositId: BigInt(row.depositId),
-            amount: BigInt(row.amount),
-            conversionRate: BigInt(row.conversionRate),
-            paymentMethod: row.paymentMethodHash,
-            fiatCurrency: row.fiatCurrency,
-          }) === checkpoint.terms,
-      );
-      // Ambiguity is never resolved by guessing: two candidates stay in doubt.
-      if (rows.length !== 1) return undefined;
-      const row = rows[0];
-      const hash = row.intentHash as Hex;
-      if (!hex32.safeParse(hash).success || !hex32.safeParse(row.signalTxHash).success)
-        return undefined;
-      // Terminal indexer statuses are subject to the same receipt identity and
-      // original economic binding as active intents.
-      const receipt = await confirmed(row.signalTxHash as Hex);
-      if (
-        !same(receipt.from, account.address) ||
-        !receipt.to ||
-        !same(receipt.to, config.orchestrator)
-      )
-        return undefined;
-      const event = parseEventLogs({
-        abi: buyerEvents,
-        eventName: "IntentSignaled",
-        logs: receipt.logs,
-      }).find((log) => same(log.address, config.orchestrator) && same(log.args.intentHash, hash));
-      if (
-        !event ||
-        termsDigest(event.args) !== checkpoint.terms ||
-        event.args.timestamp.toString() !== row.signalTimestamp
-      )
-        return undefined;
-      if (row.status === "PRUNED") return { kind: "expired" };
-      if (row.status === "FULFILLED") {
-        if (!row.fulfillTxHash || !/^0x[0-9a-fA-F]{64}$/.test(row.fulfillTxHash)) return undefined;
-        bindings.set(hash, {
-          intent: {
-            recipient: lookup.wallet,
-            fiat: { kind: "fiat", currency: lookup.currency, decimals: 6 },
-          },
-          depositId: BigInt(row.depositId),
-          amount: BigInt(row.amount),
-          expectedNetAmount: BigInt(lookup.receiveAtomic),
-          conversionRate: BigInt(row.conversionRate),
-          paymentMethod: rail.paymentMethodHash,
-          payeeDetails: "",
-          signalBlock: receipt.blockNumber,
-          fulfillHash: row.fulfillTxHash as Hex,
-        });
-        return { kind: "fulfilled", intentHash: hash };
-      }
-      if (row.status !== "SIGNALED") return undefined;
-      const live = options.resumeReads
-        ? await options.resumeReads.intent(hash)
-        : (await sdk.getIntent(hash)).intent;
-      if (
-        !live.payeeId ||
-        !hex32.safeParse(live.payeeId).success ||
-        termsDigest(live) !== checkpoint.terms ||
-        digest([checkpoint.terms, live.payeeId.toLowerCase()]) !== checkpoint.payee ||
-        live.timestamp !== event.args.timestamp
-      )
-        return undefined;
-      const period = await options.publicClient.readContract({
-        address: config.escrow as Address,
-        abi: escrowAbi!,
-        functionName: "intentExpirationPeriod",
-        blockNumber: receipt.blockNumber,
       });
-      bindings.set(hash, {
-        intent: {
-          recipient: lookup.wallet,
-          fiat: { kind: "fiat", currency: lookup.currency, decimals: 6 },
-        },
-        depositId: live.depositId,
-        amount: live.amount,
-        expectedNetAmount: BigInt(lookup.receiveAtomic),
-        conversionRate: live.conversionRate,
-        paymentMethod: live.paymentMethod,
-        payeeDetails: live.payeeId,
-        signalBlock: receipt.blockNumber,
-      });
-      // The payee handle is not read here: resume runs on load and never prompts.
-      // `revealPayee` reads it, one wallet signature, when the buyer asks.
-      resumePayees.set(hash, { payeeId: live.payeeId, rail: lookup.rail });
-      const result: PeerResumeResult = {
-        kind: "active",
-        intentHash: hash,
-        signaledAt: Number(live.timestamp) * 1000,
-        expiresAt: Number(live.timestamp + BigInt(period as bigint)) * 1000,
-      };
-      return result;
+      if (found || !lookup.signalTx) return found;
+      // A checkpoint that exists was read and rejected: the fallback may then only
+      // find the intent closed, never reopen it for payment.
+      let hasCheckpoint = false;
+      try {
+        hasCheckpoint =
+          !!lookup.operationId && storage().getItem(resumeKey(lookup.operationId)) !== null;
+      } catch (error) {
+        console.warn(
+          `[xochi-widget] Peer resume checkpoint unreadable ${JSON.stringify({
+            kind: error instanceof Error ? error.name : "unknown",
+          })}`,
+        );
+        hasCheckpoint = true;
+      }
+      return resumeFromSignal(lookup, !hasCheckpoint);
     },
     revealPayee,
     async cancel(hash, onSending) {

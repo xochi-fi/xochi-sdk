@@ -26,6 +26,7 @@ import { OnrampRoute } from "../route/OnrampRoute.js";
 import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "../peer/runtime.js";
 import {
   abandonRampSummary,
+  dismissRampSummary,
   summaryFromSnapshot,
   upsertRampSummary,
   type RampOperationSummary,
@@ -77,6 +78,8 @@ export function ResumeOnramp({
   const client = useRampClient(bound && summary.submitted ? runtime : undefined, ownedStore);
   const [snapshot, setRawSnapshot] = useState<RampSnapshot>();
   const [failed, setFailed] = useState(false);
+  // An action under way in the steps below (a cancel's wallet prompt included).
+  const [stepsBusy, setStepsBusy] = useState(false);
   const id = summary.operation_id;
   // One emitter per operation: the stored reference, deduplicated per fact.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -85,6 +88,30 @@ export function ResumeOnramp({
     setRawSnapshot(next);
     emitSnapshot(emitter, next);
   };
+  /**
+   * Store what a status read found. An intent no longer open on-chain
+   * (cancelled or pruned: `quote_expired` after the signal) is over: its final
+   * state stays on screen, but it no longer holds a new purchase back.
+   */
+  const record = (next: RampSnapshot) => {
+    const over = next.peer.state === "failed" && next.peer.failure_code === "quote_expired";
+    const row = summaryFromSnapshot(summary, next);
+    upsertRampSummary(over ? { ...row, terminal: true } : row);
+  };
+  const dismiss = (
+    <p className="onramp-resume__dismiss">
+      Hides it here only. Paid? Ask Peer support.{" "}
+      <button
+        type="button"
+        onClick={() => {
+          dismissRampSummary(id);
+          onDone?.();
+        }}
+      >
+        Dismiss
+      </button>
+    </p>
+  );
 
   useEffect(() => {
     if (!client || !runtime) return;
@@ -98,6 +125,7 @@ export function ResumeOnramp({
           receive: summary.receive,
           quoteExpiresAt: summary.quote_expires_at,
           approvedAfter: Date.parse(summary.approved_at ?? summary.created_at),
+          ...(summary.signal_tx ? { signalTx: summary.signal_tx } : {}),
         });
         // Fresh extension readiness for this rail, as before any capture.
         await runtime.checkReadiness(summary.rail.id);
@@ -109,7 +137,7 @@ export function ResumeOnramp({
           });
         if (!live) return;
         setSnapshot(current);
-        upsertRampSummary(summaryFromSnapshot(summary, current));
+        record(current);
       } catch {
         if (live) setFailed(true);
       }
@@ -195,7 +223,7 @@ export function ResumeOnramp({
           snapshot={snapshot}
           onSnapshot={(next) => {
             setSnapshot(next);
-            upsertRampSummary(summaryFromSnapshot(summary, next));
+            record(next);
           }}
           wallet={summary.wallet}
           connected={connected}
@@ -204,6 +232,7 @@ export function ResumeOnramp({
           pay={money(summary.pay)}
           transaction={summary.signal_tx}
           resumed
+          onBusy={setStepsBusy}
         />
       ) : failed ? (
         <p role="status">Can’t load. Check in Peer. Don’t pay again.</p>
@@ -231,6 +260,16 @@ export function ResumeOnramp({
           New purchase
         </button>
       )}
+      {
+        // A way out of a purchase this browser cannot settle: status unknown, or
+        // not loadable at all. A closed one ends with "Didn't pay. Close" instead.
+        // Only this wallet's, and never while a capture, fulfillment or cancel runs.
+        runtime &&
+          !stepsBusy &&
+          runtime.dismissible(id) &&
+          (failed || (snapshot && !snapshot.terminal && snapshot.peer.state === "in_doubt")) &&
+          dismiss
+      }
     </section>
   );
 }

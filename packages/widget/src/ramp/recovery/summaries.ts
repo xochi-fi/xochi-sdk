@@ -359,6 +359,19 @@ export function abandonRampSummary(operationId: string): boolean {
   return removeRampSummary(operationId);
 }
 
+/**
+ * The buyer's own way out of a submitted purchase this browser cannot settle
+ * (status unknown, or already over): marks it dismissed, so it stops blocking
+ * a new purchase. Nothing on-chain or at Peer changes; the row stays for
+ * Activity. Returns false when there is no such row.
+ */
+export function dismissRampSummary(operationId: string): boolean {
+  const row = readEntries()?.find((e) => e.row?.operation_id === operationId)?.row;
+  if (!row?.submitted) return false;
+  upsertRampSummary({ ...row, abandoned: true, updated_at: new Date().toISOString() });
+  return true;
+}
+
 /** The earliest the held payout may release: an estimate, never a guarantee. */
 export function heldReleaseEstimate(summary: RampOperationSummary): Date | undefined {
   if (summary.payout_state !== "held" || !summary.held_since) return undefined;

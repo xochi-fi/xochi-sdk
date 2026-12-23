@@ -359,6 +359,68 @@ it.each([
   expect(readPayee).toHaveBeenCalledOnce();
 });
 
+describe("resume from the purchase transaction, without a checkpoint", () => {
+  // The owner's state: the summary kept the public signal transaction, but the
+  // local checkpoint is gone.
+  const closed = { ...exact, owner: "0x0000000000000000000000000000000000000000" as Address };
+
+  it("reads an intent cancelled in Peer as over: closed on-chain, PRUNED in the indexer", async () => {
+    const { resume, checkpoints } = resumeFixture("PRUNED", exact, exact, closed);
+    checkpoints.clear();
+    expect(await resume(lookup)).toBeUndefined();
+    expect(await resume({ ...lookup, signalTx: txHash })).toEqual({ kind: "expired" });
+  });
+
+  it("finds an intent still open, and reads its on-chain payee only when asked", async () => {
+    const { resume, revealPayee, readPayee, checkpoints } = resumeFixture("SIGNALED");
+    checkpoints.clear();
+    const found = await resume({ ...lookup, signalTx: txHash });
+    expect(found).toMatchObject({ kind: "active", intentHash: signalHash });
+    expect(found).not.toHaveProperty("paymentRecipient");
+    expect(readPayee).not.toHaveBeenCalled();
+    expect(await revealPayee(signalHash)).toBe("synthetic-handle");
+  });
+
+  it("never reopens an intent whose checkpoint was read and rejected", async () => {
+    // Another payee than the reviewed one: the checkpoint path refuses it, and the
+    // fallback must not show it either.
+    const { resume } = resumeFixture("SIGNALED", exact, exact, {
+      ...exact,
+      payeeId: `0x${"9".repeat(64)}` as Hex,
+    });
+    expect(await resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+
+  it.each([
+    ["the indexer has not seen it close", "SIGNALED"],
+    ["the indexer says it was released by hand", "MANUALLY_RELEASED"],
+  ] as const)("stays unknown for a closed intent when %s", async (_name, status) => {
+    const { resume, checkpoints } = resumeFixture(status as never, exact, exact, closed);
+    checkpoints.clear();
+    expect(await resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+
+  it("stays unknown when the chain cannot be read", async () => {
+    const down = Object.defineProperty({}, "owner", {
+      enumerable: true,
+      get() {
+        throw new TypeError("Failed to fetch");
+      },
+    }) as unknown as typeof exact;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { resume, checkpoints } = resumeFixture("PRUNED", exact, exact, down);
+    checkpoints.clear();
+    expect(await resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+
+  it("ignores a transaction that is not a well-formed hash", async () => {
+    const { resume, checkpoints } = resumeFixture("PRUNED", exact, exact, closed);
+    checkpoints.clear();
+    expect(await resume({ ...lookup, signalTx: "0x1234" })).toBeUndefined();
+  });
+});
+
 it("reads a resumed payee with one wallet signature, only for an intent resume found", async () => {
   const fetch = vi.fn(async () =>
     Response.json({ success: true, responseObject: { offchainId: "@payee-handle" } }),

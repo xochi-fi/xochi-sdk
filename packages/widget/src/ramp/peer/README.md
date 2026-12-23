@@ -525,6 +525,28 @@ the prompt.
 
 ## Recovery (W3)
 
+Resume first re-finds the intent from the local checkpoint. When no checkpoint exists,
+it falls back to the summary's public signal transaction (`signal_tx`):
+
+- **Receipt:** it must hold exactly one `IntentSignaled` of this wallet's on this
+  orchestrator, escrow, rail and currency.
+- **Over only on a positive close:** the orchestrator's own `getIntent` reads a zero
+  owner (one direct read, so a network error throws and stays unknown), and Peer's
+  indexer says how. `PRUNED` (cancelled or expired) reads as over. `FULFILLED` is
+  fulfilled, with the payout checked by `status()`. Anything else stays unknown: a
+  lagging or failing indexer, or `MANUALLY_RELEASED`.
+- **Open intent:** it resumes as active, with its on-chain payee revealed only when
+  the buyer asks, and only when no checkpoint existed. A checkpoint that was read and
+  rejected (another payee or other terms) is never overridden.
+- **When over:** an over intent keeps its final state on screen ("Closed (cancelled or
+  expired)...", with "Didn't pay. Close") but no longer blocks Buy (its summary is
+  marked terminal).
+- **Dismiss:** offered only for the connected wallet's purchase whose status is unknown,
+  or that cannot load, and only when nothing says the buyer may still pay or prove it.
+  That rules out a payee waiting for a read, a capture ever opened, a held proof, a
+  fulfillment or cancel under way, and any action running in the steps view. It marks the summary `abandoned`
+  (Activity: "Dismissed here, outcome unknown") and changes nothing on-chain.
+
 `ramp/recovery/summaries.ts` keeps one sanitized summary per operation under
 `xochi_local_ramps`: widget-minted `operation_id`, public bound wallet, rail id and
 label, reviewed pay/receive, quote expiry, `submitted`, bounded leg state, terminal,
