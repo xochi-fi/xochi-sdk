@@ -56,15 +56,18 @@ export type SendOutcome =
 
 const POLL_MS = 6_000;
 /**
- * 503 codes on held submit that mean the op provably never reached the bundler (a bundler
- * 401 or 403 included; it was a 422). Riddler answers every submit within 11 s: at that
- * deadline an op it did send is a 200 `pending`, never one of these.
+ * How a held submit answer reads (Riddler 6c33671c2, every answer within 11 s):
+ * - 200 `landed` / `reverted` settle it; 200 `pending` means the op may be out: poll the
+ *   same op, then wait for the nonce.
+ * - 422 (a bundler refusal included) and 500 `internal_error` are final: never sent.
+ * - 503 (only `temporarily_unavailable` means never sent; a plain 503 is load shedding in
+ *   front of the submit) and 429: this request sent nothing, so wait `retryAfter` and
+ *   submit the same op again.
+ * - 400, 401, 403 and 410 (`prepare_expired`) stop, and say nothing about an earlier
+ *   submit of the same hash: not sent unless an earlier answer left the op maybe sent.
+ * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
  */
-const NEVER_SENT: ReadonlySet<HeldCode> = new Set([
-  "bundler_unavailable",
-  "temporarily_unavailable",
-  "rate_limited",
-]);
+const STOPS: ReadonlySet<number> = new Set([400, 401, 403, 410]);
 const POLLS = 20;
 const failed = (): QuoteResult => ({ ok: false, refusal: null, offline: false });
 
@@ -166,19 +169,18 @@ export async function sendHeld(
     signature,
     ...(authorizationSignature && { authorizationSignature }),
   };
-  // Whether any answer so far leaves the op possibly broadcast. Only a 503 naming a
-  // never-sent code keeps this false; if every answer did, the move was not sent.
+  // Whether an answer so far (a 200 pending) left the op maybe broadcast.
   let maybeSent = false;
   for (let attempt = 0; attempt < POLLS; attempt++) {
     const answer = await deps.client.submit(body);
     if (!answer.ok) {
       if (answer.refusal === null && answer.offline) return { status: "offline" };
       const status = "status" in answer ? answer.status : undefined;
-      if (status === 422 || status === 400) return { status: "failed" };
-      // Riddler #1665: a 500 internal_error comes only before any send attempt.
+      if (status === 422) return { status: "failed" };
       if (status === 500 && answer.refusal === "internal_error") return { status: "failed" };
-      if (status !== 503) return { status: "pending" };
-      if (answer.refusal === null || !NEVER_SENT.has(answer.refusal)) maybeSent = true;
+      if (status !== undefined && STOPS.has(status))
+        return maybeSent ? { status: "pending" } : { status: "failed" };
+      if (status !== 503 && status !== 429) return { status: "pending" };
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;
