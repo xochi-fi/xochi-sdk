@@ -1329,7 +1329,12 @@ export function createPeerBuyerDriver(
       try {
         hasCheckpoint =
           !!lookup.operationId && storage().getItem(resumeKey(lookup.operationId)) !== null;
-      } catch {
+      } catch (error) {
+        console.warn(
+          `[xochi-widget] Peer resume checkpoint unreadable ${JSON.stringify({
+            kind: error instanceof Error ? error.name : "unknown",
+          })}`,
+        );
         hasCheckpoint = true;
       }
       return resumeFromSignal(lookup, !hasCheckpoint);

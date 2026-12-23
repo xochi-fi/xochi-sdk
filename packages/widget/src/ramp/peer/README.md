@@ -541,8 +541,10 @@ it falls back to the summary's public signal transaction (`signal_tx`):
 - **When over:** an over intent keeps its final state on screen ("Closed (cancelled or
   expired)...", with "Didn't pay. Close") but no longer blocks Buy (its summary is
   marked terminal).
-- **Dismiss:** offered only for the connected wallet's purchase whose status is unknown
-  with nothing in flight, or that cannot load. It marks the summary `abandoned`
+- **Dismiss:** offered only for the connected wallet's purchase whose status is unknown,
+  or that cannot load, and only when nothing says the buyer may still pay or prove it.
+  That rules out a payee waiting for a read, a capture ever opened, a held proof, a
+  fulfillment or cancel under way, and any action running in the steps view. It marks the summary `abandoned`
   (Activity: "Dismissed here, outcome unknown") and changes nothing on-chain.
 
 `ramp/recovery/summaries.ts` keeps one sanitized summary per operation under

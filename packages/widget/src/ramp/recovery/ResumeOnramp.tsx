@@ -78,6 +78,8 @@ export function ResumeOnramp({
   const client = useRampClient(bound && summary.submitted ? runtime : undefined, ownedStore);
   const [snapshot, setRawSnapshot] = useState<RampSnapshot>();
   const [failed, setFailed] = useState(false);
+  // An action under way in the steps below (a cancel's wallet prompt included).
+  const [stepsBusy, setStepsBusy] = useState(false);
   const id = summary.operation_id;
   // One emitter per operation: the stored reference, deduplicated per fact.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -230,6 +232,7 @@ export function ResumeOnramp({
           pay={money(summary.pay)}
           transaction={summary.signal_tx}
           resumed
+          onBusy={setStepsBusy}
         />
       ) : failed ? (
         <p role="status">Can’t load. Check in Peer. Don’t pay again.</p>
@@ -262,11 +265,9 @@ export function ResumeOnramp({
         // not loadable at all. A closed one ends with "Didn't pay. Close" instead.
         // Only this wallet's, and never while a capture, fulfillment or cancel runs.
         runtime &&
-          (failed ||
-            (snapshot &&
-              !snapshot.terminal &&
-              snapshot.peer.state === "in_doubt" &&
-              runtime.dismissible(id))) &&
+          !stepsBusy &&
+          runtime.dismissible(id) &&
+          (failed || (snapshot && !snapshot.terminal && snapshot.peer.state === "in_doubt")) &&
           dismiss
       }
     </section>

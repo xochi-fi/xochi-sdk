@@ -163,6 +163,19 @@ it("keeps an in-doubt submission to status reconciliation only, then reconciles 
   expectNoSecretsStored(h);
 });
 
+it("never offers Dismiss for an open intent whose payee waits for the buyer", async () => {
+  const h = await buyerHarness(Date.now());
+  const store = browserStore();
+  h.chain.signedPayee = true;
+  await approved(h, store);
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
+  reload(h, store);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
+  // The intent is open and may already be paid: Check status, never Dismiss.
+  expect(screen.getByRole("button", { name: "Check status" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+});
+
 it("reads a resumed purchase's payment details only when the buyer checks status", async () => {
   const h = await buyerHarness(Date.now());
   const store = browserStore();
@@ -329,6 +342,9 @@ it("frees Buy once a resumed purchase's intent was cancelled in Peer (the owner'
   // The final state is shown once, and the purchase no longer holds Buy back.
   await screen.findByText(/^Closed \(cancelled or expired\)\. Paid already\?/);
   await waitFor(() => expect(summaryBlocksNewPurchase(getRampSummary(id)!)).toBe(false));
+  // A closed intent ends with "Didn't pay. Close", never a second, different way out.
+  expect(screen.getByRole("button", { name: "Didn’t pay. Close" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
 });
 

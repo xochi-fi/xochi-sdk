@@ -818,7 +818,16 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     dismissible: (id: string) => {
       const op = operations.get(id);
       return (
-        !op || (op.state === "in_doubt" && !op.capture && !op.fulfillAttempted && !op.cancelSent)
+        !op ||
+        (op.state === "in_doubt" &&
+          // Never an open intent the buyer may still pay or prove: its payee waits
+          // for a read, a capture was ever opened, or a proof is held.
+          !op.payeePending &&
+          !op.captureAttempted &&
+          !op.proof &&
+          !op.capture &&
+          !op.fulfillAttempted &&
+          !op.cancelSent)
       );
     },
     /** A cancel was sent but not confirmed: the buyer must not pay. */

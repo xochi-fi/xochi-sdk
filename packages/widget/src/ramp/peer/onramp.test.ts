@@ -562,6 +562,28 @@ describe("Peer buyer provider", () => {
     expect(runtime.canCancel(id)).toBe(true);
     expect(runtime.cancelPending(id)).toBe(false);
   });
+  it("lets only an unknown purchase with nothing in flight be dismissed", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    await h.runtime.provider.approve(h.preview, context());
+    // Open and payable: not dismissible.
+    expect(h.runtime.dismissible(id)).toBe(false);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+    // In doubt after a capture that timed out: the buyer may have paid.
+    expect((await h.runtime.provider.status(id)).peer.state).not.toBe("completed");
+    expect(h.runtime.dismissible(id)).toBe(false);
+    // Nothing loaded at all: dismissible.
+    expect(h.runtime.dismissible("not-loaded")).toBe(true);
+  });
   it("offers no cancel once the intent has expired", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);

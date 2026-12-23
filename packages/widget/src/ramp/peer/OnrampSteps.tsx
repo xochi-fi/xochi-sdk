@@ -41,6 +41,8 @@ export interface OnrampStepsProps {
   pay?: string;
   /** The public Base transaction that signaled the intent: the shareable receipt. */
   transaction?: string;
+  /** Told when an action (a wallet prompt, a cancel, a status read) starts and ends. */
+  onBusy?: (busy: boolean) => void;
 }
 
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -78,12 +80,16 @@ export function OnrampSteps({
   resumed,
   pay,
   transaction,
+  onBusy,
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   // From the wallet prompt on (a cancel may be broadcast): no pay instructions.
   const [cancelling, setCancelling] = useState(false);
+  useEffect(() => {
+    onBusy?.(busy || cancelling);
+  }, [busy, cancelling, onBusy]);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = snapshot.operation_id;
   const phase = runtime.phase(id);
