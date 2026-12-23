@@ -25,14 +25,17 @@ const ATTACKER_FACTORY = "0xAbC0000000000000000000000000000000000123";
 const MAINNET = 1;
 const BASE = 8453;
 const ARBITRUM = 42161;
+const POLYGON = 137;
 /** A supported chain that lists no stealth factory. */
 const UNTRUSTED_CHAIN = 10;
 
 describe("isTrustedStealthFactory", () => {
-  it("accepts the shipped factory on Ethereum, Base and Arbitrum One", () => {
+  it("accepts the shipped factory on Ethereum, Base, Arbitrum One and Polygon", () => {
     expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, MAINNET)).toBe(true);
     expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, BASE)).toBe(true);
     expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, ARBITRUM)).toBe(true);
+    expect(isTrustedStealthFactory(SIMPLE_ACCOUNT_FACTORY, POLYGON)).toBe(true);
+    expect(isTrustedStealthFactory(ATTACKER_FACTORY, POLYGON)).toBe(false);
   });
 
   // EVM addresses compare case-insensitively, and the capability matrix
@@ -57,10 +60,11 @@ describe("isTrustedStealthFactory", () => {
     expect(isTrustedStealthFactory("", MAINNET)).toBe(false);
   });
 
-  it("keeps the shipped factory in the allowlist for Ethereum, Base and Arbitrum One", () => {
+  it("keeps the shipped factory in the allowlist for Ethereum, Base, Arbitrum One and Polygon", () => {
     expect(TRUSTED_STEALTH_FACTORIES[MAINNET]).toContain(SIMPLE_ACCOUNT_FACTORY);
     expect(TRUSTED_STEALTH_FACTORIES[BASE]).toContain(SIMPLE_ACCOUNT_FACTORY);
     expect(TRUSTED_STEALTH_FACTORIES[ARBITRUM]).toContain(SIMPLE_ACCOUNT_FACTORY);
+    expect(TRUSTED_STEALTH_FACTORIES[POLYGON]).toContain(SIMPLE_ACCOUNT_FACTORY);
   });
 
   // The golden: adding a chain to the trust anchor is a reviewed change that
@@ -70,6 +74,7 @@ describe("isTrustedStealthFactory", () => {
       [MAINNET]: [SIMPLE_ACCOUNT_FACTORY],
       [BASE]: [SIMPLE_ACCOUNT_FACTORY],
       [ARBITRUM]: [SIMPLE_ACCOUNT_FACTORY],
+      [POLYGON]: [SIMPLE_ACCOUNT_FACTORY],
     });
   });
 
@@ -163,7 +168,7 @@ describe("effectiveStealthChains", () => {
 
 describe("trustedStealthChains", () => {
   it("keeps scan and claim coverage independent of current solver routes", () => {
-    expect(trustedStealthChains()).toEqual([MAINNET, BASE, ARBITRUM]);
+    expect(trustedStealthChains()).toEqual([MAINNET, POLYGON, BASE, ARBITRUM]);
     expect(
       trustedStealthChains({
         [BASE]: [],
@@ -202,6 +207,8 @@ describe("TRUSTED_7702_DELEGATES", () => {
   it("refuses another delegate, and the pinned one on an unlisted chain", () => {
     expect(isTrusted7702Delegate(ATTACKER_FACTORY, BASE)).toBe(false);
     expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, UNTRUSTED_CHAIN)).toBe(false);
+    // Polygon trusts the factory only: no sponsored `address(P')` claim there.
+    expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, POLYGON)).toBe(false);
     expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT, 0)).toBe(false);
     expect(isTrusted7702Delegate(undefined, BASE)).toBe(false);
     expect(isTrusted7702Delegate(SIMPLE_7702_ACCOUNT.toLowerCase(), ARBITRUM)).toBe(true);

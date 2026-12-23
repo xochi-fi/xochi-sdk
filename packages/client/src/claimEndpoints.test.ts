@@ -131,8 +131,8 @@ describe("stealth claim endpoints", () => {
     expect(flagged("// the server-signed /xochi/claim is refused")).toBe(false);
   });
 
-  it("covers Arbitrum One among the claim chains", () => {
-    expect(trustedStealthChains()).toContain(42161);
+  it("covers Arbitrum One and Polygon among the claim chains", () => {
+    expect(trustedStealthChains()).toEqual(expect.arrayContaining([42161, 137]));
   });
 
   it("the stub refuses a server-signed claim off 8453 and 1, as Riddler does", async () => {

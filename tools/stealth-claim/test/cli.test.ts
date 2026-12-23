@@ -15,7 +15,7 @@ import {
   generateStealthRecoveryCode,
   sealStealthSeed,
 } from "@xochi/signer";
-import { run, runCli } from "../src/cli.js";
+import { provider, run, runCli } from "../src/cli.js";
 import { encodeExecuteTransfer, recoverStealthKey } from "../src/common.js";
 import { FORCE_INCLUSION } from "../src/constants.js";
 import { forceInclusionCalldata } from "../src/force.js";
@@ -358,4 +358,17 @@ describe("cli", () => {
       ),
     ).rejects.toThrow(/--ephemeral-pub is required/);
   });
+});
+
+describe("provider", () => {
+  it.each([1, 137, 8453, 42161, 84532])(
+    "reads fees on chain %i only from the RPC it was given",
+    async (chainId) => {
+      const rpc = provider("http://127.0.0.1:1", chainId);
+      const network = await rpc.getNetwork();
+      rpc.destroy();
+      expect(network.chainId).toBe(BigInt(chainId));
+      expect(network.plugins).toEqual([]);
+    },
+  );
 });

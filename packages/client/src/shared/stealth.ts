@@ -63,6 +63,15 @@ export const TRUSTED_STEALTH_FACTORIES: Readonly<Record<number, readonly string[
   // chains. Claims on 42161 are client-signed (claim/prepare then claim/submit)
   // only; Riddler refuses the server-signed /xochi/claim off 8453 and 1.
   [CHAIN_IDS.arbitrum]: [SIMPLE_ACCOUNT_FACTORY],
+  // Riddler item 368 (Base USDC to Polygon USDC). Checked 2026-12-23, read-only, on
+  // PublicNode and polygon.drpc.org (both 137), compared with 1, 8453 and 42161 on
+  // PublicNode: the same factory codehash (0xa2e63515...b991b7), the same
+  // accountImplementation() 0x28426d75...9ec3 with the same codehash and the v0.8
+  // EntryPoint, and the same two getAddress counterfactuals as listed for 42161. The
+  // ERC-5564 announcer codehash also matches; the EntryPoint and the ERC-6538 registry
+  // differ from 42161's only in their cached chain id and EIP-712 domain separator.
+  // Claims on 137 are client-signed only, as on 42161. No 7702 delegate is listed.
+  [CHAIN_IDS.polygon]: [SIMPLE_ACCOUNT_FACTORY],
 };
 
 /**
@@ -112,8 +121,8 @@ export const SIMPLE_7702_ACCOUNT = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
  * Arbitrum One (42161) launches on SimpleAccount payouts first (Riddler item 274); this
  * entry only makes an `address(P')` claim possible once Riddler switches that chain to
  * `eip7702` (item 416). Base Sepolia (84532) is the stage-0 testnet; it has no trusted
- * factory, so it never widens the legacy scan set. A chain with no delegate has no
- * `address(P')` payouts scanned, since none could be claimed.
+ * factory, so it never widens the legacy scan set. A chain with no delegate (137) is still
+ * scanned for `address(P')` payouts, but has no sponsored claim for them.
  */
 export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
   [CHAIN_IDS.ethereum]: [SIMPLE_7702_ACCOUNT],
