@@ -431,7 +431,7 @@ describe("Peer buyer provider", () => {
     expect(h.runtime.phase(id)).toBe("payment");
     expect(h.runtime.canCancel(id)).toBe(false);
   });
-  it("offers no cancel on a resumed purchase", async () => {
+  it("offers cancel on a resumed purchase whose intent is open", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);
     await h.runtime.provider.approve(h.preview, context());
@@ -447,7 +447,7 @@ describe("Peer buyer provider", () => {
       approvedAfter: h.clock.now - 1,
     });
     await reloaded.provider.status(id);
-    expect(reloaded.canCancel(id)).toBe(false);
+    expect(reloaded.canCancel(id)).toBe(true);
   });
   it("leaves an unconfirmed cancel in doubt, never payable again", async () => {
     const h = await buyerHarness();

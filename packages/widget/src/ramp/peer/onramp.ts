@@ -151,6 +151,11 @@ export interface PeerResumeBinding {
   readonly receiveAtomic: string;
   /** The wallet approval happened at or after this time (ms). */
   readonly approvedAfter: number;
+  /**
+   * The public transaction that signaled the intent, when the summary kept it:
+   * finds the intent on-chain when the local resume checkpoint cannot.
+   */
+  readonly signalTx?: string;
 }
 export type PeerResumeResult =
   | {
@@ -199,7 +204,7 @@ interface Operation {
   /** A resume found this purchase's intent expired (pruned): it was signaled. */
   intentExpired?: boolean;
   /**
-   * The buyer saw "Expired. Paid already? Contact Peer support." and closed
+   * The buyer saw "Closed (cancelled or expired). Paid already? Contact Peer support." and closed
    * the purchase themselves (`recover_peer`): it is final from then on.
    */
   closedByBuyer?: boolean;
@@ -367,11 +372,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       !!op?.intentHash &&
       !!options.driver.cancel &&
       !op.closedByBuyer &&
-      // Never once the buyer may have paid: a capture was opened (even one that
-      // failed), or this purchase was resumed (an earlier page may have shown
-      // the payee), or a cancel is already on its way.
+      // Never once a capture was opened here (even one that failed), or a cancel
+      // is already on its way. A resumed purchase may be cancelled: an earlier
+      // page may have shown the payee, so its confirm says so (OnrampSteps).
       !op.captureAttempted &&
-      !op.resumed &&
       !op.cancelSent &&
       !op.fulfillAttempted &&
       !op.capture &&
@@ -678,6 +682,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       receive: RampPreview["receive"];
       quoteExpiresAt: string;
       approvedAfter: number;
+      signalTx?: string;
     },
   ): Promise<void> {
     const existing = operations.get(id);
@@ -712,6 +717,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       payAtomic: summary.pay.atomic,
       receiveAtomic: summary.receive.atomic,
       approvedAfter: summary.approvedAfter,
+      ...(summary.signalTx ? { signalTx: summary.signalTx } : {}),
     };
     operations.set(id, op);
     await rebind(op);

@@ -10,6 +10,7 @@ import { ResumeOnramp } from "./ResumeOnramp.js";
 import {
   getRampSummary,
   listRampSummaries,
+  summaryBlocksNewPurchase,
   markRampOperationLive,
   PEER_HOLD_MS,
   upsertRampSummary,
@@ -147,10 +148,11 @@ it("keeps an in-doubt submission to status reconciliation only, then reconciles 
       .map((b) => b.textContent);
   expect(buttons()).toEqual(["Check status"]);
 
-  // Reload while still unknown: resume reconciles by status and stays in doubt.
+  // Reload while still unknown: resume reconciles by status and stays in doubt,
+  // with the buyer's own way out.
   reload(h, store);
   await screen.findByText(/Status unknown\. Don’t pay again\./);
-  expect(buttons()).toEqual(["Check status"]);
+  expect(buttons()).toEqual(["Check status", "Dismiss"]);
   expect(getRampSummary(listRampSummaries()[0].operation_id)?.state).toBe("in_doubt");
 
   // The intent becomes visible on chain: reconciliation finds it, nothing is re-signaled.
@@ -305,4 +307,61 @@ it("lists only the connected wallet's sanitized purchases in Activity", () => {
   expect(rows).toHaveLength(1);
   expect(rows[0].textContent).toContain("25 USDC");
   expect(rows[0].textContent).toContain("Status uncertain, check before any new transfer");
+});
+
+it("frees Buy once a resumed purchase's intent was cancelled in Peer (the owner's state)", async () => {
+  const h = await buyerHarness(Date.now());
+  const store = browserStore();
+  h.setSignalError(new Error("receipt_unknown"));
+  h.chain.findable = false;
+  await approved(h, store);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
+  const id = reload(h, store);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
+  expect(summaryBlocksNewPurchase(getRampSummary(id)!)).toBe(true);
+
+  // Cancelled at Peer: the intent is no longer open on-chain.
+  h.chain.findable = true;
+  h.chain.cancelled = true;
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  // The final state is shown once, and the purchase no longer holds Buy back.
+  await screen.findByText(/^Closed \(cancelled or expired\)\. Paid already\?/);
+  await waitFor(() => expect(summaryBlocksNewPurchase(getRampSummary(id)!)).toBe(false));
+  expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
+});
+
+it("lets the buyer dismiss a purchase whose status stays unknown", async () => {
+  const h = await buyerHarness(Date.now());
+  const store = browserStore();
+  h.setSignalError(new Error("receipt_unknown"));
+  h.chain.findable = false;
+  await approved(h, store);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
+  const id = reload(h, store);
+  await screen.findByText(/Status unknown\. Don’t pay again\./);
+  expect(screen.getByText(/Hides it here only\. Paid\? Ask Peer support\./)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  const row = getRampSummary(id)!;
+  expect(row.abandoned).toBe(true);
+  expect(summaryBlocksNewPurchase(row)).toBe(false);
+  // Nothing was signaled, sent or cancelled.
+  expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
+  expect(h.cancels()).toBe(0);
+});
+
+it("offers Cancel order on a resumed purchase whose intent is still open", async () => {
+  const h = await buyerHarness(Date.now());
+  const store = browserStore();
+  await approved(h, store);
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
+  reload(h, store);
+  await screen.findByRole("button", { name: "Capture payment in Peer" });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
+  // A resumed purchase may have been paid from an earlier page: the confirm says so.
+  expect(
+    screen.getByText("Only if you haven’t paid: a payment already sent is lost."),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, cancel" }));
+  await screen.findByText("Order cancelled. Don’t pay.");
+  expect(h.cancels()).toBe(1);
 });

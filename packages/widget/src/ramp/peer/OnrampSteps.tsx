@@ -186,7 +186,13 @@ export function OnrampSteps({
   };
   const cancelButton = (
     <>
-      {confirmingCancel && <span id={`${id}-cancel-hint`}>Only if you haven’t paid.</span>}
+      {confirmingCancel && (
+        <span id={`${id}-cancel-hint`}>
+          {resumed
+            ? "Only if you haven’t paid: a payment already sent is lost."
+            : "Only if you haven’t paid."}
+        </span>
+      )}
       <button
         type="button"
         className="onramp-steps__cancel"
@@ -218,7 +224,7 @@ export function OnrampSteps({
       peer.failure_code === "quote_expired" && !submitted
         ? "Quote expired. Nothing sent."
         : peer.failure_code === "quote_expired"
-          ? "Expired. Paid already? Contact Peer support. No protocol refund."
+          ? "Closed (cancelled or expired). Paid already? Contact Peer support. No protocol refund."
           : peer.recoverable
             ? "Failed. Check status or recover."
             : submitted

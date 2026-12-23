@@ -185,6 +185,8 @@ export async function buyerHarness(
       lookups.push(binding);
       if (!chain.findable || !chain.signaled) return undefined;
       if (chain.fulfilled) return { kind: "fulfilled", intentHash: privateHash };
+      // Cancelled (here or in Peer) or pruned: no longer open on-chain.
+      if (chain.cancelled) return { kind: "expired" };
       return {
         kind: "active",
         intentHash: privateHash,

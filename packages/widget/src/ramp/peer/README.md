@@ -525,6 +525,23 @@ the prompt.
 
 ## Recovery (W3)
 
+Resume first re-finds the intent from the local checkpoint. When that finds nothing, it
+falls back to the summary's public signal transaction (`signal_tx`):
+
+- **Receipt:** it must be this wallet's own `IntentSignaled` on this orchestrator,
+  escrow, rail and currency.
+- **Indexer first:** Peer's indexer status decides (`PRUNED` is over, `FULFILLED` is
+  fulfilled).
+- **Then the chain:** the orchestrator's revert (`InvalidEscrow`) for an intent it no
+  longer holds also means over. An open intent resumes as active, and its on-chain
+  payee is the one revealed.
+- **Errors:** a network error leaves it unknown.
+- **When over:** an over intent stays on screen but no longer blocks Buy (its summary
+  is marked terminal).
+- **Dismiss:** "Dismiss" is always offered for an unknown, failed or unloadable
+  resumed purchase. It marks the local summary dismissed (`abandoned`) and changes
+  nothing on-chain.
+
 `ramp/recovery/summaries.ts` keeps one sanitized summary per operation under
 `xochi_local_ramps`: widget-minted `operation_id`, public bound wallet, rail id and
 label, reviewed pay/receive, quote expiry, `submitted`, bounded leg state, terminal,
