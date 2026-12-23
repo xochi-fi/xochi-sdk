@@ -66,10 +66,28 @@ const SummarySchema = z
     held_since: iso.optional(),
     failure_code: RampErrorCodeSchema.optional(),
     abandoned: z.boolean().optional(),
+    move: z
+      .object({
+        settlement: z.enum(["public", "stealth"]),
+        payee: z.enum(["own", "other"]),
+        to: z
+          .string()
+          .regex(/^\d{1,10}:0x[0-9a-fA-F]{40}$/)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     created_at: iso,
     updated_at: iso,
   })
   .strict();
+
+export interface RampMove {
+  readonly settlement: "public" | "stealth";
+  readonly payee: "own" | "other";
+  /** The destination as `chainId:token`. */
+  readonly to?: string;
+}
 
 export interface RampOperationSummary {
   readonly operation_id: string;
@@ -99,6 +117,11 @@ export interface RampOperationSummary {
   readonly held_since?: string;
   readonly failure_code?: RampErrorCode;
   readonly abandoned?: boolean;
+  /**
+   * What the buyer last asked to do with the USDC, so a failed quote or a
+   * reload never turns a Stealth move into a Public one. Never the recipient.
+   */
+  readonly move?: RampMove;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -142,6 +165,15 @@ export function parseRampSummary(value: unknown): RampOperationSummary | null {
     ...(v.held_since ? { held_since: v.held_since } : {}),
     ...(v.failure_code ? { failure_code: v.failure_code } : {}),
     ...(v.abandoned ? { abandoned: true } : {}),
+    ...(v.move
+      ? {
+          move: {
+            settlement: v.move.settlement,
+            payee: v.move.payee,
+            ...(v.move.to ? { to: v.move.to } : {}),
+          },
+        }
+      : {}),
     created_at: v.created_at,
     updated_at: v.updated_at,
   };
@@ -295,11 +327,21 @@ export function upsertRampSummary(summary: RampOperationSummary): void {
     entries = [];
   }
   const others = entries.filter((entry) => entry.row?.operation_id !== clean.operation_id);
-  const next = [{ raw: clean, row: clean }, ...others].sort(
+  // Views hold a copy from before the move was chosen: their writes keep it.
+  const move =
+    clean.move ?? entries.find((e) => e.row?.operation_id === clean.operation_id)?.row?.move;
+  const row: RampOperationSummary = move ? { ...clean, move } : clean;
+  const next = [{ raw: row, row }, ...others].sort(
     (a, b) =>
       (b.row ? Date.parse(b.row.created_at) : 0) - (a.row ? Date.parse(a.row.created_at) : 0),
   );
   if (writeEntries(capped(next))) notify();
+}
+
+/** Keep what the buyer asked to do with the USDC, before its first quote. */
+export function saveRampMove(operationId: string, move: RampMove): void {
+  const row = getRampSummary(operationId);
+  if (row) upsertRampSummary({ ...row, move });
 }
 
 /** Project a sanitized S4 snapshot onto its summary. `submitted` never reverts. */

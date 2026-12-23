@@ -399,12 +399,8 @@ export function CredentialProofView({
         });
   // A hard refusal hides the action; a wait keeps it, disabled, naming when.
   const shownAction = notice?.tone === "hard" ? null : action;
-  const actionLabel =
-    shownAction === null
-      ? null
-      : waiting && notice?.retry
-        ? `${shownAction} ${notice.retry}`
-        : shownAction;
+  // The notice above names the time; the button only names the action.
+  const actionLabel = shownAction;
   // A valid proof renews any time, through the same confirm step; the button
   // stays quiet until the renew window.
   const valid = state.status?.state === "valid";
@@ -544,18 +540,10 @@ export function CredentialProofView({
       {state.unsent !== null &&
         (choice.proofType === 9
           ? state.lastSignals !== null && (
-              <p className="credential-proof-note">
-                {unsentNote(
-                  state.unsent,
-                  { signers: state.lastSignals.signers },
-                  settings.providerNames,
-                )}
-              </p>
+              <p className="credential-proof-note">{unsentNote(state.unsent)}</p>
             )
           : state.lastCredential !== null && (
-              <p className="credential-proof-note">
-                {unsentNote(state.unsent, state.lastCredential.providerId, settings.providerNames)}
-              </p>
+              <p className="credential-proof-note">{unsentNote(state.unsent)}</p>
             ))}
       {state.lastProveMs !== null && view.line?.tone !== "ok" && (
         <p className="credential-proof-note">

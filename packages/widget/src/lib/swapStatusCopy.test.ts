@@ -187,7 +187,7 @@ describe("describeSwapState: a shielded payout waiting on the recipient", () => 
     });
     expect(copy).toEqual({
       tone: "progress",
-      headline: "Shielded payout sent. Waiting for the recipient to confirm receipt.",
+      headline: "Shielded payout sent. Recipient must confirm.",
     });
   });
 
@@ -200,9 +200,7 @@ describe("describeSwapState: a shielded payout waiting on the recipient", () => 
         elapsedMs,
         substatus: "awaiting_recipient",
       });
-      expect(copy?.headline).toBe(
-        "Shielded payout sent. Waiting for the recipient to confirm receipt.",
-      );
+      expect(copy?.headline).toBe("Shielded payout sent. Recipient must confirm.");
       expect(copy?.detail).toBeUndefined();
     }
   });

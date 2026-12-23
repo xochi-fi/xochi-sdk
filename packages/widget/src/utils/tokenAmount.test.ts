@@ -114,11 +114,11 @@ describe("truncateAddress", () => {
   const address = "0x1234567890abcdef1234567890abcdef12345678";
 
   it("respects custom prefix length", () => {
-    expect(truncateAddress(address, 10)).toBe("0x12345678...5678");
+    expect(truncateAddress(address, 10)).toBe("0x12345678…5678");
   });
 
   it("respects custom suffix length", () => {
-    expect(truncateAddress(address, 6, 8)).toBe("0x1234...12345678");
+    expect(truncateAddress(address, 6, 8)).toBe("0x1234…12345678");
   });
 
   it("returns short addresses unchanged", () => {

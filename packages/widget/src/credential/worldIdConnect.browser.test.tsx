@@ -364,7 +364,7 @@ describe.skipIf(!available)("World ID connect row", () => {
       // One line: who checks and who signs is the name's (i).
       await page.getByRole("button", { name: "About World ID" }).click();
       await expect(page.locator(".cd-info-note").textContent()).resolves.toBe(
-        "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
+        "World ID verifies; Xochi signs (staging, simulator)",
       );
       await page.keyboard.press("Escape");
       await shot(page, "idle");
@@ -376,7 +376,7 @@ describe.skipIf(!available)("World ID connect row", () => {
       expect(await focused(page)).toBe("Continue");
       await page.getByRole("button", { name: "What the World ID record reveals" }).click();
       expect(await page.locator(".cd-info-note").textContent()).toContain(
-        "this wallet belongs to a verified human",
+        "Anyone can see this wallet is a verified human.",
       );
       await page.keyboard.press("Escape");
       await shot(page, "disclosure");
@@ -413,9 +413,9 @@ describe.skipIf(!available)("World ID connect row", () => {
     await shot(page, "verifying");
 
     await idkit(page, "confirmed");
-    await line(page, "Verified by World ID.").waitFor();
+    await line(page, "Verified. Nothing recorded yet.").waitFor();
     expect(await page.locator(".trust-world__state").textContent()).toBe("verified");
-    expect(await focused(page)).toContain("Verified by World ID.");
+    expect(await focused(page)).toContain("Verified. Nothing recorded yet.");
     await shot(page, "verified");
 
     const paths = issuer.requests.map((request) => request.path);
@@ -510,7 +510,7 @@ describe.skipIf(!available)("World ID connect row", () => {
     await page.getByRole("link", { name: "Open simulator" }).waitFor();
     await idkit(page, "confirmed");
     await line(page, /World ID is not answering\. Try again after /).waitFor();
-    const retry = page.getByRole("button", { name: /^Try again after / });
+    const retry = page.getByRole("button", { name: /^Retry / });
     await expect(retry.isDisabled()).resolves.toBe(true);
     expect(await page.locator(".trust-world__state").textContent()).toBe("unavailable");
     expect(await focused(page)).toMatch(/^World ID is not answering\. Try again after /);

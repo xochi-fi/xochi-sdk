@@ -157,6 +157,6 @@ it("captures an open cash-out with its deposit receipt", async () => {
   fireEvent.change(account.getByLabelText(/Your own .* account/), { target: { value: PAYEE } });
   fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
   await waitFor(() => expect(port.signed).toHaveLength(2), WAIT);
-  await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+  await screen.findByText("Finding a buyer", {}, WAIT);
   check("cashoutOrder");
 });

@@ -50,7 +50,7 @@ export const CANTON_PUBLIC_ONLY_LINE = "Canton is public only";
 
 /** The recipient field's hint: what to paste, and that it settles in public. */
 export const CANTON_RECIPIENT_HINT =
-  "Paste the Canton party id exactly as the wallet shows it (name::1220...). It is sent as typed, and case matters. Public settlement only: Stealth and Shielded are not available to Canton.";
+  "Paste the exact party id; case matters. Canton is public only.";
 
 /**
  * The verdict on the recipient exactly as typed: the client's party parser
@@ -61,7 +61,7 @@ export function cantonRecipientCheck(typed: string): { valid: boolean; error?: s
   if (typed !== typed.trim() && isCantonPartyId(typed.trim())) {
     return {
       valid: false,
-      error: "Remove the spaces around the party id. It is sent exactly as typed.",
+      error: "Remove the spaces around the party id.",
     };
   }
   return validateAddressForVm(typed, "cvm");
@@ -88,31 +88,31 @@ export function cantonDecline(errorCategory: string | undefined): CantonDecline 
       return {
         title: "This party can't receive Canton Coin yet",
         detail:
-          "It has no Canton Coin transfer preapproval valid past this order's deadline, or one for another party or network. Ask the recipient to create or renew it in their Canton wallet, then get a new quote. Nothing was locked.",
+          "Ask them to renew their transfer preapproval, then get a new quote. Nothing locked.",
         requote: true,
       };
     case "recipient_is_solver":
       return {
         title: "This party can't be the recipient",
-        detail: "It belongs to the solver delivering this order. Enter another Canton party.",
+        detail: "It's this order's solver. Enter another party.",
         requote: false,
       };
     case "canton_solver_requires_escrow":
       return {
         title: "Canton settles public only",
-        detail: "Send it public to a Canton party. Nothing was locked.",
+        detail: "Choose another destination. Nothing locked.",
         requote: true,
       };
     case "canton_destination_not_live":
       return {
         title: "Canton delivery is switched off",
-        detail: "Choose another destination for now. Nothing was locked.",
+        detail: "Choose another destination. Nothing locked.",
         requote: false,
       };
     case "escrow_refused":
       return {
         title: "This Canton order was refused",
-        detail: "The venue would not open it. Nothing was locked.",
+        detail: "Nothing locked.",
         requote: false,
       };
     default:
@@ -181,39 +181,35 @@ export function cantonEscrowView(input: {
 export const CANTON_ESCROW_COPY: Record<EscrowProgress, { title: string; detail: string }> = {
   unknown: {
     title: "Checking the order",
-    detail: "Waiting for Riddler's status for this order. Safe to close this.",
+    detail: "Waiting for status. Safe to close.",
   },
   awaiting_open: {
     title: "Opening the escrow",
-    detail: "The USDC is being locked in the Base escrow. Nothing has moved yet.",
+    detail: "Locking USDC in escrow. Nothing has moved yet.",
   },
   awaiting_delivery: {
     title: "Waiting for delivery",
-    detail:
-      "The USDC is locked in the Base escrow. The solver is delivering Canton Coin, and Riddler verifies it on Canton before the solver is paid.",
+    detail: "USDC is in escrow until delivery is verified.",
   },
   delivered: {
     title: "Delivered on Canton",
-    detail:
-      "Riddler verified the Canton Coin delivery on Canton. The solver claims the locked USDC next.",
+    detail: "Delivery verified. The solver is paid next.",
   },
   claimed: {
     title: "Complete",
-    detail:
-      "Riddler verified the Canton Coin delivery, and the solver was paid from the Base escrow.",
+    detail: "Delivery verified and solver paid.",
   },
   refundable: {
     title: "Refund available",
-    detail:
-      "No delivery was verified in time. Refund the USDC from the Base escrow: it goes back to the wallet that locked it.",
+    detail: "Not delivered in time. Refund the USDC to your wallet.",
   },
   refunded: {
     title: "Refunded",
-    detail: "The USDC went back from the Base escrow to the wallet that locked it.",
+    detail: "USDC returned to your wallet.",
   },
   expired: {
     title: "Expired",
-    detail: "The order lapsed before anything was locked. Nothing moved.",
+    detail: "Nothing was locked or moved.",
   },
 };
 

@@ -3,7 +3,7 @@
  *
  * Covers the two pure pieces behind the Activity feed's Report/Retry actions:
  *  - buildHistoryFailureRef: a settled swap row -> SwapFailureRef payload.
- *  - getSwapStatusBadge + the reportable/retryable predicates: the honest
+ *  - swapRowStatus + the reportable/retryable predicates: the honest
  *    granular badge label mapping (refunded/expired/awaiting_deposit stay
  *    distinct instead of collapsing to pending/failed).
  */
@@ -11,11 +11,11 @@
 import { describe, it, expect } from "vitest";
 import { buildHistoryFailureRef } from "./swapFlowPhase.js";
 import {
-  getSwapStatusBadge,
   isReportableSwapStatus,
   isRetryableSwapStatus,
   type SwapActivityItem,
 } from "../types/activity.js";
+import { swapRowStatus } from "../components/ActivityFeed.js";
 import type { IntentStatus } from "../types/intent.js";
 
 // Base USDC -> Arbitrum USDC, the out-of-the-box route.
@@ -82,47 +82,29 @@ describe("buildHistoryFailureRef", () => {
   });
 });
 
-describe("getSwapStatusBadge", () => {
-  it("keeps refunded distinct from pending", () => {
-    expect(getSwapStatusBadge("refunded")).toEqual({
-      label: "Refunded",
-      className: "status-refunded",
-    });
+/** The word an Activity row shows for a status. */
+const word = (status: string, substatus?: string) =>
+  swapRowStatus(status as IntentStatus, substatus);
+
+describe("swapRowStatus", () => {
+  it("keeps refunded, expired and failed distinct", () => {
+    expect(word("refunded")).toBe("Refunded");
+    expect(word("expired")).toBe("Expired");
+    expect(word("failed", "not_executed")).toBe("Failed");
   });
 
-  it("keeps expired distinct from failed", () => {
-    expect(getSwapStatusBadge("expired")).toEqual({
-      label: "Expired",
-      className: "status-expired",
-    });
+  it("says Unconfirmed, never Failed, when funds may have moved", () => {
+    expect(word("failed")).toBe("Unconfirmed");
   });
 
-  it("surfaces in-flight states with their own labels", () => {
-    expect(getSwapStatusBadge("awaiting_deposit").label).toBe("Awaiting deposit");
-    expect(getSwapStatusBadge("bridging").label).toBe("Bridging");
-    expect(getSwapStatusBadge("settling").label).toBe("Settling");
+  it("collapses every open state to Pending", () => {
+    for (const s of ["idle", "quoted", "signing", "awaiting_deposit", "bridging", "settling"])
+      expect(word(s)).toBe("Pending");
   });
 
-  it("collapses quote-side states to a single Pending badge", () => {
-    for (const s of ["idle", "pending", "quoting", "quoted", "signing"] as const) {
-      expect(getSwapStatusBadge(s)).toEqual({ label: "Pending", className: "status-pending" });
-    }
-  });
-
-  it("labels completed and failed plainly", () => {
-    expect(getSwapStatusBadge("completed").label).toBe("Complete");
-    expect(getSwapStatusBadge("failed").label).toBe("Failed");
-  });
-
-  it("falls back to a neutral badge for an unknown/out-of-union status", () => {
-    // `intentStatus` comes from an unchecked backend cast, so a future status
-    // outside the union can reach the badge at runtime. It must not throw.
-    const unknown = "quantum_settling" as IntentStatus;
-    expect(() => getSwapStatusBadge(unknown)).not.toThrow();
-    expect(getSwapStatusBadge(unknown)).toEqual({
-      label: "quantum_settling",
-      className: "status-pending",
-    });
+  it("does not throw on a status outside the union", () => {
+    // `intentStatus` comes from an unchecked backend cast.
+    expect(word("quantum_settling")).toBe("Pending");
   });
 });
 

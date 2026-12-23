@@ -1,0 +1,1147 @@
+/* Lines of money, their marks, the segmented progress bar, addresses, the
+   move and cash-out cards, Activity rows and the Report popover. One file for
+   both looks: the marks and lines are the same everywhere, so a rule lives
+   once. Colours that carry meaning are paired with an icon and a word. */
+
+:root {
+  --tone-ok: #7ddc9a;
+  --tone-warn: #f5b942;
+  --tone-bad: #ff8f87;
+  --step-track: rgba(168, 154, 128, 0.28);
+  --step-slow: #f5b942;
+  --step-bad: #ff7b72;
+  --mark-edge: var(--obsidian, #111119);
+  --mark-back: #f4efe6;
+}
+
+:root[data-theme="light"] {
+  --tone-ok: #1a7f37;
+  --tone-warn: #7a4f00;
+  --tone-bad: #b3261e;
+  --step-track: rgba(0, 0, 0, 0.18);
+  --step-slow: #8a5a00;
+  --step-bad: #c62828;
+  --mark-edge: #f9f3ea;
+  --mark-back: #fff;
+}
+
+.tone-ok {
+  color: var(--tone-ok);
+}
+
+.tone-warn {
+  color: var(--tone-warn);
+}
+
+.tone-bad {
+  color: var(--tone-bad);
+}
+
+:is(.tone-ok, .tone-warn, .tone-bad):has(> .line-icon) {
+  display: inline-flex;
+  flex: none;
+}
+
+/* --- Icons --- */
+
+.line-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.line-icon :is(path, circle, rect) {
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+/* `button`/`a` in front: the looks restyle every bare button in a card. */
+:is(button, a).icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:is(button, a).icon-btn:is(:hover, [aria-expanded="true"]) {
+  color: var(--pearl-cream);
+}
+
+:is(button, a).icon-btn:focus-visible {
+  outline: 2px solid var(--pearl-cream);
+  outline-offset: -2px;
+}
+
+:is(button, a).icon-btn:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* --- Marks --- */
+
+.token-mark {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.token-mark:has(> .token-mark__network) {
+  margin-right: 6px;
+}
+
+.token-mark > .token-mark__token {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border-radius: 50%;
+}
+
+.token-mark > .token-mark__network {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  padding: 1px;
+  background: var(--mark-back);
+  border: 1.5px solid var(--mark-edge);
+  border-radius: 50%;
+}
+
+.rail-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.rail-mark > .ramp-tile__logo {
+  width: 26px;
+  height: 26px;
+}
+
+/* A wordmark needs the width its letters do. */
+.rail-mark[data-rail="venmo"] > .ramp-tile__logo {
+  width: 52px;
+  mask-size: 52px;
+}
+
+.flow-arrow {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.flow-arrow .line-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.mode-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mode-tag svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* --- A line of money --- */
+
+.flow-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--pearl-cream);
+}
+
+.flow-line > .mode-tag,
+.flow-line > .icon-btn:last-child:not(.mode-tag ~ *) {
+  margin-left: auto;
+}
+
+/* The line under the money: who, how, and the icons for this order. */
+.flow-line--meta {
+  flex-wrap: nowrap;
+  font-weight: 400;
+}
+
+.flow-line--meta:not(:has(.icon-btn)) {
+  min-height: 0;
+}
+
+.flow-line--meta > .mode-tag {
+  margin-left: 0;
+}
+
+.flow-line--meta > .icon-btn:last-child {
+  margin-left: auto;
+}
+
+.flow-line__word {
+  font-weight: 400;
+}
+
+.flow-payee,
+.flow-money {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--pearl-cream);
+}
+
+.flow-money {
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+/* Focus moves here so a screen reader reads the new state: there is nothing to
+   press, so there is no ring. */
+:is(.flow-line, .move-card__title, .step-progress__line)[tabindex="-1"]:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.flow-line__tools {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
+
+/* --- An address --- */
+
+.address-value {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--pearl-cream);
+}
+
+.address-value--boxed {
+  width: 100%;
+  box-sizing: border-box;
+  padding-left: 0.6rem;
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
+}
+
+:is(button, span).address-value__text {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+span.address-value__text {
+  display: inline-flex;
+  align-items: center;
+}
+
+button.address-value__text {
+  cursor: pointer;
+}
+
+button.address-value__text:focus-visible {
+  outline: 2px solid var(--pearl-cream);
+  outline-offset: 2px;
+}
+
+.address-value__text code {
+  font: inherit;
+  color: inherit;
+  background: none;
+  overflow-wrap: anywhere;
+}
+
+.address-value__text[aria-expanded="false"] code {
+  white-space: nowrap;
+}
+
+.address-value--boxed .icon-btn:first-of-type,
+.address-value--boxed > .address-value__text {
+  margin-right: auto;
+}
+
+/* --- Progress --- */
+
+.step-progress {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.step-progress__bar {
+  display: flex;
+  gap: 4px;
+}
+
+.step-progress__bar > i {
+  flex: 1;
+  box-sizing: border-box;
+  height: 6px;
+  background: var(--step-track);
+  border-radius: 2px;
+}
+
+.step-progress__bar > i[data-step="done"] {
+  background: var(--pearl-cream);
+}
+
+.step-progress__bar > i[data-step="waiting"] {
+  background: none;
+  border: 1.5px solid var(--pearl-cream);
+}
+
+.step-progress__bar > i[data-step="running"] {
+  background: linear-gradient(
+    90deg,
+    var(--pearl-cream) var(--step-fraction, 50%),
+    var(--step-track) 0
+  );
+  animation: step-running 1.6s ease-in-out infinite;
+}
+
+.step-progress__bar > i[data-step="slow"] {
+  background: linear-gradient(90deg, var(--step-slow) 50%, var(--step-track) 0);
+}
+
+.step-progress__bar > i[data-step="failed"] {
+  background: var(--step-bad);
+}
+
+.step-progress__bar > i[data-step="doubt"] {
+  background: repeating-linear-gradient(90deg, var(--step-slow) 0 5px, transparent 5px 9px);
+}
+
+.step-progress__bar > i[data-step="stopped"] {
+  background: var(--line-strong);
+}
+
+@keyframes step-running {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-progress__bar > i[data-step="running"] {
+    animation: none;
+  }
+}
+
+.step-progress__line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--pearl-cream);
+}
+
+.step-progress__time {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* --- The Buy, Move and Cash out cards --- */
+
+/* A split order's sums, on the card itself: no box in a box. */
+.send-review__facts.ramp-order__totals {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.move-card,
+.onramp-steps,
+.send-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.move-card__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--pearl-cream);
+}
+
+.move-card__note {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.move-card__note.tone-warn {
+  color: var(--tone-warn);
+}
+
+.move-card__actions {
+  display: grid;
+  gap: 0.75rem;
+}
+
+:is(.move-card, .onramp-steps, .onramp-resume) :is(button.submit-btn, button.send-secondary) {
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.move-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.move-form__to select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 0.4rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--pearl-cream);
+  background: var(--inset-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
+}
+
+.move-form__address {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+}
+
+.move-form__address input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font: 400 16px var(--font-mono);
+  color: var(--pearl-cream);
+  background: var(--inset-bg);
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
+}
+
+.move-form__address [role="alert"] {
+  color: var(--tone-bad);
+}
+
+.choice {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
+}
+
+.choice__option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.choice__option svg {
+  width: 18px;
+  height: 18px;
+}
+
+.choice__option:has(:checked),
+.send-receive__kind > button[aria-checked="true"] {
+  color: var(--pearl-cream);
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+:root[data-theme="light"]
+  :is(.choice__option:has(:checked), .send-receive__kind > button[aria-checked="true"]) {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.choice__option:has(:focus-visible) {
+  outline: 2px solid var(--pearl-cream);
+  outline-offset: 2px;
+}
+
+.choice__option:has(:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The payment rules: one short line and its (i). */
+.onramp-guide__line--warn {
+  flex-wrap: nowrap;
+  min-height: 44px;
+}
+
+/* --- Funding a cash out --- */
+
+.fund {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.fund__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+button.fund__tile {
+  display: grid;
+  gap: 0.4rem;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  min-height: 64px;
+  margin: 0;
+  padding: 0.55rem 0;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--pearl-cream);
+  white-space: nowrap;
+  background: none;
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button.fund__tile:hover {
+  border-color: var(--line-strong);
+}
+
+button.fund__tile:focus-visible {
+  outline: 2px solid var(--pearl-cream);
+  outline-offset: 2px;
+}
+
+.fund__tile .token-mark {
+  margin-right: 0;
+}
+
+.ramp-withdraw > summary {
+  justify-content: center;
+}
+
+/* --- Payout apps --- */
+
+.ramp-unavailable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+  margin: 0;
+  padding: 0.25rem 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.ramp-unavailable > li {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.35rem;
+}
+
+.ramp-unavailable .ramp-tile__logo {
+  background: currentColor;
+}
+
+.ramp-tile-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ramp-tile {
+  border-radius: 4px;
+}
+
+:root:root .ramp-tile[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--line-strong);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .ramp-tile[aria-pressed="true"] {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* --- Deposit --- */
+
+.deposit-instructions .deposit-instructions__warn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--tone-warn);
+}
+
+.deposit-instructions .deposit-instructions__lead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.deposit-instructions .deposit-instructions__lead strong {
+  color: var(--pearl-cream);
+}
+
+.deposit-instructions .deposit-instructions__qr,
+.send-receive__value > svg {
+  --qr-bg: #fff;
+  --qr-fg: #000;
+  border-radius: 4px;
+}
+
+.deposit-instructions :is(.deposit-instructions__payout, .deposit-instructions__refund) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+:is(.deposit-instructions__payout, .deposit-instructions__refund) .address-value {
+  font-size: 0.75rem;
+}
+
+.deposit-instructions .deposit-instructions__deadline {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-wrap: balance;
+}
+
+/* --- Confirm --- */
+
+.swap-flow-modal .modal-btn {
+  min-height: 44px;
+}
+
+/* The buttons share the body's edges. */
+.tx-preview-body + .modal-actions {
+  padding: 1rem 1.25rem;
+}
+
+.modal-actions + .modal-note {
+  margin: 0;
+  padding: 0 1.25rem 1.25rem;
+}
+
+.tx-preview-body {
+  padding-bottom: 0;
+}
+
+.tx-preview-summary:not(:empty) {
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+:is(.tx-preview-claim-value, .tx-preview-claim-note, .tx-preview-fee-row) {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.tx-preview-timer {
+  margin-left: 0.4rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.swap-flow-modal .modal-note {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  border-top: 0;
+}
+
+/* --- Tron USDC --- */
+
+.error-display.error-display--liquidity {
+  background: none;
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
+}
+
+.error-display--liquidity .error-icon {
+  color: var(--tone-warn);
+}
+
+.error-display--liquidity .error-title {
+  font-size: 0.75rem;
+  color: var(--pearl-cream);
+}
+
+.error-display--liquidity .settlement-fallback-btn {
+  min-height: 44px;
+}
+
+/* A review's Back sits under its action, at the same width. */
+.send-review__actions > .send-cta + .send-secondary {
+  flex: 1 1 100%;
+}
+
+/* --- Receive --- */
+
+.send-card .send-receive__value {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.send-card .send-receive__value > svg {
+  grid-row: auto;
+  grid-column: auto;
+  width: 150px;
+  height: 150px;
+}
+
+.send-receive__kind > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.send-receive__kind > button svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Restoring asks one question: nothing else is offered until it is answered. */
+.send-review:has(> .identity-check) > :not(.identity-check) {
+  display: none;
+}
+
+/* --- Activity --- */
+
+.activity-item {
+  min-width: 0;
+}
+
+.activity-history > li:not(:last-child) {
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.activity-history {
+  gap: 0;
+}
+
+:is(button, div).activity-line {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 0;
+  font: 400 0.8125rem var(--font-mono);
+  color: var(--pearl-cream);
+  text-align: left;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+button.activity-line {
+  cursor: pointer;
+}
+
+button.activity-line:focus-visible {
+  outline: 2px solid var(--pearl-cream);
+  outline-offset: -2px;
+}
+
+.activity-line__flow {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.activity-line__flow .flow-arrow .line-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.activity-line__flow .rail-mark[data-rail="venmo"] > .ramp-tile__logo {
+  width: 40px;
+  mask-size: 40px;
+}
+
+.activity-line__amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-line time {
+  min-width: 3ch;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.activity-line__chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+.status-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+}
+
+.status-word .line-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.status-word--ok .line-icon {
+  color: var(--tone-ok);
+}
+
+.status-word--bad {
+  color: var(--tone-bad);
+}
+
+.status-word--warn {
+  color: var(--tone-warn);
+}
+
+.status-word:is(.status-word--run, .status-word--back) .line-icon {
+  color: var(--text-secondary);
+}
+
+.activity-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--pearl-cream);
+}
+
+.activity-open p {
+  margin: 0;
+}
+
+.activity-open__meta {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.activity-open__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.activity-open__note,
+.activity-open__payee {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.activity-open .step-progress__line {
+  font-size: 0.8125rem;
+}
+
+:is(button, a).activity-main-btn {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 0.75rem;
+  font: 700 0.8125rem var(--font-mono);
+  color: var(--cd-cta-ink, #0a0a0c);
+  white-space: nowrap;
+  text-decoration: none;
+  text-shadow: none;
+  background: var(--cd-cta, var(--axol-coral));
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+:is(button, a).activity-main-btn:focus-visible {
+  outline: 2px solid var(--pearl-cream);
+  outline-offset: 2px;
+}
+
+.activity-strip__claimable-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.activity-strip__claim-go {
+  margin-left: auto;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* --- Report --- */
+
+.report {
+  font: 400 0.8125rem var(--font-mono);
+  color: var(--pearl-cream);
+}
+
+.report--link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  justify-items: center;
+  width: 100%;
+}
+
+.report--icon {
+  position: relative;
+  display: inline-flex;
+}
+
+button.report__link {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 0.5rem;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+button.report__link:is(:hover, [aria-expanded="true"]) {
+  color: var(--pearl-cream);
+}
+
+.report__panel {
+  z-index: 30;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  width: min(280px, 100%);
+  padding: 0.25rem;
+  text-align: left;
+  background: var(--cd-frame, var(--obsidian));
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.report--icon > .report__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 280px;
+}
+
+/* The row's list clips its overflow; an open popover needs the room. */
+:is(.activity-feed, .activity-strip, .activity-strip__body, .widget-panel):has(
+  .report--icon > .report__panel
+) {
+  max-height: none;
+  overflow: visible;
+}
+
+.report__option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0 0.6rem;
+  cursor: pointer;
+}
+
+.report__option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  color-scheme: dark;
+  accent-color: var(--cd-cta, var(--axol-coral));
+}
+
+:root[data-theme="light"] .report__option input {
+  color-scheme: light;
+}
+
+.report__option time {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+textarea.report__note {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0.75rem;
+  font: 400 16px/22px var(--font-mono);
+  color: var(--pearl-cream);
+  resize: none;
+  background: var(--inset-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+}
+
+.report__shares {
+  margin: 0;
+  padding: 0 0.6rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.report__end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-left: 0.6rem;
+}
+
+.report__result {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--tone-bad);
+}
+
+.report__result .line-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.report__end button.report__send {
+  display: inline-grid;
+  place-items: center;
+  min-width: 72px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 1rem;
+  font: 700 0.8125rem var(--font-mono);
+  color: var(--cd-cta-ink, #0a0a0c);
+  white-space: nowrap;
+  background: var(--cd-cta, var(--axol-coral));
+  text-decoration: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.report__end button.report__send:disabled {
+  color: var(--text-secondary);
+  background: none;
+}
+
+:is(button.report__link, button.report__send):focus-visible,
+textarea.report__note:focus-visible {
+  outline: 2px solid var(--pearl-cream);
+  outline-offset: 2px;
+}
+
+.report--sent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 44px;
+}
+
+.report--sent .line-icon {
+  color: var(--tone-ok);
+}
+
+.swap-result__order {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.swap-result__icon--unknown {
+  color: var(--tone-warn);
+}

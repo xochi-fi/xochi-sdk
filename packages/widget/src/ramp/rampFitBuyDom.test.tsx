@@ -89,7 +89,7 @@ it("captures Buy's quote, a checkout stage and the payment step", async () => {
   expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   check("buyReview", rails());
   fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
-  await screen.findByText("Confirming on Base…");
+  await screen.findByText("Confirming on Base");
   check("buyCheckout", rails());
   await act(async () => release());
   await screen.findByRole("button", { name: "Capture payment in Peer" });

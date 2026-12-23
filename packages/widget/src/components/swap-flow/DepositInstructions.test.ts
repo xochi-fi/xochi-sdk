@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TRON_CHAIN_ID } from "@xochi/client";
+import { truncateAddress } from "../../utils/format.js";
 import { DepositInstructions } from "./DepositInstructions.js";
 
 const DEPOSIT_ADDR = "TByzQxR5N4jJ9wD8m6Yb3s2Kf1H7cV0aQ";
 const REFUND_ADDR = "TMVQGm1qAQYVdetCeGRRkTWYYrLXuHK2HC";
+// Shown 10…8; a tap or the title gives the rest.
+const REFUND_SHOWN = truncateAddress(REFUND_ADDR, 10, 8);
 
 type Overrides = Partial<Parameters<typeof DepositInstructions>[0]>;
 
@@ -52,27 +55,27 @@ describe("DepositInstructions deposit window", () => {
     const out = html({ depositDeadline: deadlineIn(600) });
     expect(out).toContain(DEPOSIT_ADDR);
     expect(out).toContain("Send within");
-    expect(out).toContain("Waiting for the deposit");
+    expect(out).toContain("Waiting…");
   });
 
   it("withdraws the address, the QR and the Copy button once the window closes", () => {
     const out = html({ depositDeadline: deadlineIn(-1) });
     expect(out).not.toContain(DEPOSIT_ADDR);
     expect(out).not.toContain("QR code of the USDC deposit address");
-    expect(out).not.toContain(">Copy<");
+    expect(out).not.toContain("Copy deposit address");
   });
 
   it("tells the user not to send, and that an in-flight deposit is safe", () => {
     const out = html({ depositDeadline: deadlineIn(-1) });
-    expect(out).toContain("Do not send anything to that address");
-    expect(out).toContain("was already sent");
+    expect(out).toContain("send to that address");
+    expect(out).toContain("Already sent?");
     // Not "Waiting for the deposit": a deposit sent now would not be filled.
-    expect(out).not.toContain("Waiting for the deposit");
+    expect(out).not.toContain("Waiting…");
   });
 
   it("names the refund destination in the closed state when one was given", () => {
     const out = html({ depositDeadline: deadlineIn(-1), refundAddress: REFUND_ADDR });
-    expect(out).toContain("TMVQGm...K2HC");
+    expect(out).toContain(REFUND_SHOWN);
   });
 
   // An absent deadline is the shape of an unattested/legacy response, not a
@@ -80,7 +83,7 @@ describe("DepositInstructions deposit window", () => {
   it("leaves the view open when no deadline is attested", () => {
     const out = html();
     expect(out).toContain(DEPOSIT_ADDR);
-    expect(out).not.toContain("Do not send anything to that address");
+    expect(out).not.toContain("Expired.");
     expect(out).not.toContain("Send within");
   });
 });
@@ -92,8 +95,8 @@ describe("DepositInstructions deposit window", () => {
 describe("DepositInstructions refund echo", () => {
   it("echoes the refund address the quote was requested with", () => {
     const out = html({ refundAddress: REFUND_ADDR, depositDeadline: deadlineIn(600) });
-    expect(out).toContain("If it cannot go through, we send it back to");
-    expect(out).toContain("TMVQGm...K2HC");
+    expect(out).toContain("Refund to ");
+    expect(out).toContain(REFUND_SHOWN);
   });
 
   // Used to say nothing at all when no address was named, on the reasoning that
@@ -103,13 +106,13 @@ describe("DepositInstructions refund echo", () => {
   // address they do not control and the refund may never reach them.
   it("names refund-to-sender and its exchange caveat when the user named none", () => {
     const out = html({ depositDeadline: deadlineIn(600) });
-    expect(out).toContain("we send it back to the sending address");
-    expect(out).toContain("If that was an exchange account, the refund may be lost");
+    expect(out).toContain("Refund to the sending address.");
+    expect(out).toContain("Refunds to an exchange may be lost.");
   });
 
   it("drops the exchange caveat once an address is named", () => {
     const out = html({ refundAddress: REFUND_ADDR, depositDeadline: deadlineIn(600) });
-    expect(out).not.toContain("exchange account");
+    expect(out).not.toContain("to an exchange");
   });
 
   // The warning has to land BEFORE the money moves. It used to appear only on
@@ -117,8 +120,8 @@ describe("DepositInstructions refund echo", () => {
   it("warns on the open view, not only after the window has closed", () => {
     const open = html({ depositDeadline: deadlineIn(600) });
     const closed = html({ depositDeadline: deadlineIn(-5) });
-    expect(open).toContain("exchange account");
-    expect(closed).toContain("exchange account");
+    expect(open).toContain("to an exchange");
+    expect(closed).toContain("to an exchange");
   });
 });
 
@@ -155,30 +158,30 @@ describe("DepositInstructions closed window (promises the app can keep)", () => 
 describe("DepositInstructions check indicator (absent check != negative check)", () => {
   it("claims an active check only while the poll is running", () => {
     const out = html({ depositDeadline: deadlineIn(600), checkActive: true });
-    expect(out).toContain("Waiting for the deposit...");
+    expect(out).toContain("Waiting…");
     expect(out).toContain("spinner");
-    expect(out).not.toContain("stopped checking");
+    expect(out).not.toContain("Stopped checking");
   });
 
   it("stops claiming a check once the poll has given up", () => {
     const out = html({ depositDeadline: deadlineIn(600), checkActive: false });
-    expect(out).toContain("Deposit check stopped");
-    expect(out).not.toContain("Waiting for the deposit...");
+    expect(out).toContain("Stopped checking");
+    expect(out).not.toContain("Waiting…");
     expect(out).not.toContain("spinner");
   });
 
   it("does the same on the closed-window view, which is where it mattered", () => {
     const live = html({ depositDeadline: deadlineIn(-5), checkActive: true });
-    expect(live).toContain("Checking for a deposit already on its way...");
+    expect(live).toContain("Checking for a deposit…");
 
     const dead = html({ depositDeadline: deadlineIn(-5), checkActive: false });
-    expect(dead).not.toContain("Checking for a deposit already on its way...");
-    expect(dead).toContain("Deposit check stopped");
+    expect(dead).not.toContain("Checking for a deposit…");
+    expect(dead).toContain("Stopped checking");
   });
 
   // Omitting the prop must not mute the indicator: a new call site that forgets
   // it should over-report a live check, never silently claim none.
   it("defaults to reporting an active check", () => {
-    expect(html({ depositDeadline: deadlineIn(600) })).toContain("Waiting for the deposit...");
+    expect(html({ depositDeadline: deadlineIn(600) })).toContain("Waiting…");
   });
 });

@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { statusWire } from "../../test/intentHarness.js";
 import { Trade } from "../Trade.js";
@@ -32,7 +32,7 @@ const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 /** Oxide DAI on Aztec (corridor manifest), 18 decimals. */
 const OXDAI = "0x11d2bed21a36289fd6f6a6af93a546b5be7115caf957f0f700f42d56e25fe0a3";
 const COMMAND = `xochi-recipient receipt ${INTENT_ID}`;
-const AWAITING = "Shielded payout sent. Waiting for the recipient to confirm receipt.";
+const AWAITING = "Shielded payout sent. Recipient must confirm.";
 
 /** A shielded order as the owner's history serves it, two hours after submit. */
 const historyRow = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -93,9 +93,8 @@ const expandRow = async (badge: string): Promise<void> => {
   fireEvent.click(screen.getByRole("tab", { name: /^Activity/ }));
   showHistory();
   const found = await waitFor(() => {
-    // Not the loading skeleton, which shares the class.
-    const rowButton = document.querySelector<HTMLElement>(".activity-row-wrapper > .activity-row");
-    if (rowButton?.querySelector(".activity-status-badge")?.textContent === badge) return rowButton;
+    const rowButton = document.querySelector<HTMLElement>("button.activity-line");
+    if (rowButton?.querySelector(".status-word")?.textContent === badge) return rowButton;
     throw new Error(`no activity row reading ${badge}`);
   }, WAIT);
   fireEvent.click(found);
@@ -103,28 +102,25 @@ const expandRow = async (badge: string): Promise<void> => {
 
 /** The one row, looked up fresh: a row that settles remounts in the past list. */
 const row = (): HTMLElement => {
-  const found = document.querySelector<HTMLElement>(".activity-row-wrapper");
+  const found = document.querySelector<HTMLElement>(".activity-item");
   if (!found) throw new Error("activity row not rendered");
   return found;
 };
 
 const headline = (): string | null | undefined =>
-  row().querySelector(".expanded-status__headline")?.textContent;
+  row().querySelector(".step-progress [role=status], .step-progress__label")?.textContent;
 
 describe("a shielded payout waiting on the recipient", () => {
   it("is labelled as an Aztec payout and names the recipient's next step", async () => {
     serve(historyRow());
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
-    await expandRow("Settling");
+    await expandRow("Pending");
 
-    expect(row().querySelector(".activity-chain-route")?.textContent).toMatch(
-      /zk\.money\s*Shielded$/,
-    );
+    expect(within(row()).getByRole("img", { name: /on zk\.money$/ })).toBeTruthy();
+    expect(row().querySelector(".mode-tag")?.textContent).toContain("Shielded");
     expect(row().textContent).toContain("Amounts and participants hidden inside zk.money.");
     expect(row().textContent).toContain("Deposit is public on Ethereum.");
-    // After the token icon's fallback letter, when it has no image.
-    expect(row().querySelector(".to-token")?.textContent).toMatch(/^\D?1\.69 OXDAI$/);
-    expect(row().querySelector(".from-token")?.textContent).toMatch(/USDC$/);
+    expect(within(row()).getByRole("img", { name: /^USDC on / })).toBeTruthy();
     expect(headline()).toBe(AWAITING);
     expect(row().textContent).not.toMatch(/hello@xochi\.fi/);
     // Behind the client kill switch: the receipt endpoints 404 until it flips.
@@ -134,9 +130,9 @@ describe("a shielded payout waiting on the recipient", () => {
   it("offers no receipt command before the payout is final", async () => {
     serve(historyRow({ substatus: null }));
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
-    await expandRow("Settling");
+    await expandRow("Pending");
 
-    expect(headline()).toMatch(/^Settling on/);
+    expect(headline()).toMatch(/^(Moving|Slower than usual)$/);
     expect(row().textContent).not.toContain("xochi-recipient");
   });
 
@@ -145,9 +141,9 @@ describe("a shielded payout waiting on the recipient", () => {
   it("drops the waiting copy and the command once the receipt completes it", async () => {
     serve(historyRow(), { status: "completed", substatus: null, terminal: true });
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
-    await expandRow("Complete");
+    await expandRow("Done");
 
-    expect(headline()).toBe("Complete");
+    expect(row().textContent).toMatch(/OXDAI (sent|received)/);
     expect(row().textContent).not.toContain(AWAITING);
     expect(row().textContent).not.toContain("xochi-recipient");
   });

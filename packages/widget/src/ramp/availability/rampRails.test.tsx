@@ -54,11 +54,17 @@ const choiceNames = (): string[] => {
   if (picker.getAttribute("aria-expanded") !== "true") fireEvent.click(picker);
   return choices().map((r) => r.getAttribute("aria-label") ?? "");
 };
-const blockedList = (): HTMLElement =>
-  screen.getByRole("region", { name: "Unavailable apps" }) as HTMLElement;
+const blockedList = (): HTMLElement => {
+  const list = document.querySelector<HTMLElement>("ul.ramp-unavailable");
+  if (!list) throw new Error("no unavailable apps");
+  return list;
+};
 const blockedCard = (name: string): HTMLElement => {
   expandUnavailableApps(screen.getByRole("dialog", { name: "Payment app" }));
-  const card = within(blockedList()).getByText(name).closest("details");
+  // A logo with the app's name; why it is off is its title and hidden text.
+  const card = Array.from(blockedList().querySelectorAll("li")).find((row) =>
+    row.title.startsWith(`${name}: `),
+  );
   if (!card) throw new Error(`no blocked card for ${name}`);
   return card;
 };
@@ -144,7 +150,7 @@ describe("Buy rails", () => {
     expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
     expect(facts.textContent).toMatch(/Transfers, amounts and addresses are public\./);
     expect(facts.textContent).toMatch(/sees your name and payment info/);
-    expect(facts.textContent).toMatch(/Peer handles your payment data and must be online\./);
+    expect(facts.textContent).toMatch(/Peer handles your payment data\./);
     expect(facts.textContent).toMatch(/No refund for expired or unverifiable payments\./);
     expect(choices()).toHaveLength(0);
     expect(port.calls).toEqual([]);
@@ -193,16 +199,10 @@ describe("Buy rails", () => {
     expect(choiceNames()).not.toContain("Revolut");
     expect(choices().every((choice) => choice.type === "button")).toBe(true);
 
-    expect(blockedCard("Venmo").textContent).toMatch(/Unavailable/);
     expect(blockedCard("Venmo").textContent).toMatch(/No offer right now/);
-    expect(blockedCard("Venmo").textContent).toMatch(/Pick another app/);
-    expect(blockedCard("Monzo").textContent).toMatch(/Not supported/);
     expect(blockedCard("Monzo").textContent).toMatch(/Not for this amount/);
-    expect(blockedCard("Monzo").textContent).toMatch(/Pick another app/);
     const revolut = blockedCard("Revolut").textContent ?? "";
-    expect(revolut).toMatch(/Setup required/);
     expect(revolut).toMatch(/Needs Peer stake, or payout can be held 14 days/);
-    expect(revolut).toMatch(/Add stake in Peer/);
     // Unavailable cards are text, never a control.
     expect(blockedList().querySelectorAll("input, button, select, a")).toHaveLength(0);
 
@@ -836,9 +836,6 @@ describe("Send to a payment app rails", () => {
     typeAmount("25");
     await openRampPicker("Payment app");
     expect(choiceNames()).toEqual(["Wise"]);
-    const unconfirmed = blockedCard("Revolut");
-    expect(unconfirmed.querySelector("summary")?.textContent).toMatch(/^Unconfirmed:.*Revolut/);
-    expect(blockedCard("Cash App")).toBe(unconfirmed);
     expect(blockedCard("Revolut").textContent).toMatch(/Not confirmed by Peer/);
     choiceNames();
     fireEvent.click(screen.getByRole("button", { name: "Wise" }));

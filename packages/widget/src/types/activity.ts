@@ -196,54 +196,6 @@ export interface SwapActivityItem extends ActivityBase {
 // Utility Functions
 // ============================================================
 
-export function getActivityIcon(type: ActivityType): string {
-  const icons: Record<ActivityType, string> = {
-    swap: "~",
-    x402_payment: "$",
-    permit: "#",
-  };
-  return icons[type];
-}
-
-export function getActivityLabel(type: ActivityType): string {
-  const labels: Record<ActivityType, string> = {
-    swap: "Swap",
-    x402_payment: "x402 Payment",
-    permit: "Permit",
-  };
-  return labels[type];
-}
-
-/**
- * Honest badge for a swap row, driven by the granular `IntentStatus` instead of
- * the collapsed `ActivityStatus`. Keeps refunded/expired/awaiting_deposit/
- * bridging/settling distinct in the feed rather than flattening them to
- * pending/failed. Returns a plain label plus the CSS status class to apply.
- */
-export function getSwapStatusBadge(status: IntentStatus): { label: string; className: string } {
-  const badges: Record<IntentStatus, { label: string; className: string }> = {
-    idle: { label: "Pending", className: "status-pending" },
-    pending: { label: "Pending", className: "status-pending" },
-    quoting: { label: "Pending", className: "status-pending" },
-    quoted: { label: "Pending", className: "status-pending" },
-    signing: { label: "Pending", className: "status-pending" },
-    awaiting_deposit: { label: "Awaiting deposit", className: "status-awaiting" },
-    executing: { label: "Processing", className: "status-processing" },
-    bridging: { label: "Bridging", className: "status-processing" },
-    settling: { label: "Settling", className: "status-processing" },
-    completed: { label: "Complete", className: "status-completed" },
-    refunded: { label: "Refunded", className: "status-refunded" },
-    failed: { label: "Failed", className: "status-failed" },
-    expired: { label: "Expired", className: "status-expired" },
-  };
-  // `intentStatus` reaches us from an unchecked `record.status as IntentStatus`
-  // cast in useOrderHistory, so a future/unknown backend status can fall outside
-  // the union at runtime. Guard with a neutral badge (mirrors getStatusLabel's
-  // `?? status` fallback) so the row renders instead of throwing in render.
-  const badge: { label: string; className: string } | undefined = badges[status];
-  return badge ?? { label: status, className: "status-pending" };
-}
-
 /** Terminal-negative swap states that offer a Report action in the feed. */
 export function isReportableSwapStatus(status: IntentStatus): boolean {
   return status === "failed" || status === "expired" || status === "refunded";

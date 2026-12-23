@@ -29,7 +29,7 @@ export function StealthInvite() {
   return (
     <span className="send-invite">
       <button type="button" className="send-secondary" onClick={() => void copy()}>
-        Invite to Stealth
+        Invite a friend
       </button>
       {status && <span role="status">{status}</span>}
     </span>

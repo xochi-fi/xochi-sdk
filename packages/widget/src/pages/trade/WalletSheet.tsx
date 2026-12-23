@@ -11,6 +11,9 @@
  * Disconnect button, the sheet starts on that step.
  */
 
+import { flushSync } from "react-dom";
+import { CheckIcon, CopyIcon, IconButton } from "../../components/Icons.js";
+import { checkedAddress, truncateAddress } from "../../utils/format.js";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useAccount, useDisconnect, useEnsName, useSwitchChain } from "wagmi";
@@ -61,6 +64,7 @@ export function WalletSheet({
   settings?: ReactNode;
 }) {
   const { address, chain, chainId, connector } = useAccount();
+  const [full, setFull] = useState(false);
   const { data: ensName } = useEnsName({
     address,
     chainId: 1,
@@ -93,7 +97,7 @@ export function WalletSheet({
 
   if (!open || address === undefined) return null;
 
-  const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
+  const short = truncateAddress(address);
   const network =
     chain === undefined
       ? null
@@ -109,6 +113,8 @@ export function WalletSheet({
   const copy = (): void => {
     setCopied(null);
     const byHand = (): void => {
+      // The selection must hold the whole address, never its short form.
+      flushSync(() => setFull(true));
       const element = addressRef.current;
       const selection = element?.ownerDocument.getSelection();
       if (element && selection) {
@@ -227,12 +233,19 @@ export function WalletSheet({
               <div className="cd-sheet__row">
                 <dt>Address</dt>
                 <dd>
-                  <span ref={addressRef} className="cd-sheet__address">
-                    {address}
-                  </span>
-                  <button type="button" className="cd-sheet__action" onClick={copy}>
-                    Copy
+                  <button
+                    type="button"
+                    className="address-value__text cd-sheet__address"
+                    aria-expanded={full}
+                    aria-label={`Address ${address}. ${full ? "Shorten" : "Show full address"}`}
+                    title={address}
+                    onClick={() => setFull((shown) => !shown)}
+                  >
+                    <span ref={addressRef}>{full ? address : checkedAddress(address)}</span>
                   </button>
+                  <IconButton label="Copy address" onClick={copy}>
+                    {copied === "done" ? <CheckIcon /> : <CopyIcon />}
+                  </IconButton>
                 </dd>
               </div>
               <div className="cd-sheet__row">
@@ -278,7 +291,7 @@ export function WalletSheet({
               {copied === "done"
                 ? "Address copied."
                 : copied === "failed"
-                  ? "Couldn't copy. Select the address to copy it."
+                  ? "Couldn't copy. Select the address."
                   : ""}
             </p>
             {settings}
@@ -295,8 +308,7 @@ export function WalletSheet({
         ) : (
           <>
             <p className="cd-sheet__question">
-              Disconnect <span className="cd-sheet__strong">{short}</span>? You can connect again at
-              any time; nothing is sent.
+              Disconnect <span className="cd-sheet__strong">{short}</span>?
             </p>
             <div className="cd-sheet__buttons">
               <button

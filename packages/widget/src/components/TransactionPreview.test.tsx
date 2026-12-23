@@ -51,10 +51,8 @@ describe("zk.money route labeling", () => {
       />,
     );
 
-    const route = screen.getByText(/zk\.money/).textContent ?? "";
-    expect(route).toBe("zk.money · Stealth");
-    expect(screen.getByText(/You pay/)).toBeTruthy();
-    expect(screen.getByText(/You get/)).toBeTruthy();
+    const line = document.querySelector(".flow-line")!;
+    expect(line.textContent).toMatch(/^You pay1You get.*Shielded$/);
   });
 });
 
@@ -85,7 +83,7 @@ it("states zk.money's public entry as a fact on the review (item 545)", async ()
   const note = document.querySelector(".tx-preview-claim-note")?.textContent ?? "";
   expect(note).toContain("Amounts and participants hidden inside zk.money.");
   expect(note).toContain("Entry visible on Ethereum.");
-  expect(note).toContain("zk.money charges about $0.40 on arrival");
+  expect(note).toContain("zk.money takes about $0.40");
   expect(note).not.toContain("Deposit is public on Ethereum.");
   expect(note).not.toMatch(/Public/);
 });
@@ -112,7 +110,7 @@ it("keeps the own-wallet claim disclosure for a Stealth swap", async () => {
     />,
   );
 
-  expect(screen.getByText(/only the connected wallet controls/)).toBeTruthy();
+  expect(screen.getByText(/Only your wallet can claim it\./)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Confirm swap" })).toBeTruthy();
 });
 
@@ -154,12 +152,12 @@ describe("Permit2 approval choice", () => {
     expect(checkbox.checked).toBe(true);
     expect(
       screen.getByText(
-        "Approve DAI for Permit2 once; it stays approved, and each later swap still needs your signature.",
+        "Unlimited DAI approval to Permit2 stays active. Each swap still needs your signature.",
       ),
     ).toBeTruthy();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
-    expect(screen.getByText(/Later transactions may need approval gas again/)).toBeTruthy();
+    expect(screen.getByText(/Later ones need gas again/)).toBeTruthy();
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
   });
@@ -167,23 +165,23 @@ describe("Permit2 approval choice", () => {
   it("offers the choice when allowance is unknown, without claiming no gas", async () => {
     await renderTrade(<Preview approval="unknown" />);
     expect(screen.getByRole("checkbox", { name: "Unlimited approval" })).toBeTruthy();
-    expect(screen.getByText("Gas only if an approval is needed")).toBeTruthy();
-    expect(screen.getByText("A sufficient existing allowance stays active.")).toBeTruthy();
-    expect(screen.queryByText(/must be reset first/)).toBeNull();
+    expect(screen.getByText("Next: sign once. May need an approval (gas).")).toBeTruthy();
+    expect(screen.getByText("A larger allowance stays active.")).toBeTruthy();
+    expect(screen.queryByText(/resets first/)).toBeNull();
   });
 
   it("discloses an additional gasful reset for a zero-first token", async () => {
     await renderTrade(<Preview approvalMayNeedReset />);
     expect(
-      screen.getByText(/must be reset first, requiring another approval and gas/),
+      screen.getByText("Your old allowance resets first: one more approval and gas."),
     ).toBeTruthy();
-    expect(screen.queryByText(/A sufficient existing allowance stays active/)).toBeNull();
+    expect(screen.queryByText(/A larger allowance stays active/)).toBeNull();
   });
 
   it("preserves sufficient existing approval and discloses it is not revoked", async () => {
     await renderTrade(<Preview approval="covered" />);
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByText(/existing unlimited approval stays active/)).toBeTruthy();
+    expect(screen.getByText(/Any unlimited approval stays active/)).toBeTruthy();
   });
 });
 
@@ -223,16 +221,14 @@ describe("the two-signature note", () => {
     />
   );
 
-  it("counts a pull quote's two signatures on the Payment row, with no note", async () => {
+  it("counts a pull quote's two signatures under the buttons", async () => {
     await renderTrade(preview(true));
-    expect(screen.getByText(/sign twice/).className).toContain("tx-preview-payment-value");
-    expect(document.querySelector(".modal-note")).toBeNull();
+    expect(document.querySelector(".modal-note")?.textContent).toBe("No gas. Sign twice.");
   });
 
   it("keeps the one-signature line for a quote without a pull", async () => {
     await renderTrade(preview(false));
-    expect(screen.queryByText(/sign twice/)).toBeNull();
-    expect(screen.getByText(/Next: sign once in the wallet\./)).toBeTruthy();
+    expect(document.querySelector(".modal-note")?.textContent).toBe("No gas. Sign once.");
   });
 });
 
@@ -297,7 +293,7 @@ describe("firm long-tail terms", () => {
   it("shows the verified sale floor and the in-sale payout, nothing else", async () => {
     await render(terms(true));
     expect(row("Sale")).toBe("At least 0.0021 WETH");
-    expect(row("Paid in sale")).toBe("0.002 WETH to 0x0000…bEef");
+    expect(row("Paid in sale")).toBe("0.002 WETH to 0x00000000…BEeFbEef");
     for (const gone of ["Order", "Atomic sale", "Seller", "Permit2 expires"])
       expect(screen.queryByText(gone)).toBeNull();
   });

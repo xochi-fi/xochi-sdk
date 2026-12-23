@@ -73,11 +73,11 @@ describe("parseStealthMetaAddress", () => {
     ["no 0x", `st:eth:${SPEND}${VIEW}`],
     ["an upper-case prefix", `ST:ETH:0x${SPEND}${VIEW}`],
   ])("refuses %s", (_, input) => {
-    expect(error(input)).toMatch(/starts with st:eth:0x/);
+    expect(error(input)).toMatch(/^Must start with st:eth:0x\.$/);
   });
 
   it("refuses a body that is not hex", () => {
-    expect(error(`st:eth:0x${SPEND}${VIEW.slice(0, -1)}g`)).toMatch(/not hex/);
+    expect(error(`st:eth:0x${SPEND}${VIEW.slice(0, -1)}g`)).toMatch(/^Invalid Stealth address\.$/);
   });
 
   it.each([
@@ -91,28 +91,26 @@ describe("parseStealthMetaAddress", () => {
   it.each([
     ["spending", `04${SPEND.slice(2)}${VIEW}`],
     ["viewing", `${SPEND}04${VIEW.slice(2)}`],
-  ])("refuses an uncompressed-prefix %s key", (name, body) => {
-    expect(error(`st:eth:0x${body}`)).toBe(
-      `The ${name} key is not a compressed public key (it must start with 02 or 03).`,
-    );
+  ])("refuses an uncompressed-prefix %s key", (_, body) => {
+    expect(error(`st:eth:0x${body}`)).toBe("Invalid Stealth address.");
   });
 
   it.each([
     ["spending", `${OFF_CURVE}${VIEW}`],
     ["viewing", `${SPEND}${OFF_CURVE}`],
-  ])("refuses a %s key that is not on the curve", (name, body) => {
-    expect(error(`st:eth:0x${body}`)).toBe(`The ${name} key is not a valid secp256k1 public key.`);
+  ])("refuses a %s key that is not on the curve", (_, body) => {
+    expect(error(`st:eth:0x${body}`)).toBe("Invalid Stealth address.");
   });
 
   it("refuses a spending key whose private key is public", () => {
     const compromised = COMPROMISED_STEALTH_SPENDING_PUB_KEYS[0]!.slice(2);
-    expect(error(`st:eth:0x${compromised}${VIEW}`)).toMatch(/publicly known spending key/);
-    expect(error(`st:eth:0x${compromised}`)).toMatch(/publicly known spending key/);
+    expect(error(`st:eth:0x${compromised}${VIEW}`)).toMatch(/^Unsafe address/);
+    expect(error(`st:eth:0x${compromised}`)).toMatch(/^Unsafe address/);
   });
 });
 
 describe("abbreviateMetaAddress", () => {
   it("keeps the prefix and both ends", () => {
-    expect(abbreviateMetaAddress(ENCODED)).toBe(`st:eth:0x${SPEND.slice(0, 6)}…${VIEW.slice(-6)}`);
+    expect(abbreviateMetaAddress(ENCODED)).toBe(`st:eth:0x${SPEND.slice(0, 8)}…${VIEW.slice(-8)}`);
   });
 });

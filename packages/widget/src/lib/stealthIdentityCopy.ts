@@ -33,7 +33,7 @@ export const STEALTH_IDENTITY_ACTION_COPY = Object.freeze({
   restore: "Restore from backup",
   historical: "Unlock an older Stealth identity",
   historicalWarning:
-    "Your original wallet signature unlocks the keys for older Stealth payments. Anyone with that signature can spend them.",
+    "Your wallet signature unlocks older payments. Anyone who has it can spend them.",
   unlockPasskey: "Unlock Stealth with your passkey",
   cliFallback:
     "Sponsored claiming is unavailable for this payment. Use the standalone Stealth claim CLI.",
@@ -42,7 +42,7 @@ export const STEALTH_IDENTITY_ACTION_COPY = Object.freeze({
   fromBlock: "First block",
   toBlock: "Last block",
   historicalReady: "Older Stealth identity unlocked. Scan for payments.",
-  unlockPublication: "Unlock Stealth to publish wallet lookup",
+  unlockPublication: "Unlock to be findable",
   publicationPending: "Wallet lookup changes are disabled for this Stealth identity.",
   readOnly: "This Stealth identity is available for scans and claims.",
   unavailable: "Passkey setup is unavailable here. Open Stealth on the trusted Xochi site.",
@@ -54,8 +54,9 @@ export const STEALTH_IDENTITY_ACTION_COPY = Object.freeze({
   saved: "I saved both",
   backupFile: "Backup file",
   code: "Recovery code",
-  identity: "Compare this Stealth address with your saved address before continuing.",
-  confirmIdentity: "Restore this Stealth identity",
+  identity: "Is this your saved address?",
+  identityWarning: "Restore only if it matches.",
+  confirmIdentity: "Restore",
   invalidFile: "Choose a valid Stealth backup file.",
   cancel: "Cancel",
 });

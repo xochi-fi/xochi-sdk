@@ -88,9 +88,9 @@ const notice = (): string => document.querySelector(".swap-flow-notice")?.textCo
 describe("a refused sign ceremony is shown, with the quote kept", () => {
   it("names the chain to switch to", async () => {
     await openConfirm({ kind: "wrong_chain", chainId: 8453 });
-    expect(notice()).toBe("Switch the wallet to Base, then press Confirm.");
+    expect(notice()).toBe("Switch to Base, then confirm.");
     // Still the confirm surface over the same quote.
-    expect(screen.getByRole("heading", { name: "Confirm swap" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Review swap" })).toBeTruthy();
   });
 
   it("offers a new quote when the payout did not match", async () => {
@@ -98,17 +98,15 @@ describe("a refused sign ceremony is shown, with the quote kept", () => {
     await openConfirm({ kind: "payout_mismatch" }, () => {
       retried += 1;
     });
-    expect(notice()).toContain(
-      "This quote did not match what is on screen, so nothing was signed. Get a new quote.",
-    );
-    expect(screen.getByRole("heading", { name: "Confirm swap" })).toBeTruthy();
+    expect(notice()).toContain("Quote didn't match the screen. Nothing signed.");
+    expect(screen.getByRole("heading", { name: "Review swap" })).toBeTruthy();
     screen.getByRole("button", { name: "New quote" }).click();
     expect(retried).toBe(1);
   });
 
   it("offers a new quote when the wallet changed", async () => {
     await openConfirm({ kind: "wallet_changed" });
-    expect(notice()).toContain("The wallet changed after this quote. Get a new quote to continue.");
+    expect(notice()).toContain("Wallet changed.");
   });
 
   it("says nothing moved when the payment authorization pointed elsewhere", async () => {
@@ -116,17 +114,15 @@ describe("a refused sign ceremony is shown, with the quote kept", () => {
     await openConfirm({ kind: "pull_unpinned" }, () => {
       retried += 1;
     });
-    expect(notice()).toContain(
-      "Nothing was moved. This quote's payment authorization pointed somewhere it shouldn't, so we stopped before asking for a signature. Get a new quote.",
-    );
-    expect(screen.getByRole("heading", { name: "Confirm swap" })).toBeTruthy();
+    expect(notice()).toContain("Unsafe payment address. Nothing signed or moved.");
+    expect(screen.getByRole("heading", { name: "Review swap" })).toBeTruthy();
     screen.getByRole("button", { name: "New quote" }).click();
     expect(retried).toBe(1);
   });
 
   it("says the token needs approval first", async () => {
     await openConfirm({ kind: "approval_required" });
-    expect(notice()).toBe("USDC needs approval first. Press Confirm and approve it in the wallet.");
+    expect(notice()).toBe("Approve USDC first. Press Confirm.");
     // Approving and pressing Confirm clears it; a new quote would not help.
     expect(screen.queryByRole("button", { name: "New quote" })).toBeNull();
   });

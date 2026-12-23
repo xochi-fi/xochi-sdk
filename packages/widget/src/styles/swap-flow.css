@@ -309,31 +309,6 @@
 }
 
 /* Failure reference block (copyable / reportable) */
-.swap-result__ref {
-  width: 100%;
-  margin-top: 0.25rem;
-  padding: 0.6rem;
-  text-align: left;
-  background: var(--inset-bg-deep);
-  border: 1px solid var(--panel-border);
-  border-radius: 8px;
-}
-
-.swap-result__ref-line {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: 0.58rem;
-  line-height: 1.5;
-  color: var(--text-faint);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.swap-result__ref-actions {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
 
 .swap-result__actions {
   display: flex;
@@ -390,46 +365,6 @@
   display: block;
   width: 160px;
   height: 160px;
-}
-
-.deposit-instructions__address-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  background: var(--inset-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 12px;
-  padding: 0.7rem 0.85rem;
-}
-
-.deposit-instructions__address {
-  flex: 1;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  color: var(--pearl-cream);
-  word-break: break-all;
-}
-
-.deposit-instructions__copy {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--muted-gold);
-  background: var(--muted-gold-subtle);
-  border: 1px solid var(--muted-gold-25);
-  border-radius: 8px;
-  padding: 0.35rem 0.6rem;
-  cursor: pointer;
-  transition:
-    color var(--duration-fast) var(--ease-smooth),
-    background var(--duration-fast) var(--ease-smooth);
-}
-
-.deposit-instructions__copy:hover {
-  color: var(--crypto-frost);
-  background: var(--muted-gold-15);
 }
 
 .deposit-instructions__warn {
@@ -508,7 +443,7 @@
    returns a different tree), so the lead carries the warning colour instead of
    sitting above a live Copy button in the usual muted grey. */
 .deposit-instructions--expired .deposit-instructions__lead {
-  color: var(--color-warning);
+  color: var(--tone-warn);
 }
 
 /* No provable address to show. Same treatment as a closed window: no address, no
@@ -516,10 +451,11 @@
    instruction. This is the view the deposit phase falls back to, so it must not
    look like an empty or half-loaded screen. */
 .deposit-instructions--unavailable .deposit-instructions__lead {
-  color: var(--color-warning);
+  color: var(--tone-warn);
 }
 
 .deposit-instructions__closed-note {
+  text-wrap: balance;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-secondary);

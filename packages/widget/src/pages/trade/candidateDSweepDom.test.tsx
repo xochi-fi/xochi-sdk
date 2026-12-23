@@ -388,7 +388,7 @@ describe("Candidate D sweep pages", () => {
       "Rate",
       "Market",
     ]);
-    expect(note?.textContent).toMatch(/less than the amount sent on a stablecoin pair/);
+    expect(note?.textContent).toMatch(/about 6\.0% less than you send/);
     fireEvent.click(about);
     check("swapQuotedTall");
   });
@@ -426,7 +426,7 @@ describe("Candidate D sweep pages", () => {
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     expandUnavailableApps(await openRampPicker("Payout app"));
     await screen.findByRole("button", { name: "Wise" }, WAIT);
-    await screen.findByRole("region", { name: "Unavailable apps" }, WAIT);
+    await screen.findByText("Not available yet", {}, WAIT);
     check("cashoutRails");
   });
 
@@ -557,7 +557,8 @@ describe("Candidate D sweep pages", () => {
     await tab("Activity");
     showHistory();
     await waitFor(
-      () => expect(document.querySelectorAll(".activity-feed .activity-row")).toHaveLength(12),
+      () =>
+        expect(document.querySelectorAll(".activity-feed button.activity-line")).toHaveLength(12),
       WAIT,
     );
     // The newest swap in flight resumes into its flow modal; close it, so the
@@ -566,9 +567,9 @@ describe("Candidate D sweep pages", () => {
     if (flow) fireEvent.click(within(flow).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull(), WAIT);
     await act(async () => {
-      document.querySelector<HTMLElement>(".activity-feed .activity-row")?.click();
+      document.querySelector<HTMLElement>(".activity-feed button.activity-line")?.click();
     });
-    await waitFor(() => expect(document.querySelector(".activity-expanded")).not.toBeNull(), WAIT);
+    await waitFor(() => expect(document.querySelector(".activity-open")).not.toBeNull(), WAIT);
     check("activity");
   });
 

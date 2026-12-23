@@ -49,19 +49,20 @@ export function ResetHighFee({ address }: { address: string }) {
         <button
           type="button"
           className="prefs-row"
+          aria-label={
+            state === "pending"
+              ? undefined
+              : isActive
+                ? "Reset high-fee preference"
+                : "Sign in and reset high-fee preference"
+          }
           onClick={() => void run()}
           disabled={state === "pending"}
         >
-          {state === "pending"
-            ? "Resetting…"
-            : isActive
-              ? "Reset high-fee preference"
-              : "Sign in and reset high-fee preference"}
+          {state === "pending" ? "Resetting…" : isActive ? "Reset" : "Sign in and reset"}
         </button>
-        {state === "reset" && <p role="status">High-fee preference cleared for this wallet.</p>}
-        {state === "failed" && (
-          <p role="status">Could not reset the high-fee preference. Try again.</p>
-        )}
+        {state === "reset" && <p role="status">Cleared for this wallet.</p>}
+        {state === "failed" && <p role="status">Could not reset. Try again.</p>}
       </div>
     </div>
   );

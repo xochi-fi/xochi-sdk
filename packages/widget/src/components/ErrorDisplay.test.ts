@@ -19,7 +19,7 @@ describe("ErrorDisplay quote-rejection messaging", () => {
   it("distinguishes an unsupported chain route from a fill failure", () => {
     const out = html("unsupported_chain: unsupported route 1 -> 999");
     expect(out).toContain("Route not supported");
-    expect(out).not.toContain("Not enough liquidity for this route");
+    expect(out).not.toContain("Not enough liquidity");
   });
 
   // A `validation_failed` is a request-SHAPE rejection, so the supported-token
@@ -36,21 +36,21 @@ describe("ErrorDisplay quote-rejection messaging", () => {
   });
 
   it("still maps a genuine liquidity reason to a fill-failure message", () => {
-    expect(html("no route found for this pair")).toContain("Not enough liquidity for this route");
+    expect(html("no route found for this pair")).toContain("Not enough liquidity");
   });
 
   it("only shows an amount from route guidance and does not retry the refused amount", () => {
     const error = { message: "Insufficient liquidity: 263.18", reason: "263.18" };
     const props = { error, onRetry: () => {}, quoteFailure: true, errorCategory: "no_liquidity" };
     const legacy = renderToStaticMarkup(createElement(ErrorDisplay, props));
-    expect(legacy).toContain("Try a smaller amount or check again later.");
+    expect(legacy).toContain("Try less, or try later.");
     expect(legacy).not.toContain("263.18");
     expect(legacy).not.toContain(">Retry<");
   });
 
   describe("route liquidity ceiling (Riddler#1601)", () => {
     const base = {
-      error: "Not enough liquidity for this route.",
+      error: "Not enough liquidity.",
       onRetry: () => {},
       quoteFailure: true,
       errorCategory: "no_liquidity",
@@ -156,9 +156,7 @@ describe("ErrorDisplay backpressure countdown", () => {
       retryAfter: Math.floor(Date.now() / 1000) + 5,
     });
     expect(out).toContain("Pricing temporarily unavailable");
-    expect(out).toContain(
-      "We couldn&#x27;t verify a current price for this trade. Try again shortly.",
-    );
+    expect(out).toContain("Try again shortly.");
     expect(out).not.toContain("Temporarily busy");
     expect(out).not.toContain("liquidity");
     expect(out).toMatch(/Retry in \d+s/);
@@ -173,7 +171,7 @@ describe("ErrorDisplay backpressure countdown", () => {
       retryAfter: Math.floor(Date.now() / 1000) + 5,
     });
     expect(out).toContain("Solver response timed out");
-    expect(out).toContain("The solver took too long to respond. Try again shortly.");
+    expect(out).toContain("Try again shortly.");
     expect(out).not.toContain("Temporarily busy");
     expect(out).not.toContain("Connection problem");
     expect(out).not.toContain("liquidity");

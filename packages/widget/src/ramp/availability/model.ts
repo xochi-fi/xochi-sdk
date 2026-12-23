@@ -312,13 +312,13 @@ export function rampFacts(direction: RampDirection): string[] {
   const shared = [
     "Transfers, amounts and addresses are public.",
     `The ${direction === "offramp" ? "buyer" : "seller"} sees your name and payment info.`,
-    "Peer handles your payment data and must be online.",
+    "Peer handles your payment data.",
   ];
   return direction === "onramp"
     ? [
         ...shared,
         "No refund for expired or unverifiable payments.",
-        "Without Peer stake, Venmo and PayPal payouts can be held 14 days.",
+        "No Peer stake: Venmo and PayPal can be held 14 days.",
       ]
     : ["Your own account only.", ...shared, "Rates can change. Payouts can arrive in parts."];
 }

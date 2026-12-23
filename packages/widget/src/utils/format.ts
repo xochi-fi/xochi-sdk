@@ -110,16 +110,27 @@ function formatWithCommas(value: string): string {
   return value.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** Truncate an address for display. */
+const STEALTH_SCHEME = "st:eth:";
+
+/**
+ * The one short form of an address or hash: the first and last characters with
+ * `…` between. A Stealth address keeps its `st:eth:` in front of them.
+ */
 export function truncateAddress(
   address: string,
   prefixLength: number = 6,
   suffixLength: number = 4,
 ): string {
-  if (!address || address.length <= prefixLength + suffixLength + 3) {
-    return address;
-  }
-  return `${address.slice(0, prefixLength)}...${address.slice(-suffixLength)}`;
+  if (!address) return address;
+  const scheme = address.startsWith(STEALTH_SCHEME) ? STEALTH_SCHEME : "";
+  const body = address.slice(scheme.length);
+  if (body.length <= prefixLength + suffixLength + 1) return address;
+  return `${scheme}${body.slice(0, prefixLength)}…${body.slice(-suffixLength)}`;
+}
+
+/** Ten and eight: where the user checks the value before sending or paying. */
+export function checkedAddress(address: string): string {
+  return truncateAddress(address, 10, 8);
 }
 
 /**
@@ -127,10 +138,10 @@ export function truncateAddress(
  */
 export function formatTimeAgo(timestamp: number): string {
   const seconds = Math.floor((Date.now() - timestamp) / 1000);
-  if (seconds < 60) return "Just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+  return `${Math.floor(seconds / 86400)}d`;
 }
 
 /**

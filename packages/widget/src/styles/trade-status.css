@@ -59,15 +59,6 @@
 .status-value.status-settling {
   color: var(--color-warning);
 }
-.status-value.status-completed {
-  color: var(--cryptowave-sky);
-}
-.status-value.status-failed {
-  color: var(--color-negative);
-}
-.status-value.status-expired {
-  color: var(--color-negative);
-}
 
 .status-value.expiring {
   color: var(--color-negative);

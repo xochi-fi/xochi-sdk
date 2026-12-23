@@ -46,7 +46,6 @@ import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { DEPOSIT_ATTESTATION_PIN } from "../../config.js";
 import { buildDepositAttestationMessage, type DepositAttestationFields } from "@xochi/signer";
 import { privateKeyToAccount } from "viem/accounts";
-import { truncateAddress } from "../../utils/format.js";
 
 const originalDepositSigner = DEPOSIT_ATTESTATION_PIN.signer;
 
@@ -398,8 +397,6 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
     const stub = apiStub({
       "/status": { body: statusWire({ intent_id: RESUMED_ID, ...polled }) },
       "/api/intent/quote": { body: quoteWire() },
-      // Both failure endings auto-report their reference.
-      "/api/report": { body: { success: true } },
     });
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -421,16 +418,16 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
           JSON.stringify({ token: "synthetic-owner", wallet: TEST_ACCOUNT.toLowerCase() }),
         );
       }
-      const stub = apiStub({ "/api/report": { body: { success: true } } });
-      const reports: unknown[] = [];
+      const stub = apiStub({});
+      const reports: { path: string; body: Record<string, unknown> }[] = [];
       const started = Promise.withResolvers<{ url: URL; authorization: string | null }>();
       // A factory, not one Response: the resume's status probe and the status
       // poll both read it, and a body can be read only once.
       const status = Promise.withResolvers<() => Response>();
       vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input));
-        if (url.pathname === "/api/bug-reports") {
-          reports.push(JSON.parse(String(init?.body)));
+        if (url.pathname === "/api/report" || url.pathname === "/api/bug-reports") {
+          reports.push({ path: url.pathname, body: JSON.parse(String(init?.body)) });
           return Promise.resolve(Response.json({ success: true }, { status: 201 }));
         }
         if (!url.pathname.endsWith("/status")) {
@@ -461,30 +458,23 @@ describe("after an execute, Retry only on the Worker's not_executed", () => {
       });
 
       await screen.findByRole("heading", { name: "Swap failed" }, WAIT);
-      const field = screen.queryByRole<HTMLInputElement>("textbox", { name: "Support code" });
+      // A failed swap reports nothing by itself: the first tap opens, the second sends.
       expect(reports).toEqual([]);
       fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+      expect(screen.getByText("Shares this order and your wallet.")).toBeTruthy();
       expect(reports).toEqual([]);
       fireEvent.click(
         within(screen.getByRole("dialog", { name: "Report a bug" })).getByRole("button", {
           name: "Send",
         }),
       );
-      await screen.findByText("Report received.");
-      expect(reports).toEqual([
-        {
-          submission_id: expect.any(String),
-          widget: { screen: "intent_failed", look: "classic", viewport: "regular" },
-          ...(session === "owner" ? { support_code: code } : {}),
-        },
-      ]);
-      if (session === "owner") {
-        expect(field?.value).toBe(code);
-        fireEvent.click(screen.getByRole("button", { name: "New quote" }));
-        expect(screen.queryByRole("textbox", { name: "Support code" })).toBeNull();
-      } else {
-        expect(field).toBeNull();
-      }
+      await screen.findByText("Sent");
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toMatchObject({
+        path: "/api/report",
+        body: { intent_id: RESUMED_ID, status: "failed", wallet: TEST_ACCOUNT },
+      });
+      expect(JSON.stringify(reports[0]).includes(code)).toBe(session === "owner");
     },
   );
 
@@ -621,7 +611,7 @@ describe("terminal rows name the next action", () => {
   /** Open the strip, then expand the single row inside it. */
   const expandRow = (): void => {
     fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
-    const row = document.querySelector(".activity-row");
+    const row = document.querySelector("button.activity-line");
     fireEvent.click(row as HTMLElement);
   };
 
@@ -683,13 +673,14 @@ describe("terminal rows name the next action", () => {
         }),
       ]);
       expandRow();
-      const outcome = document.querySelector(".expanded-status--refund");
+      const outcome = document.querySelector(".activity-open");
       expect(outcome).not.toBeNull();
       if (binding === "valid") {
-        expect(outcome?.textContent).toContain(truncateAddress(refund));
+        const target = within(outcome as HTMLElement).getByTitle(refund);
+        expect(target.textContent).toBe(`${refund.slice(0, 10)}…${refund.slice(-8)}`);
       } else {
-        expect(outcome?.textContent).not.toContain(truncateAddress(refund));
-        expect(outcome?.textContent).not.toContain(truncateAddress(fields.deposit_address));
+        expect(outcome?.innerHTML).not.toContain(refund);
+        expect(outcome?.innerHTML).not.toContain(fields.deposit_address);
       }
     },
   );
@@ -705,7 +696,9 @@ describe("terminal rows name the next action", () => {
         },
       }),
     ]);
-    expect(document.querySelector(".from-token")?.textContent).toBe("25 DAI");
+    const line = document.querySelector("button.activity-line")!;
+    expect(line.querySelector(".activity-line__amount")?.textContent).toBe("25");
+    expect(within(line as HTMLElement).getByRole("img", { name: "DAI on Ethereum" })).toBeTruthy();
   });
 
   it("withholds history amounts for an unknown deployment", async () => {
@@ -718,8 +711,8 @@ describe("terminal rows name the next action", () => {
         },
       }),
     ]);
-    expect(document.querySelector(".from-token")?.textContent).toContain("--");
-    expect(document.querySelector(".from-token")?.textContent).not.toContain("25 ");
+    const shown = document.querySelector(".activity-line__amount")?.textContent;
+    expect(shown).toBe("--");
   });
 
   it("labels a retry honestly: a nothing-moved failure is retried, the rest re-quote", async () => {
@@ -778,10 +771,8 @@ describe("terminal rows name the next action", () => {
     ]);
     expandRow();
 
-    const route = document.querySelector(".activity-chain-route")?.textContent ?? "";
-    expect(route).toContain("zk.money");
-    expect(route).toContain("Stealth");
-    expect(screen.getByText("zk.money", { exact: true })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /on zk\.money$/ })).toBeTruthy();
+    expect(document.querySelector(".activity-open .mode-tag")?.textContent).toContain("Stealth");
     expect(document.body.textContent).not.toContain("Shielded");
   });
 

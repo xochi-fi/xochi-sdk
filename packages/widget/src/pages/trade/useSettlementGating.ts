@@ -595,7 +595,7 @@ export function useSettlementGating({
   useEffect(() => {
     if (restoredStealthRecipient === null || settlement === "stealth") return;
     setStealthRecipient(null);
-    showToast("Removed the stealth recipient. This order now pays your own wallet.", "info");
+    showToast("Stealth recipient removed. Now pays your wallet.", "info");
   }, [settlement, restoredStealthRecipient, showToast]);
 
   // Browsing Stealth never requests keys or repairs either financial leg.
@@ -677,7 +677,7 @@ export function useSettlementGating({
     stealthSetupLoading: stealth.isLoading,
     stealthSetupBlocked: stealth.identityReadOnly,
     stealthSetupError: stealth.identityReadOnly
-      ? "Your Stealth receiving identity is unavailable. Check it in Transfer → Receive."
+      ? "Stealth unavailable. Check Transfer → Receive."
       : stealth.error,
     dismissSettlementNotice: () => setNotice(null),
     notice,

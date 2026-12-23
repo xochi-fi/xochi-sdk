@@ -19,9 +19,4 @@
     min-width: 0;
     flex-shrink: 1;
   }
-
-  .swap-flow-modal--confirm .tx-preview-amount-num {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }

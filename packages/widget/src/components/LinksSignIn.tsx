@@ -1,6 +1,6 @@
 import { truncateAddress } from "../utils/format.js";
 
-export const LINKS_SIGN_IN_LABEL = "Sign in with your wallet to see transaction links";
+export const LINKS_SIGN_IN_LABEL = "Sign in to see links";
 
 export type LinksSignInAction =
   | {
@@ -14,7 +14,7 @@ export type LinksSignInAction =
     };
 
 const switchWalletLabel = (ownerWallet: string): string =>
-  `Switch to ${truncateAddress(ownerWallet)} to see transaction links`;
+  `Switch to ${truncateAddress(ownerWallet)} to see links`;
 
 export function LinksSignIn({
   action,

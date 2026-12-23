@@ -16,15 +16,14 @@ import type {
   OriginApproval,
 } from "../types/intent.js";
 import { PAYMENT_METHODS, paysNoGas, resolvePaymentMethod } from "../types/intent.js";
-import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
-// EXTENDED_CHAIN_NAMES so a non-EVM destination (Tron) resolves a name.
 import {
-  EXTENDED_CHAIN_NAMES as CHAIN_NAMES,
-  destinationDisclosure,
-  extractPullAmount,
-} from "@xochi/client";
+  checkedAddress,
+  formatTokenAmount,
+  payoutDisplayDecimals,
+  safeBigInt,
+} from "../utils/format.js";
+import { extractPullAmount } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
-import { quoteExpiryLabel } from "../lib/quoteCountdown.js";
 import { servedFees } from "../lib/feesLabel.js";
 import { convertedFiat } from "../lib/fiatDisplay.js";
 import { formatCostPct } from "../lib/priceImpact.js";
@@ -35,11 +34,12 @@ import { confirmSend, type SendRecipientDisplay } from "../pages/send/sendCopy.j
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { SHIELDED_DESCRIPTION, SHIELDED_ENTRY_NOTE } from "../pages/trade/settlementCopy.js";
-import { TokenIcon } from "./TokenIcon.js";
+import { AddressValue } from "./AddressValue.js";
+import { FlowArrow, ModeTag, TokenMark } from "./Marks.js";
+import { clockLabel } from "./StepProgress.js";
 import { LongTailTerms } from "./LongTailTerms.js";
 import type { VerifiedLongTailQuote } from "@xochi/signer";
 import { useClaimInXochiApp, useWidgetTabsShown } from "./widgetTabsContext.js";
-import { CHAIN_ICONS, AZTEC_ICON } from "../assets/chains/index.js";
 
 /** "$1.23", or "--" when the token is unpriced (never a fabricated $1 par). */
 const usdLabel = (usd: number | null): string => (usd == null ? "--" : `$${usd.toFixed(2)}`);
@@ -59,6 +59,10 @@ interface TransactionPreviewProps {
   toChainId: SelectableChainId;
   destination: IntentDestination;
   sendRecipientDisplay?: SendRecipientDisplay;
+  /** Someone else's name, or their address when no name was given. */
+  recipientLabel?: string;
+  /** Their full address or Stealth address, checked here before signing. */
+  recipientValue?: string;
   onConfirm: () => void;
   onCancel: () => void;
   isLoading: boolean;
@@ -98,6 +102,8 @@ export function TransactionPreview({
   toChainId,
   destination,
   sendRecipientDisplay,
+  recipientLabel,
+  recipientValue,
   onConfirm,
   onCancel,
   isLoading,
@@ -121,9 +127,10 @@ export function TransactionPreview({
   const fiat = (usd: number | null): string =>
     usd == null ? "--" : (convertedFiat(usd, currency, livePrices) ?? usdLabel(usd));
 
-  // Modal pauses auto-refresh, so this counts to hard expiry (no buffer).
-  // Suppressed while signing; at 0 the modal's expired notice takes over.
-  const expiryLabel = isLoading ? null : quoteExpiryLabel(quoteExpiresIn);
+  // The modal pauses auto-refresh, so this counts to hard expiry (no buffer).
+  // Hidden while signing; at 0 the modal's expired notice takes over.
+  const secondsLeft =
+    !isLoading && quoteExpiresIn != null && quoteExpiresIn > 0 ? quoteExpiresIn : null;
 
   // Parse amounts
   const fromBigInt = safeBigInt(fromAmount);
@@ -161,15 +168,17 @@ export function TransactionPreview({
   const feeLabel =
     fees.bps !== null && feeFiat !== null
       ? `${approxUsd(feeFiat)} (${formatCostPct(fees.bps)})`
-      : fees.label;
+      : fees.bps === null
+        ? "unavailable"
+        : fees.label;
 
-  // @xochi/client owns venue/privacy semantics; the widget only renders its
-  // canonical disclosure.
-  const destLabel = destinationDisclosure(destination).label;
-  const settlementVenue: { name: string; icon?: string } =
-    destination.type === "aztec"
-      ? { name: "zk.money", icon: AZTEC_ICON }
-      : { name: CHAIN_NAMES[toChainId], icon: CHAIN_ICONS[toChainId] };
+  const mode =
+    sendRecipientDisplay?.mode ??
+    (destination.recipientTag !== undefined || destination.type === "aztec"
+      ? "Shielded"
+      : destination.type === "stealth"
+        ? "Stealth"
+        : "Public");
 
   // A deposit route first (the solver's own value is wrong there), then the
   // server-supplied method, then permit inference.
@@ -200,133 +209,72 @@ export function TransactionPreview({
   // promise a deposit screen and then open a wallet prompt. The label is derived
   // from the same field, so on every well-formed quote the two agree anyway.
   const isDepositRoute = !!quote.depositAddress;
-  // What the confirm button starts. A pull quote's two signatures are counted
-  // on the Payment row, so that case needs no line here.
+  // What the confirm button starts, and what it costs.
   const nextStep = isDepositRoute
-    ? `Next: an address to send the ${fromSymbol} to. Nothing to sign.`
+    ? `Next: a ${fromSymbol} deposit address. Nothing to sign.`
     : approvalFirst === "required"
-      ? `Next: approve ${fromSymbol} (gas), then sign ${signCount} in the wallet.`
+      ? `Next: approve ${fromSymbol} (gas), sign ${signCount}.`
       : approvalFirst === "unknown"
-        ? `Next: sign ${signCount} in the wallet, after an approval (gas) if needed.`
-        : signCount === "twice"
-          ? null
-          : "Next: sign once in the wallet.";
+        ? `Next: sign ${signCount}. May need an approval (gas).`
+        : paysNoGas(paymentMethod, approval)
+          ? `No gas. Sign ${signCount}.`
+          : `${paymentSummary(paymentMethod, Boolean(quote.pullAuthorization), approval)}. Sign ${signCount}.`;
+  const confirmName = sendRecipientDisplay ? confirmSend(sendRecipientDisplay) : "Confirm swap";
+  // The name a person gave; an address alone is on its own line below.
+  const payeeName =
+    recipientLabel && recipientValue && recipientLabel === checkedAddress(recipientValue)
+      ? undefined
+      : recipientLabel;
 
   return (
     <>
       <div className="tx-preview-body">
-        <div className="tx-preview-transfer">
-          {/* What leaves */}
-          <div className="tx-preview-row tx-preview-row--out">
-            <div className="tx-preview-icon">
-              <svg
-                viewBox="0 0 14 14"
-                width="14"
-                height="14"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              >
-                <path d="M7 3v8M3 7l4 4 4-4" />
-              </svg>
-            </div>
-            <div className="tx-preview-content">
-              <span className="tx-preview-amount">
-                <TokenIcon
-                  symbol={fromSymbol}
-                  className="inline-token-icon inline-token-icon--lg"
-                />
-                <span className="tx-preview-amount-num">
-                  You pay{" "}
-                  <span className="tx-preview-amount-value">
-                    {fromFormatted} {fromSymbol}
-                  </span>
-                </span>
-              </span>
-              <span className="tx-preview-detail">
-                <NetworkMark name={CHAIN_NAMES[fromChainId]} icon={CHAIN_ICONS[fromChainId]} />
-                {isDepositRoute && " · sent manually"}
-              </span>
-              <span className="tx-preview-usd">{fiat(fromUsd)}</span>
-            </div>
-          </div>
-
-          {/* Arrow */}
-          <div className="tx-preview-arrow">
-            <svg
-              viewBox="0 0 12 20"
-              width="10"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            >
-              <path d="M6 2v16M2 14l4 4 4-4" />
-            </svg>
-          </div>
-
-          {/* What arrives */}
-          <div className="tx-preview-row tx-preview-row--in">
-            <div className="tx-preview-icon">
-              <svg
-                viewBox="0 0 14 14"
-                width="14"
-                height="14"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              >
-                <path d="M7 11V3M3 7l4-4 4 4" />
-              </svg>
-            </div>
-            <div className="tx-preview-content">
-              <span className="tx-preview-amount">
-                <TokenIcon symbol={toSymbol} className="inline-token-icon inline-token-icon--lg" />
-                <span className="tx-preview-amount-num">
-                  You get {quote.delivery === "at_least" && "at least "}
-                  <span className="tx-preview-amount-value">
-                    {toLabel} {toSymbol}
-                  </span>
-                </span>
-              </span>
-              <span className="tx-preview-detail">
-                {destination.recipientTag !== undefined ? (
-                  <>Ethereum deposit for @{destination.recipientTag} on zk.money</>
-                ) : (
-                  <>
-                    <NetworkMark name={settlementVenue.name} icon={settlementVenue.icon} />
-                    {" · "}
-                    {destLabel}
-                  </>
-                )}
-              </span>
-              <span className="tx-preview-usd">{fiat(toUsd)}</span>
-            </div>
-          </div>
+        <div className="flow-line">
+          <span className="sr-only">You pay</span>
+          <b className="tx-preview-amount-value">{fromFormatted}</b>
+          <TokenMark symbol={fromSymbol} chainId={fromChainId} />
+          <FlowArrow />
+          <span className="sr-only">You get</span>
+          {quote.delivery === "at_least" && <span className="flow-line__word">at least</span>}
+          <b className="tx-preview-amount-value">{toLabel}</b>
+          <TokenMark
+            symbol={toSymbol}
+            chainId={
+              destination.recipientTag !== undefined || destination.type === "aztec"
+                ? "zkmoney"
+                : toChainId
+            }
+          />
+          <ModeTag mode={mode} />
         </div>
-        {/* /tx-preview-transfer */}
+        {(payeeName || recipientValue) && (
+          <div className="flow-payee">
+            {payeeName && <span>To {payeeName}</span>}
+            {recipientValue && <AddressValue value={recipientValue} label="Recipient" />}
+          </div>
+        )}
+        <div className="flow-money">
+          <span>
+            {fiat(fromUsd)}
+            <span className="sr-only"> to {fiat(toUsd)}</span>
+          </span>
+          <span>Fee {feeLabel}</span>
+        </div>
 
         <div className="tx-preview-summary">
-          <div className="tx-preview-fees">
-            {pullAmountFormatted && (
-              <div className="tx-preview-fee-row">
-                <span>Authorized to collect</span>
-                <span>
-                  {pullAmountFormatted} {fromSymbol}
-                </span>
-              </div>
-            )}
-            {/* The panel drawer's figure and label, from the same helper: the
-              served cost incl. the network minimum, never the venue rate alone. */}
-            <div className="tx-preview-fee-row">
-              <span>Fees (incl. network)</span>
-              <span>{feeLabel}</span>
+          {(pullAmountFormatted || longTailTerms) && (
+            <div className="tx-preview-fees">
+              {pullAmountFormatted && (
+                <div className="tx-preview-fee-row">
+                  <span>Authorized to collect</span>
+                  <span>
+                    {pullAmountFormatted} {fromSymbol}
+                  </span>
+                </div>
+              )}
+              {longTailTerms && <LongTailTerms terms={longTailTerms} />}
             </div>
-            {longTailTerms && <LongTailTerms terms={longTailTerms} />}
-          </div>
+          )}
 
           <MarketImpact bps={quote.marketImpactBps} />
 
@@ -350,33 +298,21 @@ export function TransactionPreview({
             </p>
           )}
           {sendRecipientDisplay?.mode === "Stealth" ? (
-            <p className="tx-preview-claim-note">
-              Lands at a one-time stealth address controlled by {sendRecipientDisplay.label}’s keys.
-            </p>
+            <p className="tx-preview-claim-note">Only the recipient can claim it.</p>
           ) : !sendRecipientDisplay && quote.claimInfo ? (
             <div className="tx-preview-claim-info">
               <span className="tx-preview-claim-value">No gas needed to claim</span>
               <span className="tx-preview-claim-note">
-                Lands in a one-time account only the connected wallet controls.{" "}
+                Only your wallet can claim it.{" "}
                 {tabsShown
-                  ? "Claim anytime from the Claims tab."
+                  ? "See Claims."
                   : claimInXochiApp
-                    ? "Claim anytime in the Xochi app with the receiving wallet."
-                    : "Claim anytime on the full widget, which opens in a new tab."}
+                    ? "Claim in the Xochi app with this wallet."
+                    : "Claim on the full widget (new tab)."}
               </span>
             </div>
           ) : null}
 
-          {/* The panel's payment vocabulary, with the signature count read off
-            the same pull authorization. */}
-          <div className="tx-preview-payment">
-            <span className="tx-preview-payment-label">Payment</span>
-            <span
-              className={`tx-preview-payment-value ${paysNoGas(paymentMethod, approval) ? "gasless" : ""}`}
-            >
-              {paymentSummary(paymentMethod, Boolean(quote.pullAuthorization), approval)}
-            </span>
-          </div>
           {permitType === "permit2" && !isDepositRoute && (
             <div className="tx-preview-approval">
               {approval !== "covered" && (
@@ -393,16 +329,16 @@ export function TransactionPreview({
               )}
               <p id={approvalNoteId} className="tx-preview-approval-note">
                 {approval === "covered"
-                  ? `Existing allowance covers this ${action}. Any existing unlimited approval stays active.`
+                  ? "Already approved. Any unlimited approval stays active."
                   : unlimitedApproval
-                    ? `Approve ${fromSymbol} for Permit2 once; it stays approved, and each later ${action} still needs your signature.`
-                    : `Approve this ${action}’s exact amount. Later transactions may need approval gas again.`}
+                    ? `Unlimited ${fromSymbol} approval to Permit2 stays active. Each ${action} still needs your signature.`
+                    : "Approves this amount only. Later ones need gas again."}
               </p>
               {approval !== "covered" && (
                 <p className="tx-preview-approval-note">
                   {approvalMayNeedReset
-                    ? "An existing non-zero allowance must be reset first, requiring another approval and gas."
-                    : "A sufficient existing allowance stays active."}
+                    ? "Your old allowance resets first: one more approval and gas."
+                    : "A larger allowance stays active."}
                 </p>
               )}
             </div>
@@ -415,37 +351,23 @@ export function TransactionPreview({
         <button className="modal-btn modal-btn--cancel" onClick={onCancel} disabled={isLoading}>
           Cancel
         </button>
-        <button className="modal-btn modal-btn--confirm" onClick={onConfirm} disabled={isLoading}>
+        <button
+          className="modal-btn modal-btn--confirm"
+          onClick={onConfirm}
+          disabled={isLoading}
+          aria-label={isDepositRoute || isLoading ? undefined : confirmName}
+        >
           {isLoading && <span className="spinner spinner--small" />}
-          {isDepositRoute
-            ? "Continue"
-            : isLoading
-              ? (signingLabel ?? "Signing...")
-              : sendRecipientDisplay
-                ? confirmSend(sendRecipientDisplay)
-                : "Confirm swap"}
+          {isDepositRoute ? "Continue" : isLoading ? (signingLabel ?? "Signing...") : "Confirm"}
+          {/* At a glance only: a per-second tick would flood a screen reader. */}
+          {secondsLeft !== null && !isLoading && (
+            <time className="tx-preview-timer" aria-hidden="true">
+              {clockLabel(secondsLeft * 1000)}
+            </time>
+          )}
         </button>
       </div>
-
-      {/* No aria-live: a per-second tick would flood the screen-reader queue
-          (and stack on the modal's phase live region). At-a-glance only. */}
-      {expiryLabel && <p className="tx-preview-expiry">{expiryLabel}</p>}
-
-      {nextStep && <p className="modal-note">{nextStep}</p>}
-    </>
-  );
-}
-
-// ============================================================
-// Helpers
-// ============================================================
-
-/** A network as its logo and name: the confirm rows' network line. */
-function NetworkMark({ name, icon }: { name: string; icon?: string }) {
-  return (
-    <>
-      {icon && <img src={icon} alt="" className="inline-chain-icon" />}
-      {name}
+      <p className="modal-note">{nextStep}</p>
     </>
   );
 }

@@ -8,18 +8,26 @@
  *
  * An `in_doubt` leg offers only "Check status"; payment and
  * fulfillment actions render only while the leg is `action_required`. Focus
- * moves to the current step's heading whenever the step changes and when the
- * user returns to this tab from the Peer extension or app.
+ * moves to the progress line whenever the step changes and when the user
+ * returns to this tab from the Peer extension or app.
+ *
+ * While Peer or Base is the one to act, the status is read again on a timer.
+ * That read never opens the wallet: only "Check status" may ask for a signature.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { truncateAddress } from "../../utils/format.js";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { RampClient, RampSnapshot } from "@xochi/client";
+import { AddressValue } from "../../components/AddressValue.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
+import { IconButton, IconLink, RefreshIcon } from "../../components/Icons.js";
+import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
+import { Elapsed, StepProgress, type StepState } from "../../components/StepProgress.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { formatRampTime } from "../availability/model.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPaymentGuide } from "./paymentGuide.js";
-import { TxReceipt } from "./TxReceipt.js";
+import { baseTxUrl } from "./TxReceipt.js";
 import { isUserRejection } from "../../lib/signFailure.js";
 
 export interface OnrampStepsProps {
@@ -43,29 +51,84 @@ export interface OnrampStepsProps {
   transaction?: string;
   /** Told when an action (a wallet prompt, a cancel, a status read) starts and ends. */
   onBusy?: (busy: boolean) => void;
+  /** The payment app and the USDC amount, drawn above the bar. */
+  flow?: { rail: { id: string; label: string }; receive: string };
+  /** When the wallet approval started (ISO): the steps count from it. */
+  since?: string;
 }
 
+/** Four steps: the order, the payment, Peer's check, the release on Base. */
+export const BUY_STEPS = 4;
+/** How often a wait on Peer or Base is read again. */
+export const STATUS_CHECK_MS = 30_000;
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000;
-const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+const short = (address: string) => truncateAddress(address);
 
-function stepTitle(
+/** `[app] → [USDC on Base] 25 USDC`: what this purchase turns into what. */
+export function BuyFlowLine({
+  rail,
+  receive,
+  children,
+}: {
+  rail: { id: string; label: string };
+  receive: string;
+  /** Icon buttons at the end of the line. */
+  children?: ReactNode;
+}) {
+  return (
+    <p className="flow-line">
+      <RailMark id={rail.id} label={rail.label} prefix="Paid with" />
+      <FlowArrow />
+      <TokenMark symbol="USDC" chainId={8453} />
+      <span>{receive}</span>
+      {children && <span className="flow-line__tools">{children}</span>}
+    </p>
+  );
+}
+
+interface BuyProgress {
+  step: number;
+  state: StepState;
+  label: string;
+}
+
+function buyProgress(
   snapshot: RampSnapshot,
   phase: string | undefined,
-  cancelled: boolean,
-  cancelling: boolean,
-): string {
+  o: { cancelled: boolean; cancelling: boolean; submitted: boolean; pay?: string },
+): BuyProgress {
   const peer = snapshot.peer;
   // What the chain shows comes first: a cancel that lost to a payment says so.
-  if (peer.payout_state === "held") return "Payout held";
-  if (peer.state === "completed") return "Purchase complete";
-  if (cancelled) return "Cancelled";
-  if (cancelling) return "Cancelling";
-  if (peer.state === "in_doubt") return "Status unknown";
-  if (peer.state === "failed") return "Not completed";
-  if (peer.state === "action_required" && phase === "payment") return "Pay";
-  if (peer.state === "action_required" && phase === "finalize") return "Confirm in wallet";
-  if (peer.state === "action_required" && phase === "capture") return "Checking payment";
-  return "In progress";
+  if (peer.payout_state === "held") return { step: 3, state: "slow", label: "Held by Peer" };
+  if (peer.state === "completed") return { step: 3, state: "done", label: "USDC received" };
+  if (o.cancelled) return { step: 1, state: "stopped", label: "Order cancelled" };
+  if (o.cancelling) return { step: 1, state: "doubt", label: "Cancel sent" };
+  switch (peer.state) {
+    case "in_doubt":
+      return { step: 1, state: "doubt", label: "Payment unconfirmed" };
+    case "failed":
+      if (peer.failure_code === "quote_expired")
+        return o.submitted
+          ? { step: 1, state: "failed", label: "Cancelled or expired" }
+          : { step: 0, state: "failed", label: "Quote expired" };
+      return {
+        step: o.submitted ? 1 : 0,
+        state: "failed",
+        label: o.submitted ? "Purchase not completed" : "Not started",
+      };
+    case "refunded":
+      return { step: 1, state: "stopped", label: "Funds returned" };
+    case "action_required":
+      if (phase === "capture") return { step: 2, state: "running", label: "Checking payment" };
+      if (phase === "finalize") return { step: 2, state: "waiting", label: "Confirm in wallet" };
+      return {
+        step: 1,
+        state: "waiting",
+        label: o.pay ? `Pay exactly ${o.pay}` : "Pay the exact amount",
+      };
+    default:
+      return { step: 3, state: "running", label: "Releasing USDC" };
+  }
 }
 
 export function OnrampSteps({
@@ -81,6 +144,8 @@ export function OnrampSteps({
   pay,
   transaction,
   onBusy,
+  flow,
+  since,
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -90,14 +155,22 @@ export function OnrampSteps({
   useEffect(() => {
     onBusy?.(busy || cancelling);
   }, [busy, cancelling, onBusy]);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLParagraphElement>(null);
   const id = snapshot.operation_id;
   const phase = runtime.phase(id);
   const rail = runtime.rail(id);
   const peer = snapshot.peer;
   const otherWallet = connected !== undefined && connected.toLowerCase() !== wallet;
   const cancelled = runtime.cancelled(id);
-  const title = stepTitle(snapshot, phase, cancelled, cancelling || runtime.cancelPending(id));
+  const progress = buyProgress(snapshot, phase, {
+    cancelled,
+    cancelling: cancelling || runtime.cancelPending(id),
+    submitted,
+    pay,
+  });
+  const title = progress.label;
+  const latest = useRef(snapshot);
+  latest.current = snapshot;
 
   useEffect(() => {
     heading.current?.focus();
@@ -130,7 +203,7 @@ export function OnrampSteps({
     }
   }
   const context = () => ({
-    expected_revision: snapshot.revision,
+    expected_revision: latest.current.revision,
     idempotency_key: crypto.randomUUID(),
   });
   /**
@@ -151,8 +224,44 @@ export function OnrampSteps({
     autoFinalize.current = false;
     void run(async () => onSnapshot(await client.interact(id, {}, context())));
   });
+  const reading = useRef<Promise<void> | undefined>(undefined);
+  const publish = useRef(onSnapshot);
+  publish.current = onSnapshot;
+  // A read that lands after the buyer left (or dismissed the purchase) is
+  // dropped: storing it would bring a dismissed purchase back.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const waitsOnOthers =
+    (peer.state === "processing" || peer.state === "in_doubt") &&
+    snapshot.allowed_actions.includes("check_status");
+  useEffect(() => {
+    if (!waitsOnOthers || busy || otherWallet) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible" || reading.current) return;
+      // Read-only: no payment details asked for and no wallet prompt.
+      reading.current = client
+        .recover(id, "peer", "check_status", {
+          expected_revision: latest.current.revision,
+          idempotency_key: crypto.randomUUID(),
+        })
+        .then((next) => {
+          if (mounted.current) publish.current(next);
+        })
+        .catch(() => {})
+        .finally(() => {
+          reading.current = undefined;
+        });
+    }, STATUS_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [waitsOnOthers, busy, otherWallet, client, id]);
   const checkStatus = () =>
     void run(async () => {
+      await reading.current;
       // A resumed purchase's instructions: one wallet signature, only from this click.
       await runtime.revealPayment(id);
       if (rail) await runtime.checkReadiness(rail);
@@ -211,62 +320,92 @@ export function OnrampSteps({
     </>
   );
   const expiresAt = runtime.expiresAt(id);
+  const paying = peer.state === "action_required" && phase === "payment";
   const release = heldSince ? new Date(Date.parse(heldSince) + HOLD_MS) : undefined;
   const canAct = !otherWallet && !busy;
 
   const expiredAfterSignal =
     peer.state === "failed" && peer.failure_code === "quote_expired" && submitted;
-  let status: string;
+  // One line under the bar, only where its label does not already say it.
+  let status: string | undefined;
   if (peer.payout_state === "held")
-    status = `Held by Peer up to 14 days. ${
-      release ? `Est. release ${formatRampTime(release, true)} (UTC). ` : ""
-    }Not guaranteed.`;
-  else if (peer.state === "completed") status = "USDC received";
-  else if (cancelled) status = "Order cancelled. Don’t pay.";
-  else if (cancelPending) status = "Cancel sent. Don’t pay. Check status.";
-  else if (peer.state === "in_doubt") status = "Status unknown. Don’t pay again.";
+    status = release
+      ? `Est. release ${formatRampTime(release, true)} (UTC). Not guaranteed.`
+      : "Up to 14 days. Not guaranteed.";
+  else if (peer.state === "completed") status = undefined;
+  else if (cancelled) status = "Don’t pay.";
+  else if (cancelPending) status = "Don’t pay. Check status.";
+  else if (peer.state === "in_doubt") status = "Don’t pay again.";
   else if (peer.state === "failed")
-    status =
-      peer.failure_code === "quote_expired" && !submitted
-        ? "Quote expired. Nothing sent."
-        : peer.failure_code === "quote_expired"
-          ? "Closed (cancelled or expired). Paid already? Contact Peer support. No protocol refund."
-          : peer.recoverable
-            ? "Failed. Check status or recover."
-            : submitted
-              ? "Not completed. Contact Peer support."
-              : "Not started. Nothing sent.";
-  else if (peer.state === "action_required")
-    status =
-      phase === "capture"
-        ? "Peer is checking payment"
-        : phase === "finalize"
-          ? "Confirm in wallet"
-          : "Pay to continue";
-  else if (peer.state === "refunded") status = "Funds returned";
-  else status = "Waiting for Peer";
+    status = expiredAfterSignal
+      ? "Paid already? Ask Peer. No refund."
+      : !submitted
+        ? "Nothing sent."
+        : peer.recoverable
+          ? "Check status or recover."
+          : "Ask Peer.";
+  let time: ReactNode;
+  if (paying && expiresAt !== undefined)
+    time = (
+      <>
+        by <time dateTime={new Date(expiresAt).toISOString()}>{formatRampTime(expiresAt)}</time>
+      </>
+    );
+  else if (progress.state === "running" && since) time = <Elapsed since={Date.parse(since)} />;
+  const checkable =
+    snapshot.allowed_actions.includes("check_status") ||
+    (peer.state === "failed" && peer.recoverable);
+  // One main button: the step's own action first, a status check when there is none.
+  const receipt = transaction && baseTxUrl(transaction);
+  const checkIsMain =
+    peer.state !== "action_required" && !snapshot.allowed_actions.includes("recover_peer");
 
   return (
     <section className="onramp-steps" aria-label="Purchase progress">
-      <h4 ref={heading} tabIndex={-1} className="onramp-steps__title">
-        {title}
-      </h4>
+      {flow && (
+        <BuyFlowLine {...flow}>
+          {receipt && <IconLink label="View transaction" href={receipt} />}
+          {checkable && !checkIsMain && (
+            <IconButton
+              label={busy ? "Checking…" : "Check status"}
+              disabled={!canAct}
+              onClick={checkStatus}
+            >
+              <RefreshIcon />
+            </IconButton>
+          )}
+        </BuyFlowLine>
+      )}
+      <StepProgress name="Buy" steps={BUY_STEPS} {...progress} time={time} labelRef={heading} />
+      {status && (
+        <p className="move-card__note" role="status">
+          {status}
+        </p>
+      )}
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
-      {transaction && <TxReceipt hash={transaction} label="Purchase transaction" />}
       {peer.state === "action_required" && phase === "payment" && !cancelPending && !cancelled && (
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
-            <div className="onramp-guide__line">
-              {pay ? `Pay exactly ${pay} to ${recipient}` : `Pay the exact amount to ${recipient}`}
-              {guide?.link && <PaymentLink link={guide.link} app={guide.app} />}
-            </div>
+            <AddressValue
+              value={recipient}
+              short={recipient}
+              label="Account"
+              copyLabel="Copy account"
+              boxed
+            />
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}
           {guide && (
             <div className="onramp-guide__line">
               {guide.summary}
+              {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
+            </div>
+          )}
+          <div className="onramp-guide__line onramp-guide__line--warn">
+            <p className="move-card__note tone-warn">Late or unverifiable: no refund.</p>
+            {guide && (
               <InfoPopover label="Payment rules" align="start">
                 <p>Paying any other way, or late, can lose your money: no refund.</p>
                 <ul className="onramp-guide__rules">
@@ -277,17 +416,12 @@ export function OnrampSteps({
                   ))}
                 </ul>
               </InfoPopover>
-            </div>
-          )}
-          {expiresAt !== undefined && (
-            <div className="onramp-guide__line">
-              Pay by {formatRampTime(expiresAt)}, or no refund.
-              {canCancel && cancelButton}
-            </div>
-          )}
+            )}
+          </div>
           {recipient && (
             <button
               type="button"
+              className="submit-btn send-cta"
               disabled={!canAct}
               onClick={() => {
                 // authenticate must execute synchronously in this user gesture.
@@ -314,24 +448,32 @@ export function OnrampSteps({
       {peer.state === "action_required" && phase === "finalize" && (
         <button
           type="button"
+          className="submit-btn send-cta"
           disabled={!canAct}
           onClick={() => void run(async () => onSnapshot(await client.interact(id, {}, context())))}
         >
           Confirm payment
         </button>
       )}
-      {(snapshot.allowed_actions.includes("check_status") ||
-        (peer.state === "failed" && peer.recoverable)) && (
-        <button type="button" disabled={!canAct} onClick={checkStatus}>
-          Check status
+      {checkable && (checkIsMain || !flow) && (
+        <button
+          type="button"
+          className={checkIsMain ? "submit-btn send-cta" : "send-secondary"}
+          disabled={!canAct}
+          onClick={checkStatus}
+        >
+          {busy && checkIsMain ? "Checking…" : "Check status"}
         </button>
       )}
-      {canCancel && !(peer.state === "action_required" && expiresAt !== undefined) && (
-        <div className="onramp-guide__line">Not paying? {cancelButton}</div>
+      {canCancel && (
+        <div className="onramp-guide__line">
+          {!confirmingCancel && "Not paying?"} {cancelButton}
+        </div>
       )}
       {snapshot.allowed_actions.includes("recover_peer") && (
         <button
           type="button"
+          className="send-secondary"
           disabled={!canAct}
           onClick={() =>
             void run(async () =>
@@ -346,10 +488,6 @@ export function OnrampSteps({
           }
         </button>
       )}
-      {/* While a step is asked for, its heading says it: the line is for screen readers. */}
-      <p role="status" className={peer.state === "action_required" ? "sr-only" : undefined}>
-        {status}
-      </p>
       {note && <p role="status">{note}</p>}
     </section>
   );

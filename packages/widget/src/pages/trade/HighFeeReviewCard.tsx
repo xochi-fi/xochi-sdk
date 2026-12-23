@@ -83,11 +83,11 @@ export function HighFeeReviewCard({
         <dd>{reviewedTerms.feeUsd}</dd>
         <dt>You receive</dt>
         <dd>{reviewedTerms.receive}</dd>
-        <dt>Minimum receive</dt>
+        <dt>Minimum</dt>
         <dd>{reviewedTerms.minimum}</dd>
       </dl>
       {reviewSignIn?.review === highFeeReview && reviewSignIn.state === "failed" && (
-        <p role="status">Sign-in did not finish. Try again to review this fee.</p>
+        <p role="status">Sign-in failed. Try again.</p>
       )}
       <button
         type="button"
@@ -110,7 +110,7 @@ export function HighFeeReviewCard({
           ? "Sign in to review high fees"
           : expiredHighFeeReview === highFeeReview
             ? "Get a new quote"
-            : "I understand – continue to review"}
+            : "I understand, continue"}
       </button>
       <button
         type="button"

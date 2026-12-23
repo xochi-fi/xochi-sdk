@@ -78,7 +78,7 @@ it("stores nothing for a reviewed quote, then stores and recovers the submitted 
   fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   // The payment step names the exact amount, every provider decimal.
-  expect(screen.getByText(/^Pay exactly 25\.996971 USD to /)).toBeTruthy();
+  expect(screen.getByText("Pay exactly 25.996971 USD")).toBeTruthy();
   const [row] = listRampSummaries();
   expect(row).toMatchObject({ submitted: true, state: "action_required" });
   expect(rampKeys()).toContain(RAMP_OPERATION_PREFIX + encodeURIComponent(row.operation_id));
@@ -98,7 +98,7 @@ it("stores nothing for a reviewed quote, then stores and recovers the submitted 
   );
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(screen.queryByRole("button", { name: /signal Peer purchase/ })).toBeNull();
-  expect(screen.getByText(/^Pay exactly 25\.996971 USD to /)).toBeTruthy();
+  expect(screen.getByText("Pay exactly 25.996971 USD")).toBeTruthy();
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
 });
 

@@ -9,6 +9,8 @@
  * gas and a contract revert are recognised wherever viem nested them.
  */
 
+import { truncateAddress } from "../utils/format.js";
+
 interface Layer {
   name: string;
   code: unknown;
@@ -85,7 +87,7 @@ const NODE_NO_FUNDS =
   /insufficient funds for (gas|intrinsic|transfer)|total cost .* exceeds the balance|exceeds allowance:? \(?0\b/i;
 
 /** `0x249f..9623`: a hash short enough for a sentence. */
-const shortHash = (hash: string): string => `${hash.slice(0, 6)}..${hash.slice(-4)}`;
+const shortHash = (hash: string): string => truncateAddress(hash);
 
 /** The Oracle's refusals (ERC-8262 custom errors) in words; others are spelled out. */
 const ORACLE_WORDS: Readonly<Record<string, string>> = {
@@ -154,7 +156,7 @@ export function describeProofError(
   const mined = all.find((layer) => layer.name === "CredentialTxRevertedError");
   if (mined !== undefined) {
     const tx = mined.hash === "" ? "" : ` (tx ${shortHash(mined.hash)})`;
-    return `Sent, but it reverted on chain${tx}. Nothing was recorded; prove again.`;
+    return `Reverted${tx}. Nothing recorded; prove again.`;
   }
   // `@xochi/sdk` names a revert it could not decode `UnknownRevert`, with
   // viem's text as its message: not the Oracle's reason, so it is read like
@@ -176,7 +178,7 @@ export function describeProofError(
     return `The Oracle refused the proof: ${sentence(reverted.reason)}`;
 
   if (NODE_NO_FUNDS.test(said)) {
-    return `Not enough ETH on ${network} to pay the gas. Add some, then send again.`;
+    return `Add ETH on ${network} for gas, then resend.`;
   }
   if (
     all.some((layer) => layer.code === 4001 || layer.code === "4001") ||
@@ -189,7 +191,7 @@ export function describeProofError(
     all.some((layer) => layer.code === 4902) ||
     /does not match the target chain/i.test(said)
   ) {
-    return `Your wallet is on another network. Switch to ${network}, then try again.`;
+    return `Switch to ${network}, then try again.`;
   }
   // The wallet's own refusals (EIP-1193 4100, 4200, 4900, 4901): not the network's.
   if (all.some((layer) => [4100, 4200, 4900, 4901].includes(Number(layer.code)))) {
@@ -206,7 +208,7 @@ export function describeProofError(
     named("HttpRequestError", "TimeoutError", "WebSocketRequestError") ||
     /took too long to respond|HTTP request failed/i.test(said)
   ) {
-    return `Could not reach ${network}. Check your connection, then try again.`;
+    return "Network unreachable. Try again.";
   }
   // The node answered with its own failure (InternalRpcError -32603, a nonce
   // or state error, LimitExceededRpcError, ...): reached, but refused.

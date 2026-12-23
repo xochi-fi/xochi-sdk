@@ -20,6 +20,7 @@
  * neither yields it they are shown as unknown, never guessed from the session.
  */
 
+import { truncateAddress } from "../utils/format.js";
 import {
   jurisdictionLabel,
   providerName,
@@ -95,8 +96,8 @@ export const RECORD_SHARES = {
 
 /** What the Oracle record makes public, in one line. */
 export const RECORD_LINES = {
-  4: "Oracle record: wallet and provider public, credential private.",
-  9: "Oracle record: wallet and providers public, scores private.",
+  4: "Public: wallet, provider. Private: credential.",
+  9: "Public: wallet, providers. Private: scores.",
 } as const;
 
 export interface ReceiptInput {
@@ -156,15 +157,14 @@ const BUSY: Record<Exclude<CredentialPhase, "idle">, { label: string; announce: 
 const END_TAILS = { expired: "expired", revoked: "withdrawn", invalid: "invalidated" } as const;
 
 const END_ANNOUNCE = {
-  expired: "Credential proof expired. The old record stays on chain.",
-  revoked:
-    "Credential proof withdrawn on chain, for example a retired key. Nothing is wrong with your wallet.",
+  expired: "Proof expired. The old record stays.",
+  revoked: "Proof withdrawn. Your wallet is fine.",
   invalid: "Credential proof no longer counts.",
 } as const;
 
 /** `0xC07a..8386`: a hash or address short enough for one line. */
 export function shortHex(value: string): string {
-  return `${value.slice(0, 6)}..${value.slice(-4)}`;
+  return truncateAddress(value);
 }
 
 /** `23h 59m`, `12m`, `<1m`; zero or less is `0m`. */

@@ -22,9 +22,7 @@ export function SessionReloadBanner() {
 
   return (
     <div className="reload-banner" role="alert">
-      <span className="reload-banner__text">
-        A new version of Xochi is available. Please reload.
-      </span>
+      <span className="reload-banner__text">New version available.</span>
       <button className="reload-banner__btn" onClick={() => window.location.reload()}>
         Reload
       </button>

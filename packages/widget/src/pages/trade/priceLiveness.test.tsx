@@ -159,7 +159,7 @@ async function quoteLosingTrade(feed: unknown): Promise<void> {
   fireEvent.change(payAmount(), { target: { value: "1000" } });
 }
 
-const GUARD_TITLE = "Amount too small to be worth it";
+const GUARD_TITLE = "Amount too small";
 
 describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
   it("arms against a recent DeFi Llama print", async () => {

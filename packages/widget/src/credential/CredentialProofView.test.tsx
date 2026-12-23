@@ -362,8 +362,8 @@ describe("refusal tones", () => {
     expect(box?.getAttribute("role")).toBe("status");
     const action = container.querySelector<HTMLButtonElement>(".credential-proof-action");
     expect(action?.disabled).toBe(true);
-    expect(action?.textContent).toMatch(/^Prove credential after \S/);
-    // The time is in the sentence too, readable outside the disabled button.
+    expect(action?.textContent).toBe("Prove credential");
+    // The time is in the sentence, readable outside the disabled button.
     expect(box?.textContent).toMatch(/^Too many requests for this wallet; try again after \S/);
     expect(box?.textContent).toContain("Rate limit · RATE_LIMITED_HOLDER · HTTP 429");
     const details = box?.querySelector("summary");
@@ -387,10 +387,10 @@ describe("refusal tones", () => {
     const action = container.querySelector(".credential-proof-action");
     const dated = formatRetry(Math.ceil(retryAtMs / 60_000) * 60, NOW_MS);
     expect(dated).toMatch(/[A-Za-z]{3} \d{1,2}/);
-    expect(action?.textContent).toBe(`Prove credential after ${dated}`);
+    expect(action?.textContent).toBe("Prove credential");
     expect(action?.classList.contains("credential-proof-action--wait")).toBe(true);
     expect(container.querySelector(".credential-proof-refusal")?.textContent).toContain(
-      "Daily limit reached on your network. Try again tomorrow.",
+      "Daily limit reached. Try tomorrow.",
     );
   });
 

@@ -78,7 +78,7 @@ it("without a host bridge, opens Buy in a new tab and keeps the embedded quote r
   const install = vi.spyOn(h.extension, "openInstallPage");
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   await checkout();
-  await screen.findByText("The Peer extension is unavailable inside this embedded widget.");
+  await screen.findByText("Peer can't run inside this page.");
   expect(screen.getByText("You pay")).toBeTruthy();
   const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Open Buy" });
   const destination = new URL(link.href);
@@ -86,7 +86,7 @@ it("without a host bridge, opens Buy in a new tab and keeps the embedded quote r
   expect(link.rel.split(" ")).toContain("noopener");
   // The label is the whole prompt: no explanatory copy beside it.
   expect(link.parentElement!.textContent).toBe(
-    "The Peer extension is unavailable inside this embedded widget.Open BuyCheck extension again",
+    "Peer can't run inside this page.Open BuyCheck extension again",
   );
   expect(destination.origin).toBe(window.location.origin);
   expect(destination.pathname + destination.search).toBe(
@@ -188,13 +188,13 @@ it("shows a desktop quote with no extension and asks for setup only at checkout"
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   // Paying comes later, from the buyer's own app: the steps say so before the hold.
-  expect(screen.getByText(/pay from your own app/)).toBeTruthy();
+  expect(screen.getByText(/pay in your app/)).toBeTruthy();
   expect(screen.queryByText(/Buy on desktop/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Install Peer extension" })).toBeNull();
   expect(state).not.toHaveBeenCalled();
 
   await checkout();
-  await screen.findByText(/Peer extension is unavailable on this page/);
+  await screen.findByText(/Peer extension not found/);
   expect(screen.queryByRole("link")).toBeNull();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 
@@ -489,13 +489,13 @@ it.each([
       await checkout();
       await screen.findByText(
         walletPrompt
-          ? "Status unknown. Don’t pay again."
+          ? "Don’t pay again."
           : txDeclined || signDeclined
             ? "You declined in your wallet. Nothing was sent."
             : identityFailure
-              ? "Check your wallet connection and Base network. Nothing sent."
+              ? "Check your wallet is on Base. Nothing sent."
               : checkpointFailure || preparationFailure || curatorFailure
-                ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
+                ? "Peer couldn't start it. Nothing sent. Try a new quote."
                 : "Not started. Nothing sent.",
       );
     }
@@ -568,9 +568,9 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   // The fee, in USDC, and the receiving wallet are under (i), so the lead never mixes units.
   const about = screen.getByRole("dialog", { name: "Quote details" });
   expect(about.textContent).toBe(
-    `Your name is tied to this walletTo wallet0x1111…1111${h.intent.recipient}FeesPeer fee: 0.239777 USDC`,
+    `Your name is tied to this walletTo wallet${h.intent.recipient.slice(0, 10)}…${h.intent.recipient.slice(-8)}FeesPeer fee: 0.239777 USDC`,
   );
-  expect(within(about).getByText(h.intent.recipient)).toBeTruthy();
+  expect(within(about).getByTitle(h.intent.recipient)).toBeTruthy();
   // Where the USDC goes is also read with the hold, before any wallet prompt.
   expect(screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./)).toBeTruthy();
   // Terms collapse into one toggle; the hold still names every fact.
@@ -582,9 +582,7 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
     .at(-1)!;
   expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
   // Steps stay visible above consent, outside the collapsed terms.
-  const steps = screen.getByText(
-    "Approve in wallet, pay from your own app, capture in Peer, confirm in wallet.",
-  );
+  const steps = screen.getByText("Approve, pay in your app, capture in Peer, confirm.");
   expect(steps.closest("[hidden]")).toBeNull();
   expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);
   expect(terms.getAttribute("aria-controls")).toBe(describedBy);
@@ -609,13 +607,13 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
     h.extension.deliver(h.goodCapture());
   });
   // The captured payment is confirmed on Base with no further click.
-  await screen.findByText(/Held by Peer up to 14 days\./);
+  await screen.findByText("Held by Peer");
   expect(h.counts().fulfills).toBe(1);
   expect(screen.queryByRole("button", { name: "Confirm payment" })).toBeNull();
   expect(screen.queryByText("USDC received")).toBeNull();
   h.setPayout("released");
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
-  await screen.findByText("USDC received");
+  await screen.findByText("25 USDC bought");
   expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
 });
 
@@ -627,7 +625,7 @@ it("names each checkout stage and keeps the purchase transaction as a receipt", 
   await screen.findByText("You pay");
   fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   // Held at Base confirmation: the wait is named and the transaction is already shareable.
-  await screen.findByText("Confirming on Base…");
+  await screen.findByText("Confirming on Base");
   const link = screen.getByRole("link", { name: new RegExp(SIGNAL_TX) });
   expect(link.getAttribute("href")).toBe(`https://basescan.org/tx/${SIGNAL_TX}`);
   const quoted = getRampSummary(h.preview.operation_id);
@@ -635,8 +633,10 @@ it("names each checkout stage and keeps the purchase transaction as a receipt", 
   await act(async () => release());
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   // The receipt stays with the purchase after the intent is on-chain.
-  expect(screen.getByRole("link", { name: new RegExp(SIGNAL_TX) })).toBeTruthy();
-  expect(screen.queryByText("Confirming on Base…")).toBeNull();
+  expect(screen.getByRole("link", { name: /^View transaction/ }).getAttribute("href")).toBe(
+    `https://basescan.org/tx/${SIGNAL_TX}`,
+  );
+  expect(screen.queryByText("Confirming on Base")).toBeNull();
 });
 
 it.each(["recipient", "currency", "amount", "rail", "revision"])(

@@ -18,6 +18,7 @@
  * - BalanceLine: Balance with its coin icon.
  */
 
+import { truncateAddress } from "../../utils/format.js";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { WalletSheet, type WalletSheetStep } from "./WalletSheet.js";
@@ -189,7 +190,7 @@ export function WalletChip({
   const detailsRef = useRef<HTMLButtonElement>(null);
   const disconnectRef = useRef<HTMLButtonElement>(null);
   if (address === undefined) return null;
-  const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
+  const short = truncateAddress(address);
   // wagmi leaves `chain` unset on a network outside the config.
   const unsupported = chain === undefined;
   // A host-owned wallet with nothing to set is the address only.

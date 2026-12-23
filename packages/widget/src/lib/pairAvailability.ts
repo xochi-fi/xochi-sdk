@@ -139,16 +139,13 @@ export function pairBadgeLabel(availability: PairAvailability): string | null {
  * this wants to know whether they can swap the thing. Both hints use the same
  * verb so the two states read as answers to one question.
  */
-export function pairAvailabilityHint(
-  availability: PairAvailability,
-  symbol: string,
-): string | null {
+export function pairAvailabilityHint(availability: PairAvailability): string | null {
   switch (availability.state) {
     case "available":
       return null;
     case "trust_locked":
-      return `Reach ${availability.requiredTier} (${availability.requiredScore}) to trade ${symbol}`;
+      return `Needs ${availability.requiredTier} (${availability.requiredScore})`;
     case "unsupported":
-      return availability.reason ?? `${symbol} can't be traded`;
+      return availability.reason ?? "Can't be traded";
   }
 }

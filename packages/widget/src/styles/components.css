@@ -16,12 +16,6 @@
   margin-right: 4px;
 }
 
-.inline-token-icon--lg {
-  width: 20px;
-  height: 20px;
-  vertical-align: -4px;
-}
-
 /* Letter fallback for tokens with no registered icon asset. Pairs with a
    sizing class (inline-token-icon, token-icon-img, token-search-row-icon,
    token-icon) which supplies width/height/margins; this centers the glyph. */
@@ -43,10 +37,6 @@
 
 .token-fallback.inline-token-icon {
   font-size: 9px;
-}
-
-.token-fallback.inline-token-icon--lg {
-  font-size: 11px;
 }
 
 .token-fallback.token-icon-img {
@@ -1068,14 +1058,6 @@
   color: var(--text-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.tx-preview-expiry {
-  margin: 0.5rem 0 0;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  letter-spacing: 0.02em;
 }
 
 /* ============================================================

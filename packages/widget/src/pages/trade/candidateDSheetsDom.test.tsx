@@ -172,7 +172,7 @@ describe("Candidate D sheets fixture", () => {
     );
     check("scan", document.querySelector(".cd-sheet"));
     fireEvent.click(scan);
-    await screen.findByText(/Use your camera to scan a recipient QR code/, {}, WAIT);
+    await screen.findByText("Scan the recipient's QR code.", {}, WAIT);
     check("scanConsent", document.querySelector(".cd-sheet"));
   });
 

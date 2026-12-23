@@ -66,12 +66,12 @@ describe("Candidate D recipient menu", () => {
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
     // Public pays the wallet itself: the button and the checked row name it
     // by the same words, with its address.
-    expect(button.textContent).toContain(`Your wallet (${short})`);
+    expect(button.textContent).toContain("Your wallet");
     fireEvent.keyDown(button, { key: "ArrowDown" });
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    expect(menuItems()).toEqual([`Your wallet (${short})`, "Enter name or address"]);
+    expect(menuItems()).toEqual(["Your wallet", "Enter name or address"]);
     const checked = screen.getByRole("menuitemradio", { checked: true });
-    expect(checked.textContent).toBe(`Your wallet (${short})`);
+    expect(checked.textContent).toBe("Your wallet");
     await waitFor(() => expect(document.activeElement).toBe(checked));
     fireEvent.keyDown(checked, { key: "End" });
     expect(document.activeElement?.textContent).toBe("Enter name or address");
@@ -299,10 +299,11 @@ describe("Candidate D wallet sheet", () => {
     await screen.findAllByText(/^Balance: 125\.43 USDC$/, {}, WAIT);
     fireEvent.click(screen.getByRole("button", { name: `Wallet ${short}, details` }));
     const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
-    expect(within(sheet).getByText(TEST_ACCOUNT)).toBeTruthy();
+    const address = within(sheet).getByTitle(TEST_ACCOUNT);
+    expect(address.textContent).toBe(`${TEST_ACCOUNT.slice(0, 10)}…${TEST_ACCOUNT.slice(-8)}`);
     expect(within(sheet).getByText("Base")).toBeTruthy();
     expect(within(sheet).getByText("125.43 USDC")).toBeTruthy();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Copy" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Copy address" }));
     await waitFor(() =>
       expect(within(sheet).getByRole("status").textContent).toBe("Address copied."),
     );
@@ -351,10 +352,10 @@ describe("Candidate D wallet sheet, edges", () => {
     await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
     fireEvent.click(screen.getByRole("button", { name: `Wallet ${short}, details` }));
     const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Copy" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Copy address" }));
     await waitFor(() =>
       expect(within(sheet).getByRole("status").textContent).toBe(
-        "Couldn't copy. Select the address to copy it.",
+        "Couldn't copy. Select the address.",
       ),
     );
     expect(document.getSelection()?.toString()).toBe(TEST_ACCOUNT);

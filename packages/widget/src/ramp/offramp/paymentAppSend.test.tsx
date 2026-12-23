@@ -101,7 +101,7 @@ async function deposited(port: TestOfframpPort) {
   await confirmReview();
   // Approval, then deposit: both prompt on their own after the hold.
   await approveInWallet(port, 2);
-  await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+  await screen.findByText("Finding a buyer", {}, WAIT);
 }
 
 const check = async () => {
@@ -133,13 +133,13 @@ describe("estimate and review", () => {
     await mount(port);
     const input = screen.getByLabelText("USDC to cash out");
     fireEvent.change(input, { target: { value: "5" } });
-    await screen.findByText(/You need 3.5 USDC more/);
+    await screen.findByText(/Need 3.5 more/);
     fireEvent.change(input, { target: { value: "6" } });
     expect(screen.getByText("Limit: 5 USDC")).toBeTruthy();
-    expect(screen.queryByText(/You need/)).toBeNull();
+    expect(screen.queryByText(/^Need /)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Max" }));
     expect(input).toHaveProperty("value", "1.5");
-    await screen.findByText("Choose a payout app to get an estimate.");
+    await screen.findByText("Choose a payout app.");
   });
 
   it("holds maker estimates while the initial Base USDC read is pending", async () => {
@@ -243,12 +243,12 @@ describe("estimate and review", () => {
     await mount(port);
     const amount = screen.getByLabelText("USDC to cash out");
     fireEvent.change(amount, { target: { value: "55" } });
-    await screen.findByText(/Only 10 USDC on Base/);
+    await screen.findByText(/Need 45 more/);
     expect(screen.queryByRole("radio")).toBeNull();
     fireEvent.change(amount, { target: { value: "5" } });
     const apps = await openRampPicker("Payout app");
     await within(apps).findByRole("button", { name: /Wise/ }, WAIT);
-    expect(screen.queryByText(/Only 10 USDC on Base/)).toBeNull();
+    expect(screen.queryByText(/Need 45 more/)).toBeNull();
   });
 
   it("preserves unverified maker states when the balance lookup fails", async () => {
@@ -257,7 +257,7 @@ describe("estimate and review", () => {
     await mount(port);
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "55" } });
     await openRampPicker("Payout app");
-    await screen.findByText(/^Unconfirmed:/, {}, WAIT);
+    await screen.findAllByText(/Not confirmed by Peer/, {}, WAIT);
     expect(port.spendable).toHaveBeenCalledWith(TEST_ACCOUNT);
     expect(screen.queryByText(/Your wallet has/)).toBeNull();
   });
@@ -379,7 +379,7 @@ describe("estimate and review", () => {
     const apps = await openRampPicker("Payout app");
     const group = within(apps).getByRole("group", { name: "Payout app" });
     expect(within(group).getAllByRole("button", { pressed: true })).toHaveLength(1);
-    expect(group.textContent).toMatch(/about 24\.75 USD/);
+    expect(group.textContent).toMatch(/≈ 24\.75 USD/);
     expect(port.signed).toEqual([]);
   });
 
@@ -391,10 +391,10 @@ describe("estimate and review", () => {
     const text = review.textContent ?? "";
     expect(text).toMatch(/AppWise/);
     expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
-      /^You send25(\.0+)? USDCYou getabout 24\.75 USD$/,
+      /^You send25(\.0+)? USDCYou get≈ 24\.75 USD$/,
     );
     expect(text).toMatch(/AppWiseRate1:0\.99/);
-    expect(text).toMatch(/about 24\.75 USD/);
+    expect(text).toMatch(/≈ 24\.75 USD/);
     // Where the USDC goes is behind (i), beside the escrow address.
     fireEvent.click(within(review).getByRole("button", { name: "Cash out disclosures" }));
     expect(review.textContent).toMatch(/Deposit to Peer escrow/);
@@ -406,8 +406,9 @@ describe("estimate and review", () => {
     const hold = screen.getByRole("button", { name: "Hold to cash out" });
     expect(hold.getAttribute("aria-disabled")).toBe("true");
     expect(text).toMatch(/Transfers, amounts and addresses are public\./);
-    expect(text).toContain(port.escrow()!);
-    expect(text).toMatch(/your own account/);
+    // Shortened on screen; the whole address is one tap away.
+    expect(review.innerHTML).toContain(port.escrow()!);
+    expect(text).toMatch(/Own account only/);
 
     enterPayee();
     expect(review.textContent).not.toContain(PAYEE);
@@ -510,7 +511,7 @@ describe("payment app setup", () => {
     port.maker.refuseRegistration = false;
     await returnFromPeerApp();
     await waitFor(() => expect(port.maker.registeredAccounts).toEqual([PAYEE]), WAIT);
-    await screen.findByText(/Finish Revolut setup in the Peer app/, {}, WAIT);
+    await screen.findByText(/Finish Revolut setup in Peer/, {}, WAIT);
     expect(screen.queryByRole("button", { name: "Get estimate" })).toBeNull();
 
     // Peer now reads ready: the estimate follows without another click.
@@ -639,17 +640,17 @@ describe("wallet approvals and order progress", () => {
     await approveInWallet(port, 2);
     expect(port.signed[0]).toMatchObject({ action: "approve_usdc", account: TEST_ACCOUNT });
     expect(port.signed[1]).toMatchObject({ action: "create_deposit", to: port.escrow() });
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
     // The deposit is shareable while it waits for a buyer, not only after payout.
-    const depositReceipt = screen.getByText(/Deposit transaction:/);
-    expect(within(depositReceipt).getByRole("link").getAttribute("href")).toMatch(
+    const depositReceipt = screen.getByRole("link", { name: /^View transaction/ });
+    expect(depositReceipt.getAttribute("href")).toMatch(
       /^https:\/\/basescan\.org\/tx\/0x[0-9a-f]{64}$/,
     );
     expect(port.maker.registeredAccounts).toEqual([PAYEE]);
 
     port.maker.facts.activeIntents = 1;
     await check();
-    await screen.findByText("Matched", { selector: "strong" }, WAIT);
+    await screen.findByText("Buyer is paying you", {}, WAIT);
 
     Object.assign(port.maker.facts, {
       remaining: "15000000",
@@ -658,14 +659,10 @@ describe("wallet approvals and order progress", () => {
       deliveredFiat: { asset: { kind: "fiat", currency: "USD", decimals: 2 }, atomic: "992" },
     });
     await check();
-    await screen.findByText("Partly paid out", { selector: "strong" }, WAIT);
-    const steps = screen.getByRole("list", { name: "Order progress" });
-    expect(within(steps).getByText(/Payout in progress \(now\)/)).toBeTruthy();
-    const receipt = within(screen.getByRole("region", { name: "Payment receipt" }));
-    expect(receipt.getByText(/9.92 USD/)).toBeTruthy();
-    expect(receipt.getByRole("link", { name: "View transaction" }).getAttribute("href")).toMatch(
-      /basescan/,
-    );
+    await screen.findByText("10 of 25 USDC paid", {}, WAIT);
+    const bar = screen.getByRole("progressbar", { name: "Cash out" });
+    expect(bar.getAttribute("aria-valuetext")).toBe("Step 3 of 4: 10 of 25 USDC paid");
+    expect(screen.getByLabelText("Totals").textContent).toContain("Paid out10 USDC");
 
     Object.assign(port.maker.facts, {
       remaining: "0",
@@ -675,7 +672,7 @@ describe("wallet approvals and order progress", () => {
       closed: true,
     });
     await check();
-    await screen.findByText("Paid out", { selector: "strong" }, WAIT);
+    await screen.findByText("Paid", {}, WAIT);
     expect(screen.getByRole("button", { name: "New cash-out" })).toBeTruthy();
     expect(port.maker.deposits).toBe(1);
     const activity = screen.getByRole("region", { name: "Cash-outs" }).textContent ?? "";
@@ -693,7 +690,7 @@ describe("wallet approvals and order progress", () => {
     await confirmReview();
     await approveInWallet(port, 2);
     expect(port.signed.map((c) => c.action)).toEqual(["approve_usdc", "create_deposit"]);
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
     expect(screen.queryByRole("button", { name: "Confirm new estimate" })).toBeNull();
     expect(screen.queryByText(/expired|New cash-out/i)).toBeNull();
   });
@@ -709,16 +706,16 @@ describe("wallet approvals and order progress", () => {
     };
     await confirmReview();
     const order = screen.getByRole("region", { name: "Cash-out order" });
-    await within(order).findByText("Estimate changed", { selector: "strong" }, WAIT);
-    expect(order.textContent).toContain("Now about 24.25 USD. Nothing sent.");
+    await within(order).findByText("Estimate changed", {}, WAIT);
+    expect(order.textContent).toContain("Now ≈ 24.25 USD. Nothing sent.");
     // Not a failure: no dead end, no second message, and nothing signed meanwhile.
     expect(screen.queryByText(/Step failed|New cash-out|Peer error/)).toBeNull();
     expect(port.signed).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Confirm new estimate" }));
     await waitFor(() => expect(port.signed).toHaveLength(2), WAIT);
     expect(port.signed[1].action).toBe("create_deposit");
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
-    expect(order.textContent).toContain("Estimate: about 24.25 USD");
+    await screen.findByText("Finding a buyer", {}, WAIT);
+    expect(order.textContent).toContain("≈ 24.25 USD");
   });
 
   it("records a declined prompt and lets the user approve again", async () => {
@@ -735,7 +732,7 @@ describe("wallet approvals and order progress", () => {
     port.walletAnswer = "approve";
     await approveInWallet(port, 1);
     expect(port.signed[0].action).toBe("create_deposit");
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
     expect(port.maker.depositPlans).toBe(2);
     expect(port.maker.deposits).toBe(1);
   });
@@ -769,7 +766,7 @@ describe("withdrawal", () => {
     const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(form.getByLabelText(/^USDC to withdraw/), { target: { value: "10" } });
     fireEvent.click(form.getByRole("button", { name: "Withdraw" }));
-    await screen.findByText(/Next: Withdraw unmatched USDC/, {}, WAIT);
+    await screen.findByText("Withdraw in wallet", {}, WAIT);
     await approveInWallet(port, 3);
     Object.assign(port.maker.facts, {
       remaining: "0",
@@ -796,7 +793,7 @@ describe("withdrawal", () => {
     await deposited(port);
     Object.assign(port.maker.facts, { unmatched: "15000000", activeIntents: 1 });
     await check();
-    await screen.findByText("Matched", { selector: "strong" }, WAIT);
+    await screen.findByText("Buyer is paying you", {}, WAIT);
 
     const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(form.getByLabelText(/^USDC to withdraw/), { target: { value: "25" } });
@@ -807,7 +804,7 @@ describe("withdrawal", () => {
     const again = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
     fireEvent.change(again.getByLabelText(/^USDC to withdraw/), { target: { value: "15" } });
     fireEvent.click(again.getByRole("button", { name: "Withdraw" }));
-    await screen.findByText(/Next: Withdraw unmatched USDC/, {}, WAIT);
+    await screen.findByText("Withdraw in wallet", {}, WAIT);
     expect(port.maker.withdrawalPlans).toEqual([{ amount: "15000000", full: false }]);
     expect(port.signed).toHaveLength(2);
 
@@ -822,7 +819,7 @@ describe("withdrawal", () => {
       closed: true,
     });
     await check();
-    await screen.findByText("Returned to wallet", { selector: "strong" }, WAIT);
+    await screen.findByText(/25 USDC back in wallet/, {}, WAIT);
     expect(screen.getByRole("region", { name: "Cash-outs" }).textContent).toMatch(
       /Returned to wallet/,
     );
@@ -836,13 +833,13 @@ describe("reload", () => {
     cleanup();
     port.reload();
     await mount(port);
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
     expect(screen.queryByLabelText("USDC to cash out")).toBeNull();
     expect(port.maker.depositPlans).toBe(1);
     expect(port.maker.deposits).toBe(1);
     port.maker.facts.activeIntents = 1;
     await check();
-    await screen.findByText("Matched", { selector: "strong" }, WAIT);
+    await screen.findByText("Buyer is paying you", {}, WAIT);
     expect(port.signed).toHaveLength(2);
   });
 
@@ -862,7 +859,7 @@ describe("reload", () => {
     port.reload();
     port.walletAnswer = "approve";
     await mount(port);
-    await screen.findByText("Checking status", { selector: "strong" }, WAIT);
+    await screen.findByText("Deposit unconfirmed", {}, WAIT);
     expect(screen.queryByRole("button", { name: "Approve in wallet" })).toBeNull();
 
     const form = within(screen.getByRole("form", { name: "Attach transaction" }));
@@ -870,7 +867,7 @@ describe("reload", () => {
       target: { value: port.lastHash },
     });
     fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
-    await screen.findByText("Awaiting a buyer", { selector: "strong" }, WAIT);
+    await screen.findByText("Finding a buyer", {}, WAIT);
     expect(port.maker.depositPlans).toBe(1);
     expect(port.signed).toHaveLength(1);
   });

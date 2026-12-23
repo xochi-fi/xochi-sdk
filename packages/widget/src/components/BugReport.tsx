@@ -1,112 +1,79 @@
+/**
+ * "Report a bug": the first click opens a popover at the control, the second
+ * sends. It lists what went wrong lately (`recentFailures.ts`, or the one order
+ * it is about), then Feedback, then Other with a short text field. The first
+ * option is already chosen, so Send is the second click; no single click sends.
+ *
+ * As a text link the popover opens under the link, in the page's flow, so it
+ * never covers the failure message or the main button above it. As an icon (an
+ * Activity row) it hangs under the row.
+ */
+
 import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { API_URL } from "../config.js";
-import { useFocusTrap } from "../hooks/useFocusTrap.js";
-import { recordFailure, useRecentFailures, type FailureScreen } from "../lib/recentFailures.js";
+import { WIDGET_LOOK } from "../config.js";
+import { recordFailure, useRecentFailures } from "../lib/recentFailures.js";
+import {
+  NOTE_MAX,
+  orderReport,
+  sendReport,
+  widgetReport,
+  type Report,
+  type ReportScreen,
+} from "../lib/reportClient.js";
+import type { SwapFailureRef } from "../lib/swapFlowPhase.js";
+import { formatTimeAgo } from "../utils/format.js";
+import { BugIcon, DoneIcon, FailedIcon, IconButton } from "./Icons.js";
 
-type Screen =
-  | "swap"
-  | "send"
-  | "receive"
-  | "activity"
-  | "claims"
-  | "onramp"
-  | "offramp"
-  | FailureScreen;
-
-/** One thing to report: a failure this page showed, or the screen itself. */
-interface Choice {
-  readonly screen: Screen;
-  readonly code?: string;
+interface Option {
+  readonly id: string;
+  readonly label: string;
+  readonly at?: number;
+  /** Opens the text field; "required" also holds Send until something is typed. */
+  readonly note?: "required";
+  readonly compose: (note?: string) => Report;
 }
 
-type Kind = "bug" | "feedback";
-
-/** What the reporter adds, both optional. */
-interface Extra {
-  readonly kind?: Kind;
-  readonly note?: string;
+/** An order the report is about; sending it shares the order and the wallet. */
+export interface ReportedOrder {
+  /** "Swap failed": what the option is called. */
+  readonly label: string;
+  readonly at?: number;
+  /** Read on Send, so the reference carries the time of the report. */
+  readonly ref: () => SwapFailureRef;
 }
 
-/** The Worker's `BUG_REPORT_MAX_LENGTH`; it refuses a longer note. */
-const NOTE_MAX = 2000;
-
-/** The body of `POST /api/bug-reports`. */
-interface Payload {
-  readonly submission_id: string;
-  readonly widget: {
-    readonly screen: Screen;
-    readonly viewport: "narrow" | "regular";
-    readonly look: "candidate-d" | "classic";
-  };
-  readonly support_code?: string;
-  readonly kind?: Kind;
-  readonly note?: string;
+interface BugReportProps {
+  screen: ReportScreen;
+  /** The failure's support code; it goes with the report and is not shown. */
+  code?: string;
+  order?: ReportedOrder;
+  /** A text link (default), or the icon an Activity row uses. */
+  trigger?: "link" | "icon";
 }
 
-const hasExtra = ({ kind, note }: Payload): boolean => kind !== undefined || note !== undefined;
+const FAILURE_LABELS = { quote_failed: "Quote failed", intent_failed: "Swap failed" } as const;
 
-/** The same report without kind and note, as a new submission. */
-const plain = ({ widget, support_code }: Payload): Payload => ({
-  submission_id: crypto.randomUUID(),
-  widget,
-  support_code,
-});
-
-async function post(body: Payload): Promise<number> {
-  const response = await fetch(`${API_URL}/api/bug-reports`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-    redirect: "error",
-    signal: AbortSignal.timeout(12000),
-  });
-  return response.status;
-}
-
-const KINDS: readonly (readonly [Kind, string])[] = [
-  ["bug", "Bug"],
-  ["feedback", "Feedback"],
-];
-
-const isFailure = (screen: Screen): screen is FailureScreen =>
+const isFailure = (screen: ReportScreen): screen is keyof typeof FAILURE_LABELS =>
   screen === "quote_failed" || screen === "intent_failed";
 
-/** Proposed labels (item 531), pending owner approval. */
-function choiceLabel({ screen, code }: Choice): string {
-  const name =
-    screen === "quote_failed"
-      ? "Quote failed"
-      : screen === "intent_failed"
-        ? "Swap failed"
-        : "Other";
-  return code ? `${name} · ${code}` : name;
-}
-
-/**
- * "Report a bug" in two steps (item 531): the button opens a sheet listing the
- * failures this page showed (`recentFailures.ts`) and the current screen; only
- * its Send posts the report, so one stray click sends nothing. The report is
- * the chosen screen, the viewport class, the look and the failure's support
- * code, plus an optional kind and note. The Worker cleans the note and
- * forwards it to the team's private alert as quoted plain text.
- */
-export function BugReport({
+const widget = (screen: ReportScreen) => ({
   screen,
-  candidateD,
-  code,
-}: {
-  screen: Screen;
-  candidateD: boolean;
-  code?: string;
-}) {
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  viewport: window.innerWidth < 480 ? ("narrow" as const) : ("regular" as const),
+  look: WIDGET_LOOK === "candidate-d" ? ("candidate-d" as const) : ("classic" as const),
+});
+
+export function BugReport({ screen, code, order, trigger = "link" }: BugReportProps) {
   const [open, setOpen] = useState(false);
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [picked, setPicked] = useState(0);
+  const [note, setNote] = useState("");
+  const panelId = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  /** Set from Send until the answer: a second tap sends nothing. */
   const locked = useRef(false);
-  /** The submission, frozen so a retry resends it, even after a lost response. */
-  const payload = useRef<Payload | undefined>(undefined);
+  /** The composed report, kept so a retry resends the same submission. */
+  const composed = useRef<Report | undefined>(undefined);
   const recent = useRecentFailures();
 
   // A failure screen adds itself to the page's list.
@@ -114,192 +81,190 @@ export function BugReport({
     if (isFailure(screen)) recordFailure(code === undefined ? { screen } : { screen, code });
   }, [screen, code]);
 
-  const choices: readonly Choice[] = isFailure(screen)
-    ? recent
-    : [...recent, { screen } satisfies Choice];
+  const failures: readonly Option[] = order
+    ? [
+        {
+          id: "order",
+          label: order.label,
+          at: order.at,
+          compose: () => orderReport(order.ref(), undefined, code),
+        },
+      ]
+    : recent.map((failure) => ({
+        id: `${failure.screen}-${failure.code ?? ""}`,
+        label: FAILURE_LABELS[failure.screen],
+        at: failure.at,
+        compose: () => widgetReport({ widget: widget(failure.screen), support_code: failure.code }),
+      }));
+  const options: readonly Option[] = [
+    ...failures,
+    {
+      id: "feedback",
+      label: "Feedback",
+      note: "required",
+      compose: (text) => widgetReport({ widget: widget(screen), kind: "feedback", note: text }),
+    },
+    {
+      id: "other",
+      label: "Other",
+      note: "required",
+      compose: (text) =>
+        order
+          ? orderReport(order.ref(), text, code)
+          : widgetReport({
+              widget: widget(screen),
+              support_code: isFailure(screen) ? code : undefined,
+              kind: "bug",
+              note: text,
+            }),
+    },
+  ];
+  // With nothing that failed, Other is the way in: its field is open at once.
+  const chosen = options[picked] ?? options[0]!;
+  const text = note.trim();
+  const sharesOrder = order !== undefined && chosen.id !== "feedback";
+
+  const change = (apply: () => void) => {
+    if (locked.current) return;
+    composed.current = undefined;
+    if (state === "error") setState("idle");
+    apply();
+  };
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) wrap.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.scrollIntoView?.({ block: "nearest" });
+    panel.current
+      ?.querySelector<HTMLElement>("textarea, input:checked")
+      ?.focus({ preventScroll: true });
+    const onPress = (event: PointerEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPress);
+    return () => document.removeEventListener("pointerdown", onPress);
+  }, [open]);
 
   async function send() {
-    if (locked.current || !payload.current) return;
+    if (locked.current) return;
     locked.current = true;
     setState("sending");
-    try {
-      let status = await post(payload.current);
-      // A Worker older than kind and note refuses them (400). Send the report
-      // without them once, as a new submission, rather than lose it.
-      if (status === 400 && hasExtra(payload.current)) {
-        payload.current = plain(payload.current);
-        status = await post(payload.current);
-      }
-      if (status !== 201) throw new Error();
-      setState("sent");
-    } catch {
-      locked.current = false;
-      setState("error");
-    }
+    composed.current ??= chosen.compose(chosen.note ? text : undefined);
+    const saved = await sendReport(composed.current);
+    locked.current = false;
+    setState(saved ? "sent" : "error");
+    if (saved) setOpen(false);
   }
 
-  function submit(choice: Choice, { kind, note }: Extra) {
-    payload.current ??= {
-      submission_id: crypto.randomUUID(),
-      widget: {
-        screen: choice.screen,
-        viewport: window.innerWidth < 480 ? "narrow" : "regular",
-        look: candidateD ? "candidate-d" : "classic",
-      },
-      support_code: choice.code,
-      kind,
-      note,
-    };
-    void send();
-  }
+  const wrapClass = `report report--${trigger}${trigger === "link" ? " widget-report" : ""}`;
 
-  return (
-    <div className="widget-report">
-      <button
-        className="btn btn--ghost btn--sm"
-        type="button"
-        disabled={state === "sending" || state === "sent"}
-        aria-haspopup="dialog"
-        onClick={() => (state === "error" && payload.current ? void send() : setOpen(true))}
-      >
-        {state === "error" ? "Retry report" : "Report a bug"}
-      </button>
-      <span role="status">
-        {state === "sent"
-          ? "Report received."
-          : state === "sending"
-            ? "Sending…"
-            : state === "error"
-              ? "Couldn’t confirm receipt."
-              : null}
-      </span>
-      {open && (
-        <ReportSheet
-          choices={choices}
-          onClose={() => setOpen(false)}
-          onSend={(choice, extra) => {
-            setOpen(false);
-            submit(choice, extra);
-          }}
-        />
-      )}
-    </div>
-  );
-}
+  if (state === "sent")
+    return (
+      <div className={`${wrapClass} report--sent`} role="status">
+        <DoneIcon />
+        <span className={trigger === "icon" ? "sr-only" : undefined}>Sent</span>
+      </div>
+    );
 
-interface SheetProps {
-  choices: readonly Choice[];
-  onClose: () => void;
-  onSend: (choice: Choice, extra: Extra) => void;
-}
-
-function ReportSheet(props: SheetProps) {
-  return createPortal(<ReportDialog {...props} />, document.body);
-}
-
-/** The sheet itself, outside its portal so a layout test can render it. */
-export function ReportDialog({ choices, onClose, onSend }: SheetProps) {
-  const titleId = useId();
-  const [picked, setPicked] = useState(0);
-  const [kind, setKind] = useState<Kind | undefined>(undefined);
-  const [note, setNote] = useState("");
-  const trapRef = useFocusTrap<HTMLDivElement>(true);
-  const choice = choices[picked] ?? choices[0];
+  const toggle = {
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": open,
+    "aria-controls": open ? panelId : undefined,
+    onClick: () => {
+      if (!open && state !== "error") setPicked(failures.length > 0 ? 0 : options.length - 1);
+      setOpen(!open);
+    },
+  };
 
   return (
     <div
-      className="modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onClick={onClose}
+      ref={wrap}
+      className={wrapClass}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || !open) return;
         event.stopPropagation();
-        onClose();
+        close(true);
       }}
     >
-      <div
-        ref={trapRef}
-        className="modal-content bug-report-sheet"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="modal-header">
-          <h3 id={titleId} className="modal-title">
-            Report a bug
-          </h3>
-          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
-            <svg
-              viewBox="0 0 12 12"
-              width="12"
-              height="12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M2 2l8 8M10 2l-8 8" />
-            </svg>
-          </button>
-        </div>
-        {choices.length > 1 && (
-          <fieldset className="bug-report-sheet__choices" aria-labelledby={titleId}>
-            {choices.map((option, index) => (
-              <label
-                key={`${option.screen}-${option.code ?? ""}`}
-                className="bug-report-sheet__choice"
-              >
+      {trigger === "icon" ? (
+        <IconButton label="Report a bug" {...toggle}>
+          <BugIcon />
+        </IconButton>
+      ) : (
+        <button type="button" className="report__link" {...toggle}>
+          Report a bug
+        </button>
+      )}
+      {open && (
+        <div
+          ref={panel}
+          id={panelId}
+          className="report__panel"
+          role="dialog"
+          aria-label="Report a bug"
+          aria-busy={state === "sending"}
+        >
+          <div className="report__options" role="radiogroup" aria-label="What to report">
+            {options.map((option, index) => (
+              <label key={option.id} className="report__option">
                 <input
                   type="radio"
-                  name={titleId}
-                  checked={index === picked}
-                  onChange={() => setPicked(index)}
+                  name={panelId}
+                  checked={chosen === option}
+                  onChange={() => change(() => setPicked(index))}
                 />
-                {choiceLabel(option)}
+                <span>{option.label}</span>
+                {option.at !== undefined && <time>{formatTimeAgo(option.at)}</time>}
               </label>
             ))}
-          </fieldset>
-        )}
-        <div className="order-type-toggle bug-report-sheet__kind" role="group" aria-label="Kind">
-          {KINDS.map(([value, label]) => (
+          </div>
+          {chosen.note && (
+            <textarea
+              className="report__note"
+              aria-label={chosen.id === "feedback" ? "Your feedback" : "What went wrong?"}
+              placeholder={chosen.id === "feedback" ? "Your feedback" : "What went wrong?"}
+              rows={2}
+              maxLength={NOTE_MAX}
+              value={note}
+              readOnly={state === "sending"}
+              onChange={(event) => {
+                const next = event.target.value;
+                change(() => setNote(next));
+              }}
+            />
+          )}
+          {sharesOrder && <p className="report__shares">Shares this order and your wallet.</p>}
+          <div className="report__end">
+            <span role="status" className="report__result">
+              {state === "error" && (
+                <>
+                  <FailedIcon /> Not sent
+                </>
+              )}
+              {state === "sending" && <span className="sr-only">Sending…</span>}
+            </span>
             <button
-              key={value}
               type="button"
-              className={`type-btn ${kind === value ? "active" : ""}`}
-              aria-pressed={kind === value}
-              onClick={() => setKind(kind === value ? undefined : value)}
+              className="report__send"
+              disabled={chosen.note === "required" && text === ""}
+              aria-disabled={state === "sending" || undefined}
+              onClick={() => void send()}
             >
-              {label}
+              {state === "sending" ? (
+                <span className="spinner spinner--small" aria-label="Sending" />
+              ) : state === "error" ? (
+                "Send again"
+              ) : (
+                "Send"
+              )}
             </button>
-          ))}
+          </div>
         </div>
-        <textarea
-          className="bug-report-sheet__note"
-          aria-label="Note"
-          placeholder="Optional note"
-          rows={3}
-          maxLength={NOTE_MAX}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-        />
-        <div className="modal-actions">
-          <button type="button" className="modal-btn modal-btn--cancel" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="modal-btn modal-btn--confirm"
-            onClick={() =>
-              choice !== undefined &&
-              onSend(choice, { kind, note: note.trim() === "" ? undefined : note.trim() })
-            }
-            disabled={choice === undefined}
-          >
-            Send
-          </button>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

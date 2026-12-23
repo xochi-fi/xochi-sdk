@@ -28,7 +28,7 @@ describe("ReceiptCommand", () => {
   it("names where to run the command and what it needs", () => {
     render(<ReceiptCommand command={COMMAND} />);
     expect(document.querySelector(".expanded-receipt__text")?.textContent).toBe(
-      `On the recipient's machine, run ${COMMAND} with the same options and XOCHI_JWT you used for enroll.`,
+      `On the recipient's machine, run ${COMMAND} with your enroll options and XOCHI_JWT you used for enroll.`,
     );
   });
 
@@ -50,15 +50,9 @@ describe("ReceiptCommand", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy receipt command" }));
 
     expect(
-      await screen.findByText(
-        "Copy did not work. The text is selected, press Cmd+C to copy it.",
-        undefined,
-        WAIT,
-      ),
+      await screen.findByText("Copy failed. Text selected: copy it.", undefined, WAIT),
     ).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe(
-      "Copy did not work. The text is selected, press Cmd+C to copy it.",
-    );
+    expect(screen.getByRole("status").textContent).toBe("Copy failed. Text selected: copy it.");
     expect(window.getSelection()?.toString()).toBe(COMMAND);
     expect(screen.queryByRole("button", { name: "Copied receipt command" })).toBeNull();
   });

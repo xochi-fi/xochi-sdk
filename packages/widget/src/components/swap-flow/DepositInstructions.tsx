@@ -16,6 +16,9 @@ import { formatTokenAmount } from "../../utils/format.js";
 import { ShieldedDisclosure } from "../../pages/send/ShieldedDisclosure.js";
 import { EXTENDED_CHAIN_NAMES } from "@xochi/client";
 import type { SelectableChainId } from "../../types/intent.js";
+import { AddressValue } from "../AddressValue.js";
+import { WarningIcon } from "../Icons.js";
+import { TokenMark } from "../Marks.js";
 import { QrCode } from "./QrCode.js";
 
 interface DepositInstructionsProps {
@@ -79,10 +82,6 @@ interface DepositInstructionsProps {
   onStartOver?: () => void;
 }
 
-function shortenAddress(addr: string): string {
-  return addr.length > 12 ? `${addr.slice(0, 6)}...${addr.slice(-4)}` : addr;
-}
-
 /** Format seconds remaining as "Nm Ss" / "Ss". */
 function formatCountdown(secs: number): string {
   if (secs <= 0) return "0s";
@@ -108,7 +107,6 @@ export function DepositInstructions({
   checkActive = true,
   onStartOver,
 }: DepositInstructionsProps) {
-  const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
 
   // Tick once a second only while a future deadline is set, for the countdown.
@@ -151,7 +149,6 @@ export function DepositInstructions({
     }
   })();
   const originName = EXTENDED_CHAIN_NAMES[fromChainId];
-  const destName = EXTENDED_CHAIN_NAMES[toChainId];
 
   // Where a refund actually goes, said the same way before and after the window
   // closes.
@@ -163,10 +160,12 @@ export function DepositInstructions({
   // which is true only in the first case, and said it only after the window had
   // closed -- by which point the money is already gone. So it is stated up front
   // now, and the reassurance is not offered where it would not hold.
-  const refundTarget = refundAddress ? shortenAddress(refundAddress) : "the sending address";
-  const exchangeCaveat = refundAddress
-    ? ""
-    : " If that was an exchange account, the refund may be lost.";
+  const refundTarget = refundAddress ? (
+    <AddressValue value={refundAddress} label="Refund address" copy={false} />
+  ) : (
+    "the sending address"
+  );
+  const exchangeCaveat = refundAddress ? "" : " Refunds to an exchange may be lost.";
 
   // One indicator, two honest states. While the poll runs this says what it is
   // doing; once it has stopped it says that instead, rather than leaving a
@@ -174,33 +173,23 @@ export function DepositInstructions({
   const waiting = checkActive ? (
     <div className="deposit-instructions__waiting" aria-live="polite">
       <span className="spinner spinner--small" />
-      {expired ? "Checking for a deposit already on its way..." : "Waiting for the deposit..."}
+      {expired ? "Checking for a deposit…" : "Waiting…"}
     </div>
   ) : (
     <p className="deposit-instructions__stopped" aria-live="polite">
-      Deposit check stopped. Anything that already arrived is still handled on our side.
+      Stopped checking. Funds that arrived are still handled.
     </p>
   );
-
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(depositAddress);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error("[deposit] clipboard copy failed:", err);
-    }
-  };
 
   if (expired) {
     return (
       <div className="deposit-instructions deposit-instructions--expired">
         <p className="deposit-instructions__lead" role="alert">
-          This window has closed. Do not send anything to that address.
+          Expired. Don't send to that address.
         </p>
 
         <p className="deposit-instructions__closed-note">
-          If {fromSymbol} was already sent, it goes back to {refundTarget}.{exchangeCaveat}
+          Already sent? It goes back to {refundTarget}.{exchangeCaveat}
         </p>
 
         {waiting}
@@ -223,8 +212,8 @@ export function DepositInstructions({
         Send exactly{" "}
         <strong>
           {amount} {fromSymbol}
-        </strong>{" "}
-        on {originName} to this address:
+        </strong>
+        <TokenMark symbol={fromSymbol} chainId={fromChainId} />
       </p>
 
       <div className="deposit-instructions__qr">
@@ -235,35 +224,29 @@ export function DepositInstructions({
         />
       </div>
 
-      <div className="deposit-instructions__address-row">
-        <code className="deposit-instructions__address">{depositAddress}</code>
-        <button
-          type="button"
-          className="deposit-instructions__copy"
-          onClick={() => void copy()}
-          aria-label="Copy deposit address"
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
+      <AddressValue value={depositAddress} label="Deposit address" boxed />
 
       <p className="deposit-instructions__warn" role="alert">
-        Send {fromSymbol} on {originName} only. A different token or network cannot be recovered.
+        <WarningIcon />
+        <span>
+          Only {fromSymbol} on {originName}. All else is lost.
+        </span>
       </p>
 
       {receivedAmount && (
-        <p className="deposit-instructions__payout">
-          {swapRecipientLabel ? `${swapRecipientLabel} receives ` : "Receive about "}
-          {receivedAmount} {toSymbol}
-          {recipientTag ? " on zk.money" : ` on ${destName}`}
-          {payoutAddress ? ` at ${shortenAddress(payoutAddress)}` : ""}.
-          {recipientTag && (
-            <>
-              <br />
-              <ShieldedDisclosure />
-            </>
+        <div className="deposit-instructions__payout">
+          <span>{swapRecipientLabel ? `${swapRecipientLabel} gets ≈` : "Get ≈"}</span>
+          <strong>{receivedAmount}</strong>
+          <TokenMark symbol={toSymbol} chainId={recipientTag ? "zkmoney" : toChainId} />
+          {payoutAddress && (
+            <AddressValue value={payoutAddress} label="Payout address" copy={false} />
           )}
-        </p>
+          {recipientTag && (
+            <p>
+              <ShieldedDisclosure />
+            </p>
+          )}
+        </div>
       )}
 
       {/* The refund address is collected in the panel and signed into the
@@ -277,14 +260,15 @@ export function DepositInstructions({
           address it came from, and a user withdrawing from an exchange has no
           reason to expect that is a problem until it is. */}
       <p className="deposit-instructions__refund">
-        If it cannot go through, we send it back to {refundTarget}.{exchangeCaveat}
+        Refund to {refundTarget}
+        {exchangeCaveat && `.${exchangeCaveat}`}
       </p>
 
       {waiting}
 
       {secondsLeft !== null && (
         <p className="deposit-instructions__deadline">
-          Send within {formatCountdown(secondsLeft)}. After that, any deposit is refunded.
+          Send within {formatCountdown(secondsLeft)}. Later deposits are refunded.
         </p>
       )}
     </div>

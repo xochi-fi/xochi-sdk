@@ -155,11 +155,8 @@ describe("receipt announcements", () => {
       { status: valid(true) },
       `Credential proof expires soon, at t${String(RECORDED + DAY)}. Renew to stay verified.`,
     ],
-    [{ status: ended("expired") }, "Credential proof expired. The old record stays on chain."],
-    [
-      { status: ended("revoked") },
-      "Credential proof withdrawn on chain, for example a retired key. Nothing is wrong with your wallet.",
-    ],
+    [{ status: ended("expired") }, "Proof expired. The old record stays."],
+    [{ status: ended("revoked") }, "Proof withdrawn. Your wallet is fine."],
     [{ status: ended("invalid") }, "Credential proof no longer counts."],
   ])("announces %o", (change, text) => {
     expect(view(change).line?.announce).toBe(text);
@@ -176,7 +173,7 @@ describe("receipt card", () => {
   it("names who proved it and the root", () => {
     expect(view({ providerNames: { "1": "Xochi test issuer" } }).card?.by).toEqual({
       provider: "Xochi test issuer #1",
-      root: "0x0c11..671e",
+      root: "0x0c11…671e",
     });
   });
 
@@ -193,10 +190,10 @@ describe("receipt card", () => {
 
   it("links the Oracle and the tx on the explorer", () => {
     expect(view().card?.on).toEqual({
-      oracle: { text: "0xC07a..8386", href: `https://sepolia.basescan.org/address/${ORACLE}` },
-      tx: { text: "0x6055..22f5", href: `https://sepolia.basescan.org/tx/${TX}` },
+      oracle: { text: "0xC07a…8386", href: `https://sepolia.basescan.org/address/${ORACLE}` },
+      tx: { text: "0x6055…22f5", href: `https://sepolia.basescan.org/tx/${TX}` },
     });
-    expect(view({ explorerUrl: null }).card?.on.tx).toEqual({ text: "0x6055..22f5", href: null });
+    expect(view({ explorerUrl: null }).card?.on.tx).toEqual({ text: "0x6055…22f5", href: null });
   });
 
   it("splits public from private as the confirm step does", () => {
@@ -275,7 +272,7 @@ describe("formatting", () => {
   });
 
   it("shortens hex to six and four", () => {
-    expect(shortHex(ORACLE)).toBe("0xC07a..8386");
+    expect(shortHex(ORACLE)).toBe("0xC07a…8386");
   });
 
   it("falls back to the provider id", () => {
@@ -288,7 +285,7 @@ describe("formatting", () => {
 
 describe("record line", () => {
   it("says in one line what the Oracle record makes public, once there is a card", () => {
-    expect(view().record).toBe("Oracle record: wallet and provider public, credential private.");
+    expect(view().record).toBe("Public: wallet, provider. Private: credential.");
     expect(view({ phase: "proving" }).record).toBe(view().record);
   });
 });
@@ -312,7 +309,7 @@ describe("0x09 receipt", () => {
     const card = view(multi).card;
     expect(card?.by).toEqual({ provider: "Providers 1, 2 (2 of 3)", root: null });
     expect(card?.proven).toBe("2 of 3: risk under US threshold; test signals");
-    expect(view(multi).record).toBe("Oracle record: wallet and providers public, scores private.");
+    expect(view(multi).record).toBe("Public: wallet, providers. Private: scores.");
     expect(card?.shared).toEqual({
       public: "wallet, providers, signer count, rules, time",
       private: "scores, docs, trades",

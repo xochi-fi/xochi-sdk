@@ -117,9 +117,7 @@ export function FirstRunGuide({
               <h2 id={`${id}-title`}>First swap</h2>
               <p>{finished ? "Guide complete" : progressLabel}</p>
             </div>
-            <p className="first-run-guide__summary">
-              Orders skip the public mempool; privacy is included in the trading fee.
-            </p>
+            <p className="first-run-guide__summary">Privacy is included in the fee.</p>
             <ol>
               {model.steps.map((step) => {
                 const content = (

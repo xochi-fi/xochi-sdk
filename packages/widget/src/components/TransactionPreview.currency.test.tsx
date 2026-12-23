@@ -63,21 +63,21 @@ function show(currency: PreferenceCurrency) {
       </PreferencesContext>
     </QueryClientProvider>,
   );
-  return [...document.querySelectorAll(".tx-preview-usd")].map((node) => node.textContent);
+  return document.querySelector(".flow-money")?.firstElementChild?.textContent;
 }
 
 afterEach(cleanup);
 
 describe("confirm sheet display currency", () => {
   it("reads the transfer rows and the fee in euros when EUR is chosen", () => {
-    expect(show("EUR")).toEqual(["€0.80", "€0.80"]);
-    const fee = screen.getByText("Fees (incl. network)").nextElementSibling?.textContent ?? "";
-    expect(fee).toMatch(/^~€0\.08 \(/);
+    expect(show("EUR")).toBe("€0.80 to €0.80");
+    const fee = screen.getByText(/^Fee /).textContent ?? "";
+    expect(fee).toMatch(/^Fee ~€0\.08 \(/);
   });
 
   it("keeps the USD wording in USD", () => {
-    expect(show("USD")).toEqual(["$1.00", "$1.00"]);
-    const fee = screen.getByText("Fees (incl. network)").nextElementSibling?.textContent ?? "";
-    expect(fee).toMatch(/^~\$0\.10 \(/);
+    expect(show("USD")).toBe("$1.00 to $1.00");
+    const fee = screen.getByText(/^Fee /).textContent ?? "";
+    expect(fee).toMatch(/^Fee ~\$0\.10 \(/);
   });
 });

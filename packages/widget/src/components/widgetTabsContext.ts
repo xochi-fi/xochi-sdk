@@ -28,5 +28,12 @@ export function useClaimInXochiApp(): boolean {
   return useContext(ClaimInXochiAppContext);
 }
 
+/** Opens the place where a Stealth payment is claimed; Trade provides it. */
+export const OpenClaimContext = createContext<(() => void) | undefined>(undefined);
+
+export function useOpenClaim(): (() => void) | undefined {
+  return useContext(OpenClaimContext);
+}
+
 /** Where a host-wallet frame sends a stealth recipient to claim. */
 export const CLAIM_IN_XOCHI_APP = "Claim it in the Xochi app with the receiving wallet.";

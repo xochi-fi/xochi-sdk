@@ -61,7 +61,7 @@ describe("Buy's payment step", () => {
     await atPaymentStep();
     expect(screen.getByText(/^Your own Wise account, one payment, USD only\./)).toBeTruthy();
     // The no-refund warning stays visible, not only behind the info button.
-    expect(screen.getByText(/, or no refund\./)).toBeTruthy();
+    expect(screen.getByText(/Late or unverifiable: no refund\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Payment rules" })).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     // Wise has no confirmed payment link: none is offered.
@@ -82,13 +82,13 @@ describe("Buy's payment step", () => {
     const prompt = h.holdCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, cancel" }));
-    expect(await screen.findByRole("heading", { name: "Cancelling" })).toBeTruthy();
+    expect(await screen.findByText("Cancel sent")).toBeTruthy();
     expect(screen.queryByText(/^Pay exactly/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
     prompt.refuse();
     await screen.findByText("Not cancelled.");
     expect(await screen.findByText(/^Pay exactly/)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Pay" })).toBeTruthy();
+    expect(screen.queryByText("Cancel sent")).toBeNull();
     expect(h.cancels()).toBe(0);
   });
 
@@ -101,7 +101,7 @@ describe("Buy's payment step", () => {
     expect(confirm.getAttribute("aria-describedby")).toBeTruthy();
     expect(screen.getByText("Only if you haven’t paid.")).toBeTruthy();
     fireEvent.click(confirm);
-    await screen.findByText("Order cancelled. Don’t pay.");
+    await screen.findByText("Order cancelled");
     expect(h.cancels()).toBe(1);
     expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Cancel order|Yes, cancel/ })).toBeNull();

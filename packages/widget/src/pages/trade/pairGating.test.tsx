@@ -143,7 +143,7 @@ describe("three states, distinct in text and glyph", () => {
 
     // Locked names the target ("locked" with no target is the bare 0/100
     // problem again) and unsupported says no user action helps.
-    expect(text("USDC")).toContain("Reach Standard (0) to trade USDC");
+    expect(text("USDC")).toContain("Needs Standard (0)");
     expect(text("USDC")).toContain(PAIR_GLYPH.locked);
     expect(text("USDT")).toContain(PAIR_GLYPH.unsupported);
     // Distinguishable from each other, not merely from available.

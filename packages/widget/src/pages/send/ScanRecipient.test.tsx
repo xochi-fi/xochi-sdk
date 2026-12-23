@@ -51,11 +51,7 @@ describe("ScanRecipient camera consent", () => {
     fireEvent.click(scan);
 
     expect(camera.getUserMedia).not.toHaveBeenCalled();
-    expect(
-      screen.getByText(
-        "Use your camera to scan a recipient QR code. You can enter or paste the recipient instead.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("Scan the recipient's QR code.")).toBeTruthy();
     const start = screen.getByRole("button", { name: "Start camera to scan recipient QR code" });
     await waitFor(() => expect(document.activeElement).toBe(start));
 

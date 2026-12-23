@@ -5,6 +5,7 @@
  * `getExplorerAddressUrl`); nothing here names an explorer itself.
  */
 
+import { truncateAddress } from "../utils/format.js";
 import {
   CANTON_EXPLORER,
   CHAIN_EXPLORERS,
@@ -41,7 +42,7 @@ export function tokenContractAddress(token: Pick<Token, "address" | "chainId">):
 
 /** `0x1234…abcd`: enough to tell two contracts apart at a glance. */
 export function shortAddress(address: string): string {
-  return address.length <= 12 ? address : `${address.slice(0, 6)}…${address.slice(-4)}`;
+  return truncateAddress(address);
 }
 
 /** The token's page on its chain's explorer ("" when the chain has none). */

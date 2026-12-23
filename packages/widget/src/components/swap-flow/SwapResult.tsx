@@ -29,8 +29,9 @@ import {
 import { useCountdown } from "../ErrorDisplay.js";
 import { useStealthCompletion } from "../stealthCompletionContext.js";
 import { formatPaymentAmount, paysOut } from "../../lib/stealthPaymentAmount.js";
-import { type SwapFailureRef, formatFailureRef, supportMailto } from "../../lib/swapFlowPhase.js";
-import { reportSwapFailure } from "../../lib/reportClient.js";
+import { type SwapFailureRef, formatFailureRef } from "../../lib/swapFlowPhase.js";
+import { BugReport } from "../BugReport.js";
+import { AddressValue } from "../AddressValue.js";
 import { GLYPH } from "../../lib/glyphs.js";
 import { ZKMONEY_ACTIVITY_URL, zkMoneyRefusal } from "../../pages/trade/zkMoney.js";
 import { truncateAddress } from "../../utils/format.js";
@@ -109,8 +110,12 @@ interface SwapResultProps {
   refundAddress?: string | null;
   /** Solver-supported origin tokens for the unsupported-route copy. */
   originTokens?: readonly string[];
+  /** The failure's support code: it goes with a report and is not shown. */
+  supportCode?: string;
   onRetry: () => void;
   onClose: () => void;
+  /** Closes the flow and shows Activity; absent where no Activity tab shows. */
+  onOpenActivity?: () => void;
   /** Stealth completion handoff to the claims surface (pass-1 4.6). */
   onGoToClaims?: () => void;
   /**
@@ -169,14 +174,15 @@ export function SwapResult({
   refundReason,
   refundAddress,
   originTokens,
+  supportCode,
   onRetry,
   onClose,
+  onOpenActivity,
   onGoToClaims,
   payoutAmount,
 }: SwapResultProps) {
   const tabsShown = useWidgetTabsShown();
   const claimInXochiApp = useClaimInXochiApp();
-  const [copied, setCopied] = useState(false);
 
   // The connected wallet's own stealth payout, with the keys still unlocked:
   // claim it here rather than sending the user to look for it. Only the payment
@@ -263,32 +269,33 @@ export function SwapResult({
   const countdown = useCountdown(info?.retryAfter);
   const isWaitingForRetry = countdown !== null && countdown > 0;
 
-  // Auto-report a failure once per distinct reference (guards StrictMode double
-  // invoke and re-renders). Best-effort; never blocks the UI.
-  const reportedFor = useRef<SwapFailureRef | null>(null);
-  useEffect(() => {
-    if (
-      (variant === "failed" || variant === "may-have-moved") &&
-      failureRef &&
-      reportedFor.current !== failureRef
-    ) {
-      reportedFor.current = failureRef;
-      void reportSwapFailure(failureRef);
-    }
-  }, [variant, failureRef]);
-
-  const copyDetails = (): void => {
-    if (!failureRef) return;
-    void navigator.clipboard
-      .writeText(formatFailureRef(failureRef))
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      })
-      .catch(() => {
-        /* clipboard blocked; the reference is still visible below */
-      });
-  };
+  const failedWord = sendRecipientDisplay ? "Send failed" : "Swap failed";
+  // Nothing is sent until the user asks: the report is one link, two clicks.
+  const failureFooter = failureRef && (
+    <BugReport
+      screen="intent_failed"
+      code={supportCode}
+      order={{
+        label: variant === "may-have-moved" ? "Funds may have moved" : failedWord,
+        at: Date.parse(failureRef.timestamp),
+        ref: () => failureRef,
+      }}
+    />
+  );
+  const orderLine = failureRef?.intentId && (
+    <p className="swap-result__order">
+      <span>Order</span>
+      <AddressValue
+        value={failureRef.intentId}
+        label="Order"
+        short={
+          failureRef.intentId.length > 24 ? truncateAddress(failureRef.intentId, 10, 8) : undefined
+        }
+        copyLabel="Copy order details"
+        copyValue={formatFailureRef(failureRef)}
+      />
+    </p>
+  );
 
   if (variant === "success") {
     return (
@@ -400,8 +407,8 @@ export function SwapResult({
             {receiptClaim.kind === "claiming"
               ? "Claiming to your wallet..."
               : receiptClaim.kind === "failed"
-                ? `The claim did not go through: ${receiptClaim.error}`
-                : `${receiptClaim.pending ? "Claim sent. It can take a minute to confirm." : "Claimed to your wallet."}${receiptClaim.amountDiffers ? " The transfer moved a different amount than announced; check the transaction." : ""}`}
+                ? `Claim failed: ${receiptClaim.error}`
+                : `${receiptClaim.pending ? "Claim sent. It can take a minute to confirm." : "Claimed to your wallet."}${receiptClaim.amountDiffers ? " Amount differs from the announcement; check the transaction." : ""}`}
           </p>
         )}
         {ownStealthLanded && receiptClaim.kind !== "done" && (offerClaimHere || onGoToClaims) ? (
@@ -491,8 +498,8 @@ export function SwapResult({
           {isStealth && stealthPayee !== "other" && !tabsShown
             ? claimInXochiApp
               ? `Safe to close this. ${CLAIM_IN_XOCHI_APP}`
-              : "Safe to close this, then claim it on the full widget when it is ready."
-            : "Safe to close this."}
+              : "Safe to close. Claim on the full widget when ready."
+            : "Safe to close."}
         </p>
         {/* Same rule as the success ending: no explorer link on a stealth
             surface, the sweep hash is privacy-sensitive (pass-1 4.6). */}
@@ -531,18 +538,13 @@ export function SwapResult({
           {refundReason && `${refundReason} `}
           {refundAddress ? (
             <>
-              The deposit was returned to{" "}
-              <code title={refundAddress}>{truncateAddress(refundAddress)}</code>.
+              Returned to <AddressValue value={refundAddress} label="Refund address" />
             </>
           ) : isTronChainId(fromChainId) ? (
-            <>
-              The deposit was refunded. If you sent from an exchange, contact it if the refund is
-              not credited.
-            </>
+            <>Sent from an exchange? Contact it if not credited.</>
           ) : (
-            !refundReason && "The deposit was returned to the sending address."
-          )}{" "}
-          Get a new quote to try again.
+            !refundReason && "Returned to the sending address."
+          )}
         </p>
         <div className="swap-result__actions">
           <button className="modal-btn modal-btn--cancel" onClick={onClose}>
@@ -564,7 +566,7 @@ export function SwapResult({
   if (variant === "may-have-moved") {
     return (
       <div className="swap-result swap-result--failed">
-        <div className="swap-result__icon swap-result__icon--failed" aria-hidden="true">
+        <div className="swap-result__icon swap-result__icon--unknown" aria-hidden="true">
           <svg
             viewBox="0 0 32 32"
             width="32"
@@ -580,22 +582,20 @@ export function SwapResult({
         </div>
         <h3 className="swap-result__title">{MAY_HAVE_MOVED_NOTICE.title}</h3>
         <p className="swap-result__desc">{MAY_HAVE_MOVED_NOTICE.detail}</p>
-        {failureRef && (
-          <div className="swap-result__ref">
-            <code className="swap-result__ref-line">{formatFailureRef(failureRef)}</code>
-            <div className="swap-result__ref-actions">
-              <button type="button" className="btn btn--ghost btn--sm" onClick={copyDetails}>
-                {copied ? "Copied" : "Copy details"}
-              </button>
-              <a className="btn btn--ghost btn--sm" href={supportMailto(failureRef)}>
-                Report
-              </a>
-            </div>
-          </div>
+        {orderLine}
+        {onOpenActivity ? (
+          <button
+            className="modal-btn modal-btn--confirm swap-result__primary"
+            onClick={onOpenActivity}
+          >
+            Open Activity
+          </button>
+        ) : (
+          <button className="modal-btn modal-btn--cancel swap-result__primary" onClick={onClose}>
+            Close
+          </button>
         )}
-        <button className="modal-btn modal-btn--cancel swap-result__primary" onClick={onClose}>
-          Close
-        </button>
+        {failureFooter}
       </div>
     );
   }
@@ -618,44 +618,34 @@ export function SwapResult({
           <path d="M11 11l10 10M21 11L11 21" />
         </svg>
       </div>
-      <h3 className="swap-result__title">
-        {info?.message ?? (sendRecipientDisplay ? "Send failed" : "Swap failed")}
-      </h3>
-      {info?.suggestion && <p className="swap-result__desc">{info.suggestion}</p>}
-      {notExecuted && <p className="swap-result__desc">{NO_FUNDS_MOVED_NOTICE}</p>}
-
-      {failureRef && !tagLookupFailure && (
-        <div className="swap-result__ref">
-          <code className="swap-result__ref-line">{formatFailureRef(failureRef)}</code>
-          <div className="swap-result__ref-actions">
-            <button type="button" className="btn btn--ghost btn--sm" onClick={copyDetails}>
-              {copied ? "Copied" : "Copy details"}
-            </button>
-            <a className="btn btn--ghost btn--sm" href={supportMailto(failureRef)}>
-              Report
-            </a>
-          </div>
-        </div>
+      {info?.message && info.message !== failedWord ? (
+        <>
+          <h3 className="swap-result__title">{info.message}</h3>
+          {info.suggestion && <p className="swap-result__desc">{info.suggestion}</p>}
+          {notExecuted && <p className="swap-result__desc">{NO_FUNDS_MOVED_NOTICE}</p>}
+        </>
+      ) : (
+        <h3 className="swap-result__title">{notExecuted ? NO_FUNDS_MOVED_NOTICE : failedWord}</h3>
       )}
-
-      <div className="swap-result__actions">
-        <button className="modal-btn modal-btn--cancel" onClick={onClose}>
-          Dismiss
+      {!tagLookupFailure && orderLine}
+      {notExecuted || info?.canRetry !== false ? (
+        <button
+          className="modal-btn modal-btn--confirm swap-result__primary"
+          onClick={onRetry}
+          disabled={isWaitingForRetry}
+        >
+          {isWaitingForRetry
+            ? `Try again in ${countdown}s`
+            : notExecuted
+              ? "New quote"
+              : (info?.retryLabel ?? "Try again")}
         </button>
-        {(notExecuted || info?.canRetry !== false) && (
-          <button
-            className="modal-btn modal-btn--confirm"
-            onClick={onRetry}
-            disabled={isWaitingForRetry}
-          >
-            {isWaitingForRetry
-              ? `Try again in ${countdown}s`
-              : notExecuted
-                ? "New quote"
-                : (info?.retryLabel ?? "Try again")}
-          </button>
-        )}
-      </div>
+      ) : (
+        <button className="modal-btn modal-btn--cancel swap-result__primary" onClick={onClose}>
+          Close
+        </button>
+      )}
+      {!tagLookupFailure && failureFooter}
     </div>
   );
 }

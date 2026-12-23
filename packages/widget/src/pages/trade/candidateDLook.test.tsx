@@ -136,7 +136,7 @@ describe("Candidate D look", () => {
     const inner = within(overview).getByRole("tablist", { name: "Wallet overview sections" });
     const innerTabs = within(inner).getAllByRole("tab");
     expect(innerTabs.map((tab) => tab.textContent)).toEqual(["Tokens", "History"]);
-    expect(within(overview).getByText("No tokens Xochi can send yet.")).toBeTruthy();
+    expect(within(overview).getByText("No tokens yet.")).toBeTruthy();
 
     innerTabs[0].focus();
     fireEvent.keyDown(innerTabs[0], { key: "ArrowRight" });

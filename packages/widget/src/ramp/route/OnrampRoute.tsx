@@ -1,9 +1,11 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { WagmiContext, useAccount, useConfig } from "wagmi";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit";
+import { WagmiContext, useAccount, useConfig, useSwitchChain } from "wagmi";
 import { formatUnits } from "viem";
 import {
   createRampClient,
   createXochiRampLeg,
+  getTokenInfoForChain,
   isChainId,
   stealthDestinationChains,
   type RampAction,
@@ -12,19 +14,39 @@ import {
   type RampProvider,
   type RampSnapshot,
 } from "@xochi/client";
-import { STEALTH_PRIVACY_LIMITS, STEALTH_SIGN_WARNING } from "../../pages/trade/settlementCopy.js";
-import { useClaimInXochiApp, CLAIM_IN_XOCHI_APP } from "../../components/widgetTabsContext.js";
+import {
+  CLAIM_IN_XOCHI_APP,
+  useClaimInXochiApp,
+  useOpenClaim,
+} from "../../components/widgetTabsContext.js";
+import { CloseIcon, IconButton } from "../../components/Icons.js";
+import { AddressValue } from "../../components/AddressValue.js";
+import { TokenMark } from "../../components/Marks.js";
+import { modeIcon } from "../../components/SettlementIcons.js";
+import { Elapsed } from "../../components/StepProgress.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
-import { InfoPopover } from "../../components/InfoPopover.js";
 import { useStealth } from "../../hooks/useStealth.js";
 import { useIntent } from "../../hooks/useIntent.js";
+import {
+  fillOverdueThresholdMs,
+  hasPaymentProgress,
+  quotedFillWindowMs,
+} from "../../lib/fillTiming.js";
 import { findTokenBySymbol, STEALTH_SETTLEMENT_LIVE } from "../../pages/trade/config.js";
 import { parseStealthMetaAddress } from "../../pages/send/stealthRecipient.js";
 import { chainName } from "../../pages/send/addressSend.js";
 import { useEmbedDefaults } from "../../pages/trade/useEmbedDefaults.js";
 import { policyHolds } from "../../pages/trade/embedParams.js";
+import { truncateAddress } from "../../utils/format.js";
+import { getRampSummary, saveRampMove } from "../recovery/summaries.js";
 import { findOnrampRoute } from "./routeActivity.js";
-import { RampRouteSteps } from "./RampRouteSteps.js";
+import {
+  moneyAmount,
+  RampRouteSteps,
+  type MainButton,
+  type MoveProgress,
+  type MoveTarget,
+} from "./RampRouteSteps.js";
 import { routeMachineStatus, useXochiRampDriver } from "./useXochiRampDriver.js";
 
 /** Mounted only for confirmed, released Peer USDC; it never sends Peer facts to the solver. */
@@ -35,14 +57,22 @@ interface OnrampRouteProps {
   peer: RampProvider;
   received: RampMoney;
   wallet: string;
+  /** The payment app this purchase was paid with. */
+  rail: { id: string; label: string };
+  /** Leave the finished purchase. */
+  onDone?: () => void;
 }
 export function OnrampRoute(props: OnrampRouteProps) {
   const config = useContext(WagmiContext);
   if (!config)
     return (
-      <RampRouteSteps {...props} disabled onAction={() => {}}>
-        <p>Connect the receiving wallet on Base to review an optional Xochi route.</p>
-      </RampRouteSteps>
+      <RampRouteSteps
+        {...props}
+        mode="Public"
+        quoteDisabled
+        setupNote="Connect the wallet you bought with."
+        onAction={() => {}}
+      />
     );
   return <ConnectedOnrampRoute {...props} />;
 }
@@ -53,32 +83,43 @@ function ConnectedOnrampRoute({
   peer,
   received,
   wallet,
+  rail,
+  onDone,
 }: OnrampRouteProps) {
   const { address, chainId } = useAccount();
+  const { openConnectModal } = useConnectModal();
+  const { openAccountModal } = useAccountModal();
+  const { switchChain, isPending: switching } = useSwitchChain();
+  const openClaim = useOpenClaim();
   const config = useConfig();
-  const { capabilities, state } = useCapabilities();
+  const { capabilities, state: routesState } = useCapabilities();
   const stealth = useStealth();
   const claimInApp = useClaimInXochiApp();
   const embed = useEmbedDefaults();
   const [restored] = useState(() => findOnrampRoute(wallet, snapshot.operation_id, received));
+  // What this purchase last tried to move to survives a failed quote and a
+  // reload, so a Stealth move is never retried as a Public one.
+  const [saved] = useState(() => getRampSummary(snapshot.operation_id)?.move);
   const [targetKey, setTargetKey] = useState(
-    restored ? `${restored.data.toChainId}:${restored.data.toToken}` : "",
+    saved?.to ?? (restored ? `${restored.data.toChainId}:${restored.data.toToken}` : ""),
   );
   const [settlement, setSettlement] = useState<"public" | "stealth">(
-    restored?.data.settlementType === "stealth" ? "stealth" : "public",
+    saved?.settlement ?? (restored?.data.settlementType === "stealth" ? "stealth" : "public"),
   );
   const [recipientKind, setRecipientKind] = useState<"own" | "other">(
-    restored?.data.stealthPayee === "other" ? "other" : "own",
+    saved?.payee ?? (restored?.data.stealthPayee === "other" ? "other" : "own"),
   );
   const [metaInput, setMetaInput] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<RampAction>();
+  const busy = pending !== undefined;
   const [note, setNote] = useState("");
   const lock = useRef(false);
-  const bound = address?.toLowerCase() === wallet.toLowerCase() && chainId === 8453;
+  const sameWallet = address?.toLowerCase() === wallet.toLowerCase();
+  const bound = sameWallet && chainId === 8453;
   const trustedStealth = stealthDestinationChains(capabilities);
   const opened = embed.settled ?? embed.seed;
-  const targets = useMemo(() => {
-    if (state !== "live") return [];
+  const served = useMemo(() => {
+    if (routesState !== "live") return [];
     const seen = new Set<string>();
     return (capabilities.routes ?? []).flatMap((route) => {
       const { origin, destination } = route;
@@ -110,8 +151,18 @@ function ConnectedOnrampRoute({
       seen.add(key);
       return [{ key, chainId: destination.chainId, token, privacyModes: route.privacyModes }];
     });
-  }, [capabilities, state, config.chains, opened, received]);
-  const target = targets.find((t) => t.key === targetKey) ?? targets[0];
+  }, [capabilities, routesState, config.chains, opened, received]);
+  // Stealth lists only what Stealth can reach: a choice never turns it Public.
+  const targets =
+    settlement === "public"
+      ? served.filter((t) => t.privacyModes.includes("public"))
+      : served.filter(
+          (t) =>
+            STEALTH_SETTLEMENT_LIVE &&
+            t.privacyModes.includes("stealth") &&
+            trustedStealth.includes(t.chainId),
+        );
+  const target = targets.find((t) => t.key.toLowerCase() === targetKey.toLowerCase()) ?? targets[0];
   const checked = parseStealthMetaAddress(metaInput);
   const meta =
     recipientKind === "other" ? (checked.ok ? checked.recipient : null) : stealth.metaAddress;
@@ -127,7 +178,7 @@ function ConnectedOnrampRoute({
     bound &&
     snapshot.peer.state === "completed" &&
     snapshot.peer.payout_state !== "held" &&
-    state === "live" &&
+    routesState === "live" &&
     !!target &&
     target.privacyModes.includes(settlement) &&
     (settlement === "public" ||
@@ -192,14 +243,19 @@ function ConnectedOnrampRoute({
     held.settlement === settlement
       ? held
       : undefined;
-  const active =
-    snapshot.xochi &&
-    ["processing", "in_doubt", "completed", "skipped"].includes(snapshot.xochi.state);
   async function act(action: RampAction) {
     if (lock.current) return;
     lock.current = true;
-    setBusy(true);
+    setPending(action);
     setNote("");
+    // Saved before the first quote: a failure or a reload keeps the mode. The
+    // recipient's address is not kept; the form asks for it again.
+    if (action === "approve_route" || action === "recover_route")
+      saveRampMove(snapshot.operation_id, {
+        settlement,
+        payee: settlement === "stealth" ? recipientKind : "own",
+        ...(target ? { to: target.key } : {}),
+      });
     try {
       const context = (s: RampSnapshot) => ({
         expected_revision: s.revision,
@@ -213,11 +269,15 @@ function ConnectedOnrampRoute({
       onSnapshot(next);
     } catch {
       setNote(
-        "The Xochi route could not be validated. Peer remains completed. Check route status after any wallet approval; do not start another transfer.",
+        action === "execute_route" || action === "check_status"
+          ? "Move not verified. Check its status; don’t start another."
+          : action === "skip_route"
+            ? "Not saved. Try again."
+            : "No quote. Nothing moved. Try again.",
       );
     } finally {
       lock.current = false;
-      setBusy(false);
+      setPending(undefined);
     }
   }
   useEffect(() => {
@@ -228,116 +288,261 @@ function ConnectedOnrampRoute({
       return;
     void act("check_status");
   }, [busy, snapshot, intent.status, intent.receipt.phase]);
-  return (
-    <>
-      <RampRouteSteps
-        snapshot={snapshot}
-        preview={preview}
-        wallet={wallet}
-        received={received}
-        busy={busy}
-        quoteDisabled={!authorized}
-        completedNote={
-          settlement === "stealth"
-            ? recipientKind === "other"
-              ? "The recipient claims this Stealth payment with their own keys. The sending wallet cannot claim it."
-              : claimInApp
-                ? CLAIM_IN_XOCHI_APP
-                : "Find this Stealth payment in Claims with the receiving wallet."
-            : undefined
+
+  // --- What the card shows ---
+  const state = snapshot.xochi?.state;
+  const record =
+    state === "processing" || state === "in_doubt" || state === "completed"
+      ? (findOnrampRoute(wallet, snapshot.operation_id, received) ?? restored)
+      : undefined;
+  const recordToken = record && getTokenInfoForChain(record.data.toToken, record.data.toChainId);
+  const arriving =
+    preview ??
+    (intent.quote && target ? { receive: { asset, atomic: intent.quote.toAmount } } : undefined);
+  const shown: MoveTarget | undefined =
+    record && recordToken
+      ? {
+          symbol: recordToken.symbol,
+          chainId: record.data.toChainId,
+          ...(record.data.toAmount
+            ? { amount: formatUnits(BigInt(record.data.toAmount), recordToken.decimals) }
+            : {}),
         }
-        onAction={(action) => void act(action)}
-      >
-        {!active && (
-          <fieldset disabled={busy} className="ramp-route__fields">
-            <legend>Optional destination</legend>
-            <label>
-              Receive asset and network
-              <select value={target?.key ?? ""} onChange={(e) => setTargetKey(e.target.value)}>
-                {targets.map((t) => (
-                  <option key={t.key} value={t.key}>
-                    {t.token.symbol} on {chainName(t.chainId)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="ramp-route__with-info">
-              <label>
-                Settlement
-                <select
-                  value={settlement}
-                  onChange={(e) => {
-                    setSettlement(e.target.value as "public" | "stealth");
-                    setMetaInput("");
-                    setRecipientKind("own");
-                  }}
-                >
-                  <option value="public">Public (my wallet)</option>
-                  <option value="stealth">Stealth recipient</option>
-                </select>
-              </label>
-              {settlement === "stealth" && (
-                <InfoPopover label="Settlement">
-                  <p>Stealth starts after this buy</p>
-                </InfoPopover>
-              )}
-            </div>
-            {settlement === "stealth" && (
-              <>
-                <p>
-                  {STEALTH_PRIVACY_LIMITS}
-                  {recipientKind === "own" && !meta && ` ${STEALTH_SIGN_WARNING}`}
-                </p>
-                <label>
-                  Stealth recipient
-                  <select
-                    value={recipientKind}
-                    onChange={(e) => setRecipientKind(e.target.value as "own" | "other")}
-                  >
-                    <option value="own">My Stealth keys</option>
-                    <option value="other">Another person's meta-address</option>
-                  </select>
-                </label>
-                {recipientKind === "other" ? (
-                  <label>
-                    Recipient's Stealth meta-address
-                    <input
-                      value={metaInput}
-                      onChange={(e) => setMetaInput(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                    {!checked.ok && <span>{checked.error}</span>}
-                  </label>
-                ) : (
-                  !meta && (
-                    <button
-                      type="button"
-                      disabled={stealth.isLoading || !bound}
-                      onClick={() => void stealth.initializeKeys()}
-                    >
-                      Set up my Stealth keys
-                    </button>
-                  )
-                )}
-              </>
-            )}
-            {!authorized && (
-              <p role="status">
-                {!bound
-                  ? "Reconnect the receiving wallet on Base to route."
-                  : "Choose a live supported route and complete any Stealth recipient setup before requesting a quote."}
-              </p>
-            )}
-          </fieldset>
-        )}
-      </RampRouteSteps>
-      {intent.awaitingPull && (
-        <button type="button" disabled={intent.isSigningPull} onClick={intent.signPull}>
-          Authorize
-        </button>
+      : target
+        ? {
+            symbol: target.token.symbol,
+            chainId: target.chainId,
+            ...(arriving ? { amount: moneyAmount(arriving.receive as RampMoney) } : {}),
+          }
+        : undefined;
+  const asked = pending === "execute_route";
+  const funded = hasPaymentProgress(intent.status, intent.substatus);
+  const [movingSince, setMovingSince] = useState<number>();
+  useEffect(() => {
+    // A move picked up after a reload counts from its own record, never an earlier try's.
+    const started = restored?.id === intent.intentId ? restored?.timestamp : undefined;
+    if (funded) setMovingSince((since) => since ?? started ?? Date.now());
+    else if (asked) setMovingSince(undefined);
+  }, [funded, asked, restored, intent.intentId]);
+  const expectedSeconds = intent.quote?.expectedFillSeconds ?? record?.data.expectedFillSeconds;
+  const slowAt =
+    movingSince === undefined ? undefined : movingSince + fillOverdueThresholdMs(expectedSeconds);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(slowAt !== undefined && Date.now() >= slowAt);
+    if (slowAt === undefined || Date.now() >= slowAt) return;
+    const timer = setTimeout(() => setSlow(true), slowAt - Date.now());
+    return () => clearTimeout(timer);
+  }, [slowAt]);
+  let progress: MoveProgress | undefined;
+  if (asked || (state === "processing" && intent.status !== "idle")) {
+    // One network has no bridge between sending and arriving.
+    const steps = shown?.chainId === 8453 ? 2 : 3;
+    progress = funded
+      ? {
+          steps,
+          step: intent.status === "settling" ? steps - 1 : 1,
+          state: slow ? "slow" : "running",
+          label: slow ? "Slower than usual" : "Moving",
+          time:
+            movingSince === undefined ? undefined : (
+              <Elapsed since={movingSince} of={quotedFillWindowMs(expectedSeconds) ?? null} />
+            ),
+        }
+      : {
+          steps,
+          step: 0,
+          state: asked || intent.awaitingPull ? "waiting" : "running",
+          label: asked || intent.awaitingPull ? "Confirm in wallet" : "Sending",
+        };
+  }
+  const stealthSetup = settlement === "stealth" && recipientKind === "own" && !stealth.metaAddress;
+  const routesLoading = routesState !== "live" && routesState !== "failed";
+  let setup: MainButton | undefined;
+  let setupNote: string | undefined;
+  if (!sameWallet) {
+    setupNote = "Bought with another wallet.";
+    const connect = openConnectModal ?? openAccountModal;
+    if (connect) setup = { label: `Connect ${truncateAddress(wallet)}`, onClick: () => connect() };
+  } else if (chainId !== 8453)
+    setup = {
+      label: "Switch wallet to Base",
+      disabled: switching,
+      onClick: () => switchChain({ chainId: 8453 }),
+    };
+  else if (stealthSetup) {
+    setupNote = "Your signature controls Stealth funds. Sign only on xochi.fi.";
+    setup = {
+      label: "Set up Stealth",
+      disabled: stealth.isLoading,
+      onClick: () => void stealth.initializeKeys(),
+    };
+  } else if (!target)
+    setupNote =
+      state !== undefined && !["not_started", "failed", "action_required"].includes(state)
+        ? undefined
+        : routesLoading
+          ? "Loading networks…"
+          : settlement === "stealth"
+            ? "Stealth can’t reach a network right now. Your USDC stays in your wallet."
+            : "No move available right now. Your USDC stays in your wallet.";
+  const someoneElse = settlement === "stealth" && recipientKind === "other";
+  const choose = (next: "public" | "stealth"): void => {
+    setSettlement(next);
+    setMetaInput("");
+    setRecipientKind("own");
+  };
+  const form = (
+    <div className="move-form">
+      {targets.length > 0 && (
+        <label className="flow-line move-form__to">
+          <span>Move to</span>
+          {target && <TokenMark symbol={target.token.symbol} chainId={target.chainId} />}
+          <select
+            aria-label="Move to"
+            value={target?.key ?? ""}
+            disabled={busy}
+            onChange={(e) => setTargetKey(e.target.value)}
+          >
+            {targets.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.token.symbol} on {chainName(t.chainId)}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
-      {note && <p role="status">{note}</p>}
-    </>
+      <Choice
+        label="Privacy"
+        value={settlement}
+        disabled={busy}
+        options={[
+          { value: "public", label: "Public", icon: modeIcon("Public") },
+          { value: "stealth", label: "Stealth", icon: modeIcon("Stealth") },
+        ]}
+        onChange={choose}
+      />
+      {settlement === "stealth" && (
+        <>
+          <Choice
+            label="Recipient"
+            value={recipientKind}
+            disabled={busy}
+            options={[
+              { value: "own", label: "Me" },
+              { value: "other", label: "Someone else" },
+            ]}
+            onChange={(next) => {
+              setRecipientKind(next);
+              setMetaInput("");
+            }}
+          />
+          {someoneElse &&
+            (checked.ok ? (
+              <AddressValue value={checked.recipient.encoded} label="Stealth address" boxed>
+                <IconButton
+                  label="Clear Stealth address"
+                  disabled={busy}
+                  onClick={() => setMetaInput("")}
+                >
+                  <CloseIcon />
+                </IconButton>
+              </AddressValue>
+            ) : (
+              <label className="move-form__address">
+                <span className="sr-only">Recipient’s Stealth address</span>
+                <input
+                  value={metaInput}
+                  onChange={(e) => setMetaInput(e.target.value)}
+                  placeholder="st:eth:0x…"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={busy}
+                />
+                {metaInput.trim() !== "" && <span role="alert">{checked.error}</span>}
+              </label>
+            ))}
+          <p className="move-card__note">
+            Recipient hidden, except from Xochi. Funding, amount and timing stay visible.
+          </p>
+        </>
+      )}
+    </div>
+  );
+  const hash =
+    snapshot.xochi?.transaction_hash ??
+    record?.data.settlementTxHash ??
+    record?.data.receivingTxHash ??
+    undefined;
+  return (
+    <RampRouteSteps
+      snapshot={snapshot}
+      rail={rail}
+      received={received}
+      target={shown}
+      mode={settlement === "stealth" ? "Stealth" : "Public"}
+      recipientValue={someoneElse && checked.ok ? checked.recipient.encoded : undefined}
+      preview={preview}
+      pending={pending}
+      setup={setup}
+      setupNote={setupNote}
+      quoteDisabled={!authorized}
+      form={form}
+      formReady={!!target && (settlement === "public" || !!meta)}
+      progress={progress}
+      authorize={
+        intent.awaitingPull
+          ? { label: "Authorize", disabled: intent.isSigningPull, onClick: intent.signPull }
+          : undefined
+      }
+      claim={claimInApp ? { note: CLAIM_IN_XOCHI_APP } : { onOpen: openClaim }}
+      payeeOther={someoneElse}
+      transaction={
+        hash && shown
+          ? {
+              chainId: record?.data.settlementChainId ?? Number(shown.chainId),
+              hash,
+            }
+          : undefined
+      }
+      note={note}
+      onAction={(action) => void act(action)}
+      onDone={onDone}
+    />
+  );
+}
+
+/** Two choices side by side: native radios, so arrow keys and names come free. */
+function Choice<T extends string>({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string; icon?: ReactNode }[];
+  disabled?: boolean;
+  onChange(value: T): void;
+}) {
+  const name = useId();
+  return (
+    <div className="choice" role="radiogroup" aria-label={label}>
+      {options.map((option) => (
+        <label key={option.value} className="choice__option">
+          <input
+            type="radio"
+            className="sr-only"
+            name={name}
+            checked={value === option.value}
+            disabled={disabled}
+            onChange={() => onChange(option.value)}
+          />
+          {option.icon}
+          {option.label}
+        </label>
+      ))}
+    </div>
   );
 }

@@ -156,7 +156,7 @@ describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667",
     expect(html).toContain("modal-actions");
   });
 
-  it("keeps the header and actions on screen; the body scrolls, the page never does", async () => {
+  it("keeps the header, both sale rows and the actions on screen; the page never scrolls", async () => {
     const context = await browser.newContext({
       viewport: { width: 375, height: 667 },
       reducedMotion: "reduce",
@@ -190,7 +190,6 @@ describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667",
       const actions = box(".swap-flow-modal > .modal-actions");
       return {
         positions: [top, bottom],
-        sheetScrolls: sheet.scrollHeight > sheet.clientHeight,
         paidVisible: row.top >= header.bottom - 0.5 && row.bottom <= actions.top + 0.5,
         pageScroll: document.documentElement.scrollHeight - window.innerHeight,
         windowScrollY: window.scrollY,
@@ -204,7 +203,6 @@ describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667",
       expect(inView(position.actions)).toBe(true);
       expect(inView(position.confirm)).toBe(true);
     }
-    expect(result.sheetScrolls).toBe(true);
     expect(result.paidVisible).toBe(true);
     expect(result.pageScroll).toBeLessThanOrEqual(0);
     expect(result.windowScrollY).toBe(0);

@@ -13,7 +13,7 @@ import { TIMEOUTS } from "../config.js";
 
 type CopyState = "idle" | "copied" | "fallback";
 
-const FALLBACK = "Copy did not work. The text is selected, press Cmd+C to copy it.";
+const FALLBACK = "Copy failed. Text selected: copy it.";
 
 export function ReceiptCommand({ command }: { command: string }) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
@@ -39,7 +39,7 @@ export function ReceiptCommand({ command }: { command: string }) {
         <p className="expanded-receipt__text">
           {"On the recipient's machine, run "}
           <code ref={codeRef}>{command}</code>
-          {" with the same options and "}
+          {" with your enroll options and "}
           <code>XOCHI_JWT</code>
           {" you used for "}
           <code>enroll</code>.

@@ -1,3 +1,4 @@
+import { truncateAddress } from "../../utils/format.js";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   RampIntent,
@@ -13,11 +14,13 @@ import { RampTerms, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.
 import { HoldButton } from "../../components/HoldButton.js";
 import { userPresent } from "../../lib/userPresence.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
+import { StepProgress } from "../../components/StepProgress.js";
+import { AddressValue } from "../../components/AddressValue.js";
 import { isPeerEmbedded, isPeerMobileWeb } from "./environment.js";
 import { peerBuyHandoffUrl } from "./buyHandoff.js";
 import { formatRampTime, railName } from "../availability/model.js";
 import type { PeerCheckoutStage, PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
-import { OnrampSteps } from "./OnrampSteps.js";
+import { BUY_STEPS, BuyFlowLine, OnrampSteps } from "./OnrampSteps.js";
 import { diagCode, useDiagOnce } from "../../lib/diagnostics.js";
 import { WALLET_DECLINED } from "../../lib/signFailure.js";
 import { TxReceipt } from "./TxReceipt.js";
@@ -42,8 +45,7 @@ const FEE_LABELS: Readonly<Record<string, string>> = {
 
 export const setupCopy: Record<PeerSetupCode, string> = {
   peer_desktop_extension_or_app: "Buy on desktop",
-  peer_extension_install:
-    "Peer extension is unavailable on this page. Check that it is installed, enabled, and allowed on this site.",
+  peer_extension_install: "Peer extension not found. Install or enable it.",
   peer_extension_unavailable: "Peer extension did not respond",
   peer_extension_connection: "Extension not connected",
   peer_extension_update: "Update the Peer extension",
@@ -68,8 +70,8 @@ export interface BuyOnrampProps {
   makeEmitter?: typeof createRampEmitter;
 }
 /** Flow steps, shown above consent. */
-const STEPS = "Approve in wallet, pay from your own app, capture in Peer, confirm in wallet.";
-const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+const STEPS = "Approve, pay in your app, capture in Peer, confirm.";
+const short = (address: string) => truncateAddress(address);
 /** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
 export function setupMessage(code: PeerSetupCode): string {
   return code === "peer_desktop_extension_or_app" && !isPeerMobileWeb()
@@ -269,7 +271,7 @@ export function BuyOnramp({
           onStale();
         else if (error instanceof Error && error.message === "quote_expired")
           setNote("Quote expired. Nothing sent.");
-        else if (stage === "quote") setNote("Peer quote unavailable. Try getting a new quote.");
+        else if (stage === "quote") setNote("Peer quote unavailable. Try again.");
         else if (enrollment)
           setNote("Peer verification did not finish. Nothing sent. Verify again.");
         else if (summary.current?.submitted)
@@ -354,6 +356,12 @@ export function BuyOnramp({
     setSnapshot(next);
     setClock(Date.now());
   }
+  // Under way, the progress view says what is bought: the quote steps aside.
+  const ended = summary.current?.submitted === true && !!snapshot?.terminal;
+  const underWay = checkoutStarted || submitted || ended;
+  const routing =
+    snapshot?.peer.state === "completed" && snapshot.peer.payout_state !== "held" && !!preview;
+  const flow = { rail: offer.rail, receive: preview ? money(preview.receive) : "" };
   return (
     <section className="onramp-review" aria-label="Peer purchase">
       {!runtime || !client ? (
@@ -372,48 +380,51 @@ export function BuyOnramp({
           )}
           {preview && (
             <>
-              <div className="ramp-quote">
-                <InfoPopover label="Quote details">
-                  <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
-                  <dl className="ramp-quote__meta">
-                    {/* The connected wallet: behind (i), out of the fold. */}
+              {!underWay && (
+                <div className="ramp-quote">
+                  <InfoPopover label="Quote details">
+                    <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
+                    <dl className="ramp-quote__meta">
+                      {/* The connected wallet: behind (i), out of the fold. */}
+                      <div>
+                        <dt>To wallet</dt>
+                        <dd>
+                          <AddressValue
+                            value={intent.recipient}
+                            label="Wallet address"
+                            copyLabel="Copy address"
+                          />
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Fees</dt>
+                        <dd>
+                          {preview.fees
+                            .filter((fee) => BigInt(fee.money.atomic) > 0n)
+                            .map(
+                              (fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`,
+                            )
+                            .join("; ") || "None"}
+                        </dd>
+                      </div>
+                    </dl>
+                  </InfoPopover>
+                  <dl className="ramp-quote__lead">
                     <div>
-                      <dt>To wallet</dt>
-                      <dd title={intent.recipient}>
-                        <span aria-hidden="true">{short(intent.recipient)}</span>
-                        <span className="sr-only">{intent.recipient}</span>
-                      </dd>
+                      <dt>You pay</dt>
+                      <dd className="ramp-quote__amount">{money(preview.pay)}</dd>
                     </div>
                     <div>
-                      <dt>Fees</dt>
-                      <dd>
-                        {preview.fees
-                          .filter((fee) => BigInt(fee.money.atomic) > 0n)
-                          .map((fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`)
-                          .join("; ") || "None"}
-                      </dd>
+                      <dt>You get</dt>
+                      <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
                     </div>
+                    {rate && (
+                      <div>
+                        <dt>Rate</dt>
+                        <dd className="ramp-quote__amount">{rate}</dd>
+                      </div>
+                    )}
                   </dl>
-                </InfoPopover>
-                <dl className="ramp-quote__lead">
-                  <div>
-                    <dt>You pay</dt>
-                    <dd className="ramp-quote__amount">{money(preview.pay)}</dd>
-                  </div>
-                  <div>
-                    <dt>You get</dt>
-                    <dd className="ramp-quote__amount">{money(preview.receive)}</dd>
-                  </div>
-                  {/* Under way, the two amounts are what matter. */}
-                  {rate && !submitted && (
-                    <div>
-                      <dt>Rate</dt>
-                      <dd className="ramp-quote__amount">{rate}</dd>
-                    </div>
-                  )}
-                </dl>
-                {/* Once the purchase is under way, the figures above are what matter. */}
-                {!submitted && (
                   <div className="ramp-quote__meta-row">
                     <dl className="ramp-quote__meta">
                       <div>
@@ -430,8 +441,8 @@ export function BuyOnramp({
                       </div>
                     </dl>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
               {!submitted && !stopped && unsubmittedFailure && !busy && (
                 <div className="send-review__actions ramp-actions">
                   <button type="button" className="submit-btn send-cta" onClick={review}>
@@ -439,7 +450,7 @@ export function BuyOnramp({
                   </button>
                 </div>
               )}
-              {!submitted && !stopped && !unsubmittedFailure && (
+              {!submitted && !ended && !stopped && !unsubmittedFailure && (
                 <>
                   {verified && (
                     <p className="send-note" role="status">
@@ -539,17 +550,30 @@ export function BuyOnramp({
           )}
           {pending === "quote" && !preview && <p role="status">Getting Peer quote…</p>}
           {pending === "checkout" && (
-            <p role="status">
-              {stage.stage === "sign"
-                ? "Sign the Peer request in your wallet (1 of 3)"
-                : stage.stage === "send"
-                  ? "Confirm the purchase in your wallet (2 of 3)"
-                  : stage.stage === "confirm"
-                    ? "Confirming on Base…"
-                    : stage.stage === "reveal"
-                      ? "Sign to see who to pay (3 of 3)"
-                      : "Preparing with Peer…"}
-            </p>
+            <>
+              <BuyFlowLine {...flow} />
+              <StepProgress
+                name="Buy"
+                steps={BUY_STEPS}
+                step={0}
+                state={
+                  stage.stage === "sign" || stage.stage === "send" || stage.stage === "reveal"
+                    ? "waiting"
+                    : "running"
+                }
+                label={
+                  stage.stage === "sign"
+                    ? "Sign in wallet (1 of 3)"
+                    : stage.stage === "send"
+                      ? "Confirm in wallet (2 of 3)"
+                      : stage.stage === "confirm"
+                        ? "Confirming on Base"
+                        : stage.stage === "reveal"
+                          ? "Sign to see who to pay (3 of 3)"
+                          : "Preparing with Peer"
+                }
+              />
+            </>
           )}
           {pending === "checkout" && stage.transaction && (
             <TxReceipt hash={stage.transaction} label="Purchase transaction" />
@@ -558,9 +582,7 @@ export function BuyOnramp({
           {setup && (
             <div className="ramp-setup">
               <p role="status">
-                {missingInFrame
-                  ? "The Peer extension is unavailable inside this embedded widget."
-                  : setupMessage(setup)}
+                {missingInFrame ? "Peer can't run inside this page." : setupMessage(setup)}
               </p>
               {missingInFrame && !submitted && !summary.current?.submitted && !busy && (
                 <a
@@ -601,7 +623,7 @@ export function BuyOnramp({
                         setNote(
                           error instanceof Error && error.message === "quote_expired"
                             ? "Quote expired. Nothing sent."
-                            : "Peer quote unavailable. Try getting a new quote.",
+                            : "Peer quote unavailable. Try again.",
                         );
                       }
                     })
@@ -641,7 +663,7 @@ export function BuyOnramp({
               )}
             </div>
           )}
-          {snapshot && (submitted || (summary.current?.submitted && snapshot.terminal)) && (
+          {snapshot && !routing && (submitted || ended) && (
             <OnrampSteps
               key={snapshot.operation_id}
               runtime={runtime}
@@ -654,38 +676,39 @@ export function BuyOnramp({
               heldSince={summary.current?.held_since}
               pay={preview ? money(preview.pay) : undefined}
               transaction={summary.current?.signal_tx ?? stage.transaction}
+              flow={flow}
+              since={summary.current?.approved_at}
             />
           )}
-          {snapshot?.peer.state === "completed" &&
-            snapshot.peer.payout_state !== "held" &&
-            runtime &&
-            preview && (
-              <OnrampRoute
-                snapshot={snapshot}
-                onSnapshot={publish}
-                store={ownedStore}
-                peer={runtime.provider}
-                received={preview.receive}
-                wallet={intent.recipient}
-              />
-            )}
+          {routing && (
+            <OnrampRoute
+              snapshot={snapshot}
+              onSnapshot={publish}
+              store={ownedStore}
+              peer={runtime.provider}
+              received={preview.receive}
+              wallet={intent.recipient}
+              rail={offer.rail}
+              onDone={onReset}
+            />
+          )}
           {snapshot?.peer.state === "failed" && !summary.current?.submitted && !setup && (
             <p role="status">
               {snapshot.peer.failure_code === "session_conflict"
-                ? "Check your wallet connection and Base network. Nothing sent."
+                ? "Check your wallet is on Base. Nothing sent."
                 : snapshot.peer.failure_code === "approval_rejected"
                   ? WALLET_DECLINED
                   : snapshot.peer.failure_code === "provider_timeout"
                     ? "Peer didn’t answer. Nothing sent. Try again."
                     : snapshot.peer.failure_code === "provider_declined"
-                      ? "Peer could not prepare the purchase. Nothing sent. Try a new quote."
+                      ? "Peer couldn't start it. Nothing sent. Try a new quote."
                       : snapshot.peer.failure_code === "quote_changed"
                         ? "Quote changed. Nothing sent. Get a new quote."
                         : "Not started. Nothing sent."}
             </p>
           )}
-          {snapshot?.terminal && onReset && !unsubmittedFailure && (
-            <button type="button" onClick={onReset}>
+          {snapshot?.terminal && !routing && onReset && !unsubmittedFailure && (
+            <button type="button" className="submit-btn send-cta" onClick={onReset}>
               New purchase
             </button>
           )}
