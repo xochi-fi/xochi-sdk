@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.18] - 2026-12-23
+
 ### Fixed
 
 - Buy no longer refuses Peer's signature with "Quote changed" when the fees Peer signed leave the buyer more USDC than the reviewed quote. The check required the USDC left after the signed fees to equal the quote exactly. Now it refuses only when the buyer would receive less. More (a smaller signed fee, or a split that rounds up) is accepted, and the payout check after fulfillment accepts at least the reviewed USDC. An empty signed list where the quote charged a fee is still refused before the wallet opens, and a held payout must equal the fulfilled amount.
