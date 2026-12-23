@@ -257,7 +257,7 @@ describe("send", () => {
     openSend();
     type("bob.eth");
     expect(await screen.findByText("Links to last payment.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Invite to Stealth" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Invite a friend" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hold to send" })).toBeTruthy();
   });
 
