@@ -73,11 +73,14 @@ function usable(address: string, row: SendableRow): Address | undefined {
 
 /**
  * A held move announces only where Riddler pins the announcer and says it can. A claimable
- * payout (P') can't announce here yet: `preparePayout` sends no announcement, so it takes
- * the normal address whatever `claimAnnouncement` says.
+ * payout (P') announces through `/claim/prepare` once `claimAnnouncement` is on; Riddler
+ * answers `chain_unsupported` where it has no announcer, and the quote then takes the
+ * normal address.
  */
 const oneTimeAllowed = (row: SendableRow, flags: HeldMoveFlags) =>
-  row.kind === "held" && flags.heldMoveAnnouncement && ANNOUNCE_CHAINS.has(row.chainId);
+  row.kind === "held"
+    ? flags.heldMoveAnnouncement && ANNOUNCE_CHAINS.has(row.chainId)
+    : flags.claimAnnouncement;
 
 /** A one-time address only where the move can announce it; else the normal address, shown. */
 export function routeFor(

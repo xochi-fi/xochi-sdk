@@ -123,9 +123,24 @@ export function heldMoveStub(options: StubOptions) {
     if (path === HELD_PREPARE_PATH) {
       const request = body as HeldPrepareRequest;
       requests.prepare.push(request);
-      if (options.refuse) return { status: 422, body: { error: options.refuse } };
+      // The Xochi API's refusal shape (xochi PR 1098).
+      if (options.refuse) {
+        const { code, retryAfter } = options.refuse;
+        return {
+          status: 422,
+          body: {
+            success: false,
+            error: "refused",
+            error_category: code,
+            ...(retryAfter !== undefined && { retryAfter }),
+          },
+        };
+      }
       if (options.refuseAnnounced && request.announcement)
-        return { status: 422, body: { error: { code: options.refuseAnnounced } } };
+        return {
+          status: 422,
+          body: { success: false, error: "refused", error_category: options.refuseAnnounced },
+        };
       const mode = options.mode ?? "self_pay";
       const feeCap = mode === "sponsored" ? 0n : (options.feeCap ?? 10_000n);
       const amountOut = options.balance - feeCap;

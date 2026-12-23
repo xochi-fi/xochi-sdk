@@ -399,7 +399,7 @@ describe("send", () => {
       preparePayout: vi.fn(async () => ({ success: true as const, data: review })),
       confirmPayout: vi.fn(async () => ({ success: true, txHash: `0x${"ef".repeat(32)}` })),
     });
-    mount({}, claim);
+    mount({}, claim, { ...ON, claimAnnouncement: false });
     openSend(/^Send 1\.25 USDC/);
     type("alice.eth");
     expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
@@ -411,6 +411,100 @@ describe("send", () => {
       payment,
       getAddress(FRIEND),
     );
+  });
+});
+
+describe("claimable payout to a Stealth recipient", () => {
+  const reviewFor = (destination: Address) => ({
+    destination,
+    chainId: 8453,
+    token: USDC,
+    amount: 1_250_000n,
+    fee: 0n,
+    expiresAt: Date.now() + 60_000,
+  });
+  const payoutClaim = (
+    prepare: (
+      destination: Address,
+      announcement?: { ephemeralPubKey: string; viewTag: number },
+    ) => Awaited<ReturnType<StealthFundsSendProps["claim"]["preparePayout"]>>,
+  ) =>
+    claimOf({
+      held: [],
+      payments: [payment],
+      preparePayout: vi.fn(async (_payment, destination, announcement) =>
+        prepare(destination, announcement),
+      ),
+      confirmPayout: vi.fn(async () => ({ success: true, txHash: `0x${"ef".repeat(32)}` })),
+    });
+  const refusedWith = (errorCategory: string) => ({
+    success: false as const,
+    error: "refused",
+    errorCategory,
+  });
+
+  it("pays a new one-time address and announces it", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+    const claim = payoutClaim((destination) => ({ success: true, data: reviewFor(destination) }));
+    mount({}, claim);
+    openSend(/^Send 1\.25 USDC/);
+    type("alice.eth");
+    expect(await screen.findByText("New address each time")).toBeTruthy();
+    const [[, destination, announcement]] = vi.mocked(claim.preparePayout).mock.calls as [
+      [ChainStealthPayment, Address, { ephemeralPubKey: string; viewTag: number }],
+    ];
+    expect(destination.toLowerCase()).not.toBe(FRIEND.toLowerCase());
+    expect(announcement.ephemeralPubKey).toMatch(/^0x0[23][0-9a-f]{64}$/u);
+    expect(announcement.viewTag).toBeGreaterThanOrEqual(0);
+    fireEvent.click(sendButton());
+    expect(await screen.findByText("Sent 1.25 USDC")).toBeTruthy();
+    expect(claim.confirmPayout).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ destination }),
+      payment,
+      destination,
+    );
+  });
+
+  it.each(["chain_unsupported", "recipient_cannot_move_token"])(
+    "shows the normal address when the claim can't announce (%s)",
+    async (reason) => {
+      resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+      const claim = payoutClaim((destination, announcement) =>
+        announcement ? refusedWith(reason) : { success: true, data: reviewFor(destination) },
+      );
+      mount({}, claim);
+      openSend(/^Send 1\.25 USDC/);
+      type("alice.eth");
+      expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
+      expect(screen.queryByText("New address each time")).toBeNull();
+      expect(vi.mocked(claim.preparePayout).mock.calls.at(-1)?.slice(1)).toEqual([
+        getAddress(FRIEND),
+      ]);
+    },
+  );
+
+  it.each([
+    ["announcement_invalid", "Can't be sent."],
+    ["announcement_unchecked", "Try later."],
+  ])("says %s in the held move's words", async (reason, words) => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+    const claim = payoutClaim(() => refusedWith(reason));
+    mount({}, claim);
+    openSend(/^Send 1\.25 USDC/);
+    type("alice.eth");
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(claim.preparePayout).toHaveBeenCalledTimes(1);
+  });
+
+  it("pays the normal address, shown, until Riddler says claimAnnouncement", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND, meta));
+    const claim = payoutClaim((destination) => ({ success: true, data: reviewFor(destination) }));
+    mount({}, claim, { ...ON, claimAnnouncement: false });
+    openSend(/^Send 1\.25 USDC/);
+    type("alice.eth");
+    expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
+    expect(screen.queryByText("New address each time")).toBeNull();
+    expect(vi.mocked(claim.preparePayout).mock.calls.every((call) => call.length === 2)).toBe(true);
   });
 });
 

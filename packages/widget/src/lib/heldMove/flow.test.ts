@@ -241,6 +241,71 @@ describe("held move", () => {
     });
   });
 
+  it.each([
+    [
+      "the Xochi API's",
+      { success: false, error: "x", error_category: "fee_too_high", retryAfter: 9 },
+    ],
+    ["the earlier", { error: { code: "fee_too_high", retryAfter: 9 } }],
+    [
+      "Riddler's",
+      { error: { code: "validation_failed", details: { reason: "fee_too_high", retryAfter: 9 } } },
+    ],
+    [
+      "a top-level details",
+      {
+        error: "x",
+        error_category: "validation_failed",
+        details: { reason: "fee_too_high" },
+        retryAfter: 9,
+      },
+    ],
+  ])("reads %s refusal shape", async (_name, body) => {
+    const client = createHeldMoveClient(async () => ({ status: 422, body }));
+    expect(await client.submit({ userOpHash: "0x", signature: "0x" })).toEqual({
+      ok: false,
+      refusal: "fee_too_high",
+      retryAfter: 9,
+      status: 422,
+    });
+  });
+
+  it("reads Riddler's validation_failed code", async () => {
+    const client = createHeldMoveClient(async () => ({
+      status: 422,
+      body: { success: false, error: "x", error_category: "validation_failed" },
+    }));
+    expect(await client.submit({ userOpHash: "0x", signature: "0x" })).toEqual({
+      ok: false,
+      refusal: "validation_failed",
+      status: 422,
+    });
+  });
+
+  it("keeps a top-level retryAfter on an unknown code", async () => {
+    const client = createHeldMoveClient(async () => ({
+      status: 503,
+      body: { success: false, error: "x", error_category: "something_new", retryAfter: 4 },
+    }));
+    expect(await client.submit({ userOpHash: "0x", signature: "0x" })).toEqual({
+      ok: false,
+      refusal: null,
+      offline: false,
+      status: 503,
+      retryAfter: 4,
+    });
+  });
+
+  it("parses a pending submit that omits txHash and feeCharged", async () => {
+    const { deps, held } = setup({
+      serveSubmit: (n) => (n === 0 ? { status: 200, body: { status: "pending" } } : undefined),
+    });
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendHeld(quoted.quote, keys, deps)).toMatchObject({ status: "landed" });
+    expect(deps.sleep).toHaveBeenCalledTimes(1);
+  });
+
   it("says offline when the request never left", async () => {
     const { deps, held } = setup({ offline: true });
     expect(await quoteHeld({ row: held, destination: FRIEND }, keys, deps)).toEqual({
@@ -252,7 +317,12 @@ describe("held move", () => {
 
   const refuse = (status: number, code: string, retryAfter?: number) => ({
     status,
-    body: { error: { code, ...(retryAfter !== undefined && { retryAfter }) } },
+    body: {
+      success: false,
+      error: "refused",
+      error_category: code,
+      ...(retryAfter !== undefined && { retryAfter }),
+    },
   });
   it.each([
     ["offline", { offline: "submit" as const }, "offline", 0],

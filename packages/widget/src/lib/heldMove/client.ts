@@ -30,21 +30,39 @@ export interface HeldMoveClient {
 const offline = (): HeldAnswer<never> => ({ ok: false, refusal: null, offline: true });
 const unknown = (): HeldAnswer<never> => ({ ok: false, refusal: null, offline: false });
 
-const retryAfterSchema = z.object({ retryAfter: z.number().int().nonnegative().max(86_400) });
+const retryAfterSchema = z.number().int().nonnegative().max(86_400);
+const codeSchema = heldRefusalSchema.shape.code;
 
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+
+/**
+ * A refusal in any shape the proxy has served: the Xochi API's `{error: "text",
+ * error_category, retryAfter}` (xochi PR 1098), Riddler's `{error: {code, details: {reason}}}`
+ * and the earlier `{error: {code, retryAfter}}`. The most specific known code wins:
+ * `details.reason`, then `error_category`, then `error.code`.
+ */
 function refusalOf(status: number, body: unknown): HeldAnswer<never> {
-  const error = typeof body === "object" && body !== null && "error" in body ? body.error : body;
-  const parsed = heldRefusalSchema.safeParse(error);
-  if (parsed.success) {
-    const { code, retryAfter } = parsed.data;
-    return retryAfter === undefined
-      ? { ok: false, refusal: code, status }
-      : { ok: false, refusal: code, retryAfter, status };
-  }
-  const wait = retryAfterSchema.safeParse(error);
-  return wait.success
-    ? { ok: false, refusal: null, offline: false, status, retryAfter: wait.data.retryAfter }
-    : { ok: false, refusal: null, offline: false, status };
+  const error = field(body, "error");
+  const codes = [
+    field(field(body, "details"), "reason"),
+    field(field(error, "details"), "reason"),
+    field(body, "error_category"),
+    field(error, "code"),
+  ];
+  const code = codes.map((value) => codeSchema.safeParse(value)).find((parsed) => parsed.success);
+  const wait = [
+    field(body, "retryAfter"),
+    field(error, "retryAfter"),
+    field(field(body, "details"), "retryAfter"),
+    field(field(error, "details"), "retryAfter"),
+  ]
+    .map((value) => retryAfterSchema.safeParse(value))
+    .find((parsed) => parsed.success)?.data;
+  const after = wait === undefined ? {} : { retryAfter: wait };
+  return code?.success
+    ? { ok: false, refusal: code.data, status, ...after }
+    : { ok: false, refusal: null, offline: false, status, ...after };
 }
 
 async function call<T>(

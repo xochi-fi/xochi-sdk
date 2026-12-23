@@ -26,6 +26,7 @@ export const HELD_REFUSALS = [
   "sponsorship_unavailable",
   "paymaster_refused",
   "rate_limited",
+  "account_unsupported",
 ] as const;
 
 export type HeldRefusal = (typeof HELD_REFUSALS)[number];
@@ -34,12 +35,14 @@ export type HeldRefusal = (typeof HELD_REFUSALS)[number];
  * Submit answers by HTTP status: 422 (and the multi-claim 400) never broadcast; 503
  * (bundler_unavailable, temporarily_unavailable, rate_limited) resubmit the same op after
  * `retryAfter`; 410 (prepare_expired) and anything else say nothing about broadcast.
+ * Riddler's code is `validation_failed`; `validation` is the earlier draft's.
  */
 const SUBMIT_CODES = [
   "bundler_refused",
   "authorization_signature_required",
   "authorization_signature_invalid",
   "validation",
+  "validation_failed",
   "bundler_unavailable",
   "temporarily_unavailable",
   "prepare_expired",
