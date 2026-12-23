@@ -216,19 +216,15 @@
   align-items: center;
   column-gap: 0.4rem;
 }
-/* The amount to send, large: the buyer types it only if the link cannot. */
-.onramp-guide__send {
+/* The amount to send (large) beside the payee, both copyable, on one row. */
+.onramp-guide__pay {
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.4rem;
 }
-.onramp-guide__send-label {
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-.onramp-guide__send .address-value__text code {
-  font-size: 1.5rem;
+.onramp-guide__pay > .address-value:first-child .address-value__text code {
+  font-size: 1.25rem;
   font-weight: 600;
-  letter-spacing: 0.01em;
 }
 .onramp-guide__rules {
   margin: 0;

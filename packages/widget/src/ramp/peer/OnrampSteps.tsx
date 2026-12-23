@@ -408,14 +408,9 @@ export function OnrampSteps({
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
-            <AddressValue value={recipient} label="Account" copyLabel="Copy account" boxed />
-          ) : (
-            <p>No payment details. Don’t pay. Check status.</p>
-          )}
-          {guide && (
-            <>
-              <div className="onramp-guide__send">
-                <span className="onramp-guide__send-label">Send exactly</span>
+            // The amount (large) beside the account: both copyable, one row.
+            <div className="onramp-guide__pay">
+              {guide && (
                 <AddressValue
                   value={`${guide.amount} ${guide.currency}`}
                   short={`${guide.amount} ${guide.currency}`}
@@ -424,15 +419,17 @@ export function OnrampSteps({
                   copyLabel={`Copy amount ${guide.amount}`}
                   boxed
                 />
-                <span className="onramp-guide__send-label">
-                  Pay in {guide.currency}, not your local currency.
-                </span>
-              </div>
-              <div className="onramp-guide__line">
-                {guide.summary}
-                {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
-              </div>
-            </>
+              )}
+              <AddressValue value={recipient} label="Account" copyLabel="Copy account" boxed />
+            </div>
+          ) : (
+            <p>No payment details. Don’t pay. Check status.</p>
+          )}
+          {guide && (
+            <div className="onramp-guide__line">
+              {guide.summary}
+              {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
+            </div>
           )}
           <div className="onramp-guide__line onramp-guide__line--warn">
             <p className="move-card__note tone-warn">Late or unverifiable: no refund.</p>
