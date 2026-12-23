@@ -14,9 +14,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { RampClient, RampSnapshot } from "@xochi/client";
+import { InfoPopover } from "../../components/InfoPopover.js";
+import { buildQrSvg } from "../../lib/qr.js";
 import { formatRampTime } from "../availability/model.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
+import { peerPaymentGuide } from "./paymentGuide.js";
 import { TxReceipt } from "./TxReceipt.js";
+import { isUserRejection } from "../../lib/signFailure.js";
 
 export interface OnrampStepsProps {
   runtime: PeerOnrampRuntime;
@@ -42,10 +46,18 @@ export interface OnrampStepsProps {
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000;
 const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
-function stepTitle(snapshot: RampSnapshot, phase: string | undefined): string {
+function stepTitle(
+  snapshot: RampSnapshot,
+  phase: string | undefined,
+  cancelled: boolean,
+  cancelling: boolean,
+): string {
   const peer = snapshot.peer;
+  // What the chain shows comes first: a cancel that lost to a payment says so.
   if (peer.payout_state === "held") return "Payout held";
   if (peer.state === "completed") return "Purchase complete";
+  if (cancelled) return "Cancelled";
+  if (cancelling) return "Cancelling";
   if (peer.state === "in_doubt") return "Status unknown";
   if (peer.state === "failed") return "Not completed";
   if (peer.state === "action_required" && phase === "payment") return "Pay";
@@ -69,13 +81,17 @@ export function OnrampSteps({
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  // From the wallet prompt on (a cancel may be broadcast): no pay instructions.
+  const [cancelling, setCancelling] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = snapshot.operation_id;
   const phase = runtime.phase(id);
   const rail = runtime.rail(id);
   const peer = snapshot.peer;
   const otherWallet = connected !== undefined && connected.toLowerCase() !== wallet;
-  const title = stepTitle(snapshot, phase);
+  const cancelled = runtime.cancelled(id);
+  const title = stepTitle(snapshot, phase, cancelled, cancelling || runtime.cancelPending(id));
 
   useEffect(() => {
     heading.current?.focus();
@@ -83,7 +99,10 @@ export function OnrampSteps({
   useEffect(() => {
     // Returning from the Peer extension or app: restore focus to this step.
     const back = () => {
-      if (document.visibilityState === "visible") heading.current?.focus();
+      if (document.visibilityState !== "visible") return;
+      heading.current?.focus();
+      // Back from the payment app, the buyer may have paid: disarm the cancel.
+      setConfirmingCancel(false);
     };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
@@ -135,6 +154,50 @@ export function OnrampSteps({
     });
 
   const recipient = runtime.paymentRecipient(id);
+  // Paying is the consent: the rules sit one tap away, never a checkbox.
+  const guide = recipient && rail && pay ? peerPaymentGuide(rail, pay, recipient) : undefined;
+  const canCancel = runtime.canCancel(id);
+  const cancelPending = runtime.cancelPending(id) || (cancelling && !cancelled);
+  /**
+   * Cancel is irreversible and forfeits a payment already made, so it takes a
+   * second, explicit "I haven't paid" press (the only extra click in Buy).
+   */
+  const cancel = () => {
+    if (!confirmingCancel) {
+      setConfirmingCancel(true);
+      return;
+    }
+    setConfirmingCancel(false);
+    setBusy(true);
+    setNote("");
+    void (async () => {
+      try {
+        // One wallet transaction; the closed (or, unconfirmed, in-doubt) state then
+        // goes through the client like any status read, so S4 records it.
+        await runtime.cancelPurchase(id, () => setCancelling(true));
+        onSnapshot(await client.recover(id, "peer", "check_status", context()));
+      } catch (error) {
+        setNote(isUserRejection(error) ? "Not cancelled." : "Cancel failed. Check status.");
+        if (!runtime.cancelPending(id)) setCancelling(false);
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
+  const cancelButton = (
+    <>
+      {confirmingCancel && <span id={`${id}-cancel-hint`}>Only if you haven’t paid.</span>}
+      <button
+        type="button"
+        className="onramp-steps__cancel"
+        disabled={otherWallet || busy}
+        aria-describedby={confirmingCancel ? `${id}-cancel-hint` : undefined}
+        onClick={cancel}
+      >
+        {confirmingCancel ? "Yes, cancel" : "Cancel order"}
+      </button>
+    </>
+  );
   const expiresAt = runtime.expiresAt(id);
   const release = heldSince ? new Date(Date.parse(heldSince) + HOLD_MS) : undefined;
   const canAct = !otherWallet && !busy;
@@ -147,6 +210,8 @@ export function OnrampSteps({
       release ? `Est. release ${formatRampTime(release, true)} (UTC). ` : ""
     }Not guaranteed.`;
   else if (peer.state === "completed") status = "USDC received";
+  else if (cancelled) status = "Order cancelled. Don’t pay.";
+  else if (cancelPending) status = "Cancel sent. Don’t pay. Check status.";
   else if (peer.state === "in_doubt") status = "Status unknown. Don’t pay again.";
   else if (peer.state === "failed")
     status =
@@ -176,18 +241,37 @@ export function OnrampSteps({
       </h4>
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
       {transaction && <TxReceipt hash={transaction} label="Purchase transaction" />}
-      {peer.state === "action_required" && phase === "payment" && (
+      {peer.state === "action_required" && phase === "payment" && !cancelPending && !cancelled && (
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
-            <p>
+            <div className="onramp-guide__line">
               {pay ? `Pay exactly ${pay} to ${recipient}` : `Pay the exact amount to ${recipient}`}
-            </p>
+              {guide?.link && <PaymentLink link={guide.link} app={guide.app} />}
+            </div>
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}
+          {guide && (
+            <div className="onramp-guide__line">
+              {guide.summary}
+              <InfoPopover label="Payment rules" align="start">
+                <p>Paying any other way, or late, can lose your money: no refund.</p>
+                <ul className="onramp-guide__rules">
+                  {guide.rules.map((rule) => (
+                    <li key={rule.text} data-kind={rule.kind}>
+                      <span aria-hidden="true">{rule.kind === "do" ? "✓" : "✕"}</span> {rule.text}
+                    </li>
+                  ))}
+                </ul>
+              </InfoPopover>
+            </div>
+          )}
           {expiresAt !== undefined && (
-            <p>Pay by {formatRampTime(expiresAt)}. Late or unverifiable payments: no refund.</p>
+            <div className="onramp-guide__line">
+              Pay by {formatRampTime(expiresAt)}, or no refund.
+              {canCancel && cancelButton}
+            </div>
           )}
           {recipient && (
             <button
@@ -230,6 +314,9 @@ export function OnrampSteps({
           Check status
         </button>
       )}
+      {canCancel && !(peer.state === "action_required" && expiresAt !== undefined) && (
+        <div className="onramp-guide__line">Not paying? {cancelButton}</div>
+      )}
       {snapshot.allowed_actions.includes("recover_peer") && (
         <button
           type="button"
@@ -253,5 +340,28 @@ export function OnrampSteps({
       </p>
       {note && <p role="status">{note}</p>}
     </section>
+  );
+}
+
+/** The rail's payment link, with its QR code for paying from a phone. */
+function PaymentLink({ link, app }: { link: string; app: string }) {
+  const qr = buildQrSvg(link);
+  return (
+    <>
+      <a href={link} target="_blank" rel="noopener noreferrer">
+        Open in {app}
+      </a>
+      <InfoPopover label="Payment QR code" align="start">
+        <svg
+          className="onramp-guide__qr"
+          viewBox={`0 0 ${qr.size} ${qr.size}`}
+          role="img"
+          aria-label={`QR code for ${link}`}
+        >
+          <rect width={qr.size} height={qr.size} fill="#fff" />
+          <path d={qr.path} fill="#000" shapeRendering="crispEdges" />
+        </svg>
+      </InfoPopover>
+    </>
   );
 }

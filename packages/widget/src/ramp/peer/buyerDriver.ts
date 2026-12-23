@@ -101,6 +101,13 @@ const resumeCheckpoint = z.object({
 });
 const submissionWindowMs = 120_000;
 const resumeKey = (id: string) => `xochi:peer-buyer-binding:v1:${id}`;
+/**
+ * A cancel this browser started for an intent, written before the wallet can
+ * broadcast it. Keyed by a digest, not the intent hash. While it exists, no page
+ * (a reload included) reveals that intent's payee again.
+ */
+const cancelKey = (hash: string) =>
+  `xochi:peer-buyer-cancel:v1:${digest(["cancel", hash.toLowerCase()])}`;
 function termsDigest(facts: {
   owner: string;
   to: string;
@@ -422,7 +429,7 @@ export function createPeerBuyerDriver(
     { read: Promise<string | undefined>; startedAt: number; settled: boolean }
   >();
   /** The intent as the chain holds it (`resumeReads` in deterministic tests). */
-  function liveIntent(hash: Hex): Promise<{ payeeId?: string }> {
+  function liveIntent(hash: Hex): Promise<{ payeeId?: string; owner?: string }> {
     return options.resumeReads
       ? options.resumeReads.intent(hash)
       : sdk.getIntent(hash).then((row) => row.intent);
@@ -449,9 +456,21 @@ export function createPeerBuyerDriver(
       if (rows.some((row) => same(row.intentHash, hash))) return;
     }
   }
+  function cancelStarted(hash: string): boolean {
+    try {
+      return storage().getItem(cancelKey(hash)) !== null;
+    } catch {
+      // Unreadable storage: a cancel may be in flight, so reveal nothing.
+      return true;
+    }
+  }
   async function readPayee(hash: string): Promise<string | undefined> {
     const lookup = resumePayees.get(hash);
     if (!lookup) return undefined;
+    if (cancelStarted(hash)) {
+      console.warn("[xochi-widget] Peer payee withheld: a cancel was started");
+      return undefined;
+    }
     if (lookup.verify) {
       // The intent read failed at signal time: its recorded payee must still be the
       // quote's before anything is shown.
@@ -490,6 +509,8 @@ export function createPeerBuyerDriver(
       }
     }
     if (typeof offchainId !== "string" || !offchainId || offchainId.length > 512) return undefined;
+    // A cancel may have started while this read awaited: show nothing.
+    if (cancelStarted(hash)) return undefined;
     resumePayees.delete(hash);
     return offchainId;
   }
@@ -501,6 +522,7 @@ export function createPeerBuyerDriver(
    * wallet that dropped the prompt) is superseded by a new one. `undefined` when unavailable.
    */
   function revealPayee(hash: string): Promise<string | undefined> {
+    if (cancelStarted(hash)) return Promise.resolve(undefined);
     const current = payeeReads.get(hash);
     const stale =
       current &&
@@ -1145,6 +1167,42 @@ export function createPeerBuyerDriver(
       return result;
     },
     revealPayee,
+    async cancel(hash, onSending) {
+      // Only an intent this wallet owns, on this deployment's orchestrator.
+      const live = await liveIntent(hash as Hex);
+      if (!live.owner || !same(live.owner, account.address)) throw new Error("invalid_request");
+      const tx = await sdk.cancelIntent.prepare({
+        intentHash: hash as Hex,
+        orchestratorAddress: config.orchestrator as Address,
+      });
+      await validateWallet(tx);
+      // From here the wallet may broadcast: mark it first, so neither this page
+      // nor a reload shows how to pay this intent again. No marker, no cancel.
+      try {
+        storage().setItem(cancelKey(hash), "1");
+      } catch {
+        throw new Error("provider_declined");
+      }
+      onSending?.();
+      let sent: Hex;
+      try {
+        sent = await send(tx);
+      } catch (error) {
+        // Only the user's own no proves nothing was broadcast.
+        if (isUserRejection(error)) {
+          try {
+            storage().removeItem(cancelKey(hash));
+          } catch {
+            // A stale marker only withholds a payee: safe.
+          }
+        }
+        throw error;
+      }
+      await confirmed(sent);
+      bindings.delete(hash);
+      resumePayees.delete(hash);
+      payeeReads.delete(hash);
+    },
     async fulfill(hash, proof) {
       const binding = bindings.get(hash);
       if (!binding) throw new Error("invalid_request");
@@ -1175,7 +1233,9 @@ export function createPeerBuyerDriver(
     async status(hash) {
       const binding = bindings.get(hash);
       if (!binding) return "unknown";
-      if (!binding.fulfillHash) return "pending";
+      // A cancel this browser may have sent (another tab included): never "pending",
+      // which would put the intent back at its payment step.
+      if (!binding.fulfillHash) return cancelStarted(hash) ? "unknown" : "pending";
       const receipt = await confirmed(binding.fulfillHash);
       const fulfilled = parseEventLogs({
         abi: buyerEvents,

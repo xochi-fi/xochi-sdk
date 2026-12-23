@@ -643,6 +643,7 @@ export function BuyOnramp({
           )}
           {snapshot && (submitted || (summary.current?.submitted && snapshot.terminal)) && (
             <OnrampSteps
+              key={snapshot.operation_id}
               runtime={runtime}
               client={client}
               snapshot={snapshot}
