@@ -13,6 +13,7 @@
 
 ### Changed
 
+- Robinhood Chain (4663) reads fall back to PublicNode when the chain's own RPC fails. Stealth scans cover 4663 once `@xochi/client` trusts its factory (Riddler item 368), and a chain whose reads fail leaves the whole scan incomplete.
 - Shorter text across the widget.
 - Addresses and hashes take one line, shortened in the middle with "…". Where you check one before sending, it shows 10 characters, then 8. Tap it for the full value; Copy and QR codes always use the full value.
 - "Move" replaces "Route" after a Buy. The card is rebuilt for every state, with one main action.

@@ -27,7 +27,7 @@
  *   abi.encode(accountImpl, abi.encodeCall(SimpleAccount.initialize, (owner)))),
  * i.e. exactly what the factory's `getAddress` hashes. `expected` was read from
  * the deployed factory's `getAddress(owner, 0)` and is identical across chains
- * 1, 137, 8453 and 42161 (a deterministic cross-chain deployment), so
+ * 1, 137, 4663, 8453 and 42161 (a deterministic cross-chain deployment), so
  * it is chain-independent. Riddler's ExUnit asserts this SAME vector -- see the
  * cross-repo note in this suite's PR / issue #233.
  */

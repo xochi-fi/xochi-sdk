@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- `TRUSTED_STEALTH_FACTORIES` lists Robinhood Chain (4663) with the v0.8 `SIMPLE_ACCOUNT_FACTORY` (Riddler item 368). Checked read-only on three 4663 RPCs against Ethereum, Base, Arbitrum One and Polygon: the same runtime codehash, account implementation and v0.8 EntryPoint, and the same `getAddress` counterfactuals. `trustedStealthChains()` now returns `[1, 137, 4663, 8453, 42161]`, so a client that scans and claims by it covers 4663 too, through `claim/prepare` and `claim/submit` only. `TRUSTED_7702_DELEGATES` is unchanged: Riddler pins the delegate on 4663 for held moves only, so 4663 has no sponsored `address(P')` claim.
+
 ### Changed
 
 - The Tron USDC liquidity notice is shorter (`shared/destination-liquidity.ts`).
