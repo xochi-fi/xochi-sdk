@@ -353,6 +353,28 @@ describe("held move", () => {
     ).toBeLessThanOrEqual(1);
   });
 
+  it("fails a move whose every submit never reached the bundler, so it can be sent again", async () => {
+    const { stub, deps, held } = setup({
+      serveSubmit: () => refuse(503, "bundler_unavailable", 1),
+    });
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status: "failed" });
+    expect(new Set(stub.requests.submit.map((request) => request.signature)).size).toBe(1);
+  });
+
+  it.each([
+    ["a 200 pending", { status: 200, body: { status: "pending" } }],
+    ["a 503 with an unknown code", refuse(503, "something_new", 1)],
+  ])("keeps a move pending, never failed, once %s came back", async (_name, first) => {
+    const { deps, held } = setup({
+      serveSubmit: (n) => (n === 0 ? first : refuse(503, "temporarily_unavailable", 1)),
+    });
+    const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status: "pending" });
+  });
+
   it("waits retryAfter before resubmitting the same op on a 503", async () => {
     const { stub, deps, held } = setup({
       serveSubmit: (n) => (n === 0 ? refuse(503, "bundler_unavailable", 7) : undefined),

@@ -55,6 +55,16 @@ export type SendOutcome =
   | { status: "failed" };
 
 const POLL_MS = 6_000;
+/**
+ * 503 codes on held submit that mean the op provably never reached the bundler (a bundler
+ * 401 or 403 included; it was a 422). Riddler answers every submit within 11 s: at that
+ * deadline an op it did send is a 200 `pending`, never one of these.
+ */
+const NEVER_SENT: ReadonlySet<HeldCode> = new Set([
+  "bundler_unavailable",
+  "temporarily_unavailable",
+  "rate_limited",
+]);
 const POLLS = 20;
 const failed = (): QuoteResult => ({ ok: false, refusal: null, offline: false });
 
@@ -155,6 +165,9 @@ export async function sendHeld(
     signature,
     ...(authorizationSignature && { authorizationSignature }),
   };
+  // Whether any answer so far leaves the op possibly broadcast. Only a 503 naming a
+  // never-sent code keeps this false; if every answer did, the move was not sent.
+  let maybeSent = false;
   for (let attempt = 0; attempt < POLLS; attempt++) {
     const answer = await deps.client.submit(body);
     if (!answer.ok) {
@@ -162,6 +175,7 @@ export async function sendHeld(
       const status = "status" in answer ? answer.status : undefined;
       if (status === 422 || status === 400) return { status: "failed" };
       if (status !== 503) return { status: "pending" };
+      if (answer.refusal === null || !NEVER_SENT.has(answer.refusal)) maybeSent = true;
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;
@@ -169,7 +183,8 @@ export async function sendHeld(
     const { status, txHash, feeCharged } = answer.data;
     if (status === "landed") return txHash ? { status, txHash } : { status };
     if (status === "reverted") return { status, feeCharged: feeCharged ?? 0n };
+    maybeSent = true;
     await deps.sleep(POLL_MS);
   }
-  return { status: "pending" };
+  return maybeSent ? { status: "pending" } : { status: "failed" };
 }

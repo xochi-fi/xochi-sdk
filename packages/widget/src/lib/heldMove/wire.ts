@@ -32,9 +32,11 @@ export const HELD_REFUSALS = [
 export type HeldRefusal = (typeof HELD_REFUSALS)[number];
 
 /**
- * Submit answers by HTTP status: 422 (and the multi-claim 400) never broadcast; 503
- * (bundler_unavailable, temporarily_unavailable, rate_limited) resubmit the same op after
- * `retryAfter`; 410 (prepare_expired) and anything else say nothing about broadcast.
+ * Submit answers by HTTP status, within 11 s: 422 (and the multi-claim 400) never broadcast;
+ * 503 (bundler_unavailable, temporarily_unavailable, rate_limited) never reached the bundler,
+ * so resubmit the same op after `retryAfter`; 200 `pending` (an op still unsettled at the
+ * deadline) polls the same op, then waits for the nonce; 410 (prepare_expired) and anything
+ * else say nothing about broadcast.
  * Riddler's code is `validation_failed`; `validation` is the earlier draft's.
  */
 const SUBMIT_CODES = [

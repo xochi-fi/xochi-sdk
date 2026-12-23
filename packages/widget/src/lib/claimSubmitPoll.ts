@@ -21,14 +21,17 @@
  *     request, so its start is never later than either, and this deadline
  *     falls inside both.
  *
- * A 5xx other than `claim_pending`, or a transport error or timeout, says
- * nothing about the op: the worker abandons Riddler at 15s, and a slow bundler
- * send plus Riddler's 10s receipt wait can outrun that after the op was
- * broadcast. Resubmitting is safe either way -- a broadcast op is polled, an
- * unsent one is sent once -- so such an answer is retried, at most
- * {@link MAX_UNKNOWN_OUTCOME_RETRIES} times before anything pends (a real outage
- * should surface, not spin for five minutes) and for as long as the window lasts
- * once the op is known to be in flight.
+ * Riddler answers every submit within 11s; an op with no bundler verdict by
+ * then is `claim_pending` too (the send keeps running and the next submit
+ * answers from its result), and a landed or reverted op's repeat submit gets
+ * the same 200 or 410 for 5 minutes. A 5xx other than `claim_pending`, or a
+ * transport error or timeout, says nothing about the op: it may come from the
+ * worker or the network after the op was broadcast. Resubmitting is safe
+ * either way -- a broadcast op is polled, an unsent one is sent once -- so
+ * such an answer is retried, at most {@link MAX_UNKNOWN_OUTCOME_RETRIES} times
+ * before anything pends (a real outage should surface, not spin for five
+ * minutes) and for as long as the window lasts once the op is known to be in
+ * flight.
  *
  * Once it is in flight, only a 200 settles it. Any other terminal answer -- a
  * 410 because a window closed, a 409 -- ends as `unconfirmed`, never `failed`:
