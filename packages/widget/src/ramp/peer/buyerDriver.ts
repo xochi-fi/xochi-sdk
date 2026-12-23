@@ -326,7 +326,8 @@ function sameUint(a: string | number, b: string): boolean {
  * the USDC they leave the buyer is at least the reviewed receive amount: a larger
  * fee, a third party's included, leaves less and is refused before the wallet
  * transaction; a smaller one (or per-entry rounding up) leaves more and is the
- * buyer's gain. The intent values Peer signed must match the quote.
+ * buyer's gain. An empty list where the quote charged a fee is refused. The
+ * intent values Peer signed must match the quote.
  */
 export function signedReferralFees(
   response: walletAuth.PeerSignedIntent,
@@ -367,6 +368,11 @@ export function signedReferralFees(
     delivered: delivered.toString(),
     fees: fees.map(({ fee }) => fee.toString()),
   };
+  // The quote charged a fee (it leaves less than the signal amount) but Peer signed
+  // none: more likely a changed response than a waived fee, and Peer's gating
+  // signature would not cover an empty list. Refused before any wallet prompt.
+  if (fees.length === 0 && receive < amount)
+    throw signedIntentRefused("fee_list", undefined, values);
   // Never less than the reviewed USDC. More is the buyer's gain (Peer signed a
   // smaller fee, or rounded up), never a reason to refuse.
   if (delivered < receive) throw signedIntentRefused("delivered", undefined, values);
@@ -1447,7 +1453,11 @@ export function createPeerBuyerDriver(
           paid(receipt.logs, binding.intent.recipient, fulfilled.args.amount)
           ? "paid"
           : "unknown";
-      if (!same(deferred.recipient, binding.intent.recipient)) return "unknown";
+      if (
+        !same(deferred.recipient, binding.intent.recipient) ||
+        deferred.amount !== fulfilled.args.amount
+      )
+        return "unknown";
       binding.held = { vault: deferred.vault, amount: deferred.amount, block: receipt.blockNumber };
       const payout = await sdk.getPayoutStatus(hash as Hex);
       if (payout.state === "HELD" || payout.state === "CLAIMABLE") return "held";

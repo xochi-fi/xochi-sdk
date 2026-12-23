@@ -472,8 +472,10 @@ when `intentData` has none, as Peer's SDK does.
 
 The signed fees must leave the buyer at least the reviewed USDC. A third party's fee
 or a larger fee leaves less and is refused before the wallet transaction
-(`quote_changed`). A smaller fee, per-entry rounding up, or no fee leaves more and is
-accepted, and the payout check after fulfillment accepts at least the reviewed USDC.
+(`quote_changed`). So is an empty signed list where the quote charged a fee (a changed
+response, and Peer's signature would not cover it). A smaller fee or per-entry
+rounding up leaves more and is accepted. The payout check after fulfillment accepts at
+least the reviewed USDC, and a held payout must equal the fulfilled amount.
 The console logs one plain string with the compared amounts and fee fractions, never
 an address: `Peer signed intent refused {"reason":"delivered","amount",...}`, or
 `Peer signed fees leave more than quoted {...}`.

@@ -117,11 +117,16 @@ function resumeFixture(
   live = signaled,
   environment?: "production" | "staging" | "preproduction",
   signedPayee = false,
+  /** An IntentFulfilled (and the buyer's USDC transfer) in the fulfill receipt. */
+  fulfilled?: { amount: bigint; transfer?: bigint },
 ) {
   const config = peerConfiguration({ environment });
   const terms = checkpointTerms(config.escrow);
   const signalEvent = parseAbiItem(
     "event IntentSignaled(bytes32 indexed intentHash, address indexed escrow, uint256 indexed depositId, bytes32 paymentMethod, address owner, address to, uint256 amount, bytes32 fiatCurrency, uint256 conversionRate, uint256 timestamp, bytes32 groupId, address arbitrator)",
+  );
+  const fulfilledEvent = parseAbiItem(
+    "event IntentFulfilled(bytes32 indexed intentHash, address indexed fundsTransferredTo, uint256 amount, address releasedBy)",
   );
   const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
   const readPayee = vi.fn(async (_intentHash: string) => ({
@@ -154,6 +159,27 @@ function resumeFixture(
           other,
         ]),
       },
+      ...(fulfilled
+        ? [
+            {
+              address: config.orchestrator,
+              topics: encodeEventTopics({
+                abi: [fulfilledEvent],
+                eventName: "IntentFulfilled",
+                args: { intentHash: signalHash, fundsTransferredTo: recipient },
+              }),
+              data: encodeAbiParameters(
+                fulfilledEvent.inputs.filter((input) => !("indexed" in input && input.indexed)),
+                [fulfilled.amount, other],
+              ),
+            },
+            transfer(
+              config.settlement.asset_id as Address,
+              recipient,
+              fulfilled.transfer ?? fulfilled.amount,
+            ),
+          ]
+        : []),
     ],
   };
   const checkpoints = new Map([
@@ -233,6 +259,7 @@ function resumeFixture(
   });
   return {
     resume: driver.resume!,
+    status: driver.status,
     revealPayee: driver.revealPayee!,
     fulfill: driver.fulfill,
     readPayee,
@@ -357,6 +384,23 @@ it.each([
   // Asked again: the same handle, never a second read.
   expect(await revealPayee(signalHash)).toBe(handle);
   expect(readPayee).toHaveBeenCalledOnce();
+});
+
+describe("the payout check after a fulfillment", () => {
+  // The reviewed receive is 100 USDC (lookup.receiveAtomic); signed fees may leave more.
+  it.each([
+    ["exactly the reviewed USDC", 100000000n, undefined, "paid"],
+    ["more than reviewed (signed fees left the buyer more)", 100000001n, undefined, "paid"],
+    ["less than reviewed", 99999999n, undefined, "unknown"],
+    ["a transfer that differs from the fulfilled amount", 100000001n, 100000000n, "unknown"],
+  ] as const)("reads %s", async (_name, amount, transferAmount, expected) => {
+    const { resume, status } = resumeFixture("FULFILLED", exact, exact, exact, undefined, false, {
+      amount,
+      ...(transferAmount === undefined ? {} : { transfer: transferAmount }),
+    });
+    expect(await resume(lookup)).toMatchObject({ kind: "fulfilled" });
+    expect(await status(signalHash)).toBe(expected);
+  });
 });
 
 describe("resume from the purchase transaction, without a checkpoint", () => {
@@ -610,8 +654,12 @@ describe("Peer's signed service fee", () => {
       expect(warn).toHaveBeenLastCalledWith(
         '[xochi-widget] Peer signed fees leave more than quoted {"amount":"5151983","receive":"5000000","delivered":"5000001","fees":["25000000000000000","4500000000000000"]}',
       );
-      // No fee signed at all, where the quote charged one: the buyer gets it all.
-      expect(signedReferralFees(signed({}), quoted, 5000000n)).toEqual([]);
+      // No fee signed at all where the quote charged one: a changed response,
+      // refused before the wallet (Peer's signature would not cover an empty list).
+      expect(() => signedReferralFees(signed({}), quoted, 5000000n)).toThrow("quote_changed");
+      expect(warn).toHaveBeenLastCalledWith(
+        '[xochi-widget] Peer signed intent refused {"reason":"fee_list","amount":"5151983","receive":"5000000","delivered":"5151983","fees":[]}',
+      );
     } finally {
       warn.mockRestore();
     }
@@ -632,8 +680,11 @@ describe("Peer's signed service fee", () => {
     }
   });
 
-  it("accepts the fees Peer signed for the owner's live purchase (Base tx 0x99392db5)", () => {
-    // signalIntent calldata of 0x99392db54c365ec548e108e012ed8db77fcaea499e46d7cf5d64d19e2ef207e5.
+  it("still accepts the fees Peer signed for the owner's earlier live purchase", () => {
+    // A regression guard, not the refusal's reproduction: the signalIntent calldata of
+    // Base tx 0x99392db54c365ec548e108e012ed8db77fcaea499e46d7cf5d64d19e2ef207e5 leaves
+    // exactly the reviewed 3 USDC. The refused session's values are unknown (the old
+    // log named no numbers); the new log names them.
     expect(
       signedReferralFees(
         signed({
@@ -669,16 +720,19 @@ describe("Peer's signed service fee", () => {
         5151983n,
       ),
     ).toEqual([]);
-    // Read as no fee: the buyer gets the whole amount, more than reviewed.
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(
-      signedReferralFees(
-        signed({ referralFees: [] }, [fee("29500000000000000")]),
-        quoted,
-        5000000n,
-      ),
-    ).toEqual([]);
-    vi.restoreAllMocks();
+    // Read as no fee where the quote charged one: refused, never the top-level list.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(() =>
+        signedReferralFees(
+          signed({ referralFees: [] }, [fee("29500000000000000")]),
+          quoted,
+          5000000n,
+        ),
+      ).toThrow("quote_changed");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("reads the top-level fee list only when intentData carries none, as Peer's SDK does", () => {
