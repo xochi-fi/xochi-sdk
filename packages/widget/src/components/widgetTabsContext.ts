@@ -6,7 +6,7 @@
  * anything rendered outside Trade sees the full widget.
  */
 
-import { createContext, useContext } from "react";
+import { createContext, createElement, useContext, type ReactNode } from "react";
 
 export const WidgetTabsContext = createContext<boolean>(true);
 
@@ -33,6 +33,19 @@ export const OpenClaimContext = createContext<(() => void) | undefined>(undefine
 
 export function useOpenClaim(): (() => void) | undefined {
   return useContext(OpenClaimContext);
+}
+
+/** The frame's places, as Trade knows them: its tabs, and where a claim opens. */
+export function WidgetPlaces(props: {
+  tabsShown: boolean;
+  openClaim: () => void;
+  children: ReactNode;
+}) {
+  return createElement(
+    WidgetTabsContext,
+    { value: props.tabsShown },
+    createElement(OpenClaimContext, { value: props.openClaim }, props.children),
+  );
 }
 
 /** Where a host-wallet frame sends a stealth recipient to claim. */
