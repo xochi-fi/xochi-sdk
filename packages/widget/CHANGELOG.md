@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.19] - 2026-12-23
+
 ### Added
 
 - Buy, the move after it and Cash out share one line of money (app logo, amount, token with its network) and one segmented progress bar. Cash out turns amber after 30 minutes without a buyer.
