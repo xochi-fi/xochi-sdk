@@ -496,8 +496,9 @@ const moneyText = ({ asset, atomic }: RampOperationSummary["pay"]): string =>
 function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; result?: string } {
   if (purchase.abandoned)
     return purchase.submitted
-      ? { status: "Unconfirmed", result: "Dismissed here, outcome unknown" }
+      ? { status: "Unconfirmed", result: "Dismissed. Don’t pay again." }
       : { status: "Cancelled", result: "Nothing sent." };
+  if (purchase.cancelled) return { status: "Cancelled", result: "Order cancelled." };
   if (purchase.payout_state === "held") {
     const release = heldReleaseEstimate(purchase);
     return {

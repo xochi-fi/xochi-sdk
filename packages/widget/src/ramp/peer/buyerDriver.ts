@@ -1418,14 +1418,33 @@ export function createPeerBuyerDriver(
         (live.payeeId !== undefined && !same(live.payeeId, binding.payeeDetails))
       )
         throw new Error("proof_failed");
-      const tx = await sdk.fulfillIntent.prepare({
-        intentHash: hash as Hex,
-        proof,
-        orchestratorAddress: config.orchestrator as Address,
-        attestationServiceUrl: peerAttestationOrigin(environment),
-        attestationServiceFallbackUrls: [],
-      });
-      await validateWallet(tx);
+      let tx: Awaited<ReturnType<typeof sdk.fulfillIntent.prepare>>;
+      try {
+        tx = await sdk.fulfillIntent.prepare({
+          intentHash: hash as Hex,
+          proof,
+          orchestratorAddress: config.orchestrator as Address,
+          attestationServiceUrl: peerAttestationOrigin(environment),
+          attestationServiceFallbackUrls: [],
+        });
+      } catch (error) {
+        // Peer's attestation answers before any transaction: nothing was sent.
+        console.warn(
+          "[xochi-widget] Peer attestation refused the payment",
+          error instanceof Error ? error.name : "unknown",
+        );
+        throw new Error("attestation_refused");
+      }
+      try {
+        await validateWallet(tx);
+      } catch (error) {
+        // Refused before the wallet sends: nothing reached Base.
+        console.warn(
+          "[xochi-widget] Peer fulfillment refused before sending",
+          error instanceof Error ? error.name : "unknown",
+        );
+        throw new Error("fulfill_not_sent");
+      }
       binding.fulfillHash = await send(tx);
       await confirmed(binding.fulfillHash);
     },

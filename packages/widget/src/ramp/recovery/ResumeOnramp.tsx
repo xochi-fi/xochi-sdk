@@ -87,7 +87,7 @@ export function ResumeOnramp({
   const emitter = useMemo(() => resumeRampEmitter(summary.ramp_ref, undefined, "onramp"), [id]);
   const setSnapshot = (next: RampSnapshot) => {
     setRawSnapshot(next);
-    emitSnapshot(emitter, next);
+    emitSnapshot(emitter, next, runtime?.cancelled?.(id) === true);
   };
   /**
    * Store what a status read found. An intent no longer open on-chain
@@ -97,7 +97,12 @@ export function ResumeOnramp({
   const record = (next: RampSnapshot) => {
     const over = next.peer.state === "failed" && next.peer.failure_code === "quote_expired";
     const row = summaryFromSnapshot(summary, next);
-    upsertRampSummary(over ? { ...row, terminal: true } : row);
+    const cancelled = runtime?.cancelled?.(id) === true;
+    upsertRampSummary(
+      over || cancelled
+        ? { ...row, terminal: true, ...(cancelled ? { cancelled: true } : {}) }
+        : row,
+    );
   };
   const dismiss = (
     <p className="onramp-guide__line">
@@ -185,7 +190,7 @@ export function ResumeOnramp({
         {facts}
         <p role="alert">Reconnect {short(summary.wallet)} to continue</p>
         {summary.submitted ? (
-          summary.state === "in_doubt" && <p>Status unknown. Don’t pay again.</p>
+          summary.state === "in_doubt" && <p>Payment unconfirmed. Don’t pay again.</p>
         ) : (
           <>
             <p>Nothing sent</p>

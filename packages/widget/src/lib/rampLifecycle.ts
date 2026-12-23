@@ -22,6 +22,11 @@ export interface RampEmitter {
    * `peer: "failed"` so the host's notice ends, and no failure report.
    */
   abandoned(): void;
+  /**
+   * The user cancelled the order (Buy's "Cancel order"): `ramp:terminal` with
+   * `outcome: "cancelled"`, and no failure report. Their choice, not a failure.
+   */
+  cancelled(): void;
 }
 
 /**
@@ -95,6 +100,11 @@ function emitterFor(
       done = true;
       bridge?.emit({ name: "ramp:terminal", rampRef, peer: "failed" });
     },
+    cancelled() {
+      if (done) return;
+      done = true;
+      bridge?.emit({ name: "ramp:terminal", rampRef, peer: "failed", outcome: "cancelled" });
+    },
   };
 }
 
@@ -145,8 +155,18 @@ export function rampEnded(next: RampSnapshot): boolean {
  * step that offers `recover_peer`, a purchase failed after its intent was
  * signaled) raises `ramp:recovery-required`; one that is not ends the operation.
  */
-export function emitSnapshot(emitter: RampEmitter | null | undefined, next: RampSnapshot): void {
+export function emitSnapshot(
+  emitter: RampEmitter | null | undefined,
+  next: RampSnapshot,
+  /** The user cancelled this order: it ends as cancelled, never as a failure. */
+  cancelled = false,
+): void {
   if (!emitter) return;
+  if (cancelled && rampEnded(next)) {
+    emitter.status(next.peer.state, next.xochi?.state);
+    emitter.cancelled();
+    return;
+  }
   emitter.status(next.peer.state, next.xochi?.state);
   if (next.peer.state === "in_doubt") emitter.recoveryRequired("peer", "peer_in_doubt");
   if (next.peer.state === "failed" && next.peer.recoverable)

@@ -408,7 +408,7 @@ describe("estimate and review", () => {
     expect(text).toMatch(/Transfers, amounts and addresses are public\./);
     // Shortened on screen; the whole address is one tap away.
     expect(review.innerHTML).toContain(port.escrow()!);
-    expect(text).toMatch(/Own account only/);
+    expect(text).toMatch(/Your own account only\./);
 
     enterPayee();
     expect(review.textContent).not.toContain(PAYEE);

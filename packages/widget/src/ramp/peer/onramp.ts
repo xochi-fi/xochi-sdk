@@ -44,6 +44,8 @@ export type BuyerPhase =
   | "review"
   | "payment"
   | "capture"
+  /** A capture found payments but none that is this order's: the buyer picks one. */
+  | "choose"
   | "finalize"
   | "processing"
   | "held"
@@ -229,10 +231,41 @@ interface Operation {
   proof?: PeerBuyerPaymentProof;
   /** Active (resumed, or signaled before its payee was read); instructions wait for the buyer. */
   payeePending?: boolean;
-  capture?: Promise<boolean>;
+  capture?: Promise<"proof" | "choose" | "none">;
   stopCapture?: () => void;
   /** The last reason a captured history yielded no proof (bounded code, for logs). */
   captureMiss?: string;
+  /** Currency codes of the payments that last missed on currency, for the buyer's reason. */
+  missCurrencies?: string[];
+  /** Recent payments from the last capture that did not match, for the buyer to pick. Private. */
+  choices?: PaymentChoice[];
+  /** The buyer picked a payment from the list: Peer's refusal of it is the reason shown. */
+  chosen?: boolean;
+}
+
+/** A payment from the buyer's own history, shown so they can pick it. Never persisted or emitted. */
+interface PaymentChoice {
+  key: string;
+  /** Major units, e.g. "3.10". */
+  amount: string;
+  currency: string;
+  /** When it was paid (ms). */
+  at: number;
+  /** The payee as the app lists it, when it does. */
+  payee?: string;
+  proof: PeerBuyerPaymentProof;
+  requestId: string;
+  /** When the capture's session material lapses: no pick after it. */
+  expiresAt: number;
+}
+
+/** What the buyer sees of a payment to pick: no params, no session material. */
+export interface PeerPaymentChoice {
+  key: string;
+  amount: string;
+  currency: string;
+  at: number;
+  payee?: string;
 }
 
 /** Rails whose proof names one entry of the fetched history (Peer's `includeMetadataIndex`). */
@@ -284,6 +317,20 @@ function paymentAtomic(
   return /^(0|[1-9][0-9]*)(?:\.\d{1,6})?$/.test(text)
     ? parseUnits(text, decimals).toString()
     : undefined;
+}
+
+/**
+ * A history row's amount as the buyer reads it ("3.10"), in its own currency,
+ * or `undefined` when it is not a payment sent (Revolut lists received money as
+ * positive minor units).
+ */
+function sentAmount(rail: string, amount: unknown, currency: string): string | undefined {
+  if (!/^[A-Z]{3}$/.test(currency)) return undefined;
+  const atomic = paymentAtomic(rail, amount, currency, 6);
+  if (atomic === undefined) return undefined;
+  const [whole, fraction = ""] = formatUnits(BigInt(atomic), 6).split(".");
+  const shown = fraction.replace(/0+$/, "").padEnd(currencyDigits(currency), "0");
+  return shown ? `${whole}.${shown}` : whole;
 }
 
 /** The quote's exact fiat atomics, and the same rounded up to whole minor units (what the buyer is told to send). */
@@ -482,7 +529,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
   function paymentMatches(
     message: PeerBuyerMetadata,
     op: Operation,
-  ): PeerBuyerPaymentProof | undefined {
+  ): PeerBuyerPaymentProof | "choose" | undefined {
     if (message.platform !== op.rail) return;
     const refuse = (reason: string, detail: Record<string, unknown> = {}) => {
       op.captureMiss = reason;
@@ -512,19 +559,38 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         const reason = rowRefusal(row, op, accepted);
         if (reason) {
           reasons[reason] = (reasons[reason] ?? 0) + 1;
-          if (typeof row.currency === "string" && /^[A-Z]{3}$/.test(row.currency))
+          if (
+            reason === "currency" &&
+            typeof row.currency === "string" &&
+            /^[A-Z]{3}$/.test(row.currency)
+          )
             currencies.add(row.currency);
         }
         return !reason;
       });
-    if (rows.length !== 1)
-      return refuse(rows.length === 0 ? "no_row" : "ambiguous_rows", {
+    const material = message.buyerTeeCapture.encryptedSessionMaterial;
+    if (rows.length !== 1) {
+      // The buyer's own recent payments, so they can pick theirs (Peer's app
+      // always lists them): Peer's attestation then checks the one picked.
+      op.missCurrencies = [...currencies].slice(0, 8);
+      op.choices = paymentChoices(message, op, material);
+      refuse(rows.length === 0 ? "no_row" : "ambiguous_rows", {
         rows: message.metadata.length,
         matched: rows.length,
         reasons,
-        currencies: [...currencies].slice(0, 8),
+        currencies: op.missCurrencies,
         expected: op.intent.fiat.currency,
+        choices: op.choices.length,
       });
+      // The reason shown is the most telling one: a wrong currency over a wrong amount.
+      op.captureMiss =
+        rows.length > 1
+          ? "ambiguous_rows"
+          : ((["currency", "amount", "recipient", "not_completed", "date_window"] as const).find(
+              (reason) => reasons[reason],
+            ) ?? "no_row");
+      return op.choices.length > 0 ? "choose" : undefined;
+    }
     const { row, index } = rows[0];
     const params = row.params!;
     if (
@@ -535,9 +601,19 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return refuse("capture_params");
     usedCaptures.add(message.requestId);
     op.captureMiss = undefined;
+    return rowProof(op, row, index, material);
+  }
+  /** The proof for one history row, as Peer's app builds it. */
+  function rowProof(
+    op: Operation,
+    row: PeerBuyerMetadata["metadata"][number],
+    index: number,
+    material: string,
+  ): PeerBuyerPaymentProof {
+    const params = row.params!;
     return {
       proofType: "buyerTee",
-      encryptedSessionMaterial: message.buyerTeeCapture.encryptedSessionMaterial,
+      encryptedSessionMaterial: material,
       // Revolut proves one entry of the fetched history: Peer's app adds its index.
       params: METADATA_INDEX_RAILS.has(op.rail)
         ? { ...params, index: Number.isInteger(row.originalIndex) ? row.originalIndex! : index }
@@ -545,6 +621,49 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       actionPlatform: op.rail,
       actionType: `transfer_${op.rail}`,
     };
+  }
+  /**
+   * Up to five payments sent since the order, newest first, in any amount or
+   * currency: what the buyer can pick when none matched. Rows that are not
+   * payments sent (hidden, unfinished, received, unreadable) are left out.
+   */
+  function paymentChoices(
+    message: PeerBuyerMetadata,
+    op: Operation,
+    material: string,
+  ): PaymentChoice[] {
+    const since = op.signaledAt ?? now();
+    return message.metadata
+      .flatMap((row, index): PaymentChoice[] => {
+        if (row.hidden || !row.params || typeof row.currency !== "string") return [];
+        // Only a payment this capture's session can prove, as a matched one.
+        const params = JSON.stringify(row.params);
+        if (!message.buyerTeeCapture?.params?.some((c) => JSON.stringify(c) === params)) return [];
+        if (op.rail === "revolut" && row.state !== undefined && row.state !== "COMPLETED")
+          return [];
+        const at = paymentTime(row.date);
+        if (at === undefined || at < since || at > now() + 120_000) return [];
+        const amount = sentAmount(op.rail, row.amount, row.currency);
+        if (amount === undefined) return [];
+        const payee =
+          typeof row.recipient === "string" && row.recipient.trim()
+            ? row.recipient.trim().slice(0, 40)
+            : undefined;
+        return [
+          {
+            key: `${message.requestId}:${index}`,
+            amount,
+            currency: row.currency,
+            at,
+            ...(payee ? { payee } : {}),
+            proof: rowProof(op, row, index, material),
+            requestId: message.requestId,
+            expiresAt: message.expiresAt,
+          },
+        ];
+      })
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 5);
   }
   /** Why a history row is not this operation's payment; `undefined` when it is. */
   function rowRefusal(
@@ -705,11 +824,13 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     async interact(id) {
       const op = operation(id);
       if (op.capture) {
-        const accepted = await op.capture;
+        const outcome = await op.capture;
         op.capture = undefined;
-        op.state = accepted ? "action_required" : "in_doubt";
-        op.phase = accepted ? "finalize" : "processing";
-        if (!accepted)
+        const accepted = outcome === "proof";
+        op.state = outcome === "none" ? "in_doubt" : "action_required";
+        op.phase = accepted ? "finalize" : outcome === "choose" ? "choose" : "processing";
+        if (outcome === "none" && !op.captureMiss) op.captureMiss = "no_history";
+        if (outcome === "none")
           // In doubt from here ("Payment unconfirmed"): say why, in bounded codes.
           console.warn(
             "[xochi-widget] Peer capture ended without a payment proof",
@@ -728,7 +849,37 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.phase = "processing";
         try {
           await options.driver.fulfill(op.intentHash, proof);
-        } catch {
+        } catch (error) {
+          // Nothing reached Base (Peer's attestation refused the proof, or the
+          // wallet said no): the order stays open, so the buyer may capture
+          // again or pick another payment. Anything else may have been sent.
+          const code = error instanceof Error ? error.message : "";
+          if (isUserRejection(error)) {
+            // The buyer said no in the wallet: the same proof, "Confirm payment" again.
+            op.fulfillAttempted = false;
+            op.proof = proof;
+            op.state = "action_required";
+            op.phase = "finalize";
+          } else if (code === "attestation_refused" || code === "fulfill_not_sent") {
+            op.fulfillAttempted = false;
+            op.state = "action_required";
+            op.phase = "choose";
+            op.choices = [];
+            op.captureMiss = code === "attestation_refused" ? "refused" : "not_sent";
+          }
+          console.warn(
+            "[xochi-widget] Peer fulfillment failed",
+            JSON.stringify({
+              rail: op.rail,
+              chosen: op.chosen === true,
+              error:
+                error instanceof Error && /^[a-z][a-z0-9_]{0,63}$/.test(error.message)
+                  ? error.message
+                  : error instanceof Error
+                    ? error.name
+                    : "unknown",
+            }),
+          );
           return snapshot(id);
         }
         return provider.status(id);
@@ -767,6 +918,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.stopCapture?.();
       } else if (
         state === "pending" &&
+        op.phase !== "choose" &&
         op.paymentRecipient &&
         !op.cancelSent &&
         !op.fulfillAttempted &&
@@ -1052,7 +1204,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       const op = operation(id);
       if (
         capturing ||
-        op.phase !== "payment" ||
+        (op.phase !== "payment" && op.phase !== "choose") ||
         !op.intentHash ||
         !op.expiresAt ||
         op.expiresAt <= now() ||
@@ -1068,26 +1220,30 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       op.captureAttempted = true;
       op.phase = "capture";
       op.captureMiss = undefined;
-      op.capture = new Promise<boolean>((resolve) => {
+      op.missCurrencies = undefined;
+      op.choices = undefined;
+      op.chosen = undefined;
+      op.capture = new Promise<"proof" | "choose" | "none">((resolve) => {
         let timer: ReturnType<typeof setTimeout>;
         const unsubscribe = extension.onMetadataMessage((message) => {
           if (capturing !== id) return;
-          const proof = paymentMatches(message, op);
-          if (!proof) return;
-          op.proof = proof;
-          stop(true);
+          const found = paymentMatches(message, op);
+          if (!found) return;
+          if (found === "choose") return stop("choose");
+          op.proof = found;
+          stop("proof");
         });
-        function stop(accepted: boolean) {
+        function stop(outcome: "proof" | "choose" | "none") {
           unsubscribe();
           clearTimeout(timer);
           capturing = undefined;
-          resolve(accepted);
+          resolve(outcome);
         }
         timer = setTimeout(
-          () => stop(false),
+          () => stop("none"),
           Math.min(PEER_CAPTURE_WINDOW_MS, op.expiresAt! - now()),
         );
-        op.stopCapture = () => stop(false);
+        op.stopCapture = () => stop("none");
       });
       try {
         extension.authenticate({
@@ -1102,6 +1258,64 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         return false;
       }
       return true;
+    },
+    /** Why the last capture or fulfillment found no payment Peer accepts (a bounded code). */
+    paymentMiss: (id: string) => {
+      const op = operations.get(id);
+      return op?.captureMiss
+        ? { reason: op.captureMiss, currencies: op.missCurrencies ?? [] }
+        : undefined;
+    },
+    /** The buyer's recent payments to pick from, after a capture that matched none. */
+    paymentChoices: (id: string): PeerPaymentChoice[] => {
+      const op = operations.get(id);
+      if (!op || op.phase !== "choose") return [];
+      return (op.choices ?? []).map(({ key, amount, currency, at, payee }) => ({
+        key,
+        amount,
+        currency,
+        at,
+        ...(payee ? { payee } : {}),
+      }));
+    },
+    /**
+     * The buyer picked their payment from the list: it becomes the proof, and
+     * confirming it on Base follows as after a matched capture. Peer's
+     * attestation checks it (a wrong currency costs 3%; another payee or a short
+     * amount is refused).
+     */
+    choosePayment(id: string, key: string): RampSnapshot {
+      const op = operation(id);
+      const choice = op.phase === "choose" ? op.choices?.find((c) => c.key === key) : undefined;
+      if (!choice || !op.expiresAt || op.expiresAt <= now() || usedCaptures.has(choice.requestId))
+        throw new Error("invalid_request");
+      if (choice.expiresAt <= now()) {
+        // The capture's session lapsed: its payments cannot be proved. Capture again.
+        op.choices = [];
+        op.captureMiss = "capture_expired";
+        return snapshot(id);
+      }
+      usedCaptures.add(choice.requestId);
+      op.proof = choice.proof;
+      op.choices = undefined;
+      op.chosen = true;
+      op.captureMiss = undefined;
+      op.state = "action_required";
+      op.phase = "finalize";
+      return snapshot(id);
+    },
+    /**
+     * A mail to Peer support about this order, as Peer's own app writes it: the
+     * order link (its public intent on Base) and the issue. Only once the intent exists.
+     */
+    supportLink(id: string, issue: string): string | undefined {
+      const hash = operations.get(id)?.intentHash;
+      if (!hash || !/^0x[0-9a-fA-F]{64}$/.test(hash)) return undefined;
+      const order = `https://app.peer.xyz/explorer/buy/${hash.toLowerCase()}`;
+      const body = `Order link (peer.xyz URL): ${order}\n\nIssue: ${issue}\n`;
+      return `mailto:support@peer.xyz?subject=${encodeURIComponent(
+        `Report an issue: ${hash.toLowerCase()}`,
+      )}&body=${encodeURIComponent(body)}`;
     },
     dispose() {
       readinessCheck++;

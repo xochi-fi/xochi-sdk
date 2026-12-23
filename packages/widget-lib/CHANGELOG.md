@@ -4,6 +4,12 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-23
+
+### Added
+
+- `ramp:terminal` may carry `outcome: "cancelled"`: the user cancelled the order (its `peer` stays `failed`). The bridge passes only that value, and only with `peer: "failed"`; any other `outcome` is stripped and the event still arrives. A host that ignores the field reads the event as before.
+
 ## [0.18.0] - 2026-12-21
 
 ### Added

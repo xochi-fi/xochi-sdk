@@ -268,6 +268,60 @@
   cursor: default;
 }
 
+/* A capture that matched nothing: the buyer's own recent payments, one tap each. */
+.onramp-choices {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.onramp-choices legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+  color: var(--text-secondary);
+}
+button.onramp-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  min-height: 44px;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line-subtle);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.onramp-choice:hover:not(:disabled) {
+  border-color: var(--muted-gold);
+}
+button.onramp-choice:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.onramp-choice__amount {
+  font-weight: 600;
+}
+.onramp-choice__meta {
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+/* Peer support by mail: a plain link, 44 px tall like the actions beside it. */
+a.onramp-support {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
 .onramp-review {
   display: flex;
   flex-direction: column;
@@ -537,7 +591,7 @@ button.ramp-tile {
 
 /* Peer quote and cash-out review. One lead row carries the two amounts the
    decision is about; everything else is a single wrapping meta line under a
-   hairline. Consent and its terms share one row; the terms expand in place. */
+   hairline. What holding accepts and its terms (i) share one row. */
 .ramp-quote {
   display: flex;
   flex-direction: column;
@@ -630,41 +684,6 @@ button.ramp-tile {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-}
-
-.ramp-consent__row .send-check {
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-}
-
-.ramp-consent__row .send-check input {
-  margin: 0;
-}
-
-.ramp-consent__terms {
-  flex: none;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 0.5rem;
-  border: 0;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-  cursor: pointer;
-}
-
-.ramp-consent__terms:hover,
-.ramp-consent__terms[aria-expanded="true"] {
-  color: var(--muted-gold);
-}
-
-.ramp-consent__terms:focus-visible {
-  outline: 2px solid var(--muted-gold);
-  outline-offset: 2px;
 }
 
 /* Checkout setup: the requirement and the one action that clears it. */
