@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.17] - 2026-12-23
+
 ### Fixed
 
 - A resumed Buy no longer stays "Status unknown" and blocks every new purchase when its intent is gone.
