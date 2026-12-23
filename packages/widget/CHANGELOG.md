@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+Pins `@xochi/client` 0.14.3: Robinhood Chain (4663) joins the trusted stealth chains, so scan and claim cover payouts there.
+
 ### Added
 
 - Buy, the move after it and Cash out share one line of money (app logo, amount, token with its network) and one segmented progress bar. Cash out turns amber after 30 minutes without a buyer.
