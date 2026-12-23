@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+## [0.19.16] - 2026-12-23
+
 Pins `@xochi/client` 0.14.2: Polygon (137) joins the trusted stealth chains, so scan and claim cover payouts there.
 
-## [0.19.15] - 2026-12-23
+0.19.15 was tagged (`widget-v0.19.15`) but never published. The release gate refused it because `@xochi/client` source had moved past 0.14.1. 0.19.16 carries everything listed under 0.19.15, with client 0.14.2.
+
+## [0.19.15] - 2026-12-23 (not published)
 
 ### Added
 
