@@ -361,7 +361,7 @@ describe("cli", () => {
 });
 
 describe("provider", () => {
-  it.each([1, 137, 8453, 42161, 84532])(
+  it.each([1, 137, 4663, 8453, 42161, 84532])(
     "reads fees on chain %i only from the RPC it was given",
     async (chainId) => {
       const rpc = provider("http://127.0.0.1:1", chainId);

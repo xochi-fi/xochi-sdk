@@ -1035,7 +1035,7 @@ describe("Claims with locked keys", () => {
 
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(signatures).toHaveLength(1);
-    expect(scans).toBe(4); // one per trusted chain: 1, 137, 8453, 42161
+    expect(scans).toBe(5); // one per trusted chain: 1, 137, 4663, 8453, 42161
 
     // The scan found nothing to claim, so the server's row stops counting (item 533).
     expect(screen.queryByRole("tab", { name: /ready to claim/ })).toBeNull();
@@ -1060,7 +1060,7 @@ describe("Claims with locked keys", () => {
     await screen.findByText("No stealth payments found", {}, WAIT);
     expect(getWalletToken()).toBe("claims-session");
     expect(signatures).toHaveLength(2);
-    expect(scans).toBe(4); // one per trusted chain: 1, 137, 8453, 42161
+    expect(scans).toBe(5); // one per trusted chain: 1, 137, 4663, 8453, 42161
   });
 });
 

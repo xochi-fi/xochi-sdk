@@ -150,9 +150,14 @@ describe("stealth factory substitution: the gates that stop it", () => {
     expect(err).not.toBeNull();
   });
 
-  it.each([MAINNET, 137, 8453, 42161])("accepts the honest factory on chain %s", (chainId) => {
-    expect(claimInfoError({ factoryAddress: SIMPLE_ACCOUNT_FACTORY, salt: 0 }, chainId)).toBeNull();
-  });
+  it.each([MAINNET, 137, 4663, 8453, 42161])(
+    "accepts the honest factory on chain %s",
+    (chainId) => {
+      expect(
+        claimInfoError({ factoryAddress: SIMPLE_ACCOUNT_FACTORY, salt: 0 }, chainId),
+      ).toBeNull();
+    },
+  );
 
   // Salt is the second half of the CREATE2 input. Moving it moves the account
   // just as surely as changing the factory does.

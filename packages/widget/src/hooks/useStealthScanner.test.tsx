@@ -122,7 +122,7 @@ describe("useStealthScanner partial completion", () => {
     failBase = true;
     await act(() => result.current.scan());
 
-    expect(new Set(requestedChains)).toEqual(new Set([1, 137, 8453, 42161]));
+    expect(new Set(requestedChains)).toEqual(new Set([1, 137, 4663, 8453, 42161]));
     expect(result.current.payments).toEqual([]);
     expect(result.current.error).toMatch(/Base unavailable/);
     expect(result.current.hasScanned).toBe(false);
@@ -210,7 +210,7 @@ describe("useStealthScanner untrusted advertised factory", () => {
 
     await act(() => result.current.scanner.scan());
 
-    expect(new Set(requestedChains)).toEqual(new Set([1, 137, 8453, 42161]));
+    expect(new Set(requestedChains)).toEqual(new Set([1, 137, 4663, 8453, 42161]));
     expect(result.current.scanner.error).toBeNull();
     expect(result.current.scanner.hasScanned).toBe(true);
     expect(logged).toHaveBeenCalledWith(
@@ -224,8 +224,8 @@ describe("useStealthScanner untrusted advertised factory", () => {
 
 describe("useStealthScanner EIP-7702 payouts", () => {
   // A standard `address(P')` payout is scanned on every trusted chain. It is claimed
-  // through a 7702 delegate, so on 137, which lists none, it has no sponsored claim
-  // (`hasStealthSponsorPath`).
+  // through a 7702 delegate, so on 137 and 4663, which list none, it has no sponsored
+  // claim (`hasStealthSponsorPath`).
   it("scans standard payouts on every trusted chain", async () => {
     payout.eip7702 = true;
     const scanned = vi.spyOn(stealth, "scanAnnouncements").mockResolvedValue([]);
@@ -260,7 +260,13 @@ describe("useStealthScanner EIP-7702 payouts", () => {
     const standardByChain = Object.fromEntries(
       scanned.mock.calls.map((call) => [call[5], call[6]?.standardPayouts]),
     );
-    expect(standardByChain).toEqual({ 1: true, 137: true, 8453: true, 42161: true });
+    expect(standardByChain).toEqual({
+      1: true,
+      137: true,
+      4663: true,
+      8453: true,
+      42161: true,
+    });
     queryClient.clear();
   });
 });

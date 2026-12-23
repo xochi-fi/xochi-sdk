@@ -72,6 +72,16 @@ export const TRUSTED_STEALTH_FACTORIES: Readonly<Record<number, readonly string[
   // differ from 42161's only in their cached chain id and EIP-712 domain separator.
   // Claims on 137 are client-signed only, as on 42161. No 7702 delegate is listed.
   [CHAIN_IDS.polygon]: [SIMPLE_ACCOUNT_FACTORY],
+  // Riddler item 368 (Base USDC to Robinhood Chain USDG). Checked 2026-12-23, read-only, on
+  // rpc.mainnet.chain.robinhood.com, PublicNode and robinhood.drpc.org (all 4663), compared
+  // with 1, 8453, 42161 and 137 on PublicNode: the same factory codehash
+  // (0xa2e63515...b991b7), the same accountImplementation() 0x28426d75...9ec3 with the same
+  // codehash and the v0.8 EntryPoint, and the same two getAddress counterfactuals as listed
+  // for 42161. The ERC-5564 announcer and EntryPoint v0.7 codehashes also match; EntryPoint
+  // v0.8 and the ERC-6538 registry match in size only, since their code embeds the chain id
+  // and EIP-712 domain separator. Claims on 4663 are client-signed only, as on 42161. No
+  // 7702 delegate is listed (see TRUSTED_7702_DELEGATES).
+  [CHAIN_IDS.robinhood]: [SIMPLE_ACCOUNT_FACTORY],
 };
 
 /**
@@ -121,8 +131,12 @@ export const SIMPLE_7702_ACCOUNT = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
  * Arbitrum One (42161) launches on SimpleAccount payouts first (Riddler item 274); this
  * entry only makes an `address(P')` claim possible once Riddler switches that chain to
  * `eip7702` (item 416). Base Sepolia (84532) is the stage-0 testnet; it has no trusted
- * factory, so it never widens the legacy scan set. A chain with no delegate (137) is still
- * scanned for `address(P')` payouts, but has no sponsored claim for them.
+ * factory, so it never widens the legacy scan set. A chain with no delegate (137, 4663) is
+ * still scanned for `address(P')` payouts, but has no sponsored claim for them.
+ *
+ * Robinhood Chain (4663) carries the same delegate code (checked 2026-12-23), but Riddler
+ * pins it there for held moves only and refuses `eip7702` payouts on that chain, so it is
+ * not a payout delegate here.
  */
 export const TRUSTED_7702_DELEGATES: Readonly<Record<number, readonly string[]>> = {
   [CHAIN_IDS.ethereum]: [SIMPLE_7702_ACCOUNT],

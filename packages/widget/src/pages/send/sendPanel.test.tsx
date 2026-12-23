@@ -648,7 +648,7 @@ describe("Receive", () => {
     const funds = within(screen.getByRole("region", { name: "Stealth funds" }));
     fireEvent.click(funds.getByRole("button", { name: "Scan" }));
     await funds.findByText("No stealth payments found", {}, WAIT);
-    expect(indexRequests).toBe(4); // one per trusted chain: 1, 137, 8453, 42161
+    expect(indexRequests).toBe(5); // one per trusted chain: 1, 137, 4663, 8453, 42161
     expect(screen.queryAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(
       candidateD() ? 0 : 1,
     );
