@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.15] - 2026-12-23
+
 ### Added
 
 - Buy's payment step names Peer's payment rules in one line ("Your own Revolut account, one payment, USD only."), with the full list behind its info button.
