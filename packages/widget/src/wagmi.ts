@@ -105,7 +105,12 @@ const rpcs: Record<string, Array<string | undefined>> = {
     "https://base.drpc.org",
   ],
   polygon: [env.polygon, "https://polygon-bor-rpc.publicnode.com", "https://polygon.drpc.org"],
-  robinhood: [env.robinhood, "https://rpc.mainnet.chain.robinhood.com"],
+  // Every stealth scan covers this chain, so one failing RPC must not leave it incomplete.
+  robinhood: [
+    env.robinhood,
+    "https://rpc.mainnet.chain.robinhood.com",
+    "https://robinhood-rpc.publicnode.com",
+  ],
   arc: [ARC_BROWSER_RPC_URL ?? "https://rpc.mainnet.arc.io"],
   gnosis: [env.gnosis, "https://gnosis-rpc.publicnode.com", "https://rpc.gnosischain.com"],
 };
