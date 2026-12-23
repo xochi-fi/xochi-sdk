@@ -10,6 +10,8 @@ import {
 } from "./onramp.js";
 import { buyerHarness as buildHarness, SIGNAL_TX } from "../../test/buyerPort.js";
 import type { PeerMetadataMessage } from "@zkp2p/sdk";
+import { formatUnits } from "viem";
+import { peerPayable } from "./paymentGuide.js";
 const identity = (platform: string): PeerMetadataMessage => ({
   platform,
   requestId: crypto.randomUUID(),
@@ -17,8 +19,8 @@ const identity = (platform: string): PeerMetadataMessage => ({
   metadata: [],
 });
 const runtimes: ReturnType<typeof createPeerOnrampProvider>[] = [];
-async function buyerHarness(now?: number) {
-  const h = await buildHarness(now);
+async function buyerHarness(...args: Parameters<typeof buildHarness>) {
+  const h = await buildHarness(...args);
   runtimes.push(h.runtime);
   return h;
 }
@@ -115,6 +117,84 @@ describe("Peer buyer provider", () => {
       payout_state: "released",
     });
     expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
+  });
+  it("accepts the quote rounded up to whole cents, the amount the buyer is told to send", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
+    const message = h.goodCapture();
+    message.metadata[0].amount = payable.amount;
+    h.extension.deliver(message);
+    await pending;
+    expect(h.runtime.phase(id)).toBe("finalize");
+  });
+  it("matches a Revolut payment as Revolut lists it, and proves its history index", async () => {
+    const h = await buyerHarness(undefined, undefined, undefined, "revolut");
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.rail(id)).toBe("revolut");
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
+    const row = (amount: string, extra: Record<string, unknown> = {}) => {
+      const message = h.goodCapture();
+      Object.assign(message.metadata[0], {
+        amount,
+        // Revolut shows the payee as its handle, possibly with an @.
+        recipient: `@${h.runtime.paymentRecipient(id)!.toUpperCase()}`,
+        state: "COMPLETED",
+        originalIndex: 7,
+        ...extra,
+      });
+      return message;
+    };
+    // A received payment (positive) and an unfinished one are never this payment.
+    h.extension.deliver(row(payable.minor.toString()));
+    h.extension.deliver(row(`-${payable.minor}`, { state: "PENDING" }));
+    h.extension.deliver(row(`-${payable.minor - 1n}`));
+    expect(h.runtime.phase(id)).toBe("capture");
+    h.extension.deliver(row(`-${payable.minor}`));
+    await pending;
+    expect(h.runtime.phase(id)).toBe("finalize");
+    await h.runtime.provider.interact(id, context());
+    expect(h.proofs()).toEqual([{ ...h.goodCapture().metadata[0].params, index: 7 }]);
+  });
+  it("logs why a captured history has no matching payment, in bounded codes", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    // Disposed with its capture still open: its rejection is the dispose's.
+    h.runtime.provider.interact(id, context()).catch(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const sgd = h.goodCapture();
+      sgd.metadata[0].currency = "SGD";
+      h.extension.deliver(sgd);
+      expect(h.runtime.phase(id)).toBe("capture");
+      const [label, detail] = warn.mock.calls.at(-1)!;
+      expect(label).toBe("[xochi-widget] Peer capture: no matching payment");
+      expect(JSON.parse(detail as string)).toEqual({
+        rail: "wise",
+        reason: "no_row",
+        rows: 1,
+        matched: 0,
+        reasons: { currency: 1 },
+        currencies: ["SGD"],
+        expected: "USD",
+      });
+      // No payee, amount, date or params reach the log.
+      expect(detail).not.toContain(h.privateRecipient);
+      expect(detail).not.toContain(h.privateMaterial);
+    } finally {
+      warn.mockRestore();
+    }
   });
   it.each([
     [undefined, "https://attestation-service.zkp2p.xyz"],

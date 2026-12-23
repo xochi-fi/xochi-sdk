@@ -12,7 +12,8 @@ import {
   PEER_ENROLL_CAPTURE_WINDOW_MS,
   peerIdentityAction,
 } from "@xochi/widget-lib";
-import { parseUnits } from "viem";
+import { formatUnits, parseUnits } from "viem";
+import { currencyDigits, peerPayable } from "./paymentGuide.js";
 import {
   boundedPeerRead,
   checkPeerAbort,
@@ -71,6 +72,10 @@ interface PeerBuyerMetadata {
     date?: string;
     amount?: string;
     params?: PeerPaymentParams;
+    /** Revolut: only COMPLETED rows are payments (Peer's app drops the rest). */
+    state?: string;
+    /** This row's position in the history the extension fetched. */
+    originalIndex?: number;
   }[];
   buyerTeeCapture?: {
     encryptedSessionMaterial: string;
@@ -226,6 +231,72 @@ interface Operation {
   payeePending?: boolean;
   capture?: Promise<boolean>;
   stopCapture?: () => void;
+  /** The last reason a captured history yielded no proof (bounded code, for logs). */
+  captureMiss?: string;
+}
+
+/** Rails whose proof names one entry of the fetched history (Peer's `includeMetadataIndex`). */
+const METADATA_INDEX_RAILS = new Set(["revolut"]);
+
+/** A payee as Peer hashes it: Revolut and X Money handles bare and lowercased. */
+function normalizePayee(rail: string, payee: unknown): string | undefined {
+  if (typeof payee !== "string") return undefined;
+  const trimmed = payee.trim();
+  return rail === "revolut" || rail === "xmoney"
+    ? trimmed.replace(/^@/, "").toLowerCase()
+    : trimmed;
+}
+
+/** A history row's time in ms: ISO text, or epoch seconds/ms as digits. */
+function paymentTime(date: unknown): number | undefined {
+  const text = typeof date === "number" ? String(date) : date;
+  if (typeof text !== "string" || text.length > 40) return undefined;
+  if (/^[0-9]{13}$/.test(text)) return Number(text);
+  if (/^[0-9]{10}$/.test(text)) return Number(text) * 1000;
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * A history row's amount in the quote's fiat atomics, or `undefined`. Revolut
+ * lists a sent payment as a negative integer of minor units ("-310" is 3.10
+ * sent; Peer's app divides by the currency's minor unit and drops non-negative
+ * rows); other rails list a positive decimal ("3.10").
+ */
+function paymentAtomic(
+  rail: string,
+  amount: unknown,
+  currency: string,
+  decimals: number,
+): string | undefined {
+  const text = typeof amount === "number" ? String(amount) : amount;
+  if (typeof text !== "string" || text.length > 80) return undefined;
+  if (rail === "revolut") {
+    const minor = /^-([1-9][0-9]*)$/.exec(text);
+    if (minor) {
+      const digits = currencyDigits(currency);
+      if (digits > decimals) return undefined;
+      return (BigInt(minor[1]) * 10n ** BigInt(decimals - digits)).toString();
+    }
+    const major = /^-((?:0|[1-9][0-9]*)\.[0-9]{1,6})$/.exec(text);
+    return major ? parseUnits(major[1], decimals).toString() : undefined;
+  }
+  return /^(0|[1-9][0-9]*)(?:\.\d{1,6})?$/.test(text)
+    ? parseUnits(text, decimals).toString()
+    : undefined;
+}
+
+/** The quote's exact fiat atomics, and the same rounded up to whole minor units (what the buyer is told to send). */
+function acceptedAmounts(op: {
+  payAtomic: string;
+  intent: { fiat: { currency: string; decimals: number } };
+}): Set<string> {
+  const { currency, decimals } = op.intent.fiat;
+  const accepted = new Set([op.payAtomic]);
+  const payable = peerPayable(`${formatUnits(BigInt(op.payAtomic), decimals)} ${currency}`);
+  if (payable && payable.digits <= decimals)
+    accepted.add((payable.minor * 10n ** BigInt(decimals - payable.digits)).toString());
+  return accepted;
 }
 
 function minimumVersion(platform: string): string {
@@ -402,60 +473,104 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     op.failure = code;
     return snapshot(id);
   }
+  /**
+   * The captured payment that pays `op`, or `undefined`. Every message for the
+   * operation's rail that yields no proof is logged with bounded reason codes and
+   * counts (currency codes only, never amounts, payees, dates or params), so a
+   * capture that ends in "Payment unconfirmed" says why.
+   */
   function paymentMatches(
     message: PeerBuyerMetadata,
     op: Operation,
   ): PeerBuyerPaymentProof | undefined {
+    if (message.platform !== op.rail) return;
+    const refuse = (reason: string, detail: Record<string, unknown> = {}) => {
+      op.captureMiss = reason;
+      console.warn(
+        "[xochi-widget] Peer capture: no matching payment",
+        JSON.stringify({ rail: op.rail, reason, ...detail }),
+      );
+      return undefined;
+    };
     // The extension API cannot carry our operation ID. Bind a single active capture to
     // the selected rail, intent lifetime, exact fiat amount and selected maker recipient.
-    if (
-      !op.paymentRecipient ||
-      message.platform !== op.rail ||
-      !message.requestId ||
-      usedCaptures.has(message.requestId) ||
-      message.errorMessage ||
-      !Number.isFinite(message.expiresAt) ||
-      message.expiresAt <= now() ||
-      !Array.isArray(message.metadata) ||
-      message.metadata.length > 100 ||
-      !op.expiresAt ||
-      op.expiresAt <= now() ||
-      !message.buyerTeeCapture?.encryptedSessionMaterial
-    )
-      return;
-    const rows = message.metadata.filter((row) => {
-      if (
-        row.hidden ||
-        row.currency !== op.intent.fiat.currency ||
-        row.recipient !== op.paymentRecipient ||
-        typeof row.date !== "string" ||
-        !Number.isFinite(Date.parse(row.date)) ||
-        Date.parse(row.date) < (op.signaledAt ?? now()) ||
-        Date.parse(row.date) > now() + 120_000 ||
-        typeof row.amount !== "string" ||
-        row.amount.length > 80 ||
-        !/^(0|[1-9][0-9]*)(?:\.\d{1,6})?$/.test(row.amount) ||
-        !row.params
-      )
-        return false;
-      return parseUnits(row.amount, op.intent.fiat.decimals).toString() === op.payAtomic;
-    });
-    if (rows.length !== 1) return;
-    const params = rows[0].params!;
+    if (!op.paymentRecipient) return refuse("no_payee");
+    if (message.errorMessage) return refuse("extension_error");
+    if (!message.requestId || usedCaptures.has(message.requestId)) return refuse("request_id");
+    if (!Number.isFinite(message.expiresAt) || message.expiresAt <= now())
+      return refuse("capture_expired");
+    if (!op.expiresAt || op.expiresAt <= now()) return refuse("intent_expired");
+    if (!Array.isArray(message.metadata) || message.metadata.length > 100)
+      return refuse("metadata_shape");
+    if (!message.buyerTeeCapture?.encryptedSessionMaterial) return refuse("no_session");
+    const accepted = acceptedAmounts(op);
+    const reasons: Record<string, number> = {};
+    const currencies = new Set<string>();
+    const rows = message.metadata
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) => {
+        const reason = rowRefusal(row, op, accepted);
+        if (reason) {
+          reasons[reason] = (reasons[reason] ?? 0) + 1;
+          if (typeof row.currency === "string" && /^[A-Z]{3}$/.test(row.currency))
+            currencies.add(row.currency);
+        }
+        return !reason;
+      });
+    if (rows.length !== 1)
+      return refuse(rows.length === 0 ? "no_row" : "ambiguous_rows", {
+        rows: message.metadata.length,
+        matched: rows.length,
+        reasons,
+        currencies: [...currencies].slice(0, 8),
+        expected: op.intent.fiat.currency,
+      });
+    const { row, index } = rows[0];
+    const params = row.params!;
     if (
       !message.buyerTeeCapture.params?.some(
         (candidate) => JSON.stringify(candidate) === JSON.stringify(params),
       )
     )
-      return;
+      return refuse("capture_params");
     usedCaptures.add(message.requestId);
+    op.captureMiss = undefined;
     return {
       proofType: "buyerTee",
       encryptedSessionMaterial: message.buyerTeeCapture.encryptedSessionMaterial,
-      params,
+      // Revolut proves one entry of the fetched history: Peer's app adds its index.
+      params: METADATA_INDEX_RAILS.has(op.rail)
+        ? { ...params, index: Number.isInteger(row.originalIndex) ? row.originalIndex! : index }
+        : params,
       actionPlatform: op.rail,
       actionType: `transfer_${op.rail}`,
     };
+  }
+  /** Why a history row is not this operation's payment; `undefined` when it is. */
+  function rowRefusal(
+    row: PeerBuyerMetadata["metadata"][number],
+    op: Operation,
+    accepted: Set<string>,
+  ): string | undefined {
+    if (row.hidden) return "hidden";
+    if (!row.params) return "no_params";
+    if (row.currency !== op.intent.fiat.currency) return "currency";
+    if (op.rail === "revolut" && row.state !== undefined && row.state !== "COMPLETED")
+      return "not_completed";
+    if (normalizePayee(op.rail, row.recipient) !== normalizePayee(op.rail, op.paymentRecipient))
+      return "recipient";
+    const date = paymentTime(row.date);
+    if (date === undefined) return "date_format";
+    if (date < (op.signaledAt ?? now()) || date > now() + 120_000) return "date_window";
+    const amount = paymentAtomic(
+      op.rail,
+      row.amount,
+      op.intent.fiat.currency,
+      op.intent.fiat.decimals,
+    );
+    if (amount === undefined) return "amount_format";
+    if (!accepted.has(amount)) return "amount";
+    return undefined;
   }
   /** One unambiguous identity capture for `rail`; anything else is ignored. */
   function identityCapture(
@@ -594,6 +709,12 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.capture = undefined;
         op.state = accepted ? "action_required" : "in_doubt";
         op.phase = accepted ? "finalize" : "processing";
+        if (!accepted)
+          // In doubt from here ("Payment unconfirmed"): say why, in bounded codes.
+          console.warn(
+            "[xochi-widget] Peer capture ended without a payment proof",
+            JSON.stringify({ rail: op.rail, reason: op.captureMiss ?? "no_history" }),
+          );
       } else if (op.proof && op.intentHash && op.phase === "finalize") {
         if (!op.expiresAt || op.expiresAt <= now()) {
           op.proof = undefined;
@@ -946,6 +1067,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       capturing = id;
       op.captureAttempted = true;
       op.phase = "capture";
+      op.captureMiss = undefined;
       op.capture = new Promise<boolean>((resolve) => {
         let timer: ReturnType<typeof setTimeout>;
         const unsubscribe = extension.onMetadataMessage((message) => {

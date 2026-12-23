@@ -27,7 +27,7 @@ import { buildQrSvg } from "../../lib/qr.js";
 import { formatRampDay, formatRampTime } from "../availability/model.js";
 import { useStepFocus } from "../stepFocus.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
-import { peerPaymentGuide } from "./paymentGuide.js";
+import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
 import { baseTxUrl } from "./TxReceipt.js";
 import { isUserRejection } from "../../lib/signFailure.js";
 
@@ -46,7 +46,10 @@ export interface OnrampStepsProps {
   heldSince?: string;
   /** Set when this view was rebuilt from local state after a reload or a lost runtime. */
   resumed?: boolean;
-  /** The exact amount to pay, every provider decimal (e.g. "25.996971 USD"). Never rounded. */
+  /**
+   * The quote's exact fiat, every provider decimal (e.g. "25.996971 USD"). The
+   * step shows it rounded UP to whole cents, the amount a payment app can send.
+   */
   pay?: string;
   /** The public Base transaction that signaled the intent: the shareable receipt. */
   transaction?: string;
@@ -163,11 +166,14 @@ export function OnrampSteps({
   const peer = snapshot.peer;
   const otherWallet = connected !== undefined && connected.toLowerCase() !== wallet;
   const cancelled = runtime.cancelled(id);
+  // What a payment app can send: the quote rounded up to whole cents (3.09119 -> 3.10 USD).
+  const payable = pay ? peerPayable(pay) : undefined;
+  const send = payable ? `${payable.amount} ${payable.currency}` : pay;
   const progress = buyProgress(snapshot, phase, {
     cancelled,
     cancelling: cancelling || runtime.cancelPending(id),
     submitted,
-    pay,
+    pay: send,
   });
   const title = progress.label;
   const latest = useRef(snapshot);
@@ -407,10 +413,26 @@ export function OnrampSteps({
             <p>No payment details. Don’t pay. Check status.</p>
           )}
           {guide && (
-            <div className="onramp-guide__line">
-              {guide.summary}
-              {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
-            </div>
+            <>
+              <div className="onramp-guide__send">
+                <span className="onramp-guide__send-label">Send exactly</span>
+                <AddressValue
+                  value={`${guide.amount} ${guide.currency}`}
+                  short={`${guide.amount} ${guide.currency}`}
+                  copyValue={guide.amount}
+                  label="Amount"
+                  copyLabel={`Copy amount ${guide.amount}`}
+                  boxed
+                />
+                <span className="onramp-guide__send-label">
+                  Pay in {guide.currency}, not your local currency.
+                </span>
+              </div>
+              <div className="onramp-guide__line">
+                {guide.summary}
+                {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
+              </div>
+            </>
           )}
           <div className="onramp-guide__line onramp-guide__line--warn">
             <p className="move-card__note tone-warn">Late or unverifiable: no refund.</p>

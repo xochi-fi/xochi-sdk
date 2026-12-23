@@ -346,7 +346,13 @@ Changing a bound field clears the review and approval; expiration also clears
 approval. Submitted purchases stay pinned and freeze their input fields. Curator
 signing runs before the wallet transaction, and its payee information stays in the
 provider interaction. Buyer TEE capture is restricted to one active operation and
-matched to its platform, lifetime, exact amount, currency and maker recipient;
+matched to its platform, lifetime, amount, currency and maker recipient. The amount is
+the quote's exact fiat or the same rounded up to the currency's minor unit, which is what
+the payment step asks for (no payment app sends 3.09119 USD; it asks for 3.10). Revolut
+lists a sent payment as negative minor units ("-310"), only `COMPLETED` rows count, its
+handles compare without `@` and case, and its proof carries the row's history `index`
+(Peer's `includeMetadataIndex`). A message that yields no proof logs a bounded reason
+code with per-reason counts and the currency codes seen, never amounts or payees;
 fulfillment then checks the live on-chain intent binding again. Capture and fulfillment
 use `https://attestation-service-staging.zkp2p.xyz` in staging and
 `https://attestation-service.zkp2p.xyz` in production and preproduction.
