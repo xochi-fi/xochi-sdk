@@ -289,12 +289,12 @@ describe("confirm step", () => {
         hook={state({
           phase: "confirming",
           pending,
-          error: "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
+          error: "Add ETH on Base Sepolia for gas, then resend.",
         })}
       />,
     );
     // Once, inside the confirm's actions, right above Send proof which retries it.
-    const shown = screen.getAllByText(/^Not enough ETH on Base Sepolia/);
+    const shown = screen.getAllByText(/^Add ETH on Base Sepolia/);
     expect(shown).toHaveLength(1);
     const alert = screen.getByRole("alert");
     expect(alert).toBe(shown[0]);

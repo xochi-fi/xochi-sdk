@@ -106,7 +106,7 @@ const record: ReceiptRecord = {
 };
 
 /** The failed send's error, as the flow words it (`proofError.ts`). */
-const NO_GAS = "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.";
+const NO_GAS = "Add ETH on Base Sepolia for gas, then resend.";
 
 function hookState(step: TrustFrameStep): CredentialProofState {
   const base: CredentialProofState = {

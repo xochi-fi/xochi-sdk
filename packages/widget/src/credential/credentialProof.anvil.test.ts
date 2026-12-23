@@ -408,7 +408,7 @@ describe.skipIf(!available)("credential proof on a local ERC-8262 deployment (84
     expect(failed).toBeInstanceOf(Error);
     // The panel's words for it: never viem's lead-in line alone.
     expect(describeProofError(failed, "Base Sepolia")).toBe(
-      "Not enough ETH on Base Sepolia to pay the gas. Add some, then send again.",
+      "Add ETH on Base Sepolia for gas, then resend.",
     );
     // The kept proof is still good: sending it again records it.
     txHashes.push(await send());
