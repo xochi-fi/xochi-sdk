@@ -174,13 +174,13 @@ describe("signed payout held through execution", () => {
 
   it("says the tab is safe to close, but only once the order is with the solver", async () => {
     await openFlow("executing");
-    expect(screen.getByText("Safe to close. See Activity for the result.")).toBeTruthy();
+    expect(screen.getByText("Safe to close.")).toBeTruthy();
     cleanup();
 
     // During awaiting-wallet nothing has been submitted, so closing the tab
     // WOULD end the order. Promising otherwise there is the failure mode.
     await openFlow("signing");
-    expect(screen.queryByText(/Safe to close this tab/)).toBeNull();
+    expect(screen.queryByText(/Safe to close/)).toBeNull();
   });
 
   it("lets a user cancel a wallet prompt that cannot be approved", async () => {

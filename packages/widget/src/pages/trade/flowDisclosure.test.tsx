@@ -201,6 +201,6 @@ describe("execution safety disclosures", () => {
       }),
     );
     expect(noticeText()).toBeNull();
-    expect(safenoteText()).toBe("Safe to close. See Activity for the result.");
+    expect(safenoteText()).toBe("Safe to close.");
   });
 });

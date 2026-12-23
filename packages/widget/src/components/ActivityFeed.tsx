@@ -278,7 +278,7 @@ function SwapRow({
       case "Failed":
         return NO_FUNDS_MOVED_NOTICE;
       case "Unconfirmed":
-        return "Funds may have moved. Check before sending again.";
+        return "Funds may have moved. Check Activity.";
       case "Refunded":
         // A deposit refund goes to the attested address, or to a sender only
         // that sender can name (an exchange).

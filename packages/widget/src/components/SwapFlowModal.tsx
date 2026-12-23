@@ -739,7 +739,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                     : sending
                       ? "Keep this tab open until accepted."
                       : tabsShown
-                        ? "Safe to close. See Activity for the result."
+                        ? "Safe to close."
                         : "Safe to close. The order continues."}
               </p>
             )}
