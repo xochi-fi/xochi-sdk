@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAddress, type Address } from "viem";
 import {
@@ -759,7 +759,10 @@ describe("own wallet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Sent 19.99 USDC")).toBeTruthy();
     expect(screen.getByText("To My wallet")).toBeTruthy();
-    expect(document.activeElement).toBe(document.getElementById("stealth-sent-title"));
+    // Focus moves in an effect after the Sent screen renders.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.getElementById("stealth-sent-title")),
+    );
   });
 
   it("sends on a full hold and cancels when let go early", async () => {
