@@ -24,10 +24,11 @@ import { IconButton, IconLink, RefreshIcon } from "../../components/Icons.js";
 import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress, type StepState } from "../../components/StepProgress.js";
 import { buildQrSvg } from "../../lib/qr.js";
-import { formatRampDay, formatRampTime } from "../availability/model.js";
+import { formatRampDay, formatRampTime, railName } from "../availability/model.js";
 import { useStepFocus } from "../stepFocus.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
+import { paymentMissText } from "./paymentMiss.js";
 import { baseTxUrl } from "./TxReceipt.js";
 import { isUserRejection } from "../../lib/signFailure.js";
 
@@ -124,6 +125,7 @@ function buyProgress(
       return { step: 1, state: "stopped", label: "Funds returned" };
     case "action_required":
       if (phase === "capture") return { step: 2, state: "running", label: "Checking payment" };
+      if (phase === "choose") return { step: 2, state: "waiting", label: "Pick your payment" };
       if (phase === "finalize") return { step: 2, state: "waiting", label: "Confirm in wallet" };
       return {
         step: 1,
@@ -325,8 +327,8 @@ export function OnrampSteps({
       {confirmingCancel && (
         <span id={`${id}-cancel-hint`}>
           {resumed
-            ? "Only if you haven’t paid: a payment already sent is lost."
-            : "Only if you haven’t paid."}
+            ? "Only if you haven’t paid, in any currency: a sent payment is lost."
+            : "Only if you haven’t paid, in any currency."}
         </span>
       )}
       <button
@@ -344,6 +346,38 @@ export function OnrampSteps({
   const paying = peer.state === "action_required" && phase === "payment";
   const release = heldSince ? new Date(Date.parse(heldSince) + HOLD_MS) : undefined;
   const canAct = !otherWallet && !busy;
+  const app = rail ? railName({ rail: { id: rail, label: rail } }) : "your app";
+  // Why no payment was found (or Peer refused the one picked), in words, with
+  // a mail to Peer support that carries the order link.
+  const miss = runtime.paymentMiss(id);
+  const missText = miss && send ? paymentMissText(miss, send, app) : undefined;
+  const support = missText
+    ? runtime.supportLink(id, `${missText} Expected ${send} to the seller in ${app}.`)
+    : undefined;
+  const choosing = peer.state === "action_required" && phase === "choose";
+  const choices = choosing ? runtime.paymentChoices(id) : [];
+  /** Opens the Peer extension: call directly in the click handler, before any await. */
+  const capture = () => {
+    if (!runtime.openFromGesture(id)) {
+      setNote("Peer not ready");
+      return;
+    }
+    autoFinalize.current = true;
+    void run(async () => {
+      try {
+        onSnapshot(await client.interact(id, {}, context()));
+      } finally {
+        // Armed only by a capture Peer accepted: anything else disarms it.
+        if (runtime.phase(id) !== "finalize") autoFinalize.current = false;
+      }
+    });
+  };
+  /** The buyer's pick is the proof: confirming it in the wallet follows at once. */
+  const choose = (key: string) =>
+    void run(async () => {
+      runtime.choosePayment(id, key);
+      onSnapshot(await client.interact(id, {}, context()));
+    });
 
   const expiredAfterSignal =
     peer.state === "failed" && peer.failure_code === "quote_expired" && submitted;
@@ -451,27 +485,58 @@ export function OnrampSteps({
               type="button"
               className="submit-btn send-cta"
               disabled={!canAct}
-              onClick={() => {
-                // authenticate must execute synchronously in this user gesture.
-                if (!runtime.openFromGesture(id)) {
-                  setNote("Peer not ready");
-                  return;
-                }
-                autoFinalize.current = true;
-                void run(async () => {
-                  try {
-                    onSnapshot(await client.interact(id, {}, context()));
-                  } finally {
-                    // Armed only by a capture Peer accepted: anything else disarms it.
-                    if (runtime.phase(id) !== "finalize") autoFinalize.current = false;
-                  }
-                });
-              }}
+              // authenticate must execute synchronously in this user gesture.
+              onClick={capture}
             >
               Capture payment in Peer
             </button>
           )}
         </>
+      )}
+      {choosing && (
+        <>
+          {missText && <p className="move-card__note tone-warn">{missText}</p>}
+          {choices.length > 0 && (
+            <fieldset className="onramp-choices">
+              <legend>Tap yours to confirm in wallet.</legend>
+              {choices.map((choice) => (
+                <button
+                  key={choice.key}
+                  type="button"
+                  className="onramp-choice"
+                  disabled={!canAct}
+                  onClick={() => choose(choice.key)}
+                >
+                  <span className="onramp-choice__amount">
+                    {choice.amount} {choice.currency}
+                  </span>
+                  <span className="onramp-choice__meta">
+                    {formatRampTime(choice.at)}
+                    {choice.payee ? ` · ${choice.payee}` : ""}
+                  </span>
+                </button>
+              ))}
+            </fieldset>
+          )}
+          <div className="onramp-guide__line">
+            Not listed?
+            <button
+              type="button"
+              className="onramp-steps__cancel"
+              disabled={!canAct}
+              onClick={capture}
+            >
+              Capture again
+            </button>
+            {support && <SupportLink href={support} />}
+          </div>
+        </>
+      )}
+      {!choosing && missText && peer.state !== "completed" && peer.state !== "action_required" && (
+        <div className="onramp-guide__line">
+          <p className="move-card__note tone-warn">{missText}</p>
+          {support && <SupportLink href={support} />}
+        </div>
       )}
       {peer.state === "action_required" && phase === "finalize" && (
         <button
@@ -518,6 +583,15 @@ export function OnrampSteps({
       )}
       {note && <p role="status">{note}</p>}
     </section>
+  );
+}
+
+/** Peer support, by mail, with the order link and the issue filled in. */
+function SupportLink({ href }: { href: string }) {
+  return (
+    <a className="onramp-support" href={href} target="_blank" rel="noopener noreferrer">
+      Email Peer support
+    </a>
   );
 }
 

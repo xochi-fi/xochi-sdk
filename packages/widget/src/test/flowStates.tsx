@@ -467,6 +467,19 @@ export const FLOW_STATES: Record<string, () => Promise<unknown>> = {
     await captured(h);
     await screen.findByText("Held by Peer", {}, WAIT);
   },
+  buyChoose: async () => {
+    const h = await paying();
+    await click("Capture payment in Peer");
+    // Paid in SGD (the live 0.19.18 purchase), plus an older USD payment.
+    const message = h.goodCapture();
+    const row = message.metadata[0];
+    message.metadata = [
+      { ...row, currency: "SGD", amount: "25.99" },
+      { ...row, amount: "12.5", recipient: "someone-else" },
+    ];
+    await act(async () => h.extension.deliver(message));
+    await screen.findByText("Pick your payment", {}, WAIT);
+  },
   buyCancelled: async () => {
     await paying();
     await click("Cancel order");

@@ -66,6 +66,7 @@ const SummarySchema = z
     held_since: iso.optional(),
     failure_code: RampErrorCodeSchema.optional(),
     abandoned: z.boolean().optional(),
+    cancelled: z.boolean().optional(),
     move: z
       .object({
         settlement: z.enum(["public", "stealth"]),
@@ -117,6 +118,8 @@ export interface RampOperationSummary {
   readonly held_since?: string;
   readonly failure_code?: RampErrorCode;
   readonly abandoned?: boolean;
+  /** The buyer cancelled the order here, after its intent was signaled: final, no failure. */
+  readonly cancelled?: boolean;
   /**
    * What the buyer last asked to do with the USDC, so a failed quote or a
    * reload never turns a Stealth move into a Public one. Never the recipient.
@@ -165,6 +168,7 @@ export function parseRampSummary(value: unknown): RampOperationSummary | null {
     ...(v.held_since ? { held_since: v.held_since } : {}),
     ...(v.failure_code ? { failure_code: v.failure_code } : {}),
     ...(v.abandoned ? { abandoned: true } : {}),
+    ...(v.cancelled ? { cancelled: true } : {}),
     ...(v.move
       ? {
           move: {

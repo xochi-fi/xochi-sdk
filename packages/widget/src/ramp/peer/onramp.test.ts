@@ -94,8 +94,9 @@ describe("Peer buyer provider", () => {
     await h.runtime.provider.approve(h.preview, context());
     expect(h.extension.opens).toBe(0);
     expect(h.runtime.openFromGesture(h.preview.operation_id)).toBe(true);
-    const pending = h.runtime.provider.interact(h.preview.operation_id, context());
-    for (const field of ["platform", "recipient", "amount", "currency"]) {
+    let pending = h.runtime.provider.interact(h.preview.operation_id, context());
+    // Not a payment at all (another app, an unreadable amount or currency): ignored.
+    for (const field of ["platform", "amount", "currency"]) {
       const bad = h.goodCapture();
       if (field === "platform") bad.platform = "venmo";
       else bad.metadata[0][field] = "mismatch";
@@ -103,6 +104,16 @@ describe("Peer buyer provider", () => {
       expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
       expect(h.counts().fulfills).toBe(0);
     }
+    // A payment to someone else is no match: the buyer may pick it, or capture again.
+    const other = h.goodCapture();
+    other.metadata[0].recipient = "mismatch";
+    h.extension.deliver(other);
+    expect((await pending).peer.state).toBe("action_required");
+    expect(h.runtime.phase(h.preview.operation_id)).toBe("choose");
+    expect(h.runtime.paymentMiss(h.preview.operation_id)?.reason).toBe("recipient");
+    expect(h.runtime.openFromGesture(h.preview.operation_id)).toBe(true);
+    pending = h.runtime.provider.interact(h.preview.operation_id, context());
+    expect(h.runtime.paymentChoices(h.preview.operation_id)).toEqual([]);
     h.extension.deliver(h.goodCapture());
     expect((await pending).peer.state).toBe("action_required");
     expect(h.runtime.phase(h.preview.operation_id)).toBe("finalize");
@@ -156,13 +167,64 @@ describe("Peer buyer provider", () => {
     // A received payment (positive) and an unfinished one are never this payment.
     h.extension.deliver(row(payable.minor.toString()));
     h.extension.deliver(row(`-${payable.minor}`, { state: "PENDING" }));
-    h.extension.deliver(row(`-${payable.minor - 1n}`));
     expect(h.runtime.phase(id)).toBe("capture");
     h.extension.deliver(row(`-${payable.minor}`));
     await pending;
     expect(h.runtime.phase(id)).toBe("finalize");
     await h.runtime.provider.interact(id, context());
     expect(h.proofs()).toEqual([{ ...h.goodCapture().metadata[0].params, index: 7 }]);
+  });
+  it("lists the buyer's own payments when none matched, and proves the one picked", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    // Paid in SGD, as on the live 0.19.18 purchase; an older payment is not listed.
+    const message = h.goodCapture();
+    const sgd = { ...message.metadata[0], currency: "SGD", amount: "3.09119" };
+    const before = {
+      ...message.metadata[0],
+      date: new Date(Date.parse(message.metadata[0].date!) - 3_600_000).toISOString(),
+    };
+    message.metadata = [sgd, before];
+    h.extension.deliver(message);
+    expect((await pending).peer.state).toBe("action_required");
+    expect(h.runtime.phase(id)).toBe("choose");
+    expect(h.runtime.paymentMiss(id)).toEqual({ reason: "currency", currencies: ["SGD"] });
+    const choices = h.runtime.paymentChoices(id);
+    expect(choices).toEqual([
+      {
+        key: expect.any(String),
+        amount: "3.09119",
+        currency: "SGD",
+        at: Date.parse(sgd.date!),
+        payee: h.privateRecipient,
+      },
+    ]);
+    // Nothing private reaches the list: no params, no session material.
+    expect(JSON.stringify(choices)).not.toContain(h.privateMaterial);
+    expect(() => h.runtime.choosePayment(id, "not-a-key")).toThrow("invalid_request");
+    expect(h.runtime.choosePayment(id, choices[0].key).peer.state).toBe("action_required");
+    expect(h.runtime.phase(id)).toBe("finalize");
+    await h.runtime.provider.interact(id, context());
+    expect(h.proofs()).toEqual([sgd.params]);
+    expect(h.counts().fulfills).toBe(1);
+  });
+  it("words a Peer support mail with the order link and the issue", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    expect(h.runtime.supportLink(id, "x")).toBeUndefined();
+    await h.runtime.provider.approve(h.preview, context());
+    const link = new URL(h.runtime.supportLink(id, "Paid in SGD, not USD.")!);
+    expect(link.protocol).toBe("mailto:");
+    expect(link.pathname).toBe("support@peer.xyz");
+    expect(link.searchParams.get("subject")).toBe(`Report an issue: ${h.privateHash}`);
+    expect(link.searchParams.get("body")).toBe(
+      `Order link (peer.xyz URL): https://app.peer.xyz/explorer/buy/${h.privateHash}\n\nIssue: Paid in SGD, not USD.\n`,
+    );
   });
   it("logs why a captured history has no matching payment, in bounded codes", async () => {
     const h = await buyerHarness();
@@ -188,6 +250,7 @@ describe("Peer buyer provider", () => {
         reasons: { currency: 1 },
         currencies: ["SGD"],
         expected: "USD",
+        choices: 1,
       });
       // No payee, amount, date or params reach the log.
       expect(detail).not.toContain(h.privateRecipient);

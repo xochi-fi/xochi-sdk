@@ -235,6 +235,11 @@ export type RampWidgetEvent =
       readonly rampRef: string;
       readonly peer: RampLegState;
       readonly xochi?: RampLegState;
+      /**
+       * `cancelled`: the user cancelled the order (its `peer` is `failed`, and no
+       * failure report follows). Absent for every other ending.
+       */
+      readonly outcome?: "cancelled";
     }
   | {
       readonly name: "ramp:recovery-required";

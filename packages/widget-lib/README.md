@@ -249,7 +249,7 @@ oversized lists. Existing trade `amount` has no meaning for ramp amounts.
 Ramp events extend `XochiWidgetEvent` on the existing `xochi:event` channel:
 
 - `ramp:started`: `rampRef`, `direction` (`onramp | offramp`).
-- `ramp:status` and `ramp:terminal`: `rampRef`, `peer`, optional `xochi`.
+- `ramp:status` and `ramp:terminal`: `rampRef`, `peer`, optional `xochi`. `ramp:terminal` may carry `outcome: "cancelled"` when the user cancelled the order (its `peer` is `failed`, and no `diag:failure` follows); any other `outcome` drops the event.
 - `ramp:recovery-required`: `rampRef`, `leg` (`peer | xochi`), `code`.
 
 Leg states are the normalized `ramp/1` states in `RAMP_LEG_STATES`; recovery codes

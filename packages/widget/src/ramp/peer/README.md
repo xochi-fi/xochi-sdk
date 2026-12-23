@@ -352,8 +352,26 @@ the payment step asks for (no payment app sends 3.09119 USD; it asks for 3.10). 
 lists a sent payment as negative minor units ("-310"), only `COMPLETED` rows count, its
 handles compare without `@` and case, and its proof carries the row's history `index`
 (Peer's `includeMetadataIndex`). A message that yields no proof logs a bounded reason
-code with per-reason counts and the currency codes seen, never amounts or payees;
-fulfillment then checks the live on-chain intent binding again. Capture and fulfillment
+code with per-reason counts and the currency codes seen, never amounts or payees.
+
+A captured history with no single match ends the capture at once in phase
+`choose` (snapshot `action_required`): the step names the reason in words
+(`paymentMissText`: "Paid in SGD, not USD.", "Paid to another account.") and lists
+up to five payments sent since the order, newest first, in any amount or currency,
+as Peer's own app lists them. The buyer's pick becomes the proof (`choosePayment`)
+and fulfillment follows in the wallet without another click; Peer's attestation
+decides whether it pays the order (a wrong currency costs 3%). "Capture again"
+reopens the extension. The list lives only in the runtime's memory, never in a
+snapshot, summary or event, and carries no params or session material to the view.
+A capture with no message in its window, or a picked payment Peer refuses, stays
+in doubt with its reason. Each reason comes with "Email Peer support": a
+`mailto:support@peer.xyz` with the order link
+(`https://app.peer.xyz/explorer/buy/<intent hash>`, public on Base) and the issue,
+as Peer's app writes it. A cancel from the widget is the buyer's choice: the host
+hears `ramp:terminal` with `outcome: "cancelled"` and no failure report, and
+Activity shows "Cancelled".
+
+Fulfillment then checks the live on-chain intent binding again. Capture and fulfillment
 use `https://attestation-service-staging.zkp2p.xyz` in staging and
 `https://attestation-service.zkp2p.xyz` in production and preproduction.
 Fulfillment uses no fallback endpoints.
@@ -558,7 +576,7 @@ it falls back to the summary's public signal transaction (`signal_tx`):
   or that cannot load, and only when nothing says the buyer may still pay or prove it.
   That rules out a payee waiting for a read, a capture ever opened, a held proof, a
   fulfillment or cancel under way, and any action running in the steps view. It marks the summary `abandoned`
-  (Activity: "Dismissed here, outcome unknown") and changes nothing on-chain.
+  (Activity: "Unconfirmed", "Dismissed. Don’t pay again.") and changes nothing on-chain.
 
 `ramp/recovery/summaries.ts` keeps one sanitized summary per operation under
 `xochi_local_ramps`: widget-minted `operation_id`, public bound wallet, rail id and

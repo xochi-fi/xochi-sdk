@@ -5,11 +5,14 @@
  * in-widget cancel of an unpaid intent.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BuyOnramp } from "./BuyOnramp.js";
 import { buyerHarness } from "../../test/buyerPort.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
+import type { XochiWidgetEvent } from "@xochi/widget-lib";
+import { createRampEmitter } from "../../lib/rampLifecycle.js";
+import { getRampSummary } from "../recovery/summaries.js";
 import { formatUnits } from "viem";
 
 const runtimes: PeerOnrampRuntime[] = [];
@@ -18,10 +21,18 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.dispose();
 });
 
+/** What the host heard: ramp events and failure reports. */
+let events: XochiWidgetEvent[] = [];
+
 async function atPaymentStep(rail?: string) {
   const h = await buyerHarness(Date.now(), undefined, undefined, rail);
   runtimes.push(h.runtime);
-  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  events = [];
+  const makeEmitter: typeof createRampEmitter = (direction) =>
+    createRampEmitter(direction, { emit: (event) => void events.push(event) });
+  render(
+    <BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} makeEmitter={makeEmitter} />,
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Hold to buy" }));
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   return h;
@@ -119,6 +130,26 @@ describe("Buy's payment step", () => {
     );
   });
 
+  it("says why no payment matched, lets the buyer pick theirs, and links Peer support", async () => {
+    const h = await atPaymentStep("revolut");
+    fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+    const message = h.goodCapture();
+    Object.assign(message.metadata[0], { currency: "SGD", amount: "-309", state: "COMPLETED" });
+    act(() => h.extension.deliver(message));
+    await screen.findByText("Pick your payment");
+    expect(screen.getByText("Paid in SGD, not USD.")).toBeTruthy();
+    const support = screen.getByRole("link", { name: "Email Peer support" }) as HTMLAnchorElement;
+    expect(support.href).toMatch(/^mailto:support@peer\.xyz\?subject=/);
+    expect(decodeURIComponent(support.href)).toContain(
+      `https://app.peer.xyz/explorer/buy/${h.privateHash}`,
+    );
+    expect(decodeURIComponent(support.href)).toContain("Issue: Paid in SGD, not USD.");
+    expect(screen.getByRole("button", { name: "Capture again" })).toBeTruthy();
+    // The pick is the consent: confirming it in the wallet follows at once.
+    fireEvent.click(screen.getByRole("button", { name: /^3\.09 SGD/ }));
+    await waitFor(() => expect(h.counts().fulfills).toBe(1));
+  });
+
   it("disarms an armed cancel when the buyer comes back from the payment app", async () => {
     await atPaymentStep();
     fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
@@ -150,7 +181,7 @@ describe("Buy's payment step", () => {
     expect(h.cancels()).toBe(0);
     const confirm = screen.getByRole("button", { name: "Yes, cancel" });
     expect(confirm.getAttribute("aria-describedby")).toBeTruthy();
-    expect(screen.getByText("Only if you haven’t paid.")).toBeTruthy();
+    expect(screen.getByText("Only if you haven’t paid, in any currency.")).toBeTruthy();
     fireEvent.click(confirm);
     await screen.findByText("Order cancelled");
     expect(h.cancels()).toBe(1);
@@ -162,5 +193,9 @@ describe("Buy's payment step", () => {
     expect((await h.runtime.provider.status(id)).peer.state).toBe("failed");
     expect(h.runtime.cancelled(id)).toBe(true);
     expect(h.runtime.canCancel(id)).toBe(false);
+    // The host hears a cancel, never a failure, and Activity says Cancelled.
+    expect(events.at(-1)).toMatchObject({ name: "ramp:terminal", outcome: "cancelled" });
+    expect(events.some((event) => event.name === "diag:failure")).toBe(false);
+    expect(getRampSummary(id)).toMatchObject({ cancelled: true, terminal: true });
   });
 });

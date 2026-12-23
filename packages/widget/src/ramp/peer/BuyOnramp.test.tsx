@@ -560,20 +560,21 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
-  // Lead figures: exact amounts with every provider decimal; only the rate is rounded.
+  // Lead figures: what the buyer sends (the quote rounded up to cents) and gets; the
+  // exact quote, with every provider decimal, is under (i).
   const lead = document.querySelector(".ramp-quote__lead")!.textContent;
-  expect(lead).toBe("You pay25.996971 USDYou get25 USDCRate1:1.04");
+  expect(lead).toBe("You pay26.00 USDYou get25 USDCRate1:1.04");
   expect(lead).not.toMatch(/fee/i);
   fireEvent.click(screen.getByRole("button", { name: "Quote details" }));
   // The fee, in USDC, and the receiving wallet are under (i), so the lead never mixes units.
   const about = screen.getByRole("dialog", { name: "Quote details" });
   expect(about.textContent).toBe(
-    `Your name is tied to this walletTo wallet${h.intent.recipient.slice(0, 10)}…${h.intent.recipient.slice(-8)}FeesPeer fee: 0.239777 USDC`,
+    `Your name is tied to this walletTo wallet${h.intent.recipient.slice(0, 10)}…${h.intent.recipient.slice(-8)}Exact quote25.996971 USDFeesPeer fee: 0.239777 USDC`,
   );
   expect(within(about).getByTitle(h.intent.recipient)).toBeTruthy();
   // Where the USDC goes is also read with the hold, before any wallet prompt.
   expect(screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./)).toBeTruthy();
-  // Terms collapse into one toggle; the hold still names every fact.
+  // Terms sit behind one (i), so the review never grows; the hold still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
   const describedBy = screen
     .getByRole("button", { name: "Hold to buy" })
@@ -582,10 +583,14 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
     .at(-1)!;
   expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
   // Steps stay visible above consent, outside the collapsed terms.
-  const steps = screen.getByText("Approve, pay in your app, capture in Peer, confirm.");
+  const steps = screen.getByText("Approve, pay in your app, capture, confirm.");
   expect(steps.closest("[hidden]")).toBeNull();
   expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);
-  expect(terms.getAttribute("aria-controls")).toBe(describedBy);
+  expect(
+    document
+      .getElementById(terms.getAttribute("aria-controls")!)
+      ?.contains(document.getElementById(describedBy)),
+  ).toBe(true);
   expect(screen.queryByRole("list")).toBeNull();
   fireEvent.click(terms);
   expect(terms.getAttribute("aria-expanded")).toBe("true");

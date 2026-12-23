@@ -106,7 +106,9 @@ export async function buyerHarness(
   const lookups: PeerResumeBinding[] = [];
   const privateRecipient = crypto.randomUUID();
   const privateMaterial = crypto.randomUUID();
-  const privateHash = crypto.randomUUID();
+  // An intent hash as Base writes it (Peer support's order link), fixed so
+  // recorded screens stay stable.
+  const privateHash = `0x${"5e".repeat(32)}`;
   const preview: RampPreview = {
     contract_version: "ramp/1",
     kind: "preview",

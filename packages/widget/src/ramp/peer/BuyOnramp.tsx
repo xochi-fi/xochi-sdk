@@ -28,6 +28,7 @@ import { OnrampRoute } from "../route/OnrampRoute.js";
 import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "./runtime.js";
 import { persistRampOperation } from "../recovery/deferredStore.js";
 import { rampRate } from "../quoteFigures.js";
+import { peerPayable } from "./paymentGuide.js";
 import {
   abandonRampSummary,
   getRampSummary,
@@ -70,7 +71,7 @@ export interface BuyOnrampProps {
   makeEmitter?: typeof createRampEmitter;
 }
 /** Flow steps, shown above consent. */
-const STEPS = "Approve, pay in your app, capture in Peer, confirm.";
+const STEPS = "Approve, pay in your app, capture, confirm.";
 const short = (address: string) => truncateAddress(address);
 /** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
 export function setupMessage(code: PeerSetupCode): string {
@@ -82,6 +83,12 @@ const unit = (value: RampPreview["pay"]) =>
   value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol;
 const money = (value: RampPreview["pay"]) =>
   `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${unit(value)}`;
+/** What a payment app can send for a fiat quote: rounded up to whole cents ("3.10 USD"). */
+const payable = (value: RampPreview["pay"]) => {
+  const exact = money(value);
+  const sendable = value.asset.kind === "fiat" ? peerPayable(exact) : undefined;
+  return sendable ? `${sendable.amount} ${sendable.currency}` : exact;
+};
 
 export function BuyOnramp({
   intent,
@@ -276,7 +283,7 @@ export function BuyOnramp({
           setNote("Peer verification did not finish. Nothing sent. Verify again.");
         else if (summary.current?.submitted)
           // Past the wallet boundary: never "nothing sent", never a new quote.
-          setNote("Status unknown. Don’t pay again.");
+          setNote("Payment unconfirmed. Don’t pay again.");
         else setNote("Peer checkout could not start. Nothing sent. Try again.");
       }
     } finally {
@@ -286,11 +293,19 @@ export function BuyOnramp({
   function publish(next: RampSnapshot, unsubmitted = false) {
     setSnapshot(next);
     const row = summary.current ?? getRampSummary(next.operation_id);
+    // The buyer cancelled it here: Cancelled in Activity and for the host, never a failure.
+    const cancelled = runtime?.cancelled?.(next.operation_id) === true;
     if (row) {
       const updated = summaryFromSnapshot(row, next);
-      remember(unsubmitted ? { ...updated, submitted: false } : updated);
+      remember(
+        unsubmitted
+          ? { ...updated, submitted: false }
+          : cancelled
+            ? { ...updated, cancelled: true }
+            : updated,
+      );
     }
-    emitSnapshot(emitter.current, next);
+    emitSnapshot(emitter.current, next, cancelled);
   }
   const context = () => ({
     expected_revision: snapshot!.revision,
@@ -396,6 +411,13 @@ export function BuyOnramp({
                           />
                         </dd>
                       </div>
+                      {payable(preview.pay) !== money(preview.pay) && (
+                        <div>
+                          {/* What "You pay" rounds up: no app sends six decimals. */}
+                          <dt>Exact quote</dt>
+                          <dd>{money(preview.pay)}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Fees</dt>
                         <dd>
@@ -412,7 +434,7 @@ export function BuyOnramp({
                   <dl className="ramp-quote__lead">
                     <div>
                       <dt>You pay</dt>
-                      <dd className="ramp-quote__amount">{money(preview.pay)}</dd>
+                      <dd className="ramp-quote__amount">{payable(preview.pay)}</dd>
                     </div>
                     <div>
                       <dt>You get</dt>

@@ -1209,7 +1209,7 @@ function ReviewStep({
         direction="offramp"
         id={termsId}
         acceptsId={acceptsId}
-        accepts="Holding deposits to Peer and accepts the terms. Own account only."
+        accepts="Holding deposits to Peer and accepts the terms."
       />
 
       {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
