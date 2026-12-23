@@ -218,9 +218,18 @@
 }
 /* The amount to send (large) beside the payee, both copyable, on one row. */
 .onramp-guide__pay {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
+}
+/* The account takes the rest of the row, and wraps under the amount when narrow. */
+.onramp-guide__pay > .address-value {
+  width: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.onramp-guide__pay > .address-value:last-child {
+  flex: 1 1 9rem;
 }
 .onramp-guide__pay > .address-value:first-child .address-value__text code {
   font-size: 1.25rem;
