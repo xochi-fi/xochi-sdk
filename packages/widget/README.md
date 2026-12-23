@@ -341,7 +341,8 @@ failed Activity rows. The first click opens a small panel beside it: recent
 failures with their time, Feedback and Other (a short text field). The second
 click sends. Nothing is sent before that; a failed swap no longer reports
 itself. The panel then says "Sent" only when the API accepted the report, or
-"Not sent" with "Send again".
+"Not sent" with "Send again". A note the API refuses is never dropped to get
+the rest accepted. The link comes back a few seconds after "Sent".
 
 There are two requests, and the panel says which one applies:
 
@@ -352,8 +353,9 @@ There are two requests, and the panel says which one applies:
   parameters. A retry reuses the submission ID.
 - A report on an order (`POST /api/report`) shares that order's details and the
   wallet address. The panel shows "Shares this order and your wallet." above
-  Send. This endpoint has no retry ID, so a retry after a lost answer can file
-  the report twice.
+  Send. It carries a `submission_id` that a retry reuses. The Worker ignores
+  the field until it removes duplicates by it, so until then a retry after a
+  lost answer can file the report twice.
 
 The API must allow the frame origin for both paths.
 Hosted embeds use the frame's API configuration. The embedding page does

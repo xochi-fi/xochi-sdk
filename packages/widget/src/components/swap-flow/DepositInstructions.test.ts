@@ -67,7 +67,7 @@ describe("DepositInstructions deposit window", () => {
 
   it("tells the user not to send, and that an in-flight deposit is safe", () => {
     const out = html({ depositDeadline: deadlineIn(-1) });
-    expect(out).toContain("send to that address");
+    expect(out).toMatch(/Expired\. Don('|&#x27;)t send\./);
     expect(out).toContain("Already sent?");
     // Not "Waiting for the deposit": a deposit sent now would not be filled.
     expect(out).not.toContain("Waiting…");

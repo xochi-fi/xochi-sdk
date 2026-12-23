@@ -12,12 +12,6 @@ import type { IntentStatus, SelectableChainId, SettlementType } from "./intent.j
 import { failureMayHaveMoved, type StoredDepositAttestation } from "@xochi/client";
 
 // ============================================================
-// Activity Type Discriminator
-// ============================================================
-
-export type ActivityType = "swap" | "x402_payment" | "permit";
-
-// ============================================================
 // Swap Activity (from OrderHistory)
 // ============================================================
 

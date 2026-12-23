@@ -327,7 +327,7 @@ describe("Send to a payment app through a current host", () => {
       filled: "10000000",
       activeIntents: 1,
     });
-    await check("10 of 25 USDC paid");
+    await check("10 of 25 paid · 10 to withdraw");
     Object.assign(port.maker.facts, {
       remaining: "0",
       unmatched: "0",

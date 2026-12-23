@@ -61,9 +61,9 @@ const blockedList = (): HTMLElement => {
 };
 const blockedCard = (name: string): HTMLElement => {
   expandUnavailableApps(screen.getByRole("dialog", { name: "Payment app" }));
-  // A logo with the app's name; why it is off is its title and hidden text.
+  // The visible reason, then the logos it holds back.
   const card = Array.from(blockedList().querySelectorAll("li")).find((row) =>
-    row.title.startsWith(`${name}: `),
+    within(row).queryByRole("img", { name }),
   );
   if (!card) throw new Error(`no blocked card for ${name}`);
   return card;

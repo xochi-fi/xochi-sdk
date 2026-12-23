@@ -24,7 +24,8 @@ import { IconButton, IconLink, RefreshIcon } from "../../components/Icons.js";
 import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress, type StepState } from "../../components/StepProgress.js";
 import { buildQrSvg } from "../../lib/qr.js";
-import { formatRampTime } from "../availability/model.js";
+import { formatRampDay, formatRampTime } from "../availability/model.js";
+import { useStepFocus } from "../stepFocus.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPaymentGuide } from "./paymentGuide.js";
 import { baseTxUrl } from "./TxReceipt.js";
@@ -172,14 +173,20 @@ export function OnrampSteps({
   const latest = useRef(snapshot);
   latest.current = snapshot;
 
+  const card = useRef<HTMLElement>(null);
+  /** The last step change came from the buyer, not from a timed read. */
+  const acted = useRef(true);
+  const focusStep = useStepFocus(card, heading);
+  const focusLatest = useRef(focusStep);
+  focusLatest.current = focusStep;
   useEffect(() => {
-    heading.current?.focus();
+    focusLatest.current(acted.current);
   }, [title]);
   useEffect(() => {
     // Returning from the Peer extension or app: restore focus to this step.
     const back = () => {
       if (document.visibilityState !== "visible") return;
-      heading.current?.focus();
+      focusLatest.current(true);
       // Back from the payment app, the buyer may have paid: disarm the cancel.
       setConfirmingCancel(false);
     };
@@ -193,6 +200,7 @@ export function OnrampSteps({
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
+    acted.current = true;
     setNote("");
     try {
       await task();
@@ -243,14 +251,20 @@ export function OnrampSteps({
     if (!waitsOnOthers || busy || otherWallet) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible" || reading.current) return;
-      // Read-only: no payment details asked for and no wallet prompt.
-      reading.current = client
-        .recover(id, "peer", "check_status", {
-          expected_revision: latest.current.revision,
-          idempotency_key: crypto.randomUUID(),
-        })
-        .then((next) => {
-          if (mounted.current) publish.current(next);
+      // Read-only: no payment details asked for and no wallet prompt. A read
+      // that finds nothing new, or fails, changes nothing: only the buyer's own
+      // check may say "Payment unconfirmed".
+      reading.current = runtime
+        .hasNews(id)
+        .then(async (news) => {
+          if (!news) return;
+          const next = await client.recover(id, "peer", "check_status", {
+            expected_revision: latest.current.revision,
+            idempotency_key: crypto.randomUUID(),
+          });
+          if (!mounted.current) return;
+          acted.current = false;
+          publish.current(next);
         })
         .catch(() => {})
         .finally(() => {
@@ -258,7 +272,7 @@ export function OnrampSteps({
         });
     }, STATUS_CHECK_MS);
     return () => clearInterval(timer);
-  }, [waitsOnOthers, busy, otherWallet, client, id]);
+  }, [waitsOnOthers, busy, otherWallet, client, runtime, id]);
   const checkStatus = () =>
     void run(async () => {
       await reading.current;
@@ -284,6 +298,7 @@ export function OnrampSteps({
     }
     setConfirmingCancel(false);
     setBusy(true);
+    acted.current = true;
     setNote("");
     void (async () => {
       try {
@@ -330,7 +345,7 @@ export function OnrampSteps({
   let status: string | undefined;
   if (peer.payout_state === "held")
     status = release
-      ? `Est. release ${formatRampTime(release, true)} (UTC). Not guaranteed.`
+      ? `Est. release ${formatRampDay(release)}. Not guaranteed.`
       : "Up to 14 days. Not guaranteed.";
   else if (peer.state === "completed") status = undefined;
   else if (cancelled) status = "Don’t pay.";
@@ -338,12 +353,12 @@ export function OnrampSteps({
   else if (peer.state === "in_doubt") status = "Don’t pay again.";
   else if (peer.state === "failed")
     status = expiredAfterSignal
-      ? "Paid already? Ask Peer. No refund."
+      ? "Paid already? No refund."
       : !submitted
         ? "Nothing sent."
         : peer.recoverable
           ? "Check status or recover."
-          : "Ask Peer.";
+          : undefined;
   let time: ReactNode;
   if (paying && expiresAt !== undefined)
     time = (
@@ -361,7 +376,7 @@ export function OnrampSteps({
     peer.state !== "action_required" && !snapshot.allowed_actions.includes("recover_peer");
 
   return (
-    <section className="onramp-steps" aria-label="Purchase progress">
+    <section ref={card} className="onramp-steps" aria-label="Purchase progress">
       {flow && (
         <BuyFlowLine {...flow}>
           {receipt && <IconLink label="View transaction" href={receipt} />}
@@ -387,13 +402,7 @@ export function OnrampSteps({
         <>
           {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
-            <AddressValue
-              value={recipient}
-              short={recipient}
-              label="Account"
-              copyLabel="Copy account"
-              boxed
-            />
+            <AddressValue value={recipient} label="Account" copyLabel="Copy account" boxed />
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}

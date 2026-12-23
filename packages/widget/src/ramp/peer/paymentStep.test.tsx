@@ -29,7 +29,7 @@ async function atPaymentStep() {
 describe("Peer payment guide", () => {
   it("names the exact amount, the currency and the rail's exclusions", () => {
     const guide = peerPaymentGuide("revolut", "3.415765 USD", "mfdroo");
-    expect(guide.summary).toBe("Your own Revolut account, one payment, USD only.");
+    expect(guide.summary).toBe("Your Revolut account, USD only.");
     const texts = guide.rules.map((rule) => rule.text);
     expect(texts).toContain("Send exactly 3.415765 USD in a single payment, in USD.");
     expect(texts).toContain(
@@ -59,7 +59,7 @@ describe("Peer payment guide", () => {
 describe("Buy's payment step", () => {
   it("shows the rules in one line with the list behind its info button, and no checkbox", async () => {
     await atPaymentStep();
-    expect(screen.getByText(/^Your own Wise account, one payment, USD only\./)).toBeTruthy();
+    expect(screen.getByText(/^Your Wise account, USD only\./)).toBeTruthy();
     // The no-refund warning stays visible, not only behind the info button.
     expect(screen.getByText(/Late or unverifiable: no refund\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Payment rules" })).toBeTruthy();

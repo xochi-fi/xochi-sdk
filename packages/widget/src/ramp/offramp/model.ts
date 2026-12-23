@@ -12,6 +12,7 @@ import type { MakerEstimate, MakerPhase, MakerReason, MakerWalletAction } from "
 import { formatTokenAmount } from "../../utils/format.js";
 import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
+import { shortAmount } from "../../components/ActivityRow.js";
 import type { StepState } from "../../components/StepProgress.js";
 
 /** Peer's maker deposits settle Base USDC only (six decimals). */
@@ -136,6 +137,37 @@ export interface CashOutProgress {
   timed: boolean;
 }
 
+/** An order's USDC, atomic: what the last two hold is not in every read. */
+interface OrderAmounts {
+  deposited: string;
+  filled: string;
+  withdrawable?: string;
+  withdrawn?: string;
+}
+
+const paidOf = ({ filled, deposited }: OrderAmounts, show = usdcDecimal): string =>
+  `${show(filled)} of ${show(deposited)} paid`;
+
+/** The longest split that keeps one line beside the time on a 360 px screen. */
+const SPLIT_LINE_MAX = 32;
+
+/** "10 of 25 paid · 10 to withdraw": a split order's sums, on one line. */
+function splitLine(amounts: OrderAmounts): string {
+  const line = (show: (atomic: string) => string) => {
+    const rest =
+      BigInt(amounts.withdrawable ?? 0) > 0n
+        ? `${show(amounts.withdrawable!)} to withdraw`
+        : BigInt(amounts.withdrawn ?? 0) > 0n
+          ? `${show(amounts.withdrawn!)} withdrawn`
+          : undefined;
+    return [paidOf(amounts, show), rest].filter(Boolean).join(" · ");
+  };
+  const exact = line(usdcDecimal);
+  return exact.length <= SPLIT_LINE_MAX
+    ? exact
+    : line((atomic) => shortAmount(usdcDecimal(atomic)));
+}
+
 /**
  * Where a deposited cash-out is, from S5's phase only. `elapsedMs` counts from
  * the order's start: Peer gives no buyer estimate, so it never becomes one.
@@ -143,23 +175,25 @@ export interface CashOutProgress {
 export function cashOutProgress(
   phase: MakerPhase | undefined,
   elapsedMs: number,
-  amounts?: { deposited: string; filled: string },
+  amounts?: OrderAmounts,
 ): CashOutProgress {
   switch (phase) {
     case "delivered":
       return { step: 3, state: "done", label: "Paid", timed: false };
     case "returned":
-      return { step: 1, state: "stopped", label: "Withdrawn", timed: false };
+      return {
+        step: 1,
+        state: "stopped",
+        label: amounts && BigInt(amounts.filled) > 0n ? paidOf(amounts) : "Withdrawn",
+        timed: false,
+      };
     case "delivering": {
       const deposited = Number(amounts?.deposited ?? 0);
       const filled = Number(amounts?.filled ?? 0);
       return {
         step: 2,
         state: "running",
-        label:
-          amounts && deposited > 0
-            ? `${usdcDecimal(amounts.filled)} of ${formatUsdc(amounts.deposited)} paid`
-            : "Partly paid",
+        label: amounts && deposited > 0 ? splitLine(amounts) : "Partly paid",
         ...(deposited > 0 ? { fraction: filled / deposited } : {}),
         timed: true,
       };
@@ -190,7 +224,7 @@ export function orderProgress(order: {
   phase?: MakerPhase;
   reason?: MakerReason;
   estimate?: MakerEstimate;
-  amounts?: { deposited: string; filled: string };
+  amounts?: OrderAmounts;
   nextAction?: MakerWalletAction;
   pendingAction?: MakerWalletAction;
   elapsedMs: number;

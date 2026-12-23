@@ -40,7 +40,7 @@ export const AMOUNT_TOO_SMALL_TITLE = "Amount too small";
  */
 export const MAY_HAVE_MOVED_NOTICE = {
   title: "Funds may have moved",
-  detail: "Check Activity before trading again.",
+  detail: "Check Activity first.",
 } as const;
 
 /** The SDK's safe failure verdict; after submission it requires not_executed. */

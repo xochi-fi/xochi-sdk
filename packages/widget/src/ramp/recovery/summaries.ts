@@ -311,10 +311,16 @@ export function getRampSummary(operationId: string): RampOperationSummary | unde
 
 /**
  * Insert or replace by operation id; malformed input is refused, not stored.
+ * A view may hold a copy from before the buyer changed the move, so its `move`
+ * is ignored: the stored one stays until `saveRampMove` replaces it.
  * An unsubmitted purchase is never written: it lives in its view's memory
  * only, and storing it as unsubmitted (a reverted setup refusal) removes it.
  */
 export function upsertRampSummary(summary: RampOperationSummary): void {
+  store(summary, getRampSummary(summary.operation_id)?.move);
+}
+
+function store(summary: RampOperationSummary, move: RampMove | undefined): void {
   const clean = parseRampSummary(summary);
   if (!clean) return;
   if (!clean.submitted) {
@@ -327,10 +333,8 @@ export function upsertRampSummary(summary: RampOperationSummary): void {
     entries = [];
   }
   const others = entries.filter((entry) => entry.row?.operation_id !== clean.operation_id);
-  // Views hold a copy from before the move was chosen: their writes keep it.
-  const move =
-    clean.move ?? entries.find((e) => e.row?.operation_id === clean.operation_id)?.row?.move;
-  const row: RampOperationSummary = move ? { ...clean, move } : clean;
+  const { move: _viewed, ...facts } = clean;
+  const row: RampOperationSummary = move ? { ...facts, move } : facts;
   const next = [{ raw: row, row }, ...others].sort(
     (a, b) =>
       (b.row ? Date.parse(b.row.created_at) : 0) - (a.row ? Date.parse(a.row.created_at) : 0),
@@ -341,7 +345,7 @@ export function upsertRampSummary(summary: RampOperationSummary): void {
 /** Keep what the buyer asked to do with the USDC, before its first quote. */
 export function saveRampMove(operationId: string, move: RampMove): void {
   const row = getRampSummary(operationId);
-  if (row) upsertRampSummary({ ...row, move });
+  if (row) store(row, move);
 }
 
 /** Project a sanitized S4 snapshot onto its summary. `submitted` never reverts. */

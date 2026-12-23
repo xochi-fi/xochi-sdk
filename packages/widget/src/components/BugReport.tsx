@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useId, useRef, useState } from "react";
-import { WIDGET_LOOK } from "../config.js";
+import { TIMEOUTS, WIDGET_LOOK } from "../config.js";
 import { recordFailure, useRecentFailures } from "../lib/recentFailures.js";
 import {
   NOTE_MAX,
@@ -65,7 +65,7 @@ const widget = (screen: ReportScreen) => ({
 export function BugReport({ screen, code, order, trigger = "link" }: BugReportProps) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const [picked, setPicked] = useState(0);
+  const [picked, setPicked] = useState<string>();
   const [note, setNote] = useState("");
   const panelId = useId();
   const wrap = useRef<HTMLDivElement>(null);
@@ -75,6 +75,9 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
   /** The composed report, kept so a retry resends the same submission. */
   const composed = useRef<Report | undefined>(undefined);
   const recent = useRecentFailures();
+  // Fixed while the form is open: a failure that arrives then neither moves the
+  // options under a finger nor drops the chosen one.
+  const [listed, setListed] = useState(recent);
 
   // A failure screen adds itself to the page's list.
   useEffect(() => {
@@ -90,7 +93,7 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
           compose: () => orderReport(order.ref(), undefined, code),
         },
       ]
-    : recent.map((failure) => ({
+    : listed.map((failure) => ({
         id: `${failure.screen}-${failure.code ?? ""}`,
         label: FAILURE_LABELS[failure.screen],
         at: failure.at,
@@ -120,7 +123,8 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
     },
   ];
   // With nothing that failed, Other is the way in: its field is open at once.
-  const chosen = options[picked] ?? options[0]!;
+  const first = failures[0] ?? options.at(-1)!;
+  const chosen = options.find(({ id }) => id === picked) ?? first;
   const text = note.trim();
   const sharesOrder = order !== undefined && chosen.id !== "feedback";
 
@@ -149,6 +153,18 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
     return () => document.removeEventListener("pointerdown", onPress);
   }, [open]);
 
+  // "Sent" is an answer, not an end: the link comes back for the next problem.
+  useEffect(() => {
+    if (state !== "sent") return;
+    const timer = setTimeout(() => {
+      composed.current = undefined;
+      setPicked(undefined);
+      setNote("");
+      setState("idle");
+    }, TIMEOUTS.toastDuration);
+    return () => clearTimeout(timer);
+  }, [state]);
+
   async function send() {
     if (locked.current) return;
     locked.current = true;
@@ -175,7 +191,11 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
     "aria-expanded": open,
     "aria-controls": open ? panelId : undefined,
     onClick: () => {
-      if (!open && state !== "error") setPicked(failures.length > 0 ? 0 : options.length - 1);
+      // An unsent report keeps its option and its text for "Send again".
+      if (!open && state !== "error") {
+        setListed(recent);
+        setPicked(undefined);
+      }
       setOpen(!open);
     },
   };
@@ -209,13 +229,13 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
           aria-busy={state === "sending"}
         >
           <div className="report__options" role="radiogroup" aria-label="What to report">
-            {options.map((option, index) => (
+            {options.map((option) => (
               <label key={option.id} className="report__option">
                 <input
                   type="radio"
                   name={panelId}
                   checked={chosen === option}
-                  onChange={() => change(() => setPicked(index))}
+                  onChange={() => change(() => setPicked(option.id))}
                 />
                 <span>{option.label}</span>
                 {option.at !== undefined && <time>{formatTimeAgo(option.at)}</time>}

@@ -134,7 +134,27 @@ describe("progress", () => {
   it("fills the payment step with what the chain shows as paid", () => {
     expect(
       cashOutProgress("delivering", 0, { deposited: "25000000", filled: "10000000" }),
-    ).toMatchObject({ step: 2, label: "10 of 25 USDC paid", fraction: 0.4 });
+    ).toMatchObject({ step: 2, label: "10 of 25 paid", fraction: 0.4 });
+  });
+  it("says a split order's sums once, on one line", () => {
+    const label = (phase: MakerPhase, amounts: Record<string, string>) =>
+      cashOutProgress(phase, 0, { deposited: "25000000", filled: "10000000", ...amounts }).label;
+    expect(label("delivering", { withdrawable: "10000000" })).toBe(
+      "10 of 25 paid · 10 to withdraw",
+    );
+    expect(label("delivering", { withdrawable: "0", withdrawn: "15000000" })).toBe(
+      "10 of 25 paid · 15 withdrawn",
+    );
+    expect(label("returned", { withdrawn: "15000000" })).toBe("10 of 25 paid");
+    expect(label("returned", { filled: "0", withdrawn: "25000000" })).toBe("Withdrawn");
+    // Long figures are cut so the line still fits.
+    expect(
+      label("delivering", {
+        deposited: "2500123456",
+        filled: "1250500000",
+        withdrawable: "1249623456",
+      }),
+    ).toBe("1.2k of 2.5k paid · 1.2k to withdraw");
   });
 });
 

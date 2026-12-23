@@ -136,9 +136,10 @@ describe("Candidate D payment-provider stack", () => {
     expandUnavailableApps(dialog);
     const unavailable = dialog.querySelector<HTMLElement>(".ramp-unavailable")!;
     expect(within(unavailable).getByRole("img", { name: "Venmo" })).toBeTruthy();
-    expect(within(unavailable).getByTitle(/^Chime: /)).toBeTruthy();
-    expect(unavailable.textContent).toMatch(/No liquidity right now/);
-    expect(unavailable.textContent).toMatch(/Not for this amount/);
+    expect(within(unavailable).getByText("Chime")).toBeTruthy();
+    // Readable without a pointer to hover: not a title, not screen-reader text.
+    for (const reason of [/No liquidity right now/, /Not for this amount/])
+      expect(within(unavailable).getByText(reason).className).toBe("ramp-unavailable__reason");
   });
 
   it("keeps an expired result distinct when there are no per-app rows to show", () => {

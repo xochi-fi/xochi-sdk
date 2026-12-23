@@ -55,6 +55,7 @@ export function recordFlowStates(fixture: string, pick: (name: string) => boolea
       copy.innerHTML
         // Peer's payee is a random synthetic handle.
         .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "synthetic-payee")
+        .replace(/[0-9a-f]{8}-[0-9a-f]…[0-9a-f]{8}/g, "synthetic-…tic-payee")
         .replace(/_r_[0-9a-z]+_/g, (id) => {
           if (!ids.has(id)) ids.set(id, `id${ids.size}`);
           return ids.get(id)!;

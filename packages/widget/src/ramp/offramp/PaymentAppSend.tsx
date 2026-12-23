@@ -1394,26 +1394,6 @@ function OrderStep({
           </span>
         </p>
       )}
-      {/* Only a split order needs its sums: elsewhere the lines above say them. */}
-      {order.amounts && BigInt(order.amounts.filled) > 0n && order.phase !== "delivered" && (
-        <dl className="send-review__facts ramp-order__totals" aria-label="Totals">
-          {[
-            ["Paid out", order.amounts.filled],
-            ["Reserved", order.amounts.reserved],
-            ["Withdrawable", order.amounts.withdrawable],
-            ["Returned to wallet", order.amounts.withdrawn],
-          ]
-            // Zero rows say nothing: only what moved.
-            .filter(([, amount]) => BigInt(amount) > 0n)
-            .map(([label, amount]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{formatUsdc(amount)}</dd>
-              </div>
-            ))}
-        </dl>
-      )}
-
       {estimateDue && (
         <div className="send-form">
           <button

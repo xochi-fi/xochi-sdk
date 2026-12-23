@@ -185,7 +185,7 @@ export function DepositInstructions({
     return (
       <div className="deposit-instructions deposit-instructions--expired">
         <p className="deposit-instructions__lead" role="alert">
-          Expired. Don't send to that address.
+          Expired. Don't send.
         </p>
 
         <p className="deposit-instructions__closed-note">

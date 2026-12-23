@@ -103,7 +103,7 @@ describe("a failure read with the flow closed", () => {
 
     expect(retryButtons()).toEqual([]);
     expect(inlineError()).toMatch(/funds may have moved/i);
-    expect(inlineError()).toMatch(/check activity before trading again/i);
+    expect(inlineError()).toMatch(/check activity first/i);
 
     // The CTA reopens the ending, and its Close frees the panel to quote again.
     const cta = document.querySelector(".submit-btn") as HTMLButtonElement;

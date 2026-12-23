@@ -40,7 +40,7 @@ interface WidgetReport {
 
 /** A composed report. Keep it for a retry: the same submission is never saved twice. */
 export type Report =
-  | { readonly to: "widget"; body: WidgetReport }
+  | { readonly to: "widget"; readonly body: WidgetReport }
   | { readonly to: "order"; readonly body: Readonly<Record<string, unknown>> };
 
 export function widgetReport(input: Omit<WidgetReport, "submission_id">): Report {
@@ -60,6 +60,8 @@ export function orderReport(ref: SwapFailureRef, note?: string, supportCode?: st
   return {
     to: "order",
     body: {
+      // Names this report, so the API can tell a retry from a second one.
+      submission_id: crypto.randomUUID(),
       intent_id: ref.intentId ?? undefined,
       quote_id: ref.quoteId ?? undefined,
       status: ref.status,
@@ -95,13 +97,7 @@ async function post(path: string, body: unknown): Promise<Response> {
 export async function sendReport(report: Report): Promise<boolean> {
   try {
     if (report.to === "order") return (await post("/api/report", report.body)).ok;
-    const first = await post("/api/bug-reports", report.body);
-    if (first.status !== 400) return first.status === 201;
-    // A Worker older than kind and note refuses them. Send the report without
-    // them once, as a new submission, rather than lose it.
-    const { kind, note, ...plain } = report.body;
-    if (kind === undefined && note === undefined) return false;
-    report.body = { ...plain, submission_id: crypto.randomUUID() };
+    // A refused note is never dropped to make the rest pass: "Sent" means all of it.
     return (await post("/api/bug-reports", report.body)).status === 201;
   } catch {
     return false;

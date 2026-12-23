@@ -5,9 +5,11 @@
 ### Added
 
 - Buy, the move after it and Cash out share one line of money (app logo, amount, token with its network) and one segmented progress bar. Cash out turns amber after 30 minutes without a buyer.
-- Buy reads a waiting order's status every 30 seconds while the page is visible. That read never opens the wallet.
+- Buy reads a waiting order's status every 30 seconds while the page is visible. That read never opens the wallet, never takes focus from another field, and never turns a known state into "Payment unconfirmed".
 - Cash out funding shows each token you can swap from as a logo tile, and "Recheck balance" is an icon.
-- Report a bug opens a small panel beside its control: recent failures with their time, Feedback, and Other with a text field. Click 1 opens it, click 2 sends. It says "Sent" or "Not sent", and ignores a second tap while sending.
+- Report a bug opens a small panel beside its control: recent failures with their time, Feedback, and Other with a text field. Click 1 opens it, click 2 sends. It says "Sent" or "Not sent", and ignores a second tap while sending. A refused note reads "Not sent", and the link comes back for a second report.
+- An order report carries a `submission_id`, the same one on a retry.
+- The payment-app list says why an app is not available, once per reason, above its logos.
 
 ### Changed
 
@@ -16,6 +18,7 @@
 - "Move" replaces "Route" after a Buy. The card is rebuilt for every state, with one main action.
 - Activity rows are one line. "Unconfirmed" marks an order whose funds may have moved; "Try again" shows only on one that never executed.
 - Confirm, Deposit, Transfer review and sent, Receive, and the failed swap dialog have new layouts. The deposit warning is 12 px and readable in the Light theme, and its buttons are 44 px.
+- A partly paid Cash out says its sums on one line: "10 of 25 paid · 10 to withdraw".
 - Public and Stealth show an icon and the word everywhere.
 
 ### Fixed

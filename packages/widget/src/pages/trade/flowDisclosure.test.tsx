@@ -141,9 +141,7 @@ describe("execution safety disclosures", () => {
     );
     expect(screen.getByRole("heading", { name: "Swap did not complete" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Funds may have moved" })).toBeTruthy();
-    expect(document.querySelector(".swap-result__desc")?.textContent).toBe(
-      "Check Activity before trading again.",
-    );
+    expect(document.querySelector(".swap-result__desc")?.textContent).toBe("Check Activity first.");
     const buttons = screen
       .getAllByRole("button")
       .map((b) => b.textContent)

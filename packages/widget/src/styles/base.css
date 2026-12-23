@@ -84,6 +84,8 @@
 
   /* Axol.io Brand Accent Colors */
   --axol-coral: #ffcd9c;
+  /* Text on --axol-coral. */
+  --axol-coral-ink: #0a0a0c;
   --decentralized-coral: #e58476;
   --cryptowave-sky: #58a1c6;
   --node-indigo: #28338b;

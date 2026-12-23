@@ -7,6 +7,7 @@
  * Presentation only: provider and wallet signing material never enters here.
  */
 
+import { useStepFocus } from "../stepFocus.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getExplorerTxUrl } from "@xochi/client";
 import type { RampAction, RampMoney, RampSnapshot, XochiRampPreview } from "@xochi/client";
@@ -119,11 +120,15 @@ export function RampRouteSteps({
   useEffect(() => setEditing(false), [preview, state]);
   // A state change moves focus to its title, never on the first render.
   const shown = useRef(state);
+  const card = useRef<HTMLElement>(null);
+  const acting = pending !== undefined;
+  const focusLatest = useRef<(acted: boolean) => void>(() => {});
+  focusLatest.current = useStepFocus(card, heading);
   useEffect(() => {
     if (shown.current === state) return;
     shown.current = state;
-    heading.current?.focus();
-  }, [state]);
+    focusLatest.current(acting);
+  }, [state, acting]);
   if (snapshot.peer.state !== "completed" || snapshot.peer.payout_state === "held") return null;
 
   const busy = pending !== undefined;
@@ -176,8 +181,8 @@ export function RampRouteSteps({
       New purchase
     </button>
   );
-  const card = (children: ReactNode) => (
-    <section className="move-card" aria-label="Move">
+  const framed = (children: ReactNode) => (
+    <section ref={card} className="move-card" aria-label="Move">
       {children}
       {note && (
         <p className="move-card__note" role="status">
@@ -188,7 +193,7 @@ export function RampRouteSteps({
   );
 
   if (state === "skipped")
-    return card(
+    return framed(
       <>
         <p className="flow-line" ref={heading} tabIndex={-1} role="status">
           {railMark}
@@ -203,7 +208,7 @@ export function RampRouteSteps({
   if (state === "completed") {
     const got = `${target?.amount ?? ""} ${target?.symbol ?? ""}`.trim();
     const claiming = mode === "Stealth" && !payeeOther;
-    return card(
+    return framed(
       <>
         <p className="flow-line" ref={heading} tabIndex={-1} role="status">
           {railMark}
@@ -241,7 +246,7 @@ export function RampRouteSteps({
   }
 
   if (progress)
-    return card(
+    return framed(
       <>
         <p className="flow-line">
           {base}
@@ -259,7 +264,7 @@ export function RampRouteSteps({
     );
 
   if (state === "in_doubt" || state === "processing")
-    return card(
+    return framed(
       <>
         <p className="move-card__title" ref={heading} tabIndex={-1} role="alert">
           <span className="tone-warn">
@@ -295,7 +300,7 @@ export function RampRouteSteps({
       <PencilIcon />
     </IconButton>
   );
-  return card(
+  return framed(
     <>
       {failed && (
         <>

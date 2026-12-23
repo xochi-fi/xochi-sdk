@@ -659,10 +659,9 @@ describe("wallet approvals and order progress", () => {
       deliveredFiat: { asset: { kind: "fiat", currency: "USD", decimals: 2 }, atomic: "992" },
     });
     await check();
-    await screen.findByText("10 of 25 USDC paid", {}, WAIT);
+    await screen.findByText("10 of 25 paid · 10 to withdraw", {}, WAIT);
     const bar = screen.getByRole("progressbar", { name: "Cash out" });
-    expect(bar.getAttribute("aria-valuetext")).toBe("Step 3 of 4: 10 of 25 USDC paid");
-    expect(screen.getByLabelText("Totals").textContent).toContain("Paid out10 USDC");
+    expect(bar.getAttribute("aria-valuetext")).toBe("Step 3 of 4: 10 of 25 paid · 10 to withdraw");
 
     Object.assign(port.maker.facts, {
       remaining: "0",

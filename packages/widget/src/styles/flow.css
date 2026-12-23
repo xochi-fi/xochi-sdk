@@ -386,13 +386,6 @@ button.address-value__text:focus-visible {
 
 /* --- The Buy, Move and Cash out cards --- */
 
-/* A split order's sums, on the card itself: no box in a box. */
-.send-review__facts.ramp-order__totals {
-  padding: 0;
-  background: none;
-  border: 0;
-}
-
 .move-card,
 .onramp-steps,
 .send-summary {
@@ -582,24 +575,25 @@ button.fund__tile:focus-visible {
 /* --- Payout apps --- */
 
 .ramp-unavailable {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  align-items: center;
+  display: grid;
+  gap: 0.5rem;
   margin: 0;
   padding: 0.25rem 0;
   list-style: none;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
 .ramp-unavailable > li {
-  display: inline-flex;
+  display: grid;
+}
+
+.ramp-unavailable__apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
   align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 0.35rem;
+  min-height: 36px;
 }
 
 .ramp-unavailable .ramp-tile__logo {
@@ -930,7 +924,7 @@ button.activity-line:focus-visible {
   margin: 0;
   padding: 0 0.75rem;
   font: 700 0.8125rem var(--font-mono);
-  color: var(--cd-cta-ink, #0a0a0c);
+  color: var(--cd-cta-ink, var(--axol-coral-ink));
   white-space: nowrap;
   text-decoration: none;
   text-shadow: none;
@@ -1102,7 +1096,7 @@ textarea.report__note {
   margin: 0;
   padding: 0 1rem;
   font: 700 0.8125rem var(--font-mono);
-  color: var(--cd-cta-ink, #0a0a0c);
+  color: var(--cd-cta-ink, var(--axol-coral-ink));
   white-space: nowrap;
   background: var(--cd-cta, var(--axol-coral));
   text-decoration: none;
@@ -1144,4 +1138,14 @@ textarea.report__note:focus-visible {
 
 .swap-result__icon--unknown {
   color: var(--tone-warn);
+}
+
+/* The Receive card's scan button beside its title: neither breaks in two. */
+.stealth-claims .section-header {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.stealth-claims .section-header .btn {
+  white-space: nowrap;
 }

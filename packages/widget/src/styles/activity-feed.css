@@ -68,13 +68,6 @@
    Activity Details (collapsed)
    ============================================================ */
 
-.activity-main {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.15rem;
-}
-
 /* Inline destination tags */
 .destination-tag-inline {
   display: inline-flex;
@@ -178,11 +171,6 @@
 }
 
 /* Permit status badge */
-.activity-status-badge--permit.status-active {
-  background: rgba(166, 134, 176, 0.2);
-  color: var(--color-muted-purple);
-}
-
 /* ============================================================
    Expanded Details Section
    ============================================================ */
@@ -200,37 +188,6 @@
 
 /* Tone glyph before the headline: redundant with the left-border colour so the
    banner's meaning survives a glance and colour-vision deficiency. */
-
-.expanded-status--progress {
-  --status-wash: rgba(168, 154, 128, 0.06);
-  --status-edge: rgba(168, 154, 128, 0.22);
-  --status-glyph: "~";
-  --status-glyph-color: var(--muted-gold);
-}
-.expanded-status--success {
-  --status-wash: rgba(74, 222, 128, 0.06);
-  --status-edge: rgba(74, 222, 128, 0.22);
-  --status-glyph: "=";
-  --status-glyph-color: var(--color-success);
-}
-.expanded-status--refund {
-  --status-wash: rgba(88, 161, 198, 0.06);
-  --status-edge: rgba(88, 161, 198, 0.22);
-  --status-glyph: "<";
-  --status-glyph-color: var(--cryptowave-sky);
-}
-.expanded-status--error {
-  --status-wash: rgba(248, 113, 113, 0.07);
-  --status-edge: rgba(248, 113, 113, 0.25);
-  --status-glyph: "x";
-  --status-glyph-color: var(--color-error);
-}
-.expanded-status--neutral {
-  --status-wash: var(--inset-bg-deep);
-  --status-edge: var(--panel-border);
-  --status-glyph: "-";
-  --status-glyph-color: var(--text-muted);
-}
 
 .expanded-receipt {
   margin-bottom: 0.75rem;

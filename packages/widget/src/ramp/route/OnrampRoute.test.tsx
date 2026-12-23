@@ -3,7 +3,9 @@ import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { OnrampRoute } from "./OnrampRoute.js";
-import { getRampSummary, upsertRampSummary } from "../recovery/summaries.js";
+import type { PeerOnrampRuntime } from "../peer/onramp.js";
+import { ResumeOnramp } from "../recovery/ResumeOnramp.js";
+import { getRampSummary, saveRampMove, upsertRampSummary } from "../recovery/summaries.js";
 import { routeHarness, ROUTE_RECEIVED, ROUTE_WALLET } from "../../test/routePort.js";
 import { apiStub, L1_STEALTH_CAPABILITIES, renderTrade } from "../../pages/trade/harness.js";
 import { quoteWire } from "../../test/intentHarness.js";
@@ -189,6 +191,41 @@ it("keeps Stealth and its recipient after a failed quote, and Stealth after a re
   expect(radio("Recipient", "Someone else").checked).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Get quote" }).disabled).toBe(true);
   expect(requests.every((request) => request.settlement_preference === "stealth")).toBe(true);
+});
+
+it("keeps a changed choice when the resumed purchase's own view writes it back", async () => {
+  const requests = stubQuotes(() => {
+    throw new Error("no quote");
+  });
+  const h = await routeHarness();
+  const id = h.snapshot.operation_id;
+  storePurchase(id);
+  saveRampMove(id, { settlement: "public", payee: "own" });
+  const runtime = {
+    provider: h.peer,
+    resume: async () => {},
+    checkReadiness: async () => {},
+    dispose: () => {},
+    dismissible: () => false,
+  } as unknown as PeerOnrampRuntime;
+  // The view holds the summary from before the choice, as BuyPanel's does.
+  await renderTrade(
+    <ResumeOnramp
+      summary={getRampSummary(id)!}
+      connected={ROUTE_WALLET}
+      runtime={runtime}
+      store={h.store}
+    />,
+    { connected: true, walletChainId: 8453 },
+  );
+  await enabled("Get quote");
+  fireEvent.click(radio("Privacy", "Stealth"));
+  fireEvent.click(radio("Recipient", "Someone else"));
+  fireEvent.change(recipientField(), { target: { value: OTHER } });
+  fireEvent.click(await enabled("Get quote"));
+  await screen.findByText("Move failed", {}, WAIT);
+  expect(requests.map((request) => request.settlement_preference)).toContain("stealth");
+  expect(getRampSummary(id)?.move).toMatchObject({ settlement: "stealth", payee: "other" });
 });
 
 it("waits on Stealth rather than turning Public when Stealth has no network", async () => {

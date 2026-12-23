@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createBrowserRampOperationStore, type RampOperationStore } from "@xochi/client";
 import { BuyOnramp } from "../peer/BuyOnramp.js";
-import { formatRampTime } from "../availability/model.js";
+import { formatRampDay } from "../availability/model.js";
 import { buyerHarness } from "../../test/buyerPort.js";
 import type { PeerOnrampRuntime } from "../peer/onramp.js";
 import { STATUS_CHECK_MS } from "../peer/OnrampSteps.js";
@@ -194,7 +194,7 @@ it("reads a resumed purchase's payment details only when the buyer checks status
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
   await screen.findByRole("button", { name: "Capture payment in Peer" });
   expect(h.reveals()).toBe(1);
-  expect(screen.getByText(h.privateRecipient, { exact: false })).toBeTruthy();
+  expect(screen.getByTitle(h.privateRecipient)).toBeTruthy();
   expect(h.counts()).toEqual({ signals: 1, fulfills: 0 });
   expectNoSecretsStored(h);
 });
@@ -220,6 +220,57 @@ it("reads a waiting purchase on a timer, without asking the wallet", async () =>
     vi.useRealTimers();
   }
 });
+
+it("leaves focus in a field elsewhere when a timed read changes the step", async () => {
+  const h = await buyerHarness(Date.now());
+  h.setSignalError(new Error("receipt_unknown"));
+  h.chain.findable = false;
+  const field = document.createElement("textarea");
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    await approved(h, browserStore());
+    await screen.findByText("Payment unconfirmed");
+    document.body.append(field);
+    field.focus();
+    h.chain.findable = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_CHECK_MS);
+    });
+    await screen.findByRole("button", { name: "Capture payment in Peer" });
+    expect(document.activeElement).toBe(field);
+  } finally {
+    field.remove();
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["answers nothing", async () => "unknown" as const],
+  ["fails", async () => Promise.reject(new Error("offline"))],
+])(
+  "keeps the release running when a timed read %s; only a tap says unconfirmed",
+  async (_, read) => {
+    const h = await buyerHarness(Date.now());
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await approved(h, browserStore());
+      fireEvent.click(await screen.findByRole("button", { name: "Capture payment in Peer" }));
+      await act(async () => h.extension.deliver(h.goodCapture()));
+      await screen.findByText("Releasing USDC");
+      const id = listRampSummaries()[0].operation_id;
+      h.setStatus(read);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(STATUS_CHECK_MS * 2);
+      });
+      expect(screen.getByText("Releasing USDC")).toBeTruthy();
+      expect(getRampSummary(id)?.state).toBe("processing");
+      fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+      await screen.findByText("Payment unconfirmed");
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 it("keeps a purchase dismissed when a timed read lands after the dismissal", async () => {
   const h = await buyerHarness(Date.now());
@@ -256,12 +307,12 @@ it("resumes a fulfilled purchase whose payout is held, with an estimate and no g
   await screen.findByText("Held by Peer");
   const held = getRampSummary(listRampSummaries()[0].operation_id)!;
   expect(held).toMatchObject({ payout_state: "held", state: "processing", terminal: false });
-  const release = formatRampTime(Date.parse(held.held_since!) + PEER_HOLD_MS, true);
+  const release = formatRampDay(new Date(Date.parse(held.held_since!) + PEER_HOLD_MS));
 
   reload(h, store);
   await screen.findByText("Held by Peer");
   expect(screen.getByText(/^Est\. release/).textContent).toBe(
-    `Est. release ${release} (UTC). Not guaranteed.`,
+    `Est. release ${release}. Not guaranteed.`,
   );
   expect(screen.queryByText(/USDC bought/)).toBeNull();
   h.setPayout("released");
@@ -405,7 +456,7 @@ it("lets the buyer dismiss a purchase whose status stays unknown", async () => {
   await screen.findByText("Payment unconfirmed");
   const id = reload(h, store);
   await screen.findByText("Payment unconfirmed");
-  expect(screen.getByText(/Hides it here only\. Paid\? Ask Peer\./)).toBeTruthy();
+  expect(screen.getByText(/Hides it here only\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   const row = getRampSummary(id)!;
   expect(row.abandoned).toBe(true);

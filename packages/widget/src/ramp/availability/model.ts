@@ -199,6 +199,10 @@ export function formatRampTime(value: string | number | Date, dateOnly = false):
       : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+/** "Jan 6": a day within weeks, so the year says nothing. */
+export const formatRampDay = (value: Date): string =>
+  value.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+
 /** One card per offer, at `now`. Only `checkRampOffer` can make a card selectable. */
 export function railCard(
   offer: RampOffer,

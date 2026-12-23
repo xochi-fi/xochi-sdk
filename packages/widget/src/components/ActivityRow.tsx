@@ -47,24 +47,43 @@ export function StatusWord({ status }: { status: RowStatus }) {
   );
 }
 
+/** The whole and decimal digits of a plain amount, or null when it is not one. */
+function digits(exact: string): { whole: string; decimals: string } | null {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(exact.replaceAll(",", ""));
+  return match && { whole: match[1]!.replace(/^0+(?=\d)/, ""), decimals: match[2] ?? "" };
+}
+
+/** Cut, never rounded, and never through a float: 32.3 must not become 32.29. */
+const cut = (whole: string, decimals: string, places: number): string => {
+  const kept = decimals.slice(0, places).replace(/0+$/, "");
+  return kept ? `${whole}.${kept}` : whole;
+};
+
 /**
  * At most about five characters: "5", "1.234", "12.3k". The open row shows the
  * exact amount whenever this differs from it.
  */
 export function shortAmount(exact: string): string {
-  const value = Number(exact.replaceAll(",", ""));
-  if (!Number.isFinite(value) || value <= 0) return exact;
-  const cut = (n: number, digits: number) => String(Math.trunc(n * 10 ** digits) / 10 ** digits);
-  if (value >= 1e9) return `${cut(value / 1e9, 1)}B`;
-  if (value >= 1e6) return `${cut(value / 1e6, 1)}M`;
-  if (value >= 1e3) return `${cut(value / 1e3, value >= 1e5 ? 0 : 1)}k`;
-  if (value < 0.001) return "<0.001";
-  return cut(value, value >= 100 ? 1 : value >= 10 ? 2 : 3);
+  const amount = digits(exact);
+  if (!amount) return exact;
+  const { whole, decimals } = amount;
+  const scaled = (power: number, places: number) =>
+    cut(whole.slice(0, -power), whole.slice(-power), places);
+  if (whole.length > 9) return `${scaled(9, 1)}B`;
+  if (whole.length > 6) return `${scaled(6, 1)}M`;
+  if (whole.length > 3) return `${scaled(3, whole.length > 5 ? 0 : 1)}k`;
+  if (whole === "0" && /^000\d*[1-9]/.test(decimals)) return "<0.001";
+  return cut(whole, decimals, Math.max(1, 4 - whole.length));
 }
 
 /** Whether the closed line shows less than the exact amount. */
-export const amountShortened = (exact: string): boolean =>
-  Number(exact.replaceAll(",", "")) !== Number(shortAmount(exact));
+export function amountShortened(exact: string): boolean {
+  const amount = digits(exact);
+  return (
+    amount !== null &&
+    cut(amount.whole, amount.decimals, amount.decimals.length) !== shortAmount(exact)
+  );
+}
 
 const formatDate = (timestamp: number): string =>
   new Date(timestamp).toLocaleString(undefined, {

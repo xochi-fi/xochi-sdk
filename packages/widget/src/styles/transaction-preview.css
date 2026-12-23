@@ -26,18 +26,6 @@
    amount, then the description and USD pushed to the right. Compact height,
    full width, so the token logo always sits inline with the amount. */
 
-.tx-preview-amount {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-family: var(--font-mono);
-  font-size: 0.95rem;
-  font-weight: 500;
-  color: var(--pearl-cream);
-  flex: 0 0 100%;
-  min-width: 0;
-}
-
 /* "You get at least" may wrap on a narrow sheet; the number and symbol are
    one unit and never split across lines. */
 

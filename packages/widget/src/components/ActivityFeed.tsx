@@ -60,14 +60,9 @@ import { Chevron } from "./Chevron.js";
 import { AuthorizedAgents } from "./AuthorizedAgents.js";
 import { normalizeZkMoneyTag, zkMoneyTagValid } from "../pages/trade/zkMoney.js";
 import type { SendActivityItem } from "../lib/localSends.js";
-import { formatRampTime, railName } from "../ramp/availability/model.js";
+import { formatRampDay, railName } from "../ramp/availability/model.js";
 import type { OfframpActivityItem } from "../ramp/offramp/localOfframps.js";
-import {
-  CASH_OUT_STEPS,
-  cashOutProgress,
-  formatMixedCashOut,
-  formatUsdc,
-} from "../ramp/offramp/model.js";
+import { CASH_OUT_STEPS, cashOutProgress, formatMixedCashOut } from "../ramp/offramp/model.js";
 import {
   heldReleaseEstimate,
   summaryBlocksNewPurchase,
@@ -270,14 +265,16 @@ function SwapRow({
     recipientTag !== null || data.destinationType === "aztec" || data.settlementType === "shielded";
   const received = toAmount && `${toAmount} ${toSymbol}`;
   const exact = `${fromAmount} ${fromSymbol}`;
+  // The line above already shows the amount, unless it had to shorten it.
+  const shortened = amountShortened(fromAmount);
+  const toSomeone = !!payee || data.stealthPayee === "other";
 
   const result = (() => {
     switch (status) {
       case "Done":
         return canGoToClaims
           ? received && `${received} to claim`
-          : received &&
-              `${received} ${payee || data.stealthPayee === "other" ? "sent" : "received"}`;
+          : received && `${received} ${toSomeone ? "sent" : "received"}`;
       case "Failed":
         return NO_FUNDS_MOVED_NOTICE;
       case "Unconfirmed":
@@ -285,9 +282,10 @@ function SwapRow({
       case "Refunded":
         // A deposit refund goes to the attested address, or to a sender only
         // that sender can name (an exchange).
-        return refundAddress || !isTronChainId(data.fromChainId)
-          ? `${exact} back${refundAddress ? "" : " in wallet"}.`
-          : `${exact} back. Sent from an exchange? Contact it if not credited.`;
+        if (refundAddress) return `${shortened ? exact : "Sent"} back to`;
+        return isTronChainId(data.fromChainId)
+          ? `${shortened ? exact : "Sent"} back. From an exchange? Contact it if not credited.`
+          : `${shortened ? `${exact} back` : "Back"} in wallet.`;
       case "Expired":
         return "Quote expired. Nothing sent.";
       default:
@@ -362,8 +360,8 @@ function SwapRow({
       }
     >
       {live && stateCopy && <SwapRowProgress item={item} copy={stateCopy} />}
-      {amountShortened(fromAmount) && status !== "Refunded" && (
-        <p>{status === "Done" || status === "Pending" ? `${exact} sent` : exact}</p>
+      {shortened && status !== "Refunded" && (
+        <p>{status === "Pending" || (status === "Done" && !toSomeone) ? `${exact} sent` : exact}</p>
       )}
       {result && <p role="status">{result}</p>}
       {refundAddress && <AddressValue value={refundAddress} label="Refund address" />}
@@ -484,7 +482,7 @@ function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
       type="Send"
       icons={explorer && <IconLink label="View transaction" href={explorer} />}
     >
-      <p role="status">{`${amount} ${data.symbol}${status === "completed" ? " sent" : ""}`}</p>
+      {amountShortened(amount) && <p>{`${amount} ${data.symbol}`}</p>}
       <AddressValue value={data.recipient} label="Recipient" />
     </ActivityRow>
   );
@@ -504,9 +502,7 @@ function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; resul
     const release = heldReleaseEstimate(purchase);
     return {
       status: "Held",
-      result: release
-        ? `Est. release ${formatRampTime(release, true)}. Not guaranteed.`
-        : "Held by Peer",
+      result: release ? `Est. release ${formatRampDay(release)}. Not guaranteed.` : "Held by Peer",
     };
   }
   switch (purchase.state) {
@@ -592,7 +588,7 @@ function CashOutRow({
     open: undefined,
     in_doubt: "Don’t deposit again.",
     delivered: `Paid to your ${railLabel} (${data.currency})`,
-    returned: `${formatUsdc(data.amount)} back in wallet.`,
+    returned: "Back in wallet.",
     not_started: "Nothing deposited.",
   }[status];
   const progress =

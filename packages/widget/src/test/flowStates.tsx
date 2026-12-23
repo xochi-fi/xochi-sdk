@@ -499,7 +499,7 @@ export const FLOW_STATES: Record<string, () => Promise<unknown>> = {
   cashPartial: () =>
     cashOutAt(
       { remaining: "15000000", unmatched: "10000000", filled: "10000000", activeIntents: 1 },
-      "10 of 25 USDC paid",
+      "10 of 25 paid · 10 to withdraw",
     ),
   cashPaid: () =>
     cashOutAt(

@@ -127,7 +127,9 @@ starting another transfer. No Peer handles, recipient keys, signatures or raw
 provider responses are added to the activity record or ramp snapshots.
 
 While Peer or Base is the one to act, Buy reads the order's status every 30
-seconds while the page is visible. That read never opens the wallet; only the
+seconds while the page is visible. A read that fails or finds nothing new
+changes nothing on screen, and none of them takes focus from another field. That
+read never opens the wallet; only the
 user's own "Check status" may ask for a signature (Peer shows the payee only to
 a signed read). Cash out turns its progress bar amber after 30 minutes without a
 buyer; the order stays open and can be withdrawn.

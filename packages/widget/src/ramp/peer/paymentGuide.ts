@@ -73,7 +73,7 @@ export function peerPaymentGuide(rail: string, pay: string, handle: string): Pee
   const link = RAIL_LINKS[rail]?.(handle);
   return {
     app,
-    summary: `Your own ${app} account, one payment, ${currency} only.`,
+    summary: `Your ${app} account, ${currency} only.`,
     rules,
     ...(link ? { link } : {}),
   };

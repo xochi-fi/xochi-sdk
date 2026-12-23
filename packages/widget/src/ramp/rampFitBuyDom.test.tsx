@@ -51,7 +51,8 @@ function check(state: State, root: Element): void {
     .replace(/\d{1,2}:\d{2}(:\d{2})? ?[AP]M/g, "12:00 PM")
     .replace(/0x[0-9a-f]{64}/g, `0x${"ab".repeat(32)}`)
     // The harness's synthetic payee handle is a fresh UUID each run.
-    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "payee-handle");
+    .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "payee-handle")
+    .replace(/[0-9a-f]{8}-[0-9a-f]…[0-9a-f]{8}/g, "payee-short");
   if (!update) expect(withIds(captured[state])).toBe(withIds(stored[state] ?? ""));
 }
 

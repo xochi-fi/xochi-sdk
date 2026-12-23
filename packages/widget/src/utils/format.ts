@@ -163,32 +163,6 @@ export function safeBigInt(value: string | number | null | undefined, fallback =
 }
 
 /**
- * Format a raw on-chain token amount string for compact row display.
- *
- * Parses a smallest-unit integer string, shows up to 4 decimal places with
- * trailing zeros trimmed, and returns "..." for non-integer input. No
- * thousands separators (distinct from shared formatTokenAmount).
- */
-export function formatRawAmount(amount: string, decimals: number): string {
-  try {
-    const value = BigInt(amount);
-    const divisor = BigInt(10 ** decimals);
-    const whole = value / divisor;
-    const fraction = value % divisor;
-
-    if (fraction === 0n) return whole.toString();
-
-    const fractionStr = fraction.toString().padStart(decimals, "0");
-    const trimmed = fractionStr.replace(/0+$/, "");
-    const display = trimmed.slice(0, 4); // Max 4 decimal places
-
-    return display ? `${whole}.${display}` : whole.toString();
-  } catch {
-    return "...";
-  }
-}
-
-/**
  * Display decimals for a payout figure, chosen from its magnitude so a large
  * amount never needs truncating and a small one keeps its significant digits:
  * 2 at or above 1,000 whole tokens, 4 at or above 1, 6 below. Pure BigInt, so a

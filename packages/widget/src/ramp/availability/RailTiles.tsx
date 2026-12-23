@@ -509,14 +509,21 @@ export function RailChoice({
   );
 }
 
-/** One row of logos: an app without a logo shows its name, and each says why it is off. */
+/** Each reason once, then the logos it holds back; an app without a logo shows its name. */
 function UnavailableRails({ cards }: { cards: RailCard[] }) {
+  const reasons = [...new Set(cards.map((card) => card.reason))];
   return (
     <ul className="ramp-unavailable">
-      {cards.map((card) => (
-        <li key={card.id} title={`${card.name}: ${card.reason}`}>
-          <RailMark id={card.id} label={card.name} />
-          <span className="sr-only">{card.reason}</span>
+      {reasons.map((reason) => (
+        <li key={reason}>
+          <span className="ramp-unavailable__reason">{reason}</span>
+          <span className="ramp-unavailable__apps">
+            {cards
+              .filter((card) => card.reason === reason)
+              .map((card) => (
+                <RailMark key={card.id} id={card.id} label={card.name} />
+              ))}
+          </span>
         </li>
       ))}
     </ul>

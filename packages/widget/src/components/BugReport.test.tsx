@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearRecentFailures } from "../lib/recentFailures.js";
+import { TIMEOUTS } from "../config.js";
+import { clearRecentFailures, recordFailure } from "../lib/recentFailures.js";
 import type { SwapFailureRef } from "../lib/swapFlowPhase.js";
 import { BugReport } from "./BugReport.js";
 
@@ -169,16 +170,66 @@ describe("BugReport: click 1 opens, click 2 sends", () => {
     expect(sent[1]).toEqual(sent[0]);
   });
 
-  it("drops kind and note, once, for an older Worker that refuses them", async () => {
+  it("says Not sent, and keeps the note, when the API refuses it", async () => {
     const sent = stubReports((body) => ("kind" in body || "note" in body ? 400 : 201));
     render(<BugReport screen="swap" />);
     fireEvent.click(control());
     write("Slow");
     send();
+    await popover().findByText("Not sent");
+    expect(sent).toHaveLength(1);
+    expect(popover().getByRole<HTMLTextAreaElement>("textbox").value).toBe("Slow");
+  });
+
+  it("keeps the chosen option and its text when a failure arrives while the form is open", () => {
+    stubReports();
+    render(<BugReport screen="swap" />);
+    fireEvent.click(control());
+    write("The button did nothing");
+    act(() => recordFailure({ screen: "quote_failed", code: "abc12345" }));
+    expect(popover().getByRole<HTMLInputElement>("radio", { name: "Other" }).checked).toBe(true);
+    expect(popover().getByRole<HTMLTextAreaElement>("textbox").value).toBe(
+      "The button did nothing",
+    );
+    // The next opening lists it.
+    fireEvent.click(control());
+    fireEvent.click(control());
+    expect(popover().getByRole<HTMLInputElement>("radio", { name: /Quote failed/ }).checked).toBe(
+      true,
+    );
+  });
+
+  it("brings the link back after Sent, for a second and separate report", async () => {
+    vi.useFakeTimers();
+    try {
+      const sent = stubReports();
+      render(<BugReport screen="activity" order={{ label: "Swap failed", at: 1, ref }} />);
+      for (const _ of [1, 2]) {
+        fireEvent.click(control());
+        send();
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(screen.getByText("Sent")).toBeTruthy();
+        await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.toastDuration));
+      }
+      const ids = sent.map(({ body }) => body.submission_id);
+      expect(ids).toEqual([expect.any(String), expect.any(String)]);
+      expect(ids[0]).not.toBe(ids[1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resends an unsaved order report under the same submission id", async () => {
+    let status = 503;
+    const sent = stubReports(() => status);
+    render(<BugReport screen="activity" order={{ label: "Swap failed", at: 1, ref }} />);
+    fireEvent.click(control());
+    send();
+    await popover().findByText("Not sent");
+    status = 200;
+    send();
     await screen.findByText("Sent");
-    expect(sent).toHaveLength(2);
-    expect(sent[1]!.body).toEqual({ submission_id: expect.any(String), widget: widget("swap") });
-    expect(sent[1]!.body.submission_id).not.toBe(sent[0]!.body.submission_id);
+    expect(sent[1]!.body.submission_id).toBe(sent[0]!.body.submission_id);
   });
 
   it("does not resend a plain report the Worker refuses", async () => {

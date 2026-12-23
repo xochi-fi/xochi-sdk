@@ -101,7 +101,7 @@ export function ResumeOnramp({
   };
   const dismiss = (
     <p className="onramp-guide__line">
-      <span className="move-card__note">Hides it here only. Paid? Ask Peer.</span>
+      <span className="move-card__note">Hides it here only.</span>
       <button
         type="button"
         className="onramp-steps__cancel"
