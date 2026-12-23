@@ -735,6 +735,7 @@ describe("plain claim pre-checks and permanent refusals (item 533)", () => {
     { category: "claim_unsupported", status: 422, block: "cant_claim" },
     { category: "claim_record_invalid", status: 409, block: "cant_claim" },
     { category: "not_claimable", status: 409, block: "cant_claim" },
+    { category: "claim_store_failed", status: 500, block: "cant_claim" },
   ])(
     "keeps $category as the row's reason, off the banner, and never prepares it again",
     async ({ category, status, block }) => {

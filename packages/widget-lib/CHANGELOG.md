@@ -4,6 +4,10 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Added
+
+- Diagnostics code `claim_store_failed`, the Worker's new final claim refusal (Riddler #1665).
+
 ## [0.18.1] - 2026-12-23
 
 ### Added

@@ -141,6 +141,7 @@ export const DIAG_CODES = [
   "claim_sweep_below_minimum",
   "claim_sweep_nothing_to_move",
   "claim_sweep_unavailable",
+  "claim_store_failed",
   "claim_op_unverified",
   "claim_authority_revoked",
   "claim_keys_mismatch",

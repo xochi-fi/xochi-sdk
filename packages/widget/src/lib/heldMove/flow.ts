@@ -174,6 +174,8 @@ export async function sendHeld(
       if (answer.refusal === null && answer.offline) return { status: "offline" };
       const status = "status" in answer ? answer.status : undefined;
       if (status === 422 || status === 400) return { status: "failed" };
+      // Riddler #1665: a 500 internal_error comes only before any send attempt.
+      if (status === 500 && answer.refusal === "internal_error") return { status: "failed" };
       if (status !== 503) return { status: "pending" };
       if (answer.refusal === null || !NEVER_SENT.has(answer.refusal)) maybeSent = true;
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;

@@ -414,6 +414,8 @@ const CLAIM_BLOCKS: Partial<Record<ClaimErrorCategory, ClaimBlock>> = {
   claim_unsupported: "cant_claim",
   claim_record_invalid: "cant_claim",
   claim_chain_unsupported: "cant_claim",
+  // Riddler #1665: the Worker serves it as final, not retryable.
+  claim_store_failed: "cant_claim",
 };
 
 const SWEEP_BLOCKS: Partial<Record<ClaimErrorCategory, SweepBlock>> = {

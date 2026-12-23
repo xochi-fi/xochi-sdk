@@ -7,6 +7,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 ### Added
 
 - `HELD_MOVE_7702_DELEGATES` (the payout delegates plus `SIMPLE_7702_ACCOUNT` on 100 and 4663), `PIMLICO_ERC20_PAYMASTER_V08` and `TRUSTED_ERC20_PAYMASTERS` (chains 1, 10, 137, 8453, 42161, 100, 4663): pins for the widget's held-move check. Payout scans keep `TRUSTED_7702_DELEGATES`.
+- `CLAIM_ERROR_CATEGORIES` gains `claim_store_failed` (Riddler #1665; `@xochi/shared` adds it in lockstep): the Worker could not record the prepare. It is final for the payment, not retryable.
 
 ## [0.14.3] - 2026-12-23
 

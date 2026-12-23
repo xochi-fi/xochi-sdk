@@ -9,7 +9,8 @@ import { z } from "zod";
  * `error_category` description (`WorkerErrorBodySchema`) says what each means.
  * Permanent for the payment: `no_claimable_settlement`, `not_claimable`,
  * `already_claimed`, `claim_unsupported`, `claim_record_invalid`,
- * `claim_chain_unsupported`. Retryable as is: `claim_rate_limited`,
+ * `claim_chain_unsupported`, and `claim_store_failed` (Riddler #1665: the prepare
+ * could not be recorded; `@xochi/shared` adds it in lockstep). Retryable as is: `claim_rate_limited`,
  * `claim_service_unavailable`, `claim_pending` (poll the same op).
  *
  * Full-balance claim and full sweep (Riddler item 535; `@xochi/shared` must add them in
@@ -42,6 +43,7 @@ export const CLAIM_ERROR_CATEGORIES = z.enum([
   "claim_sweep_below_minimum",
   "claim_sweep_nothing_to_move",
   "claim_sweep_unavailable",
+  "claim_store_failed",
 ]);
 export type ClaimErrorCategory = z.infer<typeof CLAIM_ERROR_CATEGORIES>;
 

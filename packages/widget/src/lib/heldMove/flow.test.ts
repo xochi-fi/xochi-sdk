@@ -327,6 +327,8 @@ describe("held move", () => {
   it.each([
     ["offline", { offline: "submit" as const }, "offline", 0],
     ["a 500", { serveSubmit: () => ({ status: 500, body: "oops" }) }, "pending", 1],
+    ["a 500 internal_error", { serveSubmit: () => refuse(500, "internal_error") }, "failed", 1],
+    ["a 503 internal_error", { serveSubmit: () => refuse(503, "internal_error") }, "pending", 20],
     ["a 422", { serveSubmit: () => refuse(422, "bundler_refused") }, "failed", 1],
     [
       "a 422 with an unknown code",

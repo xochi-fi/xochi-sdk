@@ -88,6 +88,7 @@ const LATER: ReadonlySet<QuoteRefusal> = new Set([
   "rate_limited",
   "bundler_unavailable",
   "temporarily_unavailable",
+  "internal_error",
   "unknown",
 ]);
 
