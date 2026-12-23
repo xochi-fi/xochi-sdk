@@ -559,10 +559,10 @@ describe.skipIf(!available)("Trust picker in a host frame", () => {
    * shows. A step whose error is missing fails, not only one that is hidden.
    */
   const ERRORS: Partial<Record<Step, RegExp>> = {
-    retry: /^Not enough ETH on Base Sepolia to pay the gas/,
-    "renew-retry": /^Not enough ETH on Base Sepolia to pay the gas/,
-    error: /^Not enough ETH on Base Sepolia to pay the gas/,
-    refused: /^Daily limit reached on your network\. Try again tomorrow\./,
+    retry: /^Add ETH on Base Sepolia for gas/,
+    "renew-retry": /^Add ETH on Base Sepolia for gas/,
+    error: /^Add ETH on Base Sepolia for gas/,
+    refused: /^Daily limit reached\. Try tomorrow\./,
   };
   const expectError = async (page: Page, frame: Frame, step: Step, label: string) => {
     const error = await errorInSight(page, frame);

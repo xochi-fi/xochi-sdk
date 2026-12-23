@@ -11,6 +11,7 @@ export function sentToRecipient({ mode, label }: SendRecipientDisplay): string {
   return `Sent with ${mode} to ${label}`;
 }
 
+/** The accessible name: on screen the mode is on the line above the button. */
 export function confirmSend({ mode }: SendRecipientDisplay): string {
   return `Confirm ${mode} send`;
 }

@@ -68,8 +68,7 @@ function receipt(
 it("keeps the Swap receipt's route and own-wallet description, never suggesting Public", () => {
   const { container } = receipt();
   expect(container.querySelector(".quote-route")?.textContent).toMatch(/Base.*Ethereum.*Stealth/);
-  expect(screen.getByText(/stealth address only the connected wallet controls/)).toBeTruthy();
-  expect(screen.getByText(/Increase the amount so more is received\./)).toBeTruthy();
+  expect(screen.getByText(/Increase the amount\./)).toBeTruthy();
   expect(screen.queryByText(/Public instead/i)).toBeNull();
   expect(screen.getByRole("button", { name: "Cost details" })).toBeTruthy();
   expect(screen.getByRole("timer")).toBeTruthy();
@@ -79,7 +78,7 @@ it("labels a confirmed Stealth send and sends edits back to Send", () => {
   const { container } = receipt("Stealth");
   expect(container.querySelector(".quote-route")).toBeNull();
   expect(screen.getByText("Stealth · One-time destination")).toBeTruthy();
-  expect(screen.getByText(/Back to Send to increase the amount\./)).toBeTruthy();
+  expect(screen.getByText(/Increase it in Send\./)).toBeTruthy();
   expect(screen.queryByText(/Send publicly instead/)).toBeNull();
   expect(screen.getByRole("button", { name: "Cost details" })).toBeTruthy();
   expect(screen.getByRole("timer")).toBeTruthy();
@@ -105,7 +104,7 @@ it.each(["classic", "candidate-d"] as const)(
     const { container } = receipt("Shielded", "available", undefined, look);
     expect(container.textContent).toContain("Entry visible on Ethereum.");
     expect(container.textContent).not.toContain("Deposit is public on Ethereum.");
-    expect(container.textContent).toContain("zk.money charges about $0.40 on arrival");
+    expect(container.textContent).toContain("zk.money takes about $0.40");
     expect(screen.queryByText(/Public/)).toBeNull();
   },
 );

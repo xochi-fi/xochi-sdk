@@ -39,9 +39,15 @@ import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { RAMP_PRIVACY_SUMMARY, RampDisclosure, RampTerms } from "../availability/RampDisclosure.js";
 import { HoldButton } from "../../components/HoldButton.js";
 import { userPresent } from "../../lib/userPresence.js";
+import { shortAmount } from "../../components/ActivityRow.js";
+import { AddressValue } from "../../components/AddressValue.js";
+import { IconButton, IconLink, RefreshIcon } from "../../components/Icons.js";
+import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
+import { Elapsed, StepProgress } from "../../components/StepProgress.js";
+import { listLocalOfframps } from "./localOfframps.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { RailChoice, RailPicker } from "../availability/RailTiles.js";
-import { getExplorerTxUrl, type RampOffer } from "@xochi/client";
+import type { RampOffer } from "@xochi/client";
 import {
   formatRampTime,
   overallCard,
@@ -56,18 +62,18 @@ import {
   estimateSecondsLeft,
   formatEstimate,
   formatUsdc,
-  orderHeadline,
+  CASH_OUT_SLOW_MS,
+  CASH_OUT_STEPS,
+  orderProgress,
   payeeError,
-  progressSteps,
   usdcDecimal,
   WALLET_ACTION_LABELS,
-  estimateChangedHeadline,
 } from "./model.js";
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
 import { useOfframpRails } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
-import { TxReceipt } from "../peer/TxReceipt.js";
+import { baseTxUrl } from "../peer/TxReceipt.js";
 
 type Flow = ReturnType<typeof useOfframp>;
 
@@ -161,9 +167,7 @@ function WalletPaymentAppSend({
     <section className="ramp-rails" aria-label="Cash out">
       {recoveryOnly && flow.view.kind !== "order" && (
         <p className="send-note" role="status">
-          {flow.runtimeFailed
-            ? "Cash-out status unavailable. Reload to try again."
-            : "Checking cash-out status…"}
+          {flow.runtimeFailed ? "Status unavailable. Reload." : "Checking cash-out status…"}
         </p>
       )}
       {!recoveryOnly && flow.view.kind !== "order" && (
@@ -329,8 +333,8 @@ function EditStep({
   const balanceNote =
     amount !== undefined && balance !== null && BigInt(amount) > balance
       ? balance === 0n
-        ? "No USDC on Base available"
-        : `Only ${formatUsdc(balance.toString())} on Base`
+        ? "No USDC on Base"
+        : `You have ${formatUsdc(balance.toString())}`
       : undefined;
   const deficit =
     balanceNote && !overCap && !balanceRead.isRefetchError && amount && balance !== null
@@ -479,9 +483,9 @@ function EditStep({
     status = balanceRead.isPaused ? "Reconnect to check balance" : "Checking balance…";
   else if (state.status === "loading") status = "Checking…";
   else if (checked && !chosen && !setupChoice && selectable.length > 0)
-    status = "Choose a payout app to get an estimate.";
+    status = "Choose a payout app.";
   else if (checked && !setupChoice && selectable.length === 0 && setup.length > 0)
-    status = "Choose a payout app to finish setup.";
+    status = "Choose a payout app.";
   else if (checked && selectable.length === 0 && setup.length === 0)
     status =
       cards.length === 0
@@ -619,28 +623,32 @@ function EditStep({
           {status}
         </p>
       )}
-      {active && deficit !== undefined && (
-        <>
-          <p className="send-note">You need {formatUsdc(deficit.toString())} more on Base.</p>
-          {onFund && <FundingChoices deficit={deficit} onFund={onFund} />}
-        </>
-      )}
-      {balanceEnabled && balanceRead.isError && !balanceNote && !overCap && (
-        <p className="send-note">Couldn’t verify your Base USDC balance.</p>
-      )}
-      {(balanceNote || (balanceEnabled && balanceRead.isError)) && !overCap && (
-        <button
-          type="button"
-          className="send-secondary"
-          aria-disabled={balanceRead.isFetching || balanceRead.isPaused}
-          onClick={(event) => {
-            if (balanceRead.isFetching || balanceRead.isPaused) return;
-            focusAfterBalanceRetry.current = document.activeElement === event.currentTarget;
-            void balanceRead.refetch();
-          }}
-        >
-          Recheck balance
-        </button>
+      {(deficit !== undefined || (balanceEnabled && balanceRead.isError) || balanceNote) &&
+        !overCap && (
+          <p className="flow-line fund-need">
+            {active && deficit !== undefined ? (
+              <>
+                <span>Need {usdcDecimal(deficit.toString())} more</span>
+                <TokenMark symbol="USDC" chainId={8453} />
+              </>
+            ) : (
+              <span>{balanceNote ?? "Couldn’t read your USDC on Base."}</span>
+            )}
+            <IconButton
+              label="Recheck balance"
+              aria-disabled={balanceRead.isFetching || balanceRead.isPaused}
+              onClick={(event) => {
+                if (balanceRead.isFetching || balanceRead.isPaused) return;
+                focusAfterBalanceRetry.current = document.activeElement === event.currentTarget;
+                void balanceRead.refetch();
+              }}
+            >
+              <RefreshIcon />
+            </IconButton>
+          </p>
+        )}
+      {active && deficit !== undefined && onFund && (
+        <FundingChoices deficit={deficit} onFund={onFund} />
       )}
 
       {active && (
@@ -650,7 +658,8 @@ function EditStep({
           disabled={frozen}
           selected={chosen?.card ?? setupChoice?.card}
           cards={cards.map(({ card }) => card)}
-          availability={status}
+          // The line above already says how much is missing.
+          availability={deficit === undefined ? status : ""}
           unavailable={blocked
             .filter(
               ({ card, offer }) =>
@@ -762,38 +771,41 @@ function FundingChoices({
   if (!routes.length)
     return (
       <p className="send-note">
-        {isLoading
-          ? "Checking holdings…"
-          : "No verified route from your holdings. Add USDC on Base or lower the amount."}
+        {isLoading ? "Checking holdings…" : "No route. Add USDC on Base or lower the amount."}
       </p>
     );
   return (
-    <div className="send-note">
-      Review fees and amounts in Swap, then return to Cash out.
-      {routes.map(
-        ({ fromChainId, fromToken, toChainId, toToken, exactOutput, network, balance }) => (
-          <button
-            key={fromChainId + fromToken.address}
-            type="button"
-            className="send-secondary"
-            onClick={() =>
-              onFund({
-                fromChainId,
-                fromToken: fromToken.address,
-                toChainId,
-                toToken: toToken.address,
-                settlement: "public",
-                fromAmount: "",
-                ...(exactOutput ? { cashOutDeficit: usdcDecimal(deficit.toString()) } : {}),
-              })
-            }
-          >
-            {fromToken.symbol === "USDC" ? "Bridge" : "Swap and bridge"} {fromToken.symbol} from{" "}
-            {network} ({formatTokenAmount(balance, fromToken.decimals, fromToken.decimals)}{" "}
-            available)
-          </button>
-        ),
-      )}
+    <div className="fund">
+      <p className="move-card__note">Swap one to Base, then come back.</p>
+      <div className="fund__grid">
+        {routes.map(
+          ({ fromChainId, fromToken, toChainId, toToken, exactOutput, network, balance }) => {
+            const amount = formatTokenAmount(balance, fromToken.decimals, 2);
+            return (
+              <button
+                key={fromChainId + fromToken.address}
+                type="button"
+                className="fund__tile"
+                aria-label={`Use ${amount} ${fromToken.symbol} on ${network}`}
+                onClick={() =>
+                  onFund({
+                    fromChainId,
+                    fromToken: fromToken.address,
+                    toChainId,
+                    toToken: toToken.address,
+                    settlement: "public",
+                    fromAmount: "",
+                    ...(exactOutput ? { cashOutDeficit: usdcDecimal(deficit.toString()) } : {}),
+                  })
+                }
+              >
+                <TokenMark symbol={fromToken.symbol} chainId={fromChainId} />
+                <span>{shortAmount(amount)}</span>
+              </button>
+            );
+          },
+        )}
+      </div>
     </div>
   );
 }
@@ -896,9 +908,7 @@ function AccountSetup({
     >
       <div className="ramp-account-setup__intro">
         <h3 id={titleId} className="ramp-rail__name">{`Set up ${name} with Peer`}</h3>
-        <p className="send-note">
-          {["Your own account. Peer handles your payment data", ...disclosures].join(". ")}.
-        </p>
+        <p className="send-note">{["Your own account only", ...disclosures].join(". ")}.</p>
       </div>
       <PayeeFields
         setup
@@ -994,10 +1004,10 @@ function SellerSetup({
           {checking
             ? "Checking Peer…"
             : connecting
-              ? "Finish in Peer’s window. This updates when you’re back."
+              ? "Finish in Peer's window."
               : step === "connect"
-                ? `Registered. Peer confirms buyer payments from your ${name} receipts.`
-                : `Registered. Finish ${name} setup in the Peer app. This updates when you’re back.`}
+                ? "Registered."
+                : `Registered. Finish ${name} setup in Peer.`}
         </p>
       </div>
       {flow.setupNotice && (
@@ -1123,18 +1133,12 @@ function ReviewStep({
           {escrow && (
             <dl className="ramp-quote__escrow">
               <dt>Escrow address</dt>
-              <dd title={escrow}>
-                <code>
-                  <span aria-hidden="true">{`${escrow.slice(0, 6)}…${escrow.slice(-4)}`}</span>
-                  <span className="sr-only">{escrow}</span>
-                </code>
-                <button
-                  type="button"
-                  className="send-secondary"
-                  onClick={() => void navigator.clipboard?.writeText(escrow).catch(() => {})}
-                >
-                  Copy
-                </button>
+              <dd>
+                <AddressValue
+                  value={escrow}
+                  label="Escrow address"
+                  copyLabel="Copy escrow address"
+                />
               </dd>
             </dl>
           )}
@@ -1205,7 +1209,7 @@ function ReviewStep({
         direction="offramp"
         id={termsId}
         acceptsId={acceptsId}
-        accepts="Holding deposits to Peer escrow, confirms your own account and accepts the terms."
+        accepts="Holding deposits to Peer and accepts the terms. Own account only."
       />
 
       {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
@@ -1252,7 +1256,8 @@ function OrderStep({
   const [hash, setHash] = useState("");
   const [withdrawText, setWithdrawText] = useState<string>();
   const transaction = order.depositTransaction;
-  const baseReceipt = transaction ? getExplorerTxUrl(BASE_CHAIN_ID, transaction) : undefined;
+  const proof = transaction ?? order.approveTransaction;
+  const receipt = proof && baseTxUrl(proof);
   const payout = order.estimatedPayout;
   const delivered = order.amounts?.deliveredFiat;
   const receivedPayment =
@@ -1260,10 +1265,27 @@ function OrderStep({
     order.phase === "delivered" ||
     (order.amounts !== undefined && BigInt(order.amounts.filled) > 0n) ||
     order.snapshot.peer.partial_result !== undefined;
-  const headline = order.estimate
-    ? estimateChangedHeadline(order.estimate)
-    : orderHeadline(order.snapshot, order.phase, order.reason);
-  const steps = progressSteps(order.phase);
+  // The record's own start time, so a reload keeps the same clock.
+  const { address } = useAccount();
+  const startedAt = useMemo(
+    () =>
+      address
+        ? listLocalOfframps(address).find((row) => row.id === order.ref)?.timestamp
+        : undefined,
+    [address, order.ref, order.stage],
+  );
+  const [, passSlow] = useState(0);
+  useEffect(() => {
+    if (startedAt === undefined) return;
+    const left = startedAt + CASH_OUT_SLOW_MS - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => passSlow((n) => n + 1), left);
+    return () => clearTimeout(timer);
+  }, [startedAt]);
+  const { detail, timed, ...progress } = orderProgress({
+    ...order,
+    elapsedMs: startedAt === undefined ? 0 : Date.now() - startedAt,
+  });
   const leg = order.snapshot.peer;
   // Re-read on every render: the port's chain is the wallet's, not React state.
   void chainId;
@@ -1300,89 +1322,78 @@ function OrderStep({
   const withdrawAmount = parseRampAmount(withdrawValue);
   const finished =
     order.snapshot.terminal || (order.stage === "before_deposit" && leg.state === "failed");
+  const checkable = !finished && leg.state !== "in_doubt" && !walletDue;
+  const payee = receivedPayment
+    ? `Check your ${order.railName}${order.payeeMask ? `: ${order.payeeMask}` : ""}`
+    : order.payeeMask && `To ${order.payeeMask}`;
 
   return (
     <section className="send-review" aria-label="Cash-out order">
-      <h3 className="ramp-rail__name">{`${formatUsdc(order.amount)} to your ${order.railName} account`}</h3>
-      {(payout?.asset.kind === "fiat" || (order.payeeMask && !receivedPayment)) && (
-        <p className="send-note">
-          {[
-            payout?.asset.kind === "fiat"
-              ? `Estimate: ${formatEstimate(payout.atomic, payout.asset.currency, payout.asset.decimals)}`
-              : undefined,
-            order.payeeMask && !receivedPayment ? `To ${order.payeeMask}` : undefined,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+      <h3 className="sr-only">{`${formatUsdc(order.amount)} to your ${order.railName} account`}</h3>
+      <p className="flow-line">
+        {order.phase === "returned" ? (
+          <>
+            <TokenMark symbol="USDC" chainId={8453} />
+            <span>{formatUsdc(order.amounts?.withdrawn ?? order.amount)} back in wallet</span>
+          </>
+        ) : (
+          <>
+            <TokenMark symbol="USDC" chainId={8453} />
+            <span>{usdcDecimal(order.amount)}</span>
+            <FlowArrow />
+            <RailMark id={order.rail} label={order.railName} prefix="Paid to" />
+            {order.phase === "delivered" && delivered?.asset.kind === "fiat" ? (
+              <span>
+                {formatTokenAmount(
+                  BigInt(delivered.atomic),
+                  delivered.asset.decimals,
+                  delivered.asset.decimals,
+                )}{" "}
+                {delivered.asset.currency} paid
+              </span>
+            ) : (
+              payout?.asset.kind === "fiat" && (
+                <span>
+                  {formatEstimate(payout.atomic, payout.asset.currency, payout.asset.decimals)}
+                </span>
+              )
+            )}
+          </>
+        )}
+      </p>
+      <StepProgress
+        name="Cash out"
+        steps={CASH_OUT_STEPS}
+        {...progress}
+        time={timed && startedAt !== undefined ? <Elapsed since={startedAt} /> : undefined}
+      />
+      {detail && (
+        <p className="move-card__note" role="status">
+          {detail}
         </p>
       )}
-      <div className={`ramp-order__headline ramp-order__headline--${headline.tone}`} role="status">
-        <strong>{headline.title}</strong>
-        <span>{headline.detail}</span>
-      </div>
-      {order.approveTransaction && !transaction && (
-        <TxReceipt hash={order.approveTransaction} label="Approval transaction" />
+      {(payee || receipt || checkable) && (
+        <p className="flow-line flow-line--meta">
+          {payee && <span className="move-card__note">{payee}</span>}
+          <span className="flow-line__tools">
+            {receipt && (
+              <IconLink
+                label={transaction ? "View transaction" : "View approval transaction"}
+                href={receipt}
+              />
+            )}
+            {checkable && (
+              <IconButton
+                label={flow.busy === "checking" ? "Checking…" : "Check status"}
+                disabled={flow.busy !== false}
+                onClick={() => void flow.check()}
+              >
+                <RefreshIcon />
+              </IconButton>
+            )}
+          </span>
+        </p>
       )}
-      {transaction && !receivedPayment && (
-        <TxReceipt hash={transaction} label="Deposit transaction" />
-      )}
-
-      {receivedPayment && (
-        <section className="send-review ramp-receipt" aria-label="Payment receipt">
-          <h4>Payment receipt</h4>
-          {delivered?.asset.kind === "fiat" && (
-            <p>
-              Paid:{" "}
-              {formatTokenAmount(
-                BigInt(delivered.atomic),
-                delivered.asset.decimals,
-                delivered.asset.decimals,
-              )}{" "}
-              {delivered.asset.currency}
-            </p>
-          )}
-          <p>Check your {order.railName}</p>
-          {order.payeeMask && <p className="send-review__mono">{order.payeeMask}</p>}
-          {baseReceipt && (
-            <a href={baseReceipt} target="_blank" rel="noopener noreferrer">
-              View transaction
-            </a>
-          )}
-        </section>
-      )}
-      {order.amounts && (
-        <dl className="send-review__facts ramp-order__totals" aria-label="Totals">
-          {[
-            ["Deposited", order.amounts.deposited],
-            ["Paid out", order.amounts.filled],
-            ["Reserved", order.amounts.reserved],
-            ["Withdrawable", order.amounts.withdrawable],
-            ["Returned to wallet", order.amounts.withdrawn],
-          ]
-            // Zero rows say nothing: only what moved (the deposit always shows).
-            .filter(([label, amount]) => label === "Deposited" || BigInt(amount) > 0n)
-            .map(([label, amount]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{formatUsdc(amount)}</dd>
-              </div>
-            ))}
-        </dl>
-      )}
-      {order.stage === "deposit" && order.phase !== "returned" && (
-        <ol className="ramp-order__steps" aria-label="Order progress">
-          {steps.map((s) => (
-            <li
-              key={s.id}
-              className={`ramp-order__step ramp-order__step--${s.state}`}
-              aria-current={s.state === "current" ? "step" : undefined}
-            >
-              {`${s.label}${s.state === "done" ? " (done)" : s.state === "current" ? " (now)" : ""}`}
-            </li>
-          ))}
-        </ol>
-      )}
-
       {estimateDue && (
         <div className="send-form">
           <button
@@ -1398,11 +1409,6 @@ function OrderStep({
 
       {walletDue && (
         <div className="send-form">
-          <p className="send-note">
-            {order.nextAction
-              ? `Next: ${WALLET_ACTION_LABELS[order.nextAction]}`
-              : "Up to two wallet prompts, one after the other"}
-          </p>
           {!onBase ? (
             <button
               type="button"
@@ -1410,15 +1416,14 @@ function OrderStep({
               disabled={flow.busy !== false}
               onClick={() => void flow.switchNetwork()}
             >
-              {flow.busy === "switching" ? "Switching..." : "Switch to Base"}
+              {flow.busy === "switching" ? "Switching…" : "Switch to Base"}
             </button>
           ) : order.autoWallet && !flow.notice && order.nextAction !== "withdraw_unmatched" ? (
-            // The hold asked for these prompts: they open on their own.
-            <p className="send-note" role="status">
-              {flow.busy === "wallet"
-                ? `Confirm in your wallet: ${order.nextAction === "create_deposit" ? "deposit" : "USDC approval"}`
-                : "Preparing the next wallet step…"}
-            </p>
+            flow.busy !== "wallet" && (
+              <p className="move-card__note" role="status">
+                Opening your wallet…
+              </p>
+            )
           ) : (
             <button
               type="button"
@@ -1462,7 +1467,9 @@ function OrderStep({
 
       {withdrawable && (
         <details className="ramp-withdraw" open={order.nextAction === "withdraw_unmatched"}>
-          <summary>Withdraw unmatched USDC</summary>
+          <summary className="send-secondary">
+            {order.amounts && BigInt(order.amounts.filled) > 0n ? "Withdraw rest" : "Withdraw"}
+          </summary>
           <form
             className="send-form"
             aria-label="Withdraw unmatched USDC"
@@ -1487,29 +1494,31 @@ function OrderStep({
               className="send-secondary"
               disabled={!withdrawAmount || flow.busy !== false}
             >
-              {flow.busy === "withdrawing" ? "Preparing..." : "Withdraw"}
+              {flow.busy === "withdrawing" ? "Preparing…" : "Withdraw"}
             </button>
           </form>
         </details>
       )}
 
-      <div className="send-review__actions">
-        {!finished && (
-          <button
-            type="button"
-            className="send-secondary"
-            disabled={flow.busy !== false}
-            onClick={() => void flow.check()}
-          >
-            {flow.busy === "checking" ? "Checking..." : "Check status"}
-          </button>
-        )}
-        {finished && !recoveryOnly && (
-          <button type="button" className="send-secondary" onClick={flow.startOver}>
-            New cash-out
-          </button>
-        )}
-      </div>
+      {(finished ? !recoveryOnly : leg.state === "in_doubt") && (
+        <div className="send-review__actions">
+          {!finished && leg.state === "in_doubt" && (
+            <button
+              type="button"
+              className={needsHash ? "send-secondary" : "submit-btn send-cta"}
+              disabled={flow.busy !== false}
+              onClick={() => void flow.check()}
+            >
+              {flow.busy === "checking" ? "Checking…" : "Check status"}
+            </button>
+          )}
+          {finished && !recoveryOnly && (
+            <button type="button" className="submit-btn send-cta" onClick={flow.startOver}>
+              New cash-out
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -29,7 +29,7 @@ async function atPaymentStep() {
 describe("Peer payment guide", () => {
   it("names the exact amount, the currency and the rail's exclusions", () => {
     const guide = peerPaymentGuide("revolut", "3.415765 USD", "mfdroo");
-    expect(guide.summary).toBe("Your own Revolut account, one payment, USD only.");
+    expect(guide.summary).toBe("Your Revolut account, USD only.");
     const texts = guide.rules.map((rule) => rule.text);
     expect(texts).toContain("Send exactly 3.415765 USD in a single payment, in USD.");
     expect(texts).toContain(
@@ -59,9 +59,9 @@ describe("Peer payment guide", () => {
 describe("Buy's payment step", () => {
   it("shows the rules in one line with the list behind its info button, and no checkbox", async () => {
     await atPaymentStep();
-    expect(screen.getByText(/^Your own Wise account, one payment, USD only\./)).toBeTruthy();
+    expect(screen.getByText(/^Your Wise account, USD only\./)).toBeTruthy();
     // The no-refund warning stays visible, not only behind the info button.
-    expect(screen.getByText(/, or no refund\./)).toBeTruthy();
+    expect(screen.getByText(/Late or unverifiable: no refund\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Payment rules" })).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     // Wise has no confirmed payment link: none is offered.
@@ -82,13 +82,13 @@ describe("Buy's payment step", () => {
     const prompt = h.holdCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, cancel" }));
-    expect(await screen.findByRole("heading", { name: "Cancelling" })).toBeTruthy();
+    expect(await screen.findByText("Cancel sent")).toBeTruthy();
     expect(screen.queryByText(/^Pay exactly/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
     prompt.refuse();
     await screen.findByText("Not cancelled.");
     expect(await screen.findByText(/^Pay exactly/)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Pay" })).toBeTruthy();
+    expect(screen.queryByText("Cancel sent")).toBeNull();
     expect(h.cancels()).toBe(0);
   });
 
@@ -101,7 +101,7 @@ describe("Buy's payment step", () => {
     expect(confirm.getAttribute("aria-describedby")).toBeTruthy();
     expect(screen.getByText("Only if you haven’t paid.")).toBeTruthy();
     fireEvent.click(confirm);
-    await screen.findByText("Order cancelled. Don’t pay.");
+    await screen.findByText("Order cancelled");
     expect(h.cancels()).toBe(1);
     expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Cancel order|Yes, cancel/ })).toBeNull();

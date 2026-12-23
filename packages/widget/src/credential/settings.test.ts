@@ -403,8 +403,7 @@ describe("World ID (staging)", () => {
     const world = parsed.signers.find((provider) => provider.id === "4");
     expect(world).toMatchObject({
       name: "World ID",
-      caption:
-        "Human verified by World ID; credential signed by Xochi's issuer (staging, simulator)",
+      caption: "World ID verifies; Xochi signs (staging, simulator)",
       testSigner: false,
       xochiIssuer: true,
       logo: { key: "world" },
@@ -419,7 +418,7 @@ describe("World ID (staging)", () => {
       { staging: true },
     );
     expect(parsed.signers.find((provider) => provider.id === "4")?.caption).toBe(
-      "Human verified by World ID; credential signed by Xochi's issuer",
+      "World ID verifies; Xochi signs",
     );
   });
 

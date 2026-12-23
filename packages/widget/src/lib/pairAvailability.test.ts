@@ -120,14 +120,14 @@ describe("the FX seam", () => {
       trustScore: 0,
     });
     expect(availability).toEqual({ state: "unsupported" });
-    expect(pairAvailabilityHint(availability, "EURe")).toBe("EURe can't be traded");
+    expect(pairAvailabilityHint(availability)).toBe("Can't be traded");
   });
 });
 
 describe("presentation", () => {
   it("gives the ordinary case no badge, so only the exceptions are decorated", () => {
     expect(pairBadgeLabel({ state: "available" })).toBe(null);
-    expect(pairAvailabilityHint({ state: "available" }, "USDC")).toBe(null);
+    expect(pairAvailabilityHint({ state: "available" })).toBe(null);
   });
 
   it("distinguishes the two blocked states in both badge and hint", () => {
@@ -138,14 +138,14 @@ describe("presentation", () => {
     expect(pairBadgeLabel(unsupported)).toBe("Unavailable");
     expect(pairBadgeLabel(locked)).not.toBe(pairBadgeLabel(unsupported));
 
-    expect(pairAvailabilityHint(locked, "EURe")).toBe("Reach Verified (50) to trade EURe");
-    expect(pairAvailabilityHint(unsupported, "EURe")).toBe("EURe can't be traded");
+    expect(pairAvailabilityHint(locked)).toBe("Needs Verified (50)");
+    expect(pairAvailabilityHint(unsupported)).toBe("Can't be traded");
   });
 
   it("names the score to reach, so a lock is never a dead end", () => {
     const locked = { state: "trust_locked", requiredScore: 75, requiredTier: "Premium" } as const;
-    expect(pairAvailabilityHint(locked, "ZCHF")).toContain("75");
-    expect(pairAvailabilityHint(locked, "ZCHF")).toContain("Premium");
+    expect(pairAvailabilityHint(locked)).toContain("75");
+    expect(pairAvailabilityHint(locked)).toContain("Premium");
   });
 
   it("only allows selection of an available pair", () => {

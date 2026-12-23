@@ -29,7 +29,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RaceWebSocketMessage } from "../types/intent.js";
 
-const SEALED_INTENT_COPY = "Sealed intent. The order skips the public mempool.";
+const SEALED_INTENT_COPY = "Skips the public mempool.";
 
 interface SolverRaceProps {
   raceEvents: RaceWebSocketMessage[];

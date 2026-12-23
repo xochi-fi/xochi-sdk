@@ -206,7 +206,7 @@ function trafficStub(
 const newTraffic = (): Traffic => ({ capabilityCalls: 0, liveServed: false, quotes: [] });
 
 const UNSUPPORTED_TITLE = "Route not supported";
-const LIST_MISSING = /Couldn't load route capabilities/;
+const LIST_MISSING = /Couldn't load routes/;
 
 const submitText = (): string => document.querySelector(".submit-btn")?.textContent ?? "";
 

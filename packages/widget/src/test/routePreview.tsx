@@ -3,7 +3,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { RampAction } from "@xochi/client";
 import { RampRouteSteps } from "../ramp/route/RampRouteSteps.js";
-import { routeHarness, ROUTE_RECEIVED, ROUTE_WALLET } from "./routePort.js";
+import { routeHarness, ROUTE_RECEIVED } from "./routePort.js";
 import "../index.css";
 
 const h = await routeHarness();
@@ -11,9 +11,9 @@ h.driver.now = Date.now();
 if (new URLSearchParams(location.search).has("failure")) h.driver.failQuote = true;
 function Preview() {
   const [snapshot, setSnapshot] = useState(h.snapshot);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<RampAction>();
   async function action(action: RampAction) {
-    setBusy(true);
+    setPending(action);
     try {
       const context = (revision: string) => ({
         expected_revision: revision,
@@ -26,7 +26,7 @@ function Preview() {
         await h.client.recover(offered.operation_id, "xochi", action, context(offered.revision)),
       );
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   }
   return (
@@ -35,13 +35,13 @@ function Preview() {
       <RampRouteSteps
         snapshot={snapshot}
         preview={h.leg.preview(snapshot.operation_id)}
-        wallet={ROUTE_WALLET}
+        rail={{ id: "revolut", label: "Revolut" }}
         received={ROUTE_RECEIVED}
-        busy={busy}
+        target={{ symbol: "USDT", chainId: 1 }}
+        mode="Public"
+        pending={pending}
         onAction={(a) => void action(a)}
-      >
-        <p>Route 25 Base USDC to USDT on Ethereum, paid to your wallet.</p>
-      </RampRouteSteps>
+      />
     </main>
   );
 }

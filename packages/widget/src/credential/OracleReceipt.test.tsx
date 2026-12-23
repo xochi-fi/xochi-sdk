@@ -81,9 +81,7 @@ it("is one receipt line, and one record line under it that expands into the card
   expect(container.querySelector(".credential-receipt-line")?.textContent).toBe(
     "[ok]Test (no KYC)\u00a0- Xochi test issuer23h 59m",
   );
-  expect(
-    screen.getByText("Oracle record: wallet and provider public, credential private."),
-  ).toBeTruthy();
+  expect(screen.getByText("Public: wallet, provider. Private: credential.")).toBeTruthy();
   const line = screen.getByRole("button", { name: /^what it reveals/, expanded: false });
   expect(line.textContent).toBe("what it revealsdetails");
   // WCAG 2.5.3: the name is the visible text (CSS shows one of the two), no aria-label.
@@ -93,7 +91,7 @@ it("is one receipt line, and one record line under it that expands into the card
   fireEvent.click(line);
   expect(line.getAttribute("aria-expanded")).toBe("true");
   const terms = Array.from(container.querySelectorAll("dt"), (dt) => dt.textContent);
-  expect(terms).toEqual(["Proven", "By", "On", "Public", "Private", "Unlocks", "Expires"]);
+  expect(terms).toEqual(["Proven", "By", "Root", "On", "Public", "Private", "Unlocks", "Expires"]);
   expect(screen.getByText("nothing yet; fees unchanged")).toBeTruthy();
   expect(screen.getByRole("meter", { name: "Time left" }).getAttribute("aria-valuenow")).toBe(
     "100",
@@ -106,10 +104,10 @@ it("is one receipt line, and one record line under it that expands into the card
 it("links the Oracle and the tx to the explorer in a new tab", () => {
   render(<Harness />);
   fireEvent.click(screen.getByRole("button", { name: /^what it reveals/ }));
-  const tx = screen.getByRole("link", { name: "Transaction 0x6055..22f5 on the explorer" });
+  const tx = screen.getByRole("link", { name: "Transaction 0x6055…22f5 on the explorer" });
   expect(tx.getAttribute("href")).toBe(`https://sepolia.basescan.org/tx/${TX}`);
   expect(tx.getAttribute("rel")).toBe("noopener noreferrer");
-  const oracle = screen.getByRole("link", { name: "Oracle 0xC07a..8386 on the explorer" });
+  const oracle = screen.getByRole("link", { name: "Oracle 0xC07a…8386 on the explorer" });
   expect(oracle.getAttribute("href")).toBe(`https://sepolia.basescan.org/address/${ORACLE}`);
 });
 
@@ -153,5 +151,5 @@ it("announces each state change politely, not the ticking clock", () => {
       })}
     />,
   );
-  expect(region.textContent).toBe("Credential proof expired. The old record stays on chain.");
+  expect(region.textContent).toBe("Proof expired. The old record stays.");
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import type { Config } from "wagmi";
 import { encodeAbiParameters, parseAbiParameters } from "viem";
 import { mainnet } from "viem/chains";
@@ -18,7 +18,7 @@ import { SwapResult } from "./SwapResult.js";
 import type { SwapActivityItem } from "../../types/activity.js";
 import { candidateD, payLabel, settlementChosen } from "../../test/look.js";
 import { XOCHI_TYPES } from "@xochi/signer";
-import { showHistory, showHistoryWhenReady } from "../../test/history.js";
+import { showHistoryWhenReady } from "../../test/history.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -134,10 +134,18 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-async function retry(label: string | RegExp) {
+/** Open the one row; the payee is inside it, not on the line. */
+async function openRow() {
   await showHistoryWhenReady();
-  const action = await screen.findByText(label, { selector: ".activity-action" }, WAIT);
-  fireEvent.click(action.closest("button")!);
+  fireEvent.click(await screen.findByRole("button", { name: /USDC on Base.*to/ }, WAIT));
+  return document.querySelector<HTMLElement>(".activity-open")!;
+}
+
+async function retry(payee?: string | RegExp) {
+  const row = await openRow();
+  const line = row.querySelector(".activity-open__payee");
+  if (payee === undefined) expect(line).toBeNull();
+  else expect(line?.textContent).toMatch(payee);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 }
 
@@ -158,16 +166,14 @@ it.each([true, false])("reviews a restored swap (other recipient: %s)", async (o
   const lookup = recipientLookup(config);
   await renderTrade(trade(), { config, connected: true, walletChainId: 8453 });
 
-  await retry(other ? "Swap · to alice.eth" : "Swap");
+  await retry(other ? /^To alice\.eth$/ : undefined);
   const payout = other ? "alice.eth receives" : "Receive";
   // Candidate D's quote rows head with the payout only for someone else (the
   // To side states the wallet's own).
   if (candidateD() && !other) await screen.findByText("Payment", {}, WAIT);
   else
     await screen.findByText(
-      candidateD()
-        ? `${payout} 4.99 USDC`
-        : `${payout} 4.99 USDC, paid as quoted or fully refunded.`,
+      candidateD() ? `${payout} 4.99 USDC` : `${payout} 4.99 USDC, or a full refund.`,
       {},
       WAIT,
     );
@@ -176,13 +182,8 @@ it.each([true, false])("reviews a restored swap (other recipient: %s)", async (o
   expect(quotes.mock.lastCall?.[0].from_amount).toBe(amount);
   const cta = screen.getByRole("button", { name: other ? "Swap to alice.eth" : "Bridge USDC" });
   fireEvent.click(cta);
-  expect(
-    await screen.findByRole(
-      "dialog",
-      { name: other ? "Confirm swap to alice.eth" : "Confirm swap" },
-      WAIT,
-    ),
-  ).toBeTruthy();
+  const review = await screen.findByRole("dialog", { name: "Review swap" }, WAIT);
+  if (other) expect(within(review).getByText("To alice.eth")).toBeTruthy();
 });
 
 it("restores a zk.money alias and preserves the Shielded asset", async () => {
@@ -201,7 +202,7 @@ it("restores a zk.money alias and preserves the Shielded asset", async () => {
   const config = makeTestConfig(10_000_000n);
   recipientLookup(config);
   await renderTrade(trade(), { config, connected: true, walletChainId: 8453 });
-  await retry(/Swap · to @memory-rocky/);
+  await retry(/^To @memory-rocky$/);
   expect(await screen.findByDisplayValue(`@${tag}`, {}, WAIT)).toBeTruthy();
   expect(settlementChosen(/^Shielded/)).toBe("true");
   expect(screen.getByLabelText(payLabel())).toHaveProperty("value", "5.000001");
@@ -218,7 +219,7 @@ it("asks for a raw Stealth payee again before issuing any quote", async () => {
     }),
   );
   await renderTrade(trade(), { connected: true, walletChainId: 8453, tokenBalance: 10_000_000n });
-  await retry(/Swap · to st:eth/);
+  await retry(/^To st:eth:/);
   // Classic's recipient sheet, or Candidate D's "Recipient · To" sub-page.
   const dialog = await screen.findByRole(
     "dialog",
@@ -262,20 +263,12 @@ it.each([true, false])(
       screen.getByText(other ? "Sent to alice.eth" : "USDC to USDC swap complete"),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
-    showHistory();
-    expect(
-      await screen.findByText(
-        other ? "Swap · to alice.eth" : "Swap",
-        {
-          selector: ".activity-action",
-        },
-        WAIT,
-      ),
-    ).toBeTruthy();
+    const payee = (await openRow()).querySelector(".activity-open__payee");
+    expect(payee?.textContent).toBe(other ? "To alice.eth" : undefined);
   },
 );
 
-it("uses the same payee heading and a mode for every Send row", async () => {
+it("names the payee and the mode in every open Send row", async () => {
   const hash = `0x${"12".repeat(32)}`;
   upsertLocalSend(TEST_ACCOUNT, {
     id: hash,
@@ -302,15 +295,23 @@ it("uses the same payee heading and a mode for every Send row", async () => {
   }
   await renderTrade(trade(), { connected: true });
   await showHistoryWhenReady();
-  for (const [label, mode] of [
-    ["Send · to 0x2222", "Public"],
-    ["Send · to alice.eth", "Stealth"],
-    ["Send · to @alice", "Shielded"],
-  ]) {
-    const heading = await screen.findByText(new RegExp(label), {}, WAIT);
-    const row = heading.closest(".send-activity__row, .activity-row");
-    expect(within(row as HTMLElement).getByText(mode)).toBeTruthy();
+  await waitFor(
+    () => expect(document.querySelectorAll("button.activity-line")).toHaveLength(3),
+    WAIT,
+  );
+  const seen: Record<string, string> = {};
+  for (let i = 0; i < 3; i += 1) {
+    fireEvent.click(document.querySelectorAll("button.activity-line")[i]!);
+    const row = document.querySelector<HTMLElement>(".activity-open")!;
+    expect(within(row).getByText("Send")).toBeTruthy();
+    const mode = row.querySelector(".mode-tag")!.textContent!.trim();
+    // An address row holds the full address, one tap from the short form.
+    seen[mode] =
+      row.querySelector("[title]:is(button)")?.getAttribute("title") ??
+      row.querySelector(".activity-open__payee")!.textContent!;
+    fireEvent.click(document.querySelectorAll("button.activity-line")[i]!);
   }
+  expect(seen).toEqual({ Public: address, Stealth: "To alice.eth", Shielded: "To @alice" });
 });
 
 it.each([true, false])("marks only an incoming result with a plus (other: %s)", (other) => {

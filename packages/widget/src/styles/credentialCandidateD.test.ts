@@ -261,7 +261,7 @@ describe("Candidate D look sheets", () => {
         expect([
           `shell.css: ${ROOT} .trade-card .submit-btn`,
           `sheet.css: ${ROOT} .cd-sheet__button--primary:not(:disabled)`,
-          `other.css: ${ROOT} :is([id$="-panel-onramp"], [id$="-panel-offramp"], [id$="-panel-send"] > :not(.send-quote), [id$="-panel-send"] > .send-quote > :not(.send-swap-mount), [id$="-panel-activity"], [id$="-panel-claims"], .swap-flow-modal, .bug-report-sheet, .toast-container, .modal-overlay[aria-labelledby="wrap-modal-title"]) :is(.send-cta, .modal-btn--confirm, .btn--primary)`,
+          `other.css: ${ROOT} :is([id$="-panel-onramp"], [id$="-panel-offramp"], [id$="-panel-send"] > :not(.send-quote), [id$="-panel-send"] > .send-quote > :not(.send-swap-mount), [id$="-panel-activity"], [id$="-panel-claims"], .swap-flow-modal, .toast-container, .modal-overlay[aria-labelledby="wrap-modal-title"]) :is(.send-cta, .modal-btn--confirm, .btn--primary)`,
         ]).toContain(
           `${file}: ${selector.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")")}`,
         );
@@ -516,7 +516,6 @@ describe("Candidate D floor on the other tabs", () => {
     "components/SwapFlowModal.tsx",
     "components/TransactionPreview.tsx",
     "components/SolverRace.tsx",
-    "components/QuoteSupportCode.tsx",
     "components/ReceiptCommand.tsx",
     "components/Toast.tsx",
     "components/WrapModal.tsx",

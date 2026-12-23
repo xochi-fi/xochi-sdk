@@ -12,6 +12,7 @@
  * letting the confirm expire submits nothing.
  */
 
+import { truncateAddress } from "../utils/format.js";
 import type { IssuedCredential } from "@xochi/sdk";
 import { JURISDICTIONS } from "@xochi/sdk/constants";
 import type { Chain } from "viem";
@@ -89,7 +90,7 @@ export function credentialTypeLabel(
 
 /** `0x1234...abcd`, for a line that must stay short. */
 export function shortAddress(address: string): string {
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+  return truncateAddress(address);
 }
 
 /** Display names by decimal provider id (`credentialProof.providerNames`). */
@@ -131,7 +132,7 @@ export interface SubmitNotice {
 
 /** The filing line: the jurisdiction is a label, and the record counts 24 h. */
 function filedLine(jurisdictionId: number): string {
-  return `Filed under ${jurisdictionLabel(jurisdictionId)}, a label only; counts ${String(ATTESTATION_TTL_HOURS)} h.`;
+  return `${jurisdictionLabel(jurisdictionId)} (label only); lasts ${String(ATTESTATION_TTL_HOURS)} h.`;
 }
 
 /**
@@ -261,20 +262,9 @@ export function complianceSubmitNotice(input: {
 /** How the last confirm step ended without sending. */
 export type UnsentOutcome = "declined" | "expired";
 
-/**
- * Shown after a confirm step that sent nothing (plan T9). `from` is the
- * credential's provider (0x04) or the providers that signed (0x09).
- */
-export function unsentNote(
-  outcome: UnsentOutcome,
-  from: bigint | { signers: readonly bigint[] },
-  names: ProviderNames = {},
-): string {
-  const issued =
-    typeof from === "bigint"
-      ? `${providerName(from, names).short} issued a credential, but no proof was recorded.`
-      : `${signersText(from.signers, names)} signed, but no proof was recorded.`;
+/** Shown after a confirm step that sent nothing (plan T9). */
+export function unsentNote(outcome: UnsentOutcome): string {
   return outcome === "declined"
-    ? `Cancelled. ${issued}`
-    : `The proof expired before it was sent. ${issued} Prove again.`;
+    ? "Cancelled. Nothing recorded."
+    : "Proof expired. Nothing recorded. Prove again.";
 }

@@ -10,21 +10,19 @@ import {
 import type { SettlementType } from "../../types/index.js";
 import { RecentRecipients } from "../send/RecentRecipients.js";
 import { RecipientChip } from "../send/RecipientChip.js";
-import { abbreviateMetaAddress } from "../send/stealthRecipient.js";
+import { checkedAddress } from "../../utils/format.js";
 import { useRecipientDeps } from "../send/useSendRecipient.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
 import type { WidgetLook } from "../../look.js";
 
 export function recipientLabel(input: string): string {
-  if (input.startsWith("st:eth:")) return abbreviateMetaAddress(input);
-  if (input.startsWith("0x") && input.length > 14) return `${input.slice(0, 6)}…${input.slice(-4)}`;
-  return input;
+  return input.startsWith("st:eth:") || input.startsWith("0x") ? checkedAddress(input) : input;
 }
 
 export function recipientIssue(recipient: ResolvedRecipient, mode: SettlementType): string | null {
   if (mode === "shielded" && !recipient.shieldedAlias) return "Enter a zk.money tag for Shielded.";
   if (mode === "stealth" && !recipient.stealthMetaAddress) {
-    return `${recipient.name ?? recipientLabel(recipient.input)} hasn't set up stealth receiving`;
+    return `${recipient.name ?? recipientLabel(recipient.input)} can't receive Stealth yet`;
   }
   if (mode === "public" && !recipient.address) return "Enter a wallet address or name for Public.";
   return null;
@@ -37,7 +35,7 @@ const RECIPIENT_FIELD: Record<
   public: {
     label: "Name or address",
     placeholder: "alice.eth or 0x…",
-    hint: "Use a wallet address or an ENS, .wei or .gwei name.",
+    hint: "Address, ENS, .wei or .gwei",
   },
   stealth: {
     label: "Stealth address or name",
@@ -46,7 +44,7 @@ const RECIPIENT_FIELD: Record<
   shielded: {
     label: "zk.money @tag or profile link",
     placeholder: "zk.money tag",
-    hint: "Use @tag or a profile link like zk.money/@tag.",
+    hint: "@tag or zk.money/@tag",
   },
 };
 

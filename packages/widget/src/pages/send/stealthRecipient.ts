@@ -11,6 +11,7 @@
  * their own keys through the scanner in `lib/stealth.ts`.
  */
 
+import { checkedAddress } from "../../utils/format.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { isCompromisedStealthSpendingPubKey } from "@xochi/signer";
 
@@ -31,15 +32,15 @@ export type StealthRecipientCheck =
 const PREFIX = "st:eth:0x";
 const KEY_HEX_LENGTH = 33 * 2;
 
-function keyError(name: "spending" | "viewing", hex: string): string | null {
+function keyError(hex: string): string | null {
   const prefix = hex.slice(0, 2);
   if (prefix !== "02" && prefix !== "03") {
-    return `The ${name} key is not a compressed public key (it must start with 02 or 03).`;
+    return "Invalid Stealth address.";
   }
   try {
     secp256k1.ProjectivePoint.fromHex(hex);
   } catch {
-    return `The ${name} key is not a valid secp256k1 public key.`;
+    return "Invalid Stealth address.";
   }
   return null;
 }
@@ -56,27 +57,25 @@ export function parseStealthMetaAddress(input: string): StealthRecipientCheck {
   if (!value.startsWith(PREFIX)) {
     return {
       ok: false,
-      error: "A stealth meta-address starts with st:eth:0x. Ask the recipient for theirs.",
+      error: "Must start with st:eth:0x.",
     };
   }
   const body = value.slice(PREFIX.length);
   if (!/^[0-9a-fA-F]*$/.test(body)) {
-    return { ok: false, error: "The meta-address has characters that are not hex." };
+    return { ok: false, error: "Invalid Stealth address." };
   }
   if (body.length !== KEY_HEX_LENGTH && body.length !== 2 * KEY_HEX_LENGTH) {
-    return { ok: false, error: "Invalid stealth meta-address." };
+    return { ok: false, error: "Invalid Stealth address." };
   }
   const lower = body.toLowerCase();
   const spending = lower.slice(0, KEY_HEX_LENGTH);
   const viewing = lower.slice(KEY_HEX_LENGTH) || spending;
-  const error =
-    keyError("spending", spending) ?? (viewing === spending ? null : keyError("viewing", viewing));
+  const error = keyError(spending) ?? (viewing === spending ? null : keyError(viewing));
   if (error) return { ok: false, error };
   if (isCompromisedStealthSpendingPubKey(spending)) {
     return {
       ok: false,
-      error:
-        "This meta-address uses a publicly known spending key, so anyone could take a payment to it.",
+      error: "Unsafe address: anyone could take this payment.",
     };
   }
   return {
@@ -89,8 +88,5 @@ export function parseStealthMetaAddress(input: string): StealthRecipientCheck {
   };
 }
 
-/** `st:eth:0x` and the first and last six hex characters. */
-export function abbreviateMetaAddress(encoded: string): string {
-  const body = encoded.slice(PREFIX.length);
-  return body.length <= 12 ? encoded : `${PREFIX}${body.slice(0, 6)}…${body.slice(-6)}`;
-}
+/** `st:eth:`, then the first 10 and last 8 characters: checked before sending. */
+export const abbreviateMetaAddress = checkedAddress;

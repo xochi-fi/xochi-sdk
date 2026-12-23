@@ -55,50 +55,6 @@
   }
 }
 
-.ramp-order__headline {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.75rem;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-card);
-  font-size: 0.85rem;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-
-.ramp-order__headline strong {
-  color: var(--text-emphasis);
-}
-
-.ramp-order__headline--done {
-  background: color-mix(in srgb, var(--color-success) 12%, var(--panel-bg));
-}
-
-.ramp-order__headline--attention {
-  background: color-mix(in srgb, var(--color-warning) 12%, var(--panel-bg));
-}
-
-.ramp-order__steps {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin: 0;
-  padding-left: 1.25rem;
-  font-size: 0.85rem;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-
-.ramp-order__step--done,
-.ramp-order__step--current {
-  color: var(--text-emphasis);
-}
-
-.ramp-order__step--current {
-  font-weight: 600;
-}
-
 .ramp-rails .send-review__facts dd {
   overflow-wrap: anywhere;
 }
@@ -111,37 +67,9 @@
   text-wrap: balance;
 }
 
-.ramp-rails .send-note a,
-.ramp-receipt a {
+.ramp-rails .send-note a {
   color: var(--text-emphasis);
   text-underline-offset: 0.15em;
-}
-
-/* An order's totals, one line each: the card stays inside the frame. */
-.ramp-order__totals {
-  gap: 0.25rem;
-  padding: 0.5rem 0.75rem;
-}
-
-.ramp-order__totals > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-
-.ramp-order__totals dd {
-  margin: 0;
-}
-
-/* Progress as one wrapped line of steps, not a column. */
-.ramp-order__steps {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.75rem;
-  padding-left: 0;
-  list-style: none;
-  font-size: 0.8rem;
 }
 
 /* Withdrawing unmatched USDC is a choice, not a step: folded until asked for. */

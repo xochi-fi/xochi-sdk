@@ -16,7 +16,7 @@ export const ZKMONEY_ACCOUNT_URL = "https://wallet.zk.money/";
 export const ZKMONEY_PRIVACY_COPY = "Amounts and participants hidden inside zk.money.";
 
 /** zk.money's fixed deposit fee (docs.zk.money/docs/fees: $0.40), stated once beside the quote. */
-export const ZKMONEY_ARRIVAL_NOTE = "zk.money charges about $0.40 on arrival";
+export const ZKMONEY_ARRIVAL_NOTE = "zk.money takes about $0.40";
 
 /** Delivered DAI the Worker accepts per send, inclusive. */
 export const ZKMONEY_FLOOR_DAI = 1;
@@ -48,15 +48,15 @@ export function zkMoneyTagError(tag: string): string | null {
 export function zkMoneyRefusal(errorCategory: string | undefined, tag: string): string | null {
   switch (errorCategory) {
     case "tag_unresolved":
-      return `We couldn't find @${tag}. Check the spelling.`;
+      return `@${tag} not found. Check the spelling.`;
     case "tag_resolution_unavailable":
-      return `We can't look up @${tag} right now. Please try again.`;
+      return `Can't look up @${tag}. Try again.`;
     case "tag_destination_unsupported":
-      return "zk.money can only receive DAI on Ethereum, sent public.";
+      return "zk.money takes only DAI on Ethereum.";
     case "amount_below_floor":
-      return `@${tag} must receive at least ${ZKMONEY_FLOOR_DAI} DAI.`;
+      return `Minimum ${ZKMONEY_FLOOR_DAI} DAI.`;
     case "amount_above_cap":
-      return `@${tag} can receive at most ${ZKMONEY_CAP_DAI.toLocaleString("en-US")} DAI per send.`;
+      return `Maximum ${ZKMONEY_CAP_DAI.toLocaleString("en-US")} DAI per send.`;
     default:
       return null;
   }

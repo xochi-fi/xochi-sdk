@@ -282,7 +282,7 @@ describe("send to an address", () => {
     const form = sendForm();
     const help = candidateD()
       ? "Paste a Stealth address or name."
-      : "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet.";
+      : "Address, name or Stealth address";
     expect(form.getByRole("textbox", { name: "To", description: help })).toBeTruthy();
 
     await fillAddressForm("1", RECIPIENT);
@@ -343,8 +343,14 @@ describe("send to an address", () => {
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
 
     const review = screen.getByRole("region", { name: "Review send" });
-    expect(within(review).getByText("1.234567 USDC")).toBeTruthy();
-    expect(within(review).getByText("Ethereum")).toBeTruthy();
+    expect(within(review).getByText("1.234567")).toBeTruthy();
+    expect(within(review).getByRole("img", { name: "USDC on Ethereum" })).toBeTruthy();
+    // One line by default; the full address is one tap away and always spoken.
+    const shown = `${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`;
+    const recipient = within(review).getByRole("button", { name: /^Recipient 0x/ });
+    expect(recipient.textContent?.toLowerCase()).toBe(shown.toLowerCase());
+    expect(recipient.getAttribute("aria-label")).toContain(getAddress(RECIPIENT));
+    fireEvent.click(recipient);
     expect(within(review).getByText(getAddress(RECIPIENT))).toBeTruthy();
     expect(within(review).queryByText("Stealth · One-time destination")).toBeNull();
     // Reviewing is not approving: the wallet has been asked for nothing.
@@ -354,7 +360,11 @@ describe("send to an address", () => {
     fireEvent.click(within(review).getByRole("button", { name: "Confirm in wallet" }));
 
     const sent = await screen.findByRole("region", { name: "Send submitted" }, WAIT);
-    expect(within(sent).getByText(TX_HASH)).toBeTruthy();
+    expect(
+      within(sent)
+        .getByRole("link", { name: /View transaction/ })
+        .getAttribute("href"),
+    ).toContain(TX_HASH);
     // SendForm remembers the recipient in a passive effect after the "sent"
     // render commits, so the region can be on screen before it has run.
     await waitFor(() => expect(readRecentRecipients()).toContain(RECIPIENT), WAIT);
@@ -371,15 +381,21 @@ describe("send to an address", () => {
     expect(call.args).toEqual([getAddress(RECIPIENT), 1_234_567n]);
 
     // Logged for Activity with the public hash.
-    const [row] = listLocalSends(TEST_ACCOUNT);
-    expect(row).toMatchObject({ id: TX_HASH, status: "completed" });
-    expect(row.data).toMatchObject({ amount: "1234567", symbol: "USDC", chainId: 1 });
+    const [stored] = listLocalSends(TEST_ACCOUNT);
+    expect(stored).toMatchObject({ id: TX_HASH, status: "completed" });
+    expect(stored.data).toMatchObject({ amount: "1234567", symbol: "USDC", chainId: 1 });
     fireEvent.click(topTab("Activity"));
     showHistory();
     const panel = screen.getByRole("tabpanel", { name: /^Activity/ });
-    expect((await within(panel).findByRole("listitem", {}, WAIT)).textContent).toContain(
-      "1.234567 USDC",
-    );
+    const row = await waitFor(() => {
+      const found = panel.querySelector<HTMLElement>("button.activity-line");
+      if (!found) throw new Error("activity row not rendered");
+      return found;
+    }, WAIT);
+    expect(row.textContent).toContain("Done");
+    // The line shortens the amount; the open row gives all of it.
+    fireEvent.click(row);
+    expect(within(panel).getByText(/1\.234567 USDC/)).toBeTruthy();
   });
 
   it("asks the host page's wallet the same way", async () => {
@@ -405,7 +421,9 @@ describe("send to an address", () => {
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
     const recovery = await screen.findByRole("region", { name: "Send status unknown" }, WAIT);
-    expect(within(recovery).getByRole("alert").textContent).toMatch(/Do not send again/);
+    expect(within(recovery).getByRole("alert").textContent).toMatch(
+      /[Dd]on.t send again|Do not send again/,
+    );
     expect(screen.queryByRole("button", { name: "Confirm in wallet" })).toBeNull();
     expect(calls.filter((c) => c.method === "eth_sendTransaction")).toHaveLength(1);
     expect(listLocalSends(TEST_ACCOUNT)).toEqual([]);
@@ -458,7 +476,7 @@ describe("Receive", () => {
       const stealthMode = within(modes).getByRole("radio", { name: "Stealth" });
       stealthMode.focus();
       fireEvent.keyDown(stealthMode, { key: "ArrowRight" });
-      expect(document.activeElement).toBe(within(modes).getByRole("radio", { name: "Wallet" }));
+      expect(document.activeElement).toBe(within(modes).getByRole("radio", { name: "Public" }));
       expect(receive().getByRole("img", { name: "Wallet address QR code" })).toBeTruthy();
       expect(receive().queryByRole("img", { name: "Stealth address QR code" })).toBeNull();
       fireEvent.click(within(modes).getByRole("radio", { name: "Stealth" }));
@@ -469,12 +487,12 @@ describe("Receive", () => {
     cleanup();
     await openSend({ walletChainId: 8453 });
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
-    await receive().findByText(/Share this address without unlocking/, {}, WAIT);
+    await receive().findByText(/^Safe to share\.$/, {}, WAIT);
     expect(receive().getByTitle(address)).toBeTruthy();
     expect(receive().getByRole("img", { name: "Stealth address QR code" }).innerHTML).toBe(
       qr.innerHTML,
     );
-    expect(receive().getByRole("button", { name: "Copy Stealth address" })).toBeTruthy();
+    expect(receive().getByRole("button", { name: "Copy full Stealth address" })).toBeTruthy();
     expect(receive().queryByRole("button", { name: "Set up Stealth" })).toBeNull();
     expect(prompts(calls)).toHaveLength(1);
   });
@@ -484,13 +502,7 @@ describe("Receive", () => {
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
     fireEvent.click(topTab("Send"));
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
-    expect(
-      await screen.findByText(
-        "Connect your wallet so people can send to you with Stealth.",
-        {},
-        WAIT,
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText("Connect to receive with Stealth.", {}, WAIT)).toBeTruthy();
 
     await connect(config, { connector: config.connectors[0], chainId: 8453 });
     await screen.findByRole("img", { name: "Wallet address QR code" }, WAIT);
@@ -502,13 +514,7 @@ describe("Receive", () => {
     window.history.replaceState({}, "", "/embed?initialTab=send&receive=1");
     try {
       const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
-      expect(
-        await screen.findByText(
-          "Connect your wallet so people can send to you with Stealth.",
-          {},
-          WAIT,
-        ),
-      ).toBeTruthy();
+      expect(await screen.findByText("Connect to receive with Stealth.", {}, WAIT)).toBeTruthy();
 
       await connect(config, { connector: config.connectors[0], chainId: 8453 });
       await screen.findByRole("button", { name: "Set up Stealth" }, WAIT);
@@ -527,7 +533,7 @@ describe("Receive", () => {
       fireEvent.click(topTab("Send"));
       fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       vi.stubGlobal("location", new URL("https://widget.xochi.fi/embed?ref=PRIVATE"));
-      fireEvent.click(screen.getByRole("button", { name: "Invite to Stealth" }));
+      fireEvent.click(screen.getByRole("button", { name: "Invite a friend" }));
       await screen.findByText("Invite copied", {}, WAIT);
       expect(writeText).toHaveBeenCalledWith(
         "To receive with Stealth, open https://xochi.fi/trade?tab=send&receive=1, connect your wallet and select Set up Stealth.",
@@ -611,12 +617,10 @@ describe("Receive", () => {
     await within(receive).findByRole("img", { name: "Stealth address QR code" }, WAIT);
     expect(prompts(calls)).toHaveLength(1);
     expect(indexRequests).toBe(0);
-    fireEvent.click(
-      await within(receive).findByRole("button", { name: "Publish wallet lookup" }, WAIT),
-    );
+    fireEvent.click(await within(receive).findByRole("button", { name: "Make me findable" }, WAIT));
     expect(
       within(receive).getByText(
-        "Anyone can link this wallet to your Stealth receiving address. Payments still use one-time addresses.",
+        "Links your wallet publicly to your Stealth address. Payments stay one-time.",
       ),
     ).toBeTruthy();
     expect(within(receive).getByRole("button", { name: "Confirm in wallet" })).toBeTruthy();
@@ -624,7 +628,7 @@ describe("Receive", () => {
     expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
     // Candidate D mounts Claims on first visit, so wait for it there.
     fireEvent.click(await screen.findByRole("button", { name: "Review in Receive" }, WAIT));
-    await screen.findByRole("region", { name: "Publish wallet lookup?" }, WAIT);
+    await screen.findByRole("region", { name: "Make me findable?" }, WAIT);
     expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
     expect(screen.queryAllByRole("region", { name: "Stealth funds" })).toHaveLength(
       candidateD() ? 0 : 1,
@@ -639,9 +643,9 @@ describe("Receive", () => {
     expect(indexRequests).toBe(0);
     if (candidateD()) {
       expect(topTab("Claims").getAttribute("aria-selected")).toBe("true");
-      expect(screen.queryByRole("button", { name: "Publish wallet lookup" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Make me findable" })).toBeNull();
     } else {
-      fireEvent.click(await screen.findByRole("button", { name: "Publish wallet lookup" }, WAIT));
+      fireEvent.click(await screen.findByRole("button", { name: "Make me findable" }, WAIT));
       expect(screen.getAllByRole("button", { name: "Confirm in wallet" })).toHaveLength(1);
     }
 
@@ -787,8 +791,8 @@ describe("send with Stealth to someone else", () => {
     const note = within(card).getByRole("region", { name: "Stealth recipient" });
     expect(within(note).getByTitle(META)).toBeTruthy();
     expect(within(note).getByText("From Base to Ethereum")).toBeTruthy();
-    expect(within(note).getByText(/Xochi sees the recipient's meta-address/)).toBeTruthy();
-    expect(within(card).getAllByText(/does not hide your funding transaction/)).toHaveLength(1);
+    expect(within(note).getByText(/Xochi can still link them/)).toBeTruthy();
+    expect(within(card).getAllByText(/Funding, amount and timing stay visible/)).toHaveLength(1);
 
     await waitFor(
       () => expect(bodies.some((b) => b.settlement_preference === "stealth")).toBe(true),
@@ -824,12 +828,12 @@ describe("send with Stealth to someone else", () => {
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const card = within(screen.getByRole("region", { name: "Send quote" }));
     fireEvent.click(await card.findByRole("button", { name: `Send 5 USDC with ${mode}` }, WAIT));
-    const modal = await screen.findByRole("dialog", { name: `Confirm ${mode} send` }, WAIT);
+    const modal = await screen.findByRole("dialog", { name: "Review send" }, WAIT);
     expect(within(modal).getByRole("button", { name: `Confirm ${mode} send` })).toBeTruthy();
     expect(
       within(modal).getByText(
         mode === "Stealth"
-          ? "Lands at a one-time stealth address controlled by published.gwei’s keys."
+          ? "Only the recipient can claim it."
           : "Amounts and participants hidden inside zk.money.",
       ),
     ).toBeTruthy();
@@ -842,7 +846,7 @@ describe("send with Stealth to someone else", () => {
     fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "5" } });
 
     fireEvent.click(await screen.findByRole("button", { name: "Bridge USDC" }, WAIT));
-    const swapModal = await screen.findByRole("dialog", { name: "Confirm swap" }, WAIT);
+    const swapModal = await screen.findByRole("dialog", { name: "Review swap" }, WAIT);
     expect(within(swapModal).getByRole("button", { name: "Confirm swap" })).toBeTruthy();
     expect(within(swapModal).queryByText(/controlled by published\.gwei/)).toBeNull();
   });
@@ -878,9 +882,12 @@ describe("send with Stealth to someone else", () => {
     await openOther("USDC", true);
     fireEvent.click(topTab("Activity"));
     showHistory();
-    fireEvent.click(
-      await screen.findByRole("button", { name: new RegExp(`Send · to ${label}`) }, WAIT),
+    await waitFor(
+      () => expect(document.querySelector("button.activity-line")).not.toBeNull(),
+      WAIT,
     );
+    fireEvent.click(document.querySelector("button.activity-line")!);
+    expect(screen.getByText(`To ${label}`)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     if (retryInput) {
       const card = within(await screen.findByRole("region", { name: "Send quote" }, WAIT));
@@ -904,7 +911,7 @@ describe("send with Stealth to someone else", () => {
     const card = screen.getByRole("region", { name: "Send quote" });
     await within(card).findByRole("region", { name: "Stealth recipient" }, WAIT);
     expect(within(card).queryByRole("group", { name: "Settlement privacy" })).toBeNull();
-    expect(within(card).queryByRole("button", { name: "Pay my own keys instead" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Pay me instead" })).toBeNull();
     expect(within(card).queryByRole("button", { name: /change network|change token/i })).toBeNull();
 
     fireEvent.click(within(card).getByRole("button", { name: "Back to Send" }));
@@ -971,11 +978,8 @@ describe("send to a payment app", () => {
     expect(
       wise.querySelector<HTMLElement>(".ramp-tile__logo")?.style.getPropertyValue("--rail-logo"),
     ).toMatch(/wise/);
-    const unavailable = within(picker).getByRole("region", { name: "Unavailable apps" });
-    const summary = within(unavailable).getByText(/^Unconfirmed:.*Venmo/);
-    const details = summary.closest("details")!;
-    expect(details.open).toBe(false);
-    expect(within(details).getByText("Venmo", { exact: true })).toBeTruthy();
+    const details = within(picker).getByText("Not available yet").closest("details")!;
+    expect(within(details).getByRole("img", { name: /Venmo/, hidden: true })).toBeTruthy();
     fireEvent.click(within(picker).getByRole("button", { name: /Wise/ }));
     expect(prompts(calls)).toEqual([]);
     expect(port.signed).toEqual([]);
@@ -997,7 +1001,7 @@ describe("recipient input", () => {
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const review = within(screen.getByRole("region", { name: "Review send" }));
     expect(review.getByText("Public")).toBeTruthy();
-    expect(review.getByText(RECIPIENT)).toBeTruthy();
+    expect(review.getAllByTitle(RECIPIENT).length).toBeGreaterThan(0);
     expect(prompts(calls)).toEqual([]);
   });
 
@@ -1021,7 +1025,7 @@ describe("recipient input", () => {
     expect(
       panel.getByRole("textbox", {
         name: "To",
-        description: "Wallet address, ENS, .wei or .gwei.",
+        description: "Address, ENS, .wei or .gwei",
       }),
     ).toBeTruthy();
     await fillAddressForm("3", REGISTERED_RECIPIENT);
@@ -1042,7 +1046,7 @@ describe("recipient input", () => {
         name: "To",
         description: candidateD()
           ? "Paste a Stealth address or name."
-          : "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).",
+          : "Stealth address, or a wallet set up for Stealth",
       }),
     ).toBeTruthy();
     await fillAddressForm("3", "published.gwei");

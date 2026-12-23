@@ -226,12 +226,12 @@ The Activity tab then shows the wallet's credential section. One action:
 1. switches the widget's own wallet to the deployment's chain;
 2. signs a credential request for the issuer (EIP-191, naming the issuer's origin, the chain, the Oracle, the holder, a fresh 32-byte nonce and the chain time);
 3. proves the returned credential in the browser with bb.js;
-4. asks the holder to confirm: one line (`Publishes a public, permanent record on <chain>.`), an expandable "What this reveals" in four lines (public: wallet, provider, type, root; private: attribute, expiry, documents, trades; filed under the jurisdiction, a label only for 0x04, counts 24 h; permanent, cannot be deleted, costs gas), one full-width Send proof, and under it `Not now · send by HH:MM`. Not now sends nothing. The receipt card closes while confirming. The confirm expires 40 minutes after the proof time (the Oracle's `MAX_PROOF_AGE` is 1 h; the rest is for the wallet), and Send proof re-checks the proof's age against chain time, so a stale proof is never sent;
+4. asks the holder to confirm: one line (`Permanent public record on <chain>; costs gas.`), an expandable "What this reveals" in four lines (public: wallet, provider, type, root; private: attribute, expiry, documents, trades; filed under the jurisdiction, a label only for 0x04, counts 24 h; permanent, cannot be deleted, costs gas), one full-width Send proof, and under it `Not now · send by HH:MM`. Not now sends nothing. The receipt card closes while confirming. The confirm expires 40 minutes after the proof time (the Oracle's `MAX_PROOF_AGE` is 1 h; the rest is for the wallet), and Send proof re-checks the proof's age against chain time, so a stale proof is never sent;
 5. submits it with `@xochi/sdk`'s `submitBundle` from that wallet.
 
 The section's header reads `Credential`, with the chain as a right-aligned chip (`Base Sepolia testnet` when viem marks the chain a testnet; the chain alone at 360 px). A credential whose attribute is `TEST_CREDENTIAL_ATTRIBUTE` (`request.ts`, ASCII `XOCHI_TEST`, what `packages/issuer` issues) is still type 1 on chain, so the claim reads `(test)` and the details say "type 1 (test: no KYC done)": ERC-8262 defines no test type.
 
-A wallet relayed from the embedding page is refused, as for Stealth. Under the header (and the proof choice, when offered) is the attestation's oracle receipt: one monospace line in an inset well (`[ok] KYC basic (test) - Provider 1   23h 59m`; `[..] proving 4.1 s`, `[!] ... expires in 1h 12m`, `[x] ... expired | withdrawn | invalidated`, `[ ] No credential proof`; on a narrow line the provider is cut before the claim, and the tail never). While busy the line says the phase and the action keeps its label; while confirming it keeps the chain state. Under it, one line (`Oracle record: wallet and provider public, credential private.`, with `what it reveals`, `details` at 360 px) opens a compact card, one short line per row: Proven (the on-chain type; on a testnet "type 1 (basic KYC); no KYC done"), By (`providerNames[id]` with its id, or `Provider <id>`, and the credential root; 0x09 names each signer the same way), On (Oracle and tx linked to the chain's explorer; "tx not found", or "tx unread retry" after an RPC failure), Public / Private, Unlocks, and Expires (time left first and never cut, then the date, and a thin bar over the 24 h TTL). Each state change (proving, ready to send, recording, recorded, expires soon, expired, withdrawn, invalidated) is read once by a polite live region; the ticking clock is not. Renew is the section's button any time the proof is valid (secondary until two hours before expiry, then primary) and after it expires; it goes through the same confirm step, whose line reads `Renews: a new public, permanent record on <chain>; the old one stays.` The confirm's public line names the provider (`Xochi test issuer #1`) from `providerNames`. `Proved in N s` shows until the receipt reads `[ok]`. A failed status refresh stays on screen with a retry, next to the last status read.
+A wallet relayed from the embedding page is refused, as for Stealth. Under the header (and the proof choice, when offered) is the attestation's oracle receipt: one monospace line in an inset well (`[ok] KYC basic (test) - Provider 1   23h 59m`; `[..] proving 4.1 s`, `[!] ... expires in 1h 12m`, `[x] ... expired | withdrawn | invalidated`, `[ ] No credential proof`; on a narrow line the provider is cut before the claim, and the tail never). While busy the line says the phase and the action keeps its label; while confirming it keeps the chain state. Under it, one line (`Public: wallet, provider. Private: credential.`, with `what it reveals`, `details` at 360 px) opens a compact card, one short line per row: Proven (the on-chain type; on a testnet "type 1 (basic KYC); no KYC done"), By (`providerNames[id]` with its id, or `Provider <id>`, and the credential root; 0x09 names each signer the same way), On (Oracle and tx linked to the chain's explorer; "tx not found", or "tx unread retry" after an RPC failure), Public / Private, Unlocks, and Expires (time left first and never cut, then the date, and a thin bar over the 24 h TTL). Each state change (proving, ready to send, recording, recorded, expires soon, expired, withdrawn, invalidated) is read once by a polite live region; the ticking clock is not. Renew is the section's button any time the proof is valid (secondary until two hours before expiry, then primary) and after it expires; it goes through the same confirm step, whose line reads `Renews: a new public, permanent record on <chain>; the old one stays.` The confirm's public line names the provider (`Xochi test issuer #1`) from `providerNames`. `Proved in N s` shows until the receipt reads `[ok]`. A failed status refresh stays on screen with a retry, next to the last status read.
 
 The Oracle stores only `publicInputsHash`, so the provider, type and root come from the `submitCompliance` calldata of the transaction that recorded the attestation. The widget keeps that transaction's hash in `localStorage` (key `xochi:credential-receipt:<chainId>:<oracle>:<jurisdictionId>:<holder>`, nothing else) as soon as the wallet sends it, then the hash of the one that landed (a sped-up replacement's), so a slow or timed-out wait loses nothing; saving drops any hash kept for another wallet, so the browser never links two. It uses the hash only when the transaction succeeded, came from the holder to this Oracle as a 0x04 for this jurisdiction, and `keccak256(publicInputs)` equals the live attestation's hash. Without a hash that passes (another device, cleared site data, a renewal elsewhere) it finds the transaction on chain: the attestation's `timestamp` is its recording block's, so it searches back from the head for the block with that timestamp (never reading genesis, which public nodes prune), then reads the Oracle's `ComplianceVerified` log (holder, jurisdiction and proof hash indexed) in one 50-block window around it (under public RPCs' `eth_getLogs` range caps), holds the hash it names to the same checks, and keeps it. Only when that finds nothing does the receipt say the provider is unknown, rather than guess.
 
@@ -241,13 +241,13 @@ An issuer must refuse a request that names another origin, chain or Oracle, or i
 
 When the issuer refuses, the section shows one short sentence (what happened, and when to retry) and a small support line with a short label and the issuer's code (`Rate limit · RATE_LIMITED_IP · HTTP 429`). A wait is yellow: while its retry time is pending the prove action stays, disabled (at full opacity, so the time reads 4.5:1) and naming the time (`Prove credential after 3:06 PM`, with the date when it is not today, as the 24 h new-holder limit can be). The support line is 11 px. A refusal no retry can fix (bad signature, wrong deployment, origin not allowed, wrong issuer address, no client address, malformed request) is red and hides the action. A retry clock time is rounded up to the next minute, so it is never early; the refusal and the lock belong to the wallet that asked and clear when the address changes. For example:
 
-| Code                               | Shown                                                                |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| `RATE_LIMITED_IP_DAILY_NEW_HOLDER` | Daily limit reached on your network. Try again tomorrow.             |
-| `RATE_LIMITED_HOLDER`              | Too many requests for this wallet; try again after 3:06 PM.          |
-| `ISSUER_BUSY`                      | The credential service is busy; try again in a few seconds.          |
-| `ISSUER_FULL`                      | The credential service has no room for new wallets; try again later. |
-| `REQUEST_EXPIRED`                  | The request expired before it arrived; try again.                    |
+| Code                               | Shown                                                       |
+| ---------------------------------- | ----------------------------------------------------------- |
+| `RATE_LIMITED_IP_DAILY_NEW_HOLDER` | Daily limit reached. Try tomorrow.                          |
+| `RATE_LIMITED_HOLDER`              | Too many requests for this wallet; try again after 3:06 PM. |
+| `ISSUER_BUSY`                      | The credential service is busy; try again in a few seconds. |
+| `ISSUER_FULL`                      | Service full. Try later.                                    |
+| `REQUEST_EXPIRED`                  | The request expired before it arrived; try again.           |
 
 Every code and its copy: `credentialRefusalNotice` in `src/credential/summary.ts`. Refusals are version 1 of the refusal body in `src/credential/request.ts` (`{ version, code, message, retryAfterSeconds?, error }`, plus `Retry-After` for rate limits and a busy queue, exposed to CORS). The widget also reads an issuer older than version 1 (`{ "error": "<reason>" }`) by its known reasons, else by HTTP status, and keeps a code it does not know verbatim in the support line.
 
@@ -336,15 +336,28 @@ needs `NODE_OPTIONS=--no-experimental-webstorage`.
 
 ### Private bug reports
 
-The widget offers **Report a bug** below the active controls and in failed
-swap dialogs. Only a click sends a report. The request to the configured
-API includes a random retry ID, the current screen or failure class, widget
-look, a width range and any displayed failure support code. It omits cookies,
-referrer, raw error messages, screenshots, balances, addresses and URL
-parameters. A retry reuses the submission ID. Confirmation means the API
-saved the report.
+**Report a bug** is below the active controls, in failed swap dialogs and on
+failed Activity rows. The first click opens a small panel beside it: recent
+failures with their time, Feedback and Other (a short text field). The second
+click sends. Nothing is sent before that; a failed swap no longer reports
+itself. The panel then says "Sent" only when the API accepted the report, or
+"Not sent" with "Send again". A note the API refuses is never dropped to get
+the rest accepted. The link comes back a few seconds after "Sent".
 
-The frame origin must be allowed by the API for `POST /api/bug-reports`.
+There are two requests, and the panel says which one applies:
+
+- A general report (`POST /api/bug-reports`) has a random retry ID, the
+  current screen or failure class, widget look, a width range, any support
+  code for the failure and the text the user typed. It omits cookies,
+  referrer, raw error messages, screenshots, balances, addresses and URL
+  parameters. A retry reuses the submission ID.
+- A report on an order (`POST /api/report`) shares that order's details and the
+  wallet address. The panel shows "Shares this order and your wallet." above
+  Send. It carries a `submission_id` that a retry reuses. The Worker ignores
+  the field until it removes duplicates by it, so until then a retry after a
+  lost answer can file the report twice.
+
+The API must allow the frame origin for both paths.
 Hosted embeds use the frame's API configuration. The embedding page does
 not need a token or a Telegram destination. Deploy the structured intake
 and database migration before releasing the widget.

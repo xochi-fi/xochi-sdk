@@ -4,63 +4,73 @@
  * Wallet activity with expandable swap details and recovery actions.
  */
 
-import { Fragment, useState, useCallback, useEffect, useId, useMemo, type ReactNode } from "react";
+import { useState, useCallback, useEffect, useId, useMemo } from "react";
 import type { SwapActivityItem } from "../types/activity.js";
-import {
-  getActivityIcon,
-  getActivityLabel,
-  getSwapStatusBadge,
-  isReportableSwapStatus,
-  isRetryableSwapStatus,
-} from "../types/activity.js";
-import {
-  formatTimeAgo,
-  formatRawAmount,
-  formatTokenAmount,
-  truncateAddress,
-} from "../utils/format.js";
+import { isReportableSwapStatus, isRetryableSwapStatus } from "../types/activity.js";
+import { formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
-  CHAIN_SHORT_NAMES,
   getTokenInfoForChain,
+  isCantonDestinationChainId,
+  isTerminalIntentStatus,
+  isTronChainId,
+  verifyStoredDeposit,
 } from "@xochi/client";
 import { swapExplorerLinks } from "../lib/explorerLinks.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { getAztecTokenInfo } from "../lib/aztecTokens.js";
 import { LinksSignIn, type LinksSignInAction } from "./LinksSignIn.js";
 import { linksRecoveryKind } from "../lib/linksSignIn.js";
-import { elapsedSincePayment } from "../lib/fillTiming.js";
-import { describeSwapState } from "../lib/swapStatusCopy.js";
-import type { ChainId, SelectableChainId, IntentStatus } from "../types/intent.js";
+import {
+  elapsedSincePayment,
+  fillOverdueThresholdMs,
+  hasPaymentProgress,
+  quotedFillWindowMs,
+} from "../lib/fillTiming.js";
+import { describeSwapState, type SwapStateCopy } from "../lib/swapStatusCopy.js";
+import { NO_FUNDS_MOVED_NOTICE } from "../lib/errorCategory.js";
+import { buildHistoryFailureRef } from "../lib/swapFlowPhase.js";
+import type { SelectableChainId, IntentStatus } from "../types/intent.js";
 import { UI } from "../constants.js";
-import { RECIPIENT_RECEIPTS_LIVE, WIDGET_LOOK } from "../config.js";
-import { ActivityTips, ChainRoute } from "./ChainRoute.js";
-import { receiptCommand } from "../lib/recipientReceipt.js";
+import {
+  APP_VERSION,
+  DEPOSIT_ATTESTATION_PIN,
+  RECIPIENT_RECEIPTS_LIVE,
+  WIDGET_LOOK,
+} from "../config.js";
+import { isAwaitingRecipient, receiptCommand } from "../lib/recipientReceipt.js";
 import { ReceiptCommand } from "./ReceiptCommand.js";
 import { useSettlements } from "../hooks/useSettlements.js";
 import { usePrices } from "../hooks/usePrices.js";
 import { swapUsd, estimatedFeeUsd } from "../lib/activityValue.js";
-import { phaseFromStatus } from "@xochi/client";
-import { isTerminalIntentStatus } from "@xochi/client";
-import { modeIcon } from "./SettlementIcons.js";
-import { TokenIcon } from "./TokenIcon.js";
+import {
+  ActivityRow,
+  amountShortened,
+  rowElapsed,
+  StatusWord,
+  type RowStatus,
+} from "./ActivityRow.js";
+import { AddressValue } from "./AddressValue.js";
+import { BugReport } from "./BugReport.js";
+import { IconLink } from "./Icons.js";
+import { FlowArrow, RailMark, TokenMark } from "./Marks.js";
+import { Elapsed, StepProgress } from "./StepProgress.js";
 import { Chevron } from "./Chevron.js";
 import { AuthorizedAgents } from "./AuthorizedAgents.js";
-import { CHAIN_ICONS, AZTEC_ICON } from "../assets/chains/index.js";
 import { normalizeZkMoneyTag, zkMoneyTagValid } from "../pages/trade/zkMoney.js";
-import { isCantonDestinationChainId, isTronChainId, verifyStoredDeposit } from "@xochi/client";
 import type { SendActivityItem } from "../lib/localSends.js";
-import { chainName } from "../pages/send/addressSend.js";
-import { formatRampTime, railName } from "../ramp/availability/model.js";
+import { formatRampDay, railName } from "../ramp/availability/model.js";
 import type { OfframpActivityItem } from "../ramp/offramp/localOfframps.js";
-import { formatMixedCashOut, formatUsdc } from "../ramp/offramp/model.js";
-import { heldReleaseEstimate, type RampOperationSummary } from "../ramp/recovery/summaries.js";
-import { DEPOSIT_ATTESTATION_PIN } from "../config.js";
+import { CASH_OUT_STEPS, cashOutProgress, formatMixedCashOut } from "../ramp/offramp/model.js";
+import {
+  heldReleaseEstimate,
+  summaryBlocksNewPurchase,
+  type RampOperationSummary,
+} from "../ramp/recovery/summaries.js";
 
-function activityAddress(address: string): string {
-  return truncateAddress(address).replace("...", "…");
-}
+/** Peer pays and takes USDC on Base. */
+const BASE_CHAIN = 8453;
 
 /** USD helper: null when the swapped token is outside the priced set (avoids a
  *  misleading $1 par fallback). Takes raw smallest-unit amount + decimals. */
@@ -73,49 +83,6 @@ const fmtUsd = (n: number): string =>
 // don't read $0.00.
 const fmtFeeUsd = (n: number): string =>
   n >= 0.01 ? fmtUsd(n) : `$${parseFloat(n.toPrecision(2)).toString()}`;
-
-/** Live progress dots derived from the swap phase. */
-function PhaseLine({ status }: { status: IntentStatus }) {
-  const phase = phaseFromStatus(status);
-  const steps = ["submitting", "bridging", "settling", "success"] as const;
-  const idx = steps.indexOf(phase as (typeof steps)[number]);
-  return (
-    <div className="activity-phase" aria-hidden="true">
-      {steps.map((s, i) => (
-        <span
-          key={s}
-          className={`phase-dot ${idx >= 0 && i <= idx ? "done" : ""} ${i === idx ? "current" : ""}`}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** The feed's tip root in Candidate D (its routes' names); nothing in classic. */
-function FeedTips({ children }: { children: ReactNode }) {
-  return WIDGET_LOOK === "candidate-d" ? (
-    <ActivityTips>{children}</ActivityTips>
-  ) : (
-    <Fragment>{children}</Fragment>
-  );
-}
-
-// Takes any selectable chain, including Tron. `CHAIN_ICONS` is EVM-keyed, so a
-// Tron leg finds nothing and renders no icon, which is the existing behaviour
-// for any unmapped chain and is why the lookup is index-then-guard.
-function ChainIcon({ chainId }: { chainId: SelectableChainId }) {
-  const src = CHAIN_ICONS[chainId as ChainId];
-  if (!src) return null;
-  return <img src={src} alt="" className="inline-chain-icon" />;
-}
-
-// ============================================================
-// Token & Chain Helpers
-// ============================================================
-
-// EXTENDED_CHAIN_NAMES, not CHAIN_NAMES: the latter is EVM-only and a Tron leg
-// would index it to undefined, rendering "undefined (USDT)" in the expanded row.
-const CHAIN_FULL_NAMES: Record<SelectableChainId, string> = EXTENDED_CHAIN_NAMES;
 
 /**
  * Resolve a token for display, using the chain when we have it.
@@ -132,60 +99,14 @@ const getTokenInfo = (
 ): { symbol: string; decimals: number } | undefined =>
   getAztecTokenInfo(address) ?? getTokenInfoForChain(address, chainId);
 
-const formatDate = (timestamp: number): string => {
-  return new Date(timestamp).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
-
 // ============================================================
 // Skeleton Loader
 // ============================================================
 
 function ActivitySkeleton() {
   return (
-    <div className="activity-row skeleton">
-      <div className="activity-icon-wrap skeleton-icon" />
-      <div className="activity-details">
-        <div className="skeleton-line skeleton-line--short" />
-        <div className="skeleton-line skeleton-line--medium" />
-        <div className="skeleton-line skeleton-line--long" />
-      </div>
-    </div>
-  );
-}
-
-// ============================================================
-// Detail Row Helper
-// ============================================================
-
-interface DetailRowProps {
-  label: string;
-  value: string;
-  mono?: boolean;
-  link?: string;
-}
-
-function DetailRow({ label, value, mono = false, link }: DetailRowProps) {
-  return (
-    <div className="expanded-detail-row">
-      <span className="expanded-detail-label">{label}</span>
-      {link ? (
-        <a
-          href={link}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`expanded-detail-value expanded-detail-link ${mono ? "mono" : ""}`}
-        >
-          {value}
-          <span className="sr-only"> (opens in new tab)</span>
-        </a>
-      ) : (
-        <span className={`expanded-detail-value ${mono ? "mono" : ""}`}>{value}</span>
-      )}
+    <div className="activity-line skeleton">
+      <div className="skeleton-line skeleton-line--medium" />
     </div>
   );
 }
@@ -200,10 +121,12 @@ interface SwapRowProps {
   onToggle: () => void;
   /** USD valuation helper (null when the swapped token is unpriced). */
   usd: UsdFn;
-  /** Render the live phase line (in-flight rows). */
+  /** Render the live progress bar (in-flight rows). */
   live?: boolean;
-  /** Report a failed/expired/refunded order from history (optional; feed-only). */
-  onReport?: (item: SwapActivityItem) => void;
+  /** Offer a report of a failed/expired/refunded order (optional; feed-only). */
+  reportable?: boolean;
+  /** The connected wallet, which a report about the order names. */
+  wallet?: string;
   /** Re-open the swap panel prefilled with a failed/refunded swap (optional; feed-only). */
   onRetry?: (item: SwapActivityItem) => void;
   /** Jump to the claims surface; offered on completed stealth rows. */
@@ -212,13 +135,33 @@ interface SwapRowProps {
   linksSignIn?: LinksSignInAction;
 }
 
+/** The row's word. A failure the Worker did not mark `not_executed` may have moved funds. */
+export function swapRowStatus(
+  status: IntentStatus,
+  substatus: string | null | undefined,
+): RowStatus {
+  switch (status) {
+    case "completed":
+      return "Done";
+    case "refunded":
+      return "Refunded";
+    case "expired":
+      return "Expired";
+    case "failed":
+      return isRetryableSwapStatus(status, substatus) ? "Failed" : "Unconfirmed";
+    default:
+      return "Pending";
+  }
+}
+
 function SwapRow({
   item,
   isExpanded,
   onToggle,
   usd,
-  live,
-  onReport,
+  live = false,
+  reportable = false,
+  wallet,
   onRetry,
   onClaimNudge,
   linksSignIn,
@@ -226,8 +169,8 @@ function SwapRow({
   const { data, timestamp, intentStatus } = item;
   const fromToken = getTokenInfo(data.fromToken, data.fromChainId);
   const toToken = getTokenInfo(data.toToken, data.toChainId);
-  const fromSymbol = fromToken?.symbol ?? activityAddress(data.fromToken);
-  const toSymbol = toToken?.symbol ?? activityAddress(data.toToken);
+  const fromSymbol = fromToken?.symbol ?? truncateAddress(data.fromToken);
+  const toSymbol = toToken?.symbol ?? truncateAddress(data.toToken);
   const normalizedTag =
     typeof data.recipientTag === "string" ? normalizeZkMoneyTag(data.recipientTag) : "";
   const recipientTag =
@@ -237,32 +180,23 @@ function SwapRow({
     zkMoneyTagValid(normalizedTag)
       ? normalizedTag
       : null;
-  const fromAmount = fromToken ? formatRawAmount(data.fromAmount, fromToken.decimals) : "--";
-  const toAmount = data.toAmount
-    ? toToken
-      ? formatRawAmount(data.toAmount, toToken.decimals)
-      : "--"
-    : "…";
+  const fromAmount = fromToken
+    ? formatTokenAmount(BigInt(data.fromAmount), fromToken.decimals, fromToken.decimals)
+    : "--";
+  const toAmount =
+    data.toAmount && toToken
+      ? formatTokenAmount(BigInt(data.toAmount), toToken.decimals, 6)
+      : undefined;
   // Two legs, two explorers: the deposit hash on the source chain, the fill hash
   // on the destination chain. A same-chain swap has no fill link.
   const { source: explorerUrl, destination: fillExplorerUrl } = swapExplorerLinks({
     ...data,
     isRefunded: intentStatus === "refunded",
   });
-  // Candidate D names chains in full ("Settling on Arbitrum"); classic keeps
-  // its codes. Fall back to a generic name so an unmapped chain never renders
-  // "View receipt on undefined" (this label is the primary CTA for a
-  // cross-chain fill).
-  const candidateD = WIDGET_LOOK === "candidate-d";
-  const destChainName =
-    (candidateD ? CHAIN_FULL_NAMES[data.toChainId] : CHAIN_SHORT_NAMES[data.toChainId]) ??
-    "the destination chain";
-  const badge = getSwapStatusBadge(intentStatus);
-  const canReport = onReport !== undefined && isReportableSwapStatus(intentStatus);
+  const destChainName = EXTENDED_CHAIN_NAMES[data.toChainId] ?? "the destination chain";
+  const status = swapRowStatus(intentStatus, data.substatus);
+  const canReport = reportable && isReportableSwapStatus(intentStatus);
   const canRetry = onRetry !== undefined && isRetryableSwapStatus(intentStatus, data.substatus);
-  // "Try again" is for a failure; an expired or refunded order needs a fresh
-  // price first, and the label says so.
-  const retryLabel = intentStatus === "failed" ? "Try again" : "New quote";
   // A completed stealth row's next action is the claim, not an explorer link:
   // the funds sit at the one-time address until claimed (Phase 6).
   const canGoToClaims =
@@ -283,9 +217,6 @@ function SwapRow({
     return verified.ok ? verified.stored.attested.refund_address : null;
   }, [data.deposit, intentStatus, item.id, item.ownerWallet, DEPOSIT_ATTESTATION_PIN.signer]);
 
-  // Human-readable state line so a fund-moving order never reads as a blank
-  // spinner: "settling" (with the quote’s fill bound or slow reassurance) while live,
-  // and a distinct, reassuring "refunded" terminal. elapsed only matters live.
   // A Canton delivery is Riddler's attested update and nothing else: a receipt
   // hash or a `filled` substatus is not one there.
   const cantonRow = isCantonDestinationChainId(data.toChainId);
@@ -298,9 +229,6 @@ function SwapRow({
     destChainName,
     elapsedMs: live ? now - timestamp : undefined,
     fillElapsedMs,
-    amount: `${fromAmount} ${fromSymbol}`,
-    depositRoute: isTronChainId(data.fromChainId),
-    refundAddress,
     // The status-only view withholds the receipt hash and substatus; its
     // `settlement_confirmed` stands in, so a delivered private swap never reads
     // as stuck.
@@ -318,30 +246,14 @@ function SwapRow({
     return () => clearTimeout(timeout);
   }, [remainingEstimateMs]);
 
-  // Value: USD in/out and an estimated fee. Fee is reconstructed from the stored
-  // rate (usdIn * feeRate%), so label it "est." -- the exact figure and the flat
-  // network minimum are not persisted in history.
+  // Fee is reconstructed from the stored rate (usdIn * feeRate%), so it is
+  // marked approximate: the exact figure is not persisted in history.
   const inUsd = fromToken ? usd(data.fromAmount, fromToken.decimals, fromToken.symbol) : null;
-  const outUsd =
-    data.toAmount && toToken ? usd(data.toAmount, toToken.decimals, toToken.symbol) : null;
   const feeUsd = estimatedFeeUsd(inUsd, Number.isFinite(data.feeRate) ? data.feeRate : 0);
 
-  // One report per row: latch on first click so rapid clicks can't fire N POSTs
-  // and N toasts. The button switches to a static "Reported" acknowledgement.
-  const [reported, setReported] = useState(false);
-  const handleReport = (): void => {
-    if (reported) return;
-    setReported(true);
-    onReport?.(item);
-  };
-
-  const destinationLabel = recipientTag
-    ? `@${recipientTag} on zk.money`
-    : data.destinationType === "aztec" || data.settlementType === "shielded"
-      ? "zk.money"
-      : CHAIN_SHORT_NAMES[data.toChainId];
   const send = data.sendRecipientDisplay;
   const swapPayee = data.swapRecipientLabel ?? (recipientTag && `@${recipientTag}`);
+  const payee = send?.label ?? swapPayee;
   const mode =
     send?.mode ??
     (recipientTag || data.settlementType === "shielded"
@@ -349,227 +261,167 @@ function SwapRow({
       : data.settlementType === "stealth"
         ? "Stealth"
         : "Public");
+  const toZkMoney =
+    recipientTag !== null || data.destinationType === "aztec" || data.settlementType === "shielded";
+  const received = toAmount && `${toAmount} ${toSymbol}`;
+  const exact = `${fromAmount} ${fromSymbol}`;
+  // The line above already shows the amount, unless it had to shorten it.
+  const shortened = amountShortened(fromAmount);
+  const toSomeone = !!payee || data.stealthPayee === "other";
+
+  const result = (() => {
+    switch (status) {
+      case "Done":
+        return canGoToClaims
+          ? received && `${received} to claim`
+          : received && `${received} ${toSomeone ? "sent" : "received"}`;
+      case "Failed":
+        return NO_FUNDS_MOVED_NOTICE;
+      case "Unconfirmed":
+        return "Funds may have moved. Check Activity.";
+      case "Refunded":
+        // A deposit refund goes to the attested address, or to a sender only
+        // that sender can name (an exchange).
+        if (refundAddress) return `${shortened ? exact : "Sent"} back to`;
+        return isTronChainId(data.fromChainId)
+          ? `${shortened ? exact : "Sent"} back. From an exchange? Contact it if not credited.`
+          : `${shortened ? `${exact} back` : "Back"} in wallet.`;
+      case "Expired":
+        return "Quote expired. Nothing sent.";
+      default:
+        return undefined;
+    }
+  })();
+
+  const viewTransaction = fillExplorerUrl ?? explorerUrl;
+  const viewLabel = fillExplorerUrl ? `View transaction on ${destChainName}` : "View transaction";
+  const main = canRetry ? (
+    <button type="button" className="activity-main-btn" onClick={() => onRetry?.(item)}>
+      {intentStatus === "failed" ? "Try again" : "New quote"}
+    </button>
+  ) : canGoToClaims ? (
+    <button type="button" className="activity-main-btn" onClick={onClaimNudge}>
+      View Stealth funds
+    </button>
+  ) : status === "Unconfirmed" && viewTransaction ? (
+    <a
+      className="activity-main-btn"
+      href={viewTransaction}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      View transaction
+      <span className="sr-only"> (opens in new tab)</span>
+    </a>
+  ) : linksSignIn?.kind === "sign_in" ? (
+    <LinksSignIn action={linksSignIn} className="activity-main-btn" />
+  ) : undefined;
+  const linksShownAsMain = linksSignIn?.kind === "sign_in" && !canRetry && !canGoToClaims;
 
   return (
-    <div className={`activity-row-wrapper ${isExpanded ? "expanded" : ""}`}>
-      <button className="activity-row" onClick={onToggle} type="button">
-        <div className="activity-icon-wrap activity-icon--swap">{getActivityIcon("swap")}</div>
-        <div className="activity-details">
-          <div className="activity-main">
-            <span className="activity-action">
-              {send
-                ? `Send · to ${send.label}`
-                : swapPayee
-                  ? `Swap · to ${swapPayee}`
-                  : getActivityLabel("swap")}
-            </span>
-            {item.initiator === "agent" && item.agentLabel && (
-              <span className="activity-via">via {item.agentLabel}</span>
-            )}
-            {!send && candidateD && (
-              // Candidate D: the chains as logos, their full names the words.
-              <ChainRoute
-                from={{
-                  name: CHAIN_FULL_NAMES[data.fromChainId] ?? "the source chain",
-                  icon: CHAIN_ICONS[data.fromChainId as ChainId],
-                }}
-                to={
-                  recipientTag
-                    ? { name: `@${recipientTag} on zk.money`, icon: AZTEC_ICON }
-                    : data.destinationType === "aztec" || data.settlementType === "shielded"
-                      ? { name: "zk.money", icon: AZTEC_ICON }
-                      : {
-                          name: CHAIN_FULL_NAMES[data.toChainId] ?? "the destination chain",
-                          icon: CHAIN_ICONS[data.toChainId as ChainId],
-                        }
-                }
-              >
-                {data.destinationType === "aztec" && <ActivityMode mode={mode} />}
-              </ChainRoute>
-            )}
-            {!send && !candidateD && (
-              <span className="activity-chain-route">
-                <ChainIcon chainId={data.fromChainId} />
-                {CHAIN_SHORT_NAMES[data.fromChainId]}
-                <span className="chain-arrow"> → </span>
-                {data.destinationType === "aztec" ? (
-                  <img src={AZTEC_ICON} alt="" className="inline-chain-icon" />
-                ) : (
-                  <ChainIcon chainId={data.toChainId} />
-                )}
-                {destinationLabel}
-                {data.destinationType === "aztec" && <ActivityMode mode={mode} />}
-              </span>
-            )}
-          </div>
-          <div className="activity-tokens">
-            <span className="from-token">
-              <TokenIcon symbol={fromSymbol} className="inline-token-icon" />
-              {fromAmount} {fromSymbol}
-            </span>
-            <span className="swap-arrow"> → </span>
-            <span className="to-token">
-              <TokenIcon symbol={toSymbol} className="inline-token-icon" />
-              {toAmount} {toSymbol}
-            </span>
-          </div>
-          {inUsd != null && outUsd != null && (
-            <div className="activity-usd">
-              <span className="activity-usd__flow">
-                {fmtUsd(inUsd)} <span className="chain-arrow">→</span> {fmtUsd(outUsd)}
-              </span>
-              {feeUsd != null && (
-                <span className="activity-usd__fee">est. fee ~{fmtFeeUsd(feeUsd)}</span>
-              )}
-            </div>
+    <ActivityRow
+      from={<TokenMark symbol={fromSymbol} chainId={data.fromChainId} />}
+      to={<TokenMark symbol={toSymbol} chainId={toZkMoney ? "zkmoney" : data.toChainId} />}
+      amount={fromAmount}
+      status={status}
+      timestamp={timestamp}
+      isExpanded={isExpanded}
+      onToggle={onToggle}
+      mode={mode}
+      type={send ? "Send" : item.rampOperationId !== undefined ? "Move" : "Swap"}
+      meta={
+        <>
+          {feeUsd != null && status === "Done" && <span>Fee ≈ {fmtFeeUsd(feeUsd)}</span>}
+          {item.initiator === "agent" && item.agentLabel && <span>via {item.agentLabel}</span>}
+        </>
+      }
+      main={main}
+      icons={
+        <>
+          {viewTransaction && status !== "Unconfirmed" && (
+            <IconLink label={viewLabel} href={viewTransaction} />
           )}
-          {live && <PhaseLine status={intentStatus} />}
-          <div className="activity-meta">
-            {(send || data.destinationType !== "aztec") && <ActivityMode mode={mode} />}
-            <span className={`activity-status-badge ${badge.className}`}>{badge.label}</span>
-            <time className="activity-time" dateTime={new Date(timestamp).toISOString()}>
-              {formatTimeAgo(timestamp)}
-            </time>
-          </div>
-        </div>
-        <Chevron open={isExpanded} className="activity-chevron" />
-      </button>
-
-      {isExpanded && (
-        <div className="activity-expanded">
-          {stateCopy && (
-            <div className={`expanded-status expanded-status--${stateCopy.tone}`} role="status">
-              <p className="expanded-status__headline">
-                {send && intentStatus === "failed" ? "Send failed" : stateCopy.headline}
-              </p>
-              {stateCopy.detail && <p className="expanded-status__detail">{stateCopy.detail}</p>}
-            </div>
-          )}
-          {command && <ReceiptCommand command={command} />}
-          <div className="expanded-section">
-            <h4 className="expanded-section-title">Route</h4>
-            <DetailRow
-              label="Source"
-              value={`${CHAIN_FULL_NAMES[data.fromChainId]} (${fromSymbol})`}
+          {fillExplorerUrl && explorerUrl && <IconLink label="View deposit" href={explorerUrl} />}
+          {canReport && (
+            <BugReport
+              trigger="icon"
+              screen="activity"
+              order={{
+                label:
+                  status === "Unconfirmed"
+                    ? "Funds may have moved"
+                    : `${send ? "Send" : "Swap"} ${status.toLowerCase()}`,
+                at: timestamp,
+                ref: () => buildHistoryFailureRef(item, wallet, APP_VERSION),
+              }}
             />
-            <DetailRow
-              label="Destination"
-              value={
-                send?.label ??
-                (mode === "Shielded" || data.destinationType === "aztec"
-                  ? destinationLabel
-                  : `${CHAIN_FULL_NAMES[data.toChainId]} (${toSymbol})`)
+          )}
+        </>
+      }
+    >
+      {live && stateCopy && <SwapRowProgress item={item} copy={stateCopy} />}
+      {shortened && status !== "Refunded" && (
+        <p>{status === "Pending" || (status === "Done" && !toSomeone) ? `${exact} sent` : exact}</p>
+      )}
+      {result && <p role="status">{result}</p>}
+      {refundAddress && <AddressValue value={refundAddress} label="Refund address" />}
+      {payee && <p className="activity-open__payee">To {payee}</p>}
+      {command && <ReceiptCommand command={command} />}
+      {mode === "Shielded" && (
+        <p className="activity-open__note">
+          <ShieldedDisclosure />
+        </p>
+      )}
+      {linksSignIn && !linksShownAsMain && (
+        <LinksSignIn action={linksSignIn} className="btn btn--ghost btn--sm" />
+      )}
+    </ActivityRow>
+  );
+}
+
+/**
+ * The live bar: send, move, arrive (no middle step on one chain). A segment
+ * fills only when the Worker reported it; past the quoted time it turns slow.
+ */
+function SwapRowProgress({ item, copy }: { item: SwapActivityItem; copy: SwapStateCopy }) {
+  const { data, intentStatus, timestamp } = item;
+  const steps = data.isCrossChain ? 3 : 2;
+  const funded =
+    data.fillStartedAt !== undefined || hasPaymentProgress(intentStatus, data.substatus);
+  const awaitingRecipient = isAwaitingRecipient(intentStatus, data.substatus);
+  const delivered =
+    data.substatus === "filled" || !!data.settlementTxHash || data.settlementConfirmed === true;
+  const elapsed = rowElapsed(data.fillStartedAt, timestamp, Date.now());
+  const slow = funded && !delivered && elapsed >= fillOverdueThresholdMs(data.expectedFillSeconds);
+  return (
+    <>
+      <StepProgress
+        name={copy.headline}
+        steps={steps}
+        step={!funded ? 0 : delivered ? steps - 1 : 1}
+        state={!funded ? "waiting" : slow ? "slow" : "running"}
+        label={
+          !funded || delivered || awaitingRecipient
+            ? copy.headline
+            : slow
+              ? "Slower than usual"
+              : "Moving"
+        }
+        time={
+          awaitingRecipient ? undefined : (
+            <Elapsed
+              since={data.fillStartedAt ?? timestamp}
+              of={
+                funded && data.fillStartedAt !== undefined
+                  ? (quotedFillWindowMs(data.expectedFillSeconds) ?? null)
+                  : undefined
               }
             />
-            {mode === "Shielded" && (
-              <p className="expanded-status__detail">
-                <ShieldedDisclosure />
-              </p>
-            )}
-            {data.isCrossChain && (
-              <DetailRow label="Type" value={send ? "Cross-chain send" : "Cross-chain swap"} />
-            )}
-          </div>
-
-          <div className="expanded-section">
-            <h4 className="expanded-section-title">Details</h4>
-            {data.tier && <DetailRow label="Tier" value={data.tier} />}
-            {data.feeRate > 0 && (
-              <DetailRow label="Fee rate" value={`${data.feeRate.toFixed(2)}%`} />
-            )}
-            {feeUsd != null && <DetailRow label="Est. fee" value={`~${fmtFeeUsd(feeUsd)}`} />}
-            <DetailRow label="Time" value={formatDate(timestamp)} />
-          </div>
-
-          {(data.txHash || fillExplorerUrl) && (
-            <div className="expanded-section">
-              <h4 className="expanded-section-title">Transaction</h4>
-              {/* Receipt (destination fill) first: it is the delivery the user
-                  cares about. The deposit leg is secondary detail below. */}
-              {fillExplorerUrl && data.receivingTxHash && (
-                <DetailRow
-                  label="Receipt"
-                  value={activityAddress(data.receivingTxHash)}
-                  mono
-                  link={fillExplorerUrl}
-                />
-              )}
-              {data.txHash && (
-                <DetailRow
-                  label={fillExplorerUrl ? "Deposit" : "Hash"}
-                  value={activityAddress(data.txHash)}
-                  mono
-                  link={explorerUrl || undefined}
-                />
-              )}
-            </div>
-          )}
-
-          <div className="expanded-actions">
-            {/* The destination fill is the receipt, so it is the primary action.
-                When there is no separate fill hash the single tx already links to
-                the destination chain (settlementTxChainId), so it stays primary. */}
-            {fillExplorerUrl ? (
-              <>
-                <a
-                  href={fillExplorerUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="expanded-action-btn"
-                >
-                  View receipt on {destChainName}
-                  <span className="sr-only"> (opens in new tab)</span>
-                </a>
-                {explorerUrl && (
-                  <a
-                    href={explorerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="expanded-action-btn"
-                  >
-                    View deposit
-                    <span className="sr-only"> (opens in new tab)</span>
-                  </a>
-                )}
-              </>
-            ) : (
-              explorerUrl && (
-                <a
-                  href={explorerUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="expanded-action-btn"
-                >
-                  View on Explorer
-                  <span className="sr-only"> (opens in new tab)</span>
-                </a>
-              )
-            )}
-            {canGoToClaims && (
-              <button type="button" className="expanded-action-btn" onClick={onClaimNudge}>
-                View Stealth funds
-              </button>
-            )}
-            {linksSignIn && <LinksSignIn action={linksSignIn} className="expanded-action-btn" />}
-            {canRetry && (
-              <button type="button" className="expanded-action-btn" onClick={() => onRetry?.(item)}>
-                {retryLabel}
-              </button>
-            )}
-            {canReport && (
-              <button
-                type="button"
-                className="expanded-action-btn expanded-action-btn--report"
-                onClick={handleReport}
-                disabled={reported}
-              >
-                {reported ? "Reported" : "Report"}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+          )
+        }
+      />
+      {copy.support && <p className="activity-open__note">{copy.support}</p>}
+    </>
   );
 }
 
@@ -580,17 +432,14 @@ function SwapRow({
 function SummaryPreview({ item }: { item: SwapActivityItem }) {
   const fromToken = getTokenInfo(item.data.fromToken, item.data.fromChainId);
   const toToken = getTokenInfo(item.data.toToken, item.data.toChainId);
-  const fromSymbol = fromToken?.symbol ?? activityAddress(item.data.fromToken);
-  const toSymbol = toToken?.symbol ?? activityAddress(item.data.toToken);
-  const badge = getSwapStatusBadge(item.intentStatus);
+  const fromSymbol = fromToken?.symbol ?? truncateAddress(item.data.fromToken);
+  const toSymbol = toToken?.symbol ?? truncateAddress(item.data.toToken);
   return (
     <span className="activity-strip__latest">
-      <TokenIcon symbol={fromSymbol} className="inline-token-icon" />
-      {fromSymbol}
-      <span className="chain-arrow"> → </span>
-      <TokenIcon symbol={toSymbol} className="inline-token-icon" />
-      {toSymbol}
-      <span className={`activity-status-badge ${badge.className}`}>{badge.label}</span>
+      <TokenMark symbol={fromSymbol} chainId={item.data.fromChainId} />
+      <FlowArrow />
+      <TokenMark symbol={toSymbol} chainId={item.data.toChainId} />
+      <StatusWord status={swapRowStatus(item.intentStatus, item.data.substatus)} />
     </span>
   );
 }
@@ -605,128 +454,177 @@ interface LocalHistory {
   cashOuts: readonly OfframpActivityItem[];
 }
 
-interface LocalRow {
-  key: string;
-  timestamp: number;
-  amount: string;
-  detail: string;
-  action?: string;
-  status: string;
-  transaction?: { href: string; hash: string };
+interface LocalRowProps {
+  isExpanded: boolean;
+  onToggle: () => void;
 }
 
-const SEND_STATUS = { pending: "Submitted", completed: "Sent", failed: "Failed" };
-const CASH_OUT_STATUS = {
-  mixed: "Partly cashed out and returned",
-  open: "Open",
-  in_doubt: "Checking status",
-  delivered: "Paid out",
-  returned: "Returned to wallet",
-  not_started: "Not started, nothing deposited",
-};
-const CASH_OUT_PHASE = {
-  awaiting_buyer: "Awaiting a buyer",
-  matched: "Matched with a buyer",
-  delivering: "Partly paid out",
-  delivered: "Paid out",
-  returned: "Returned",
+const SEND_STATUS: Record<SendActivityItem["status"], RowStatus> = {
+  pending: "Pending",
+  completed: "Done",
+  failed: "Failed",
 };
 
-function purchaseStatus(purchase: RampOperationSummary): string {
-  if (purchase.abandoned)
-    return purchase.submitted
-      ? "Dismissed here, outcome unknown"
-      : "Abandoned, no transfer submitted";
-  if (purchase.payout_state === "held") {
-    const release = heldReleaseEstimate(purchase);
-    return release
-      ? `Payout held, estimated release ${formatRampTime(release, true)} (not guaranteed)`
-      : "Payout held";
-  }
-  switch (purchase.state) {
-    case "completed":
-      return "Received";
-    case "in_doubt":
-      return "Status uncertain, check before any new transfer";
-    case "failed":
-      return purchase.submitted ? "Did not complete" : "Did not start, no transfer submitted";
-    case "quoted":
-      return Date.parse(purchase.quote_expires_at) <= Date.now()
-        ? "Quote expired, no transfer submitted"
-        : "Quote not submitted";
-    case "action_required":
-      return "Waiting for you";
-    default:
-      return "In progress";
-  }
-}
-
-function localRows(history: LocalHistory, wallet?: string): LocalRow[] {
-  const owner = wallet?.toLowerCase();
-  return [
-    ...history.sends.map(({ id, timestamp, data, status }) => {
-      const explorer = getExplorerTxUrl(data.chainId as SelectableChainId, data.txHash);
-      return {
-        key: `send:${id}`,
-        timestamp,
-        action: `Send · to ${activityAddress(data.recipient)}`,
-        amount: `${formatTokenAmount(BigInt(data.amount), data.decimals, data.decimals)} ${data.symbol}`,
-        detail: chainName(data.chainId),
-        status: SEND_STATUS[status],
-        transaction: explorer ? { href: explorer, hash: data.txHash } : undefined,
-      };
-    }),
-    ...history.purchases
-      .filter((purchase) => purchase.wallet === owner)
-      .map((purchase) => {
-        const { asset, atomic } = purchase.receive;
-        const amount = formatTokenAmount(BigInt(atomic), asset.decimals, asset.decimals);
-        return {
-          key: `buy:${purchase.operation_id}`,
-          timestamp: Date.parse(purchase.created_at),
-          amount: `Buy ${amount} ${asset.kind === "crypto" ? asset.symbol : asset.currency}`,
-          detail: `Via ${purchase.rail.label}`,
-          status: purchaseStatus(purchase),
-        };
-      }),
-    ...history.cashOuts.map(({ id, timestamp, status, phase, data, totals }) => ({
-      key: `cash-out:${id}`,
-      timestamp,
-      amount:
-        status === "mixed" && totals
-          ? formatMixedCashOut(totals.filled, totals.returned)
-          : `Cash out ${formatUsdc(data.amount)}`,
-      detail: `To your ${railName({ rail: { id: data.rail, label: data.rail } })} (${data.currency})`,
-      status: status === "open" && phase ? CASH_OUT_PHASE[phase] : CASH_OUT_STATUS[status],
-    })),
-  ];
-}
-
-function ActivityMode({ mode }: { mode: "Public" | "Stealth" | "Shielded" }) {
+function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
+  const { data, status } = item;
+  const amount = formatTokenAmount(BigInt(data.amount), data.decimals, data.decimals);
+  const mark = <TokenMark symbol={data.symbol} chainId={data.chainId as SelectableChainId} />;
+  const explorer = getExplorerTxUrl(data.chainId as SelectableChainId, data.txHash);
   return (
-    <span className="activity-mode">
-      {modeIcon(mode)} {mode}
-    </span>
+    <ActivityRow
+      {...row}
+      from={mark}
+      to={mark}
+      amount={amount}
+      status={SEND_STATUS[status]}
+      timestamp={item.timestamp}
+      mode="Public"
+      type="Send"
+      icons={explorer && <IconLink label="View transaction" href={explorer} />}
+    >
+      {amountShortened(amount) && <p>{`${amount} ${data.symbol}`}</p>}
+      <AddressValue value={data.recipient} label="Recipient" />
+    </ActivityRow>
   );
 }
 
-function LocalActivityRow({ row }: { row: LocalRow }) {
+const moneyText = ({ asset, atomic }: RampOperationSummary["pay"]): string =>
+  `${formatTokenAmount(BigInt(atomic), asset.decimals, asset.decimals)} ${
+    asset.kind === "crypto" ? asset.symbol : asset.currency
+  }`;
+
+function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; result?: string } {
+  if (purchase.abandoned)
+    return purchase.submitted
+      ? { status: "Unconfirmed", result: "Dismissed here, outcome unknown" }
+      : { status: "Cancelled", result: "Nothing sent." };
+  if (purchase.payout_state === "held") {
+    const release = heldReleaseEstimate(purchase);
+    return {
+      status: "Held",
+      result: release ? `Est. release ${formatRampDay(release)}. Not guaranteed.` : "Held by Peer",
+    };
+  }
+  switch (purchase.state) {
+    case "completed":
+      return { status: "Done", result: `${moneyText(purchase.pay)} paid` };
+    case "in_doubt":
+      return { status: "Unconfirmed", result: "Don’t pay again." };
+    case "failed":
+      return {
+        status: "Failed",
+        result: purchase.submitted ? "Paid already? No refund." : "Nothing sent.",
+      };
+    case "quoted":
+      return { status: "Expired", result: "Nothing sent." };
+    case "action_required":
+      return { status: "Pending", result: "Waiting for you" };
+    default:
+      return { status: "Pending", result: "In progress" };
+  }
+}
+
+function PurchaseRow({
+  purchase,
+  onOpen,
+  ...row
+}: LocalRowProps & { purchase: RampOperationSummary; onOpen?: () => void }) {
+  const { status, result } = purchaseRow(purchase);
+  const { asset, atomic } = purchase.receive;
+  const open = summaryBlocksNewPurchase(purchase) || status === "Held";
   return (
-    <div className="send-activity__row">
-      <span className="send-activity__amount">{row.action ?? row.amount}</span>
-      {row.action && <span className="send-activity__meta">{row.amount}</span>}
-      <span className="send-activity__meta">{row.detail}</span>
-      <span className="send-activity__status">
-        <ActivityMode mode="Public" />
-        {row.status}
-        <time dateTime={new Date(row.timestamp).toISOString()}>{formatTimeAgo(row.timestamp)}</time>
-      </span>
-      {row.transaction && (
-        <a href={row.transaction.href} target="_blank" rel="noopener noreferrer">
-          Transaction {activityAddress(row.transaction.hash)}
-        </a>
+    <ActivityRow
+      {...row}
+      from={<RailMark id={purchase.rail.id} label={purchase.rail.label} />}
+      to={
+        <TokenMark symbol={asset.kind === "crypto" ? asset.symbol : "USDC"} chainId={BASE_CHAIN} />
+      }
+      amount={formatTokenAmount(BigInt(atomic), asset.decimals, asset.decimals)}
+      amountAfter="to"
+      status={status}
+      timestamp={Date.parse(purchase.created_at)}
+      mode="Public"
+      type="Buy"
+      main={
+        open &&
+        onOpen && (
+          <button type="button" className="activity-main-btn" onClick={onOpen}>
+            Open purchase
+          </button>
+        )
+      }
+      icons={
+        purchase.signal_tx && (
+          <IconLink
+            label="View transaction"
+            href={getExplorerTxUrl(BASE_CHAIN, purchase.signal_tx)}
+          />
+        )
+      }
+    >
+      {result && <p role="status">{result}</p>}
+    </ActivityRow>
+  );
+}
+
+const CASH_OUT_STATUS: Record<OfframpActivityItem["status"], RowStatus> = {
+  mixed: "Partial",
+  open: "Pending",
+  in_doubt: "Unconfirmed",
+  delivered: "Done",
+  returned: "Withdrawn",
+  not_started: "Failed",
+};
+
+function CashOutRow({
+  item,
+  onOpen,
+  ...row
+}: LocalRowProps & { item: OfframpActivityItem; onOpen?: () => void }) {
+  const { status, phase, totals, data } = item;
+  const railLabel = railName({ rail: { id: data.rail, label: data.rail } });
+  const result = {
+    mixed: totals && formatMixedCashOut(totals.filled, totals.returned),
+    open: undefined,
+    in_doubt: "Don’t deposit again.",
+    delivered: `Paid to your ${railLabel} (${data.currency})`,
+    returned: "Back in wallet.",
+    not_started: "Nothing deposited.",
+  }[status];
+  const progress =
+    status === "open" ? cashOutProgress(phase, Date.now() - item.timestamp) : undefined;
+  return (
+    <ActivityRow
+      {...row}
+      from={<TokenMark symbol="USDC" chainId={BASE_CHAIN} />}
+      to={<RailMark id={data.rail} label={railLabel} />}
+      amount={formatTokenAmount(BigInt(data.amount), 6, 6)}
+      status={CASH_OUT_STATUS[status]}
+      timestamp={item.timestamp}
+      mode="Public"
+      type="Cash out"
+      main={
+        (status === "open" || status === "in_doubt") &&
+        onOpen && (
+          <button type="button" className="activity-main-btn" onClick={onOpen}>
+            Open cash-out
+          </button>
+        )
+      }
+    >
+      {progress && (
+        <StepProgress
+          name="Cash out"
+          steps={CASH_OUT_STEPS}
+          step={progress.step}
+          state={progress.state}
+          label={progress.label}
+          fraction={progress.fraction}
+          time={progress.timed ? <Elapsed since={item.timestamp} /> : undefined}
+        />
       )}
-    </div>
+      {result && <p role="status">{result}</p>}
+    </ActivityRow>
   );
 }
 
@@ -750,8 +648,10 @@ interface ActivityFeedProps {
   onSignIn: () => void;
   onRefresh: () => void;
   onLoadMore: () => void;
-  /** Report a failed/expired/refunded swap from its history row (optional). */
-  onReportSwap?: (item: SwapActivityItem) => void;
+  /** Show Buy with its open purchase; absent where Buy is not offered. */
+  onOpenPurchase?: () => void;
+  /** Show Cash out with its open order; absent where it is not offered. */
+  onOpenCashOut?: () => void;
   /** Re-open the swap panel prefilled with a failed/refunded swap (optional). */
   onRetrySwap?: (item: SwapActivityItem) => void;
   /**
@@ -783,7 +683,7 @@ function SignInPrompt({
         {isSigningIn
           ? "Check wallet…"
           : WIDGET_LOOK === "candidate-d"
-            ? "Sign to load history (no gas)"
+            ? "Load history (no gas)"
             : "Sign in to load history"}
       </button>
     </div>
@@ -805,7 +705,8 @@ export function ActivityFeed({
   onSignIn,
   onRefresh,
   onLoadMore,
-  onReportSwap,
+  onOpenPurchase,
+  onOpenCashOut,
   onRetrySwap,
   onClaimNudge,
   claimWaiting = null,
@@ -883,12 +784,36 @@ export function ActivityFeed({
 
   const latest = live[0] ?? activities[0];
   const count = activities.length;
+  const rowState = (key: string): LocalRowProps => ({
+    isExpanded: expandedIds.has(key),
+    onToggle: () => toggleExpanded(key),
+  });
   const historyRows = localHistory
     ? [
-        ...localRows(localHistory, connectedWallet).map((row) => ({
-          key: row.key,
-          timestamp: row.timestamp,
-          content: <LocalActivityRow row={row} />,
+        ...localHistory.sends.map((item) => ({
+          key: `send:${item.id}`,
+          timestamp: item.timestamp,
+          content: <SendRow item={item} {...rowState(`send:${item.id}`)} />,
+        })),
+        ...localHistory.purchases
+          .filter((purchase) => purchase.wallet === connectedWallet?.toLowerCase())
+          .map((purchase) => ({
+            key: `buy:${purchase.operation_id}`,
+            timestamp: Date.parse(purchase.created_at),
+            content: (
+              <PurchaseRow
+                purchase={purchase}
+                onOpen={onOpenPurchase}
+                {...rowState(`buy:${purchase.operation_id}`)}
+              />
+            ),
+          })),
+        ...localHistory.cashOuts.map((item) => ({
+          key: `cash-out:${item.id}`,
+          timestamp: item.timestamp,
+          content: (
+            <CashOutRow item={item} onOpen={onOpenCashOut} {...rowState(`cash-out:${item.id}`)} />
+          ),
         })),
         ...activities.map((item) => ({
           key: `swap:${item.id}`,
@@ -900,7 +825,8 @@ export function ActivityFeed({
               onToggle={() => toggleExpanded(item.id)}
               usd={usd}
               live={!isTerminalIntentStatus(item.intentStatus)}
-              onReport={onReportSwap}
+              reportable
+              wallet={connectedWallet}
               onRetry={onRetrySwap}
               onClaimNudge={onClaimNudge}
               linksSignIn={linksSignInFor(item)}
@@ -1005,142 +931,140 @@ export function ActivityFeed({
             <button
               type="button"
               className="activity-strip__claimable"
+              aria-label={`${claimWaiting ?? `${claimableCount} claimable`}. Open Stealth funds`}
               onClick={onClaimNudge}
               disabled={!onClaimNudge}
             >
               <span className="activity-strip__claim-chip">{claimableCount} claimable</span>
-              <span className="activity-strip__claimable-text">
-                {claimWaiting !== null
-                  ? `${claimWaiting}.`
-                  : `${claimableCount === 1 ? "settlement is" : "settlements are"} ready to claim.`}
-                {onClaimNudge ? " Open Stealth funds." : ""}
-              </span>
+              {claimWaiting !== null && (
+                <span className="activity-strip__claimable-text">{claimWaiting}</span>
+              )}
+              {onClaimNudge && <span className="activity-strip__claim-go">Claim</span>}
             </button>
           )}
 
-          {/* Candidate D: the routes' tips (ChainRoute.tsx), beside the live region. */}
-          <FeedTips>
-            <div className="activity-feed" aria-live="polite" aria-label="Activity feed">
-              {historyRows ? (
-                <>
-                  {needsSignIn && (
-                    <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
-                  )}
-                  {error && !needsSignIn && (
-                    <p className="error-text" role="status">
-                      History could not load. Refresh to try again.
-                    </p>
-                  )}
-                  {showSkeletons ? (
-                    <ActivitySkeleton />
-                  ) : historyRows.length === 0 ? (
-                    <div className="activity-empty">
-                      <p>
-                        {WIDGET_LOOK === "candidate-d"
-                          ? "Your first swap shows here."
-                          : "Nothing yet"}
-                      </p>
-                    </div>
-                  ) : (
-                    <ul className="activity-history">
-                      {historyRows.map(({ key, content }) => (
-                        <li key={key}>{content}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {hasMore && !needsSignIn && (
-                    <button
-                      className="btn btn--ghost btn--sm"
-                      onClick={onLoadMore}
-                      disabled={isLoading}
-                    >
-                      {isLoading ? "Loading…" : "Load more"}
-                    </button>
-                  )}
-                </>
-              ) : !isConnected ? (
-                <div className="activity-empty">
-                  <p>{UI.CONNECT_TO_VIEW} activity</p>
-                </div>
-              ) : needsSignIn && count === 0 ? (
-                // No session and nothing to show locally: lead with the sign-in
-                // affordance instead of an empty/error state. Suppresses a stale
-                // 401/403 error left from an expired token (the session was just
-                // cleared, so the recovery is to sign in, not "Retry").
-                <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} />
-              ) : error && !needsSignIn ? (
-                <div className="activity-empty">
-                  <p className="error-text">{error}</p>
-                  <button className="btn btn--ghost btn--sm" onClick={onRefresh}>
-                    Retry
-                  </button>
-                </div>
-              ) : showSkeletons ? (
-                <>
-                  <ActivitySkeleton />
-                  <ActivitySkeleton />
-                  <ActivitySkeleton />
-                </>
-              ) : count === 0 ? (
-                <div className="activity-empty">
-                  <p>
-                    {WIDGET_LOOK === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}
+          <div className="activity-feed" aria-live="polite" aria-label="Activity feed">
+            {historyRows ? (
+              <>
+                {needsSignIn && (
+                  <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
+                )}
+                {error && !needsSignIn && (
+                  <p className="error-text" role="status">
+                    History could not load.
                   </p>
-                </div>
-              ) : (
-                <>
-                  {/* Local swaps render without a session; a session loads full
+                )}
+                {showSkeletons ? (
+                  <ActivitySkeleton />
+                ) : historyRows.length === 0 ? (
+                  <div className="activity-empty">
+                    <p>
+                      {WIDGET_LOOK === "candidate-d"
+                        ? "Your first swap shows here."
+                        : "Nothing yet"}
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="activity-history">
+                    {historyRows.map(({ key, content }) => (
+                      <li key={key}>{content}</li>
+                    ))}
+                  </ul>
+                )}
+                {hasMore && !needsSignIn && (
+                  <button
+                    className="btn btn--ghost btn--sm"
+                    onClick={onLoadMore}
+                    disabled={isLoading}
+                  >
+                    {isLoading ? "Loading…" : "Load more"}
+                  </button>
+                )}
+              </>
+            ) : !isConnected ? (
+              <div className="activity-empty">
+                <p>{UI.CONNECT_TO_VIEW} activity</p>
+              </div>
+            ) : needsSignIn && count === 0 ? (
+              // No session and nothing to show locally: lead with the sign-in
+              // affordance instead of an empty/error state. Suppresses a stale
+              // 401/403 error left from an expired token (the session was just
+              // cleared, so the recovery is to sign in, not "Retry").
+              <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} />
+            ) : error && !needsSignIn ? (
+              <div className="activity-empty">
+                <p className="error-text">{error}</p>
+                <button className="btn btn--ghost btn--sm" onClick={onRefresh}>
+                  Retry
+                </button>
+              </div>
+            ) : showSkeletons ? (
+              <>
+                <ActivitySkeleton />
+                <ActivitySkeleton />
+                <ActivitySkeleton />
+              </>
+            ) : count === 0 ? (
+              <div className="activity-empty">
+                <p>
+                  {WIDGET_LOOK === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Local swaps render without a session; a session loads full
                     server history on top. Offer it inline when it's missing. */}
-                  {needsSignIn && (
-                    <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
-                  )}
-                  {live.length > 0 && (
-                    <div className="activity-live" aria-label="Live swaps">
-                      <span className="activity-live__label">Live</span>
-                      {live.map((item) => (
-                        <SwapRow
-                          key={item.id}
-                          item={item}
-                          isExpanded={expandedIds.has(item.id)}
-                          onToggle={() => toggleExpanded(item.id)}
-                          usd={usd}
-                          live
-                          onReport={onReportSwap}
-                          onRetry={onRetrySwap}
-                          onClaimNudge={onClaimNudge}
-                          linksSignIn={linksSignInFor(item)}
-                        />
-                      ))}
-                    </div>
-                  )}
+                {needsSignIn && (
+                  <SignInPrompt isSigningIn={isSigningIn} onSignIn={onSignIn} compact />
+                )}
+                {live.length > 0 && (
+                  <div className="activity-live" aria-label="Live swaps">
+                    <span className="activity-live__label">Live</span>
+                    {live.map((item) => (
+                      <SwapRow
+                        key={item.id}
+                        item={item}
+                        isExpanded={expandedIds.has(item.id)}
+                        onToggle={() => toggleExpanded(item.id)}
+                        usd={usd}
+                        live
+                        reportable
+                        wallet={connectedWallet}
+                        onRetry={onRetrySwap}
+                        onClaimNudge={onClaimNudge}
+                        linksSignIn={linksSignInFor(item)}
+                      />
+                    ))}
+                  </div>
+                )}
 
-                  {past.map((item) => (
-                    <SwapRow
-                      key={item.id}
-                      item={item}
-                      isExpanded={expandedIds.has(item.id)}
-                      onToggle={() => toggleExpanded(item.id)}
-                      usd={usd}
-                      onReport={onReportSwap}
-                      onRetry={onRetrySwap}
-                      onClaimNudge={onClaimNudge}
-                      linksSignIn={linksSignInFor(item)}
-                    />
-                  ))}
+                {past.map((item) => (
+                  <SwapRow
+                    key={item.id}
+                    item={item}
+                    isExpanded={expandedIds.has(item.id)}
+                    onToggle={() => toggleExpanded(item.id)}
+                    usd={usd}
+                    reportable
+                    wallet={connectedWallet}
+                    onRetry={onRetrySwap}
+                    onClaimNudge={onClaimNudge}
+                    linksSignIn={linksSignInFor(item)}
+                  />
+                ))}
 
-                  {hasMore && (
-                    <button
-                      className="btn btn--ghost btn--sm"
-                      onClick={onLoadMore}
-                      disabled={isLoading}
-                    >
-                      {isLoading ? "Loading…" : "Load more"}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </FeedTips>
+                {hasMore && (
+                  <button
+                    className="btn btn--ghost btn--sm"
+                    onClick={onLoadMore}
+                    disabled={isLoading}
+                  >
+                    {isLoading ? "Loading…" : "Load more"}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
 
           {isConnected && <AuthorizedAgents enabled={enableAgents} />}
         </div>

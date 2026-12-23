@@ -66,8 +66,7 @@ const STABLE_PAIR_WARN_PCT = 2;
 
 // Tooltip for the market reference: where the number comes from and what it is
 // not. Kept out of the row itself so the row reads as one plain fact.
-const MARKET_SOURCE_NOTE =
-  "Spot price from DeFi Llama, before fees. A reference point, not a tradable price.";
+const MARKET_SOURCE_NOTE = "DeFi Llama spot price, before fees. Not a tradable price.";
 
 // ============================================================
 // Types
@@ -211,10 +210,10 @@ export function QuoteDetails({
   const settlementDesc = privateConfirmed
     ? swapRecipientLabel
       ? "Goes to the recipient’s one-time stealth address."
-      : "Settles to a one-time stealth address only the connected wallet controls."
+      : "Goes to your one-time stealth address."
     : privateBlocked
       ? `${stealthOption?.reason ?? "Stealth settlement unavailable"}.`
-      : "Goes to the connected wallet, visible onchain.";
+      : "Goes to your wallet, visible onchain.";
 
   // Every cost figure on this panel (fee anatomy, its denomination, the served
   // fees and their dollar companion) comes from one pure derivation, which the
@@ -445,10 +444,8 @@ export function QuoteDetails({
     const feeTitle = "Fee (incl. network)";
     // The stablecoin shortfall, said once: what it is and what to do.
     const shortfallAdvice = rateFlagged
-      ? `The payout is about ${stableShortfall?.toFixed(1)}% less than the amount sent on a stablecoin pair. On small orders this is mostly network settlement cost. ${
-          sendMode
-            ? "Back to Send to increase the amount."
-            : "Increase the amount so more is received."
+      ? `You get about ${stableShortfall?.toFixed(1)}% less than you send, mostly network cost. ${
+          sendMode ? "Increase it in Send." : "Increase the amount."
         }`
       : null;
     // One line at most above the rows (review round 3 NIT 3: the tallest
@@ -563,7 +560,7 @@ export function QuoteDetails({
                       ))}
                     </dl>
                     {keepPct > 0 && keepPct < 100 && (
-                      <p>{keepPct}% of any price improvement goes to the sender.</p>
+                      <p>You keep {keepPct}% of any price improvement.</p>
                     )}
                   </InfoTip>
                 </>
@@ -641,7 +638,7 @@ export function QuoteDetails({
             : quote.guaranteedToAmount
               ? `Minimum payout ${payoutLabel} ${toSymbol}`
               : payee
-                ? `${payee} receives ${payoutLabel} ${toSymbol}, paid as quoted or fully refunded.`
+                ? `${payee} receives ${payoutLabel} ${toSymbol}, or a full refund.`
                 : payoutHeadline(`${payoutLabel} ${toSymbol}`)}
         </p>
         {refresh && (
@@ -734,11 +731,8 @@ export function QuoteDetails({
       </button>
       {rateFlagged && (
         <p className="quote-rate-flag">
-          The payout is about {stableShortfall?.toFixed(1)}% less than the amount sent on a
-          stablecoin pair. On small orders this is mostly network settlement cost.{" "}
-          {sendMode
-            ? "Back to Send to increase the amount."
-            : "Increase the amount so more is received."}
+          You get about {stableShortfall?.toFixed(1)}% less than you send, mostly network cost.{" "}
+          {sendMode ? "Increase it in Send." : "Increase the amount."}
         </p>
       )}
 
@@ -809,7 +803,7 @@ export function QuoteDetails({
         )}
 
         {keepPct > 0 && keepPct < 100 && (
-          <p className="quote-fee-note">{keepPct}% of any price improvement goes to the sender.</p>
+          <p className="quote-fee-note">You keep {keepPct}% of any price improvement.</p>
         )}
 
         {/* What trust is worth, in money, at the moment the fee is on screen.

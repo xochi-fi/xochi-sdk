@@ -192,9 +192,8 @@ export function AccountOverview({
           </span>
           <InfoPopover label="About wallet value" align="start">
             <p>
-              Tokens Xochi can send on the networks it supports. Stealth counts once found; Shielded
-              funds stay in zk.money and are not counted. The line is your current tokens at past
-              prices; deposits and withdrawals do not move it.
+              Tokens Xochi can send, plus found Stealth. Shielded isn't counted. Graph: today's
+              tokens at past prices.
             </p>
           </InfoPopover>
           <div className="wallet-overview__ranges" aria-label="Balance graph range">
@@ -281,7 +280,7 @@ export function AccountOverview({
           </p>
         )}
         {tokenRows.length === 0 && !balances.isLoading ? (
-          <p className="wallet-overview__empty">No tokens Xochi can send yet.</p>
+          <p className="wallet-overview__empty">No tokens yet.</p>
         ) : (
           <div className="wallet-overview__token-list">
             {tokenRows.map((row) => {

@@ -85,7 +85,7 @@ import {
 import type { SendRecipientDisplay } from "./send/sendCopy.js";
 import { resolveRecipient, classifyRecipientInput } from "../lib/recipient/index.js";
 import { parseStealthMetaAddress, abbreviateMetaAddress } from "./send/stealthRecipient.js";
-import { truncateAddress } from "../utils/format.js";
+import { checkedAddress } from "../utils/format.js";
 import { SendPanel } from "./send/SendPanel.js";
 import {
   WidgetTabs,
@@ -116,11 +116,9 @@ import { useWidgetLook } from "../look.js";
 import {
   CLAIM_IN_XOCHI_APP,
   ClaimInXochiAppContext,
-  WidgetTabsContext,
+  WidgetPlaces,
 } from "../components/widgetTabsContext.js";
 import { HOST_WALLET_ID } from "../wagmi.js";
-import { reportSwapFailure } from "../lib/reportClient.js";
-import { buildHistoryFailureRef } from "../lib/swapFlowPhase.js";
 import { mergeHistorySwap } from "../lib/localActivity.js";
 import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
 import {
@@ -141,7 +139,6 @@ import {
 } from "@xochi/widget-lib";
 
 import {
-  APP_VERSION,
   HIGH_FEE_ACKNOWLEDGEMENT_LIVE,
   CREDENTIAL_PROOF,
   EMBED_PRESENTATIONS,
@@ -591,6 +588,14 @@ export function Trade({
     },
     [receive, selectNavigation, tradeMode],
   );
+  const openPurchase = useCallback(
+    () => selectNavigation({ tab: "trade", mode: "onramp" }),
+    [selectNavigation],
+  );
+  const openCashOut = useCallback(
+    () => selectNavigation({ tab: "trade", mode: "offramp" }),
+    [selectNavigation],
+  );
   const tabs: WidgetTab[] = [
     { id: "trade" as const, label: "Trade" },
     { id: "send" as const, label: "Send" },
@@ -702,12 +707,12 @@ export function Trade({
   const handleOverviewToken = useCallback(
     (chainId: number, symbol: string): void => {
       if (!isChainId(chainId)) {
-        showToast("This network is unavailable for trading.", "error");
+        showToast("Network unavailable.", "error");
         return;
       }
       const fromToken = findTokenBySymbol(chainId, symbol);
       if (!fromToken) {
-        showToast(`${symbol} is unavailable for trading on this network.`, "error");
+        showToast(`${symbol} can't be traded here.`, "error");
         return;
       }
       retryNonce.current += 1;
@@ -931,7 +936,7 @@ export function Trade({
       const send = item.data.sendRecipientDisplay;
       if (send) {
         if (!surfaces.tabs.includes("send")) {
-          showToast("Send is unavailable in this widget.", "error");
+          showToast("Send is unavailable here.", "error");
           return;
         }
         const remembered = recallSendRecipient(item.id);
@@ -1011,7 +1016,7 @@ export function Trade({
       ? `@${recipient.shieldedAlias}`
       : (recipient.name ??
         (recipient.address
-          ? truncateAddress(recipient.address)
+          ? checkedAddress(recipient.address)
           : abbreviateMetaAddress(recipient.stealthMetaAddress ?? "")));
     const display: SendRecipientDisplay = {
       label,
@@ -1032,20 +1037,8 @@ export function Trade({
     setSendQuoteRecipient(recipient);
   };
 
-  // Report: assemble a failure reference from the history row and fire the same
-  // best-effort POST /api/report the live modal uses. It never throws (the
-  // client swallows + logs transport errors), so confirm optimistically.
-  const handleReportSwap = useCallback(
-    (item: SwapActivityItem): void => {
-      const ref = buildHistoryFailureRef(item, address, APP_VERSION);
-      void reportSwapFailure(ref);
-      showToast("Thanks. Report received.", "success");
-    },
-    [address, showToast],
-  );
-
   return (
-    <WidgetTabsContext value={tabsShown}>
+    <WidgetPlaces tabsShown={tabsShown} openClaim={showStealthFunds}>
       <ClaimInXochiAppContext value={claimInXochiApp}>
         <StealthCompletionContext value={stealthCompletion}>
           <main
@@ -1089,7 +1082,7 @@ export function Trade({
 
             {tabsShown && tabs.length === 0 && (
               <p className="send-note" role="note">
-                This host has not enabled any section of the widget.
+                Nothing is enabled here.
               </p>
             )}
 
@@ -1184,7 +1177,7 @@ export function Trade({
                           onClick={tabsShown ? handleClaimNudge : openClaims}
                         >
                           {waitingAmounts !== null ? (
-                            `${waitingAmounts}. Open Stealth funds`
+                            `Claim ${waitingAmounts.replace(/ waiting(?: on .*)?$/, "")}`
                           ) : claimableCount > 0 ? (
                             <>
                               <span className="claims-nudge__count">{claimableCount}</span>
@@ -1256,6 +1249,9 @@ export function Trade({
                   prefill={retryPrefill}
                   sendRecipient={selectedTab === "send" ? sendQuoteRecipient : undefined}
                   onStealthSettled={handleStealthSettled}
+                  onOpenActivity={
+                    tabsShown && tabShown("activity") ? () => selectTab("activity") : undefined
+                  }
                   onStealthReceive={
                     tabsShown && tabShown("send") && selectedTab === "trade" && !claimInXochiApp
                       ? () => {
@@ -1360,9 +1356,7 @@ export function Trade({
                     <section className="launch-txlog" aria-label="Transaction log">
                       {!isConnected ? (
                         <div className="send-card">
-                          <p className="send-note">
-                            See your swaps, sends, purchases and cash outs here.
-                          </p>
+                          <p className="send-note">Your trades show here.</p>
                           <button
                             className="submit-btn send-cta"
                             type="button"
@@ -1405,7 +1399,12 @@ export function Trade({
                                 onSignIn={handleActivitySignIn}
                                 onRefresh={refreshActivity}
                                 onLoadMore={loadMoreOrders}
-                                onReportSwap={handleReportSwap}
+                                onOpenPurchase={
+                                  surfaces.modes.includes("onramp") ? openPurchase : undefined
+                                }
+                                onOpenCashOut={
+                                  surfaces.modes.includes("offramp") ? openCashOut : undefined
+                                }
                                 onRetrySwap={swapShown ? handleRetrySwap : undefined}
                                 onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
                                 claimWaiting={waitingAmounts}
@@ -1435,7 +1434,12 @@ export function Trade({
                           onSignIn={handleActivitySignIn}
                           onRefresh={refreshActivity}
                           onLoadMore={loadMoreOrders}
-                          onReportSwap={handleReportSwap}
+                          onOpenPurchase={
+                            surfaces.modes.includes("onramp") ? openPurchase : undefined
+                          }
+                          onOpenCashOut={
+                            surfaces.modes.includes("offramp") ? openCashOut : undefined
+                          }
                           onRetrySwap={swapShown ? handleRetrySwap : undefined}
                           onClaimNudge={STEALTH_CLAIM_LIVE ? handleClaimNudge : undefined}
                           claimWaiting={waitingAmounts}
@@ -1499,7 +1503,6 @@ export function Trade({
               !(selectedTab === "send" && showSendQuote) && (
                 <BugReport
                   key={selectedTab + tradeMode + receive}
-                  candidateD={candidateD}
                   screen={
                     selectedTab === "trade"
                       ? tradeMode
@@ -1512,6 +1515,6 @@ export function Trade({
           </main>
         </StealthCompletionContext>
       </ClaimInXochiAppContext>
-    </WidgetTabsContext>
+    </WidgetPlaces>
   );
 }

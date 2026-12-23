@@ -253,12 +253,9 @@ describe("frame URL parameters", () => {
     window.history.replaceState({}, "", "/embed?toChain=42161&settlement=public&amount=25");
     await renderTrade(<SwapPanel />, { automaticRoute: true });
 
-    const field = await screen.findByRole<HTMLInputElement>(
-      "textbox",
-      { name: "Support code" },
-      WAIT,
-    );
-    expect(field.value).toBe(code);
+    const failed = await screen.findByRole("button", { name: "Retry" }, WAIT);
+    // The code travels with the report; nothing asks the user to copy it.
+    expect(document.body.textContent).not.toContain(code);
     const reports: RequestInit[] = [];
     const quoteFetch = globalThis.fetch;
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -266,18 +263,19 @@ describe("frame URL parameters", () => {
       reports.push(init!);
       return Promise.resolve(new Response(null, { status: reports.length === 1 ? 503 : 201 }));
     });
-    // Two steps (item 531): the first click only opens the sheet.
-    const report = screen.getByRole("button", { name: "Report a bug" });
-    fireEvent.click(report);
+    const openReport = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+      return within(screen.getByRole("dialog", { name: "Report a bug" }));
+    };
+    // Click 1 only opens it.
+    const panel = openReport();
     expect(reports).toHaveLength(0);
-    const send = within(screen.getByRole("dialog", { name: "Report a bug" })).getByRole("button", {
-      name: "Send",
-    });
+    const send = panel.getByRole("button", { name: "Send" });
     fireEvent.click(send);
     fireEvent.click(send);
     expect(reports).toHaveLength(1);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry report" }));
-    await screen.findByText("Report received.");
+    fireEvent.click(await panel.findByRole("button", { name: "Send again" }));
+    await screen.findByText("Sent");
     expect(reports[1]).toEqual(
       expect.objectContaining({
         credentials: "omit",
@@ -286,21 +284,15 @@ describe("frame URL parameters", () => {
         body: reports[0].body,
       }),
     );
-    expect(JSON.parse(String(reports[0].body))).toEqual({
+    const body = (index: number) => JSON.parse(String(reports[index].body));
+    expect(body(0)).toMatchObject({
       submission_id: expect.any(String),
       widget: { screen: "quote_failed", look: "classic", viewport: "regular" },
       support_code: code,
     });
-    const copyButton = () => screen.getByRole("button", { name: "Copy support code" });
-    fireEvent.click(copyButton());
-    await screen.findByText("Support code selected. Copy it manually.", {}, WAIT);
-    expect(document.activeElement).toBe(field);
-    expect(field.selectionStart).toBe(0);
-    expect(field.selectionEnd).toBe(code.length);
 
     answer = retry.promise;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(screen.queryByRole("textbox", { name: "Support code" })).toBeNull();
+    fireEvent.click(failed);
     const decline = quoteWire({
       can_solve: false,
       error: "No fill",
@@ -317,24 +309,12 @@ describe("frame URL parameters", () => {
         }),
       );
     });
-    const replacement = await screen.findByRole<HTMLInputElement>(
-      "textbox",
-      { name: "Support code" },
-      WAIT,
-    );
-    expect(replacement.value).toBe(replacementCode);
-    expect(screen.getByText("Up to ~$250 on this route.")).toBeTruthy();
+    await screen.findByText("Up to ~$250 on this route.", {}, WAIT);
     expect(screen.getByRole("button", { name: "Use $250" })).toBeTruthy();
 
-    const writeText = vi.fn(async (_text: string) => {});
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    try {
-      fireEvent.click(copyButton());
-      await screen.findByText("Support code copied.", {}, WAIT);
-      expect(writeText).toHaveBeenCalledExactlyOnceWith(replacementCode);
-    } finally {
-      Reflect.deleteProperty(navigator, "clipboard");
-    }
+    fireEvent.click(openReport().getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(reports).toHaveLength(3), WAIT);
+    expect(body(2).support_code).toBe(replacementCode);
 
     // Older servers omit the header; invalid headers also leave the decline usable.
     const amount = document.getElementById("swap-pay-amount") as HTMLInputElement;
@@ -343,10 +323,8 @@ describe("frame URL parameters", () => {
       const response = Response.json(decline, { headers });
       answer = Promise.resolve(response);
       fireEvent.change(amount, { target: { value: String(26 + index) } });
-      expect(screen.queryByRole("button", { name: "Copy support code" })).toBeNull();
       await waitFor(() => expect(response.bodyUsed).toBe(true), WAIT);
-      await screen.findByText("Not enough liquidity for this route", {}, WAIT);
-      expect(screen.queryByRole("textbox", { name: "Support code" })).toBeNull();
+      await screen.findByText("Not enough liquidity", {}, WAIT);
       expect(screen.queryByText(/on this route\./)).toBeNull();
       expect(screen.queryByRole("button", { name: /^Use \$/ })).toBeNull();
       expect(screen.queryByText(/263\.18/)).toBeNull();
@@ -360,7 +338,10 @@ describe("frame URL parameters", () => {
     await act(async () => {
       stale.resolve(Response.json(decline, { headers: { "X-Xochi-Support-Code": code } }));
     });
-    expect(screen.queryByRole("button", { name: "Copy support code" })).toBeNull();
+    // The abandoned quote's code never becomes the current one.
+    fireEvent.click(openReport().getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(reports).toHaveLength(4), WAIT);
+    expect(body(3).support_code).not.toBe(code);
     expect(window.location.href).not.toContain(code);
     expect(window.location.href).not.toContain(replacementCode);
   });

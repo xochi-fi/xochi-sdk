@@ -98,7 +98,11 @@ describe("a wallet on an unconfigured chain", () => {
     await waitFor(() => expect(document.querySelector(".quote-details")).not.toBeNull(), WAIT);
 
     fireEvent.click(await screen.findByRole("button", { name: "Switch to Base" }, WAIT));
-    await screen.findByText("Switch the wallet to Base to continue", {}, WAIT);
+    await screen.findByText(
+      "Switch to Base",
+      { selector: "[class*=toast] *, [class*=toast]" },
+      WAIT,
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Switch to Base" })).toBeTruthy();
     expect(walletMethods).not.toContain("eth_signTypedData_v4");

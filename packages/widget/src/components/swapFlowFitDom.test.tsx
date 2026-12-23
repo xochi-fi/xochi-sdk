@@ -97,9 +97,9 @@ describe("swap flow confirm sheet markup", () => {
     const copy = sheet.cloneNode(true) as Element;
     for (const image of Array.from(copy.querySelectorAll("img"))) image.removeAttribute("src");
     captured = copy.outerHTML;
-    expect(copy.querySelector(".modal-actions .modal-btn--confirm")?.textContent).toBe(
-      "Confirm swap",
-    );
+    expect(
+      copy.querySelector(".modal-actions .modal-btn--confirm")?.getAttribute("aria-label"),
+    ).toBe("Confirm swap");
     if (!update) expect(withIds(captured)).toBe(withIds(stored.confirm ?? ""));
   });
 });

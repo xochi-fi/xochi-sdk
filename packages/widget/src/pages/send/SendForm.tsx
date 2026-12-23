@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useAccount, useConfig } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { getExplorerTxUrl, type SelectableChainId } from "@xochi/client";
@@ -36,6 +44,9 @@ import { RecentRecipients } from "./RecentRecipients.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
+import { AddressValue } from "../../components/AddressValue.js";
+import { IconLink } from "../../components/Icons.js";
+import { ModeTag, TokenMark } from "../../components/Marks.js";
 import { InfoTip } from "../../components/InfoTip.js";
 
 type SettlementOrder = Omit<SwapPrefill, "nonce">;
@@ -125,10 +136,10 @@ function WalletSendForm({
   const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
   const supportsPublic = destinations.includes("address");
   const recipientHint = !destinations.includes("stealth")
-    ? "Wallet address, ENS, .wei or .gwei."
+    ? "Address, ENS, .wei or .gwei"
     : supportsPublic
-      ? "Wallet address, ENS, .wei or .gwei. Paste a Stealth address or choose Send with Stealth for a registered wallet."
-      : "Use a Stealth address or a registered wallet (0x, ENS, .wei or .gwei).";
+      ? "Address, name or Stealth address"
+      : "Stealth address, or a wallet set up for Stealth";
   const wantsStealth = stealthChosen || retry?.mode === "Stealth";
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
@@ -309,7 +320,7 @@ function WalletSendForm({
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            placeholder="Name or address"
+            placeholder="Name or 0x…"
             aria-describedby={!input.trim() && !recipient ? `${id}-stealth-help` : undefined}
             value={input}
             onChange={(e) => onInput(e.target.value)}
@@ -347,7 +358,7 @@ function WalletSendForm({
                 <>
                   Paste a Stealth address or name.{" "}
                   <InfoTip label="About Stealth names" className="cd-info--inline">
-                    <p>A name works once its owner sets up Stealth.</p>
+                    <p>Names need Stealth set up by their owner.</p>
                   </InfoTip>
                 </>
               ) : (
@@ -364,7 +375,7 @@ function WalletSendForm({
         )}
         {retry && !input && <p className="send-note">Paste the recipient again.</p>}
         {retryMismatch && (
-          <p className="send-note">Enter a recipient who can receive with {retry.mode}</p>
+          <p className="send-note">This recipient can't receive with {retry.mode}</p>
         )}
         {lookup.status === "unavailable" && (
           <button
@@ -395,7 +406,7 @@ function WalletSendForm({
                     </option>
                   ))}
                 </select>
-              ) : destination !== undefined ? (
+              ) : destination !== undefined && destination !== draft.chainId ? (
                 <span className="send-note">Arrives on {chainName(destination)}</span>
               ) : null}
             </div>
@@ -430,16 +441,16 @@ function WalletSendForm({
           )}
         {networkMismatch && (
           <p className="send-note">
-            This name points to another address on {chainName(draft.chainId)}
+            This name has a different address on {chainName(draft.chainId)}
           </p>
         )}
         {isZero && <p className="send-field__error">The zero address cannot receive funds</p>}
         {contract && <p className="send-field__error">This is a token contract, not a wallet</p>}
         {!contract && recipient && !permitted && (
-          <p className="send-note">This mode is unavailable here. Try another recipient.</p>
+          <p className="send-note">Unavailable here. Try another recipient.</p>
         )}
         {!contract && recipient && permitted && !canRoute && (
-          <p className="send-note">{privacy} route unavailable. Try another asset or network.</p>
+          <p className="send-note">No {privacy} route. Try another token or network.</p>
         )}
         {!contract &&
           recipient?.address &&
@@ -448,7 +459,7 @@ function WalletSendForm({
           !recipient.stealthMetaAddress &&
           !recipient.shieldedAlias && (
             <p className="send-note send-invite">
-              <span>{recipient.name ?? "This wallet"} hasn't set up stealth receiving</span>
+              <span>{recipient.name ?? "This wallet"} can't receive Stealth yet</span>
               <StealthInvite key={input} />
             </p>
           )}
@@ -522,32 +533,24 @@ function WalletSendForm({
   if (phase.step === "blocked")
     return (
       <p className="send-note" role="alert">
-        Send checkpoint unavailable. Restore browser storage before sending. An earlier transfer may
-        be unresolved.
+        Browser storage unavailable. Restore it before sending: an earlier transfer may be
+        unresolved.
       </p>
     );
 
   const { order } = phase;
-  const amountText = `${exact(order.amount, order.token.decimals)} ${order.token.symbol}`;
-  const summary = (
-    <dl className="send-review__facts">
-      <div>
-        <dt>You send</dt>
-        <dd className="send-review__amount">{amountText}</dd>
+  const amountText = exact(order.amount, order.token.decimals);
+  const summary = (word?: string, end?: ReactNode) => (
+    <div className="send-summary">
+      <div className="flow-line">
+        <TokenMark symbol={order.token.symbol} chainId={order.chainId as SelectableChainId} />
+        <b className="send-review__amount">{amountText}</b>
+        {word && <span className="flow-line__word">{word}</span>}
+        <ModeTag mode="Public" />
+        {end}
       </div>
-      <div>
-        <dt>Network</dt>
-        <dd>{chainName(order.chainId)}</dd>
-      </div>
-      <div>
-        <dt>To</dt>
-        <dd className="send-review__mono">{order.recipient}</dd>
-      </div>
-      <div>
-        <dt>Privacy</dt>
-        <dd>Public</dd>
-      </div>
-    </dl>
+      <AddressValue value={order.recipient} label="Recipient" boxed />
+    </div>
   );
 
   if (phase.step === "in_doubt") {
@@ -555,7 +558,7 @@ function WalletSendForm({
     return (
       <section className="send-review" aria-label="Send status unknown">
         <h3>Transfer status unknown</h3>
-        {summary}
+        {summary()}
         <p role="alert">{phase.notice}</p>
         <label className="send-field">
           <span className="send-field__label">Transaction hash</span>
@@ -577,24 +580,17 @@ function WalletSendForm({
     const explorer = getExplorerTxUrl(order.chainId as SelectableChainId, phase.hash);
     return (
       <section className="send-review" aria-label="Send submitted">
-        <h3 className="send-review__title">
+        <h3 className={phase.outcome === "confirmed" ? "sr-only" : "send-review__title"}>
           {phase.outcome === "confirmed"
             ? "Sent"
             : phase.outcome === "reverted"
               ? "The transfer failed onchain"
-              : "Submitted, waiting for confirmation"}
+              : "Waiting for confirmation"}
         </h3>
-        {summary}
-        <div className="send-review__hash">
-          <span className="send-field__label">Transaction</span>
-          <code className="send-review__mono">{phase.hash}</code>
-          {explorer && (
-            <a href={explorer} target="_blank" rel="noopener noreferrer">
-              View on explorer
-            </a>
-          )}
-        </div>
-        <p className="send-note">It also appears in Activity.</p>
+        {summary(
+          phase.outcome === "confirmed" ? "sent" : undefined,
+          explorer && <IconLink label="View transaction" href={explorer} />,
+        )}
         {phase.outcome !== "pending" && (
           <button type="button" className="submit-btn send-cta" onClick={send.reset}>
             New send
@@ -608,17 +604,16 @@ function WalletSendForm({
   const notice = phase.step === "review" ? phase.notice : undefined;
   return (
     <section className="send-review" aria-label="Review send">
-      {reviewedRecipient && <RecipientChip recipient={reviewedRecipient} />}
-      {summary}
+      {reviewedRecipient && reviewedRecipient.kind !== "address" && (
+        <RecipientChip recipient={reviewedRecipient} />
+      )}
+      {summary()}
       {notice && (
         <p className="send-field__error" role="alert">
           {notice}
         </p>
       )}
       <div className="send-review__actions">
-        <button type="button" className="send-secondary" onClick={send.edit} disabled={busy}>
-          Back
-        </button>
         {send.needsSwitch ? (
           <button
             type="button"
@@ -627,7 +622,7 @@ function WalletSendForm({
             disabled={busy}
           >
             {phase.step === "switching"
-              ? "Switching network..."
+              ? "Switching network…"
               : `Switch to ${chainName(order.chainId)}`}
           </button>
         ) : (
@@ -637,9 +632,12 @@ function WalletSendForm({
             onClick={() => void send.approve()}
             disabled={busy}
           >
-            {phase.step === "approving" ? "Confirm in your wallet…" : "Confirm in wallet"}
+            {phase.step === "approving" ? "Confirm in wallet…" : "Confirm in wallet"}
           </button>
         )}
+        <button type="button" className="send-secondary" onClick={send.edit} disabled={busy}>
+          Back
+        </button>
       </div>
     </section>
   );

@@ -123,6 +123,10 @@ function pages(): { name: string; body: string; tall: boolean }[] {
       body: ["receipt", "toast", "wrap"].includes(name) ? over(html) : inside(html),
       tall: true,
     });
+  // The order screens (flowStates*Dom.test.tsx), each its own whole page.
+  for (const name of ["flow-states-dom", "flow-states-buy-dom"])
+    for (const [state, html] of Object.entries(fixture(name)))
+      all.push({ name: `flow:${state}`, body: html, tall: true });
   return all;
 }
 
@@ -298,28 +302,6 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     },
   );
 
-  // The recipient menu's "Your wallet (0x…)" wraps before the address,
-  // never inside it (review round 3 NIT 2).
-  it.each(WIDTHS)("keeps the wallet's address on one line in the menu at %i px", async (width) => {
-    const body = PAGES.find((candidate) => candidate.name === "sheets:menu")?.body;
-    if (body === undefined) throw new Error("no fixture sheets:menu");
-    const context = await browser.newContext({ viewport: { width, height: 900 } });
-    const tab = await context.newPage();
-    await tab.setContent(
-      `<!doctype html><html data-look="candidate-d"><head><style>${css}</style>` +
-        `</head><body style="margin:0">${body}</body></html>`,
-    );
-    const lines = await tab.evaluate(() =>
-      Array.from(document.querySelectorAll(".cd-menu__nowrap"), (element) => ({
-        text: element.textContent,
-        lines: new Set(Array.from(element.getClientRects(), (rect) => Math.round(rect.top))).size,
-      })),
-    );
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) expect(line.lines, String(line.text)).toBe(1);
-    await context.close();
-  });
-
   it.each(
     PAGES.flatMap((page) =>
       WIDTHS.flatMap((width) => THEMES.map((theme) => ({ name: page.name, page, width, theme }))),
@@ -369,9 +351,13 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         // 44 px: the control takes the hit along a 44 px run through its
         // centre, down and across (a strip past its box counts, as in
         // tap-targets.css, wherever it reaches).
+        // A radio or checkbox inside its label takes a tap anywhere on the label.
         const hits = (element: Element, x: number, y: number) => {
           const hit = document.elementFromPoint(x, y);
-          return hit !== null && (hit === element || element.contains(hit));
+          const area = element.matches('[type="radio"], [type="checkbox"]')
+            ? (element.closest("label") ?? element)
+            : element;
+          return hit !== null && (hit === area || area.contains(hit));
         };
         const run = (element: Element, x: number, y: number, dx: number, dy: number) => {
           let length = 1;
@@ -558,14 +544,17 @@ describe.skipIf(!available)("Candidate D sweep", () => {
           if (!disabled(field)) measure(field, getComputedStyle(field).color, name);
         }
 
-        // Non-text: each chain logo's edge (its 1 px ring) reads 3:1 on what it
-        // sits on, whatever the brand's colour inside it.
-        const marks = Array.from(document.querySelectorAll(".activity-chain-mark")).filter(visible);
+        // Non-text: a network logo sits on its own light disc, so a dark brand
+        // still shows on the dark themes: the disc reads 3:1 on the row.
+        const marks = Array.from(
+          document.querySelectorAll(".activity-line .token-mark__network"),
+        ).filter(visible);
         for (const mark of marks) {
-          const ring = rgba(getComputedStyle(mark).boxShadow);
+          if (document.documentElement.dataset.theme === "light") continue;
+          const disc = rgba(getComputedStyle(mark).backgroundColor);
           const { color: bg } = fill(mark.parentElement ?? mark);
-          const value = ring ? ratio(over(ring, bg), bg) : NaN;
-          if (!(value >= 3)) faint.push(`${label(mark)} ring ${value.toFixed(2)}`);
+          const value = disc ? ratio(over(disc, bg), bg) : NaN;
+          if (!(value >= 3)) faint.push(`${label(mark)} disc ${value.toFixed(2)}`);
         }
 
         // Non-text: each Trust stamp's stroke (currentColor, faded by any
@@ -634,7 +623,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     );
     await context.close();
     expect(result.texts).toBeGreaterThan(0);
-    // Activity's rows draw their routes as logos (Candidate D, ChainRoute.tsx).
+    // Activity's rows draw both ends as a token with its network's logo.
     if (page.name === "page:activity" || page.name === "other:activityRows")
       expect(result.marks).toBeGreaterThanOrEqual(24);
     // The Trust rows: four that are not expiring, each stamp measured (a

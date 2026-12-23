@@ -4,10 +4,6 @@
    Skeleton Loading
    ============================================================ */
 
-.activity-row.skeleton {
-  pointer-events: none;
-}
-
 .skeleton-icon {
   background: linear-gradient(
     90deg,
@@ -42,10 +38,6 @@
   width: 70%;
 }
 
-.skeleton-line--long {
-  width: 90%;
-}
-
 @keyframes shimmer {
   0% {
     background-position: 200% 0;
@@ -56,115 +48,8 @@
 }
 
 /* ============================================================
-   Chain Routes & Tokens
-   ============================================================ */
-
-.activity-chain-route {
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  color: var(--text-muted);
-}
-
-.chain-arrow,
-.swap-arrow {
-  color: rgba(168, 154, 128, 0.5);
-}
-
-.activity-tokens {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  margin: 0.2rem 0;
-}
-
-.from-token {
-  color: var(--pearl-cream);
-}
-
-.to-token {
-  color: var(--cryptowave-sky);
-}
-
-/* ============================================================
-   Status Badges
-   ============================================================ */
-
-.activity-status-badge {
-  padding: 0.15rem 0.45rem;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  border-radius: 3px;
-  background: var(--muted-gold-15);
-  color: var(--text-secondary);
-}
-
-.activity-status-badge.status-completed {
-  background: var(--sky-20);
-  color: var(--cryptowave-sky);
-}
-
-.activity-status-badge.status-executing,
-.activity-status-badge.status-bridging,
-.activity-status-badge.status-settling {
-  background: rgba(251, 191, 36, 0.15);
-  color: var(--color-warning);
-}
-
-.activity-status-badge.status-failed,
-.activity-status-badge.status-expired {
-  background: var(--negative-15);
-  color: var(--color-negative);
-}
-
-.activity-status-badge.status-quoting,
-.activity-status-badge.status-signing,
-.activity-status-badge.status-quoted {
-  background: var(--panel-border-hover);
-  color: var(--muted-gold);
-}
-
-/* Activity icon variants based on status */
-.activity-icon-wrap.completed {
-  background: var(--sky-15);
-  color: var(--cryptowave-sky);
-}
-
-.activity-icon-wrap.executing,
-.activity-icon-wrap.bridging,
-.activity-icon-wrap.settling {
-  background: rgba(251, 191, 36, 0.12);
-  color: var(--color-warning);
-}
-
-.activity-icon-wrap.failed,
-.activity-icon-wrap.expired {
-  background: var(--negative-15);
-  color: var(--color-negative);
-}
-
-.activity-icon-wrap.pending,
-.activity-icon-wrap.quoting,
-.activity-icon-wrap.signing,
-.activity-icon-wrap.quoted,
-.activity-icon-wrap.idle {
-  background: var(--panel-border);
-  color: var(--muted-gold);
-}
-
-/* ============================================================
    Time & Links
    ============================================================ */
-
-.activity-time {
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--text-faint);
-}
 
 .activity-tx-link {
   font-family: var(--font-mono);

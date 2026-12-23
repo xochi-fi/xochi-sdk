@@ -80,10 +80,10 @@ describe("Candidate D payment-provider stack", () => {
     const trigger = screen.getByRole("button", { name: /^Payment app: Venmo, Revolut/ });
     fireEvent.focus(trigger);
     let preview = screen.getByRole("tooltip");
-    expect(trigger.textContent).toContain("Check after connect");
+    expect(trigger.textContent).toContain("Connect first");
     expect(preview.textContent).toContain("14 supported");
     expect(preview.textContent).toMatch(/Venmo, Revolut, Wise/);
-    expect(preview.textContent).toMatch(/Connect wallet to check offers/);
+    expect(preview.textContent).toMatch(/Connect to check offers/);
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("tooltip")).toBeNull();
@@ -122,24 +122,24 @@ describe("Candidate D payment-provider stack", () => {
     const trigger = screen.getByRole("button", { name: /^Payment app: Venmo, Chime/ });
     fireEvent.focus(trigger);
     const preview = screen.getByRole("tooltip");
-    expect(preview.textContent).toMatch(/2 unavailable/);
     expect(preview.textContent).toMatch(/No payment apps for this amount/);
 
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "Payment app" });
     expect(within(dialog).queryByRole("region", { name: "Supported apps" })).toBeNull();
-    // Collapsed with its count, so a long list never makes the sheet scroll.
+    // Collapsed, so a long list never makes the sheet scroll.
     const group = dialog.querySelector<HTMLDetailsElement>(".ramp-picker__unavailable")!;
     expect(group.open).toBe(false);
-    expect(group.querySelector("summary")?.textContent).toBe("Unavailable apps (2)");
+    expect(group.querySelector("summary")?.textContent).toBe("Not available yet");
     // The row states its counts; no "+N" logo badge competes with them.
     expect(trigger.querySelector(".ramp-provider-stack__more")).toBeNull();
     expandUnavailableApps(dialog);
-    const unavailable = within(dialog).getByRole("region", { name: "Unavailable apps" });
-    expect(within(unavailable).getByText("Venmo", { exact: true })).toBeTruthy();
-    expect(within(unavailable).getByText("Chime", { exact: true })).toBeTruthy();
-    expect(unavailable.textContent).toMatch(/No offer/);
-    expect(unavailable.textContent).toMatch(/Unsupported/);
+    const unavailable = dialog.querySelector<HTMLElement>(".ramp-unavailable")!;
+    expect(within(unavailable).getByRole("img", { name: "Venmo" })).toBeTruthy();
+    expect(within(unavailable).getByText("Chime")).toBeTruthy();
+    // Readable without a pointer to hover: not a title, not screen-reader text.
+    for (const reason of [/No liquidity right now/, /Not for this amount/])
+      expect(within(unavailable).getByText(reason).className).toBe("ramp-unavailable__reason");
   });
 
   it("keeps an expired result distinct when there are no per-app rows to show", () => {

@@ -224,7 +224,7 @@ const seedActivity = (...items: SwapActivityItem[]): void => {
 /** Expand the single row in the Activity tab. */
 const expandActivityRow = async (): Promise<void> => {
   const row = await waitFor(() => {
-    const found = document.querySelector(".activity-row");
+    const found = document.querySelector("button.activity-line");
     if (!found) throw new Error("activity row not rendered");
     return found;
   }, WAIT);
@@ -465,9 +465,8 @@ describe("tablist", () => {
     await within(picker).findByRole("button", { name: "Wise" }, WAIT);
     expect(port.calls).toEqual(["25000000"]);
     expect(within(picker).getByRole("button", { name: /Wise/ })).toBeTruthy();
-    expect(within(picker).getByRole("region", { name: "Unavailable apps" }).textContent).toMatch(
-      /Venmo.*Unavailable/,
-    );
+    const unavailable = within(picker).getByText("Not available yet").closest("details")!;
+    expect(within(unavailable).getByRole("img", { name: /Venmo/ })).toBeTruthy();
   });
 
   it("follows the host's initial tab and mode, and hides what it narrows out", async () => {
@@ -626,7 +625,7 @@ describe("tablist", () => {
           data: expect.objectContaining(row.data),
         }),
       ]);
-      expect(document.querySelector(".activity-row")).toBeTruthy();
+      expect(document.querySelector("button.activity-line")).toBeTruthy();
       expect(screen.queryByRole("region", { name: "Cash-out to recover" })).toBeNull();
       expect(window.localStorage.getItem(checkpointKey)).toBe(checkpoint);
       expect(quotes()).toBe(0);
@@ -1016,11 +1015,7 @@ describe("Claims with locked keys", () => {
     seedActivity(stealthSwap);
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
 
-    await screen.findByRole(
-      "button",
-      { name: /^4\.98 DAI waiting on Base\. Open Stealth funds/ },
-      WAIT,
-    );
+    await screen.findByRole("button", { name: /^Claim 4\.98 DAI/ }, WAIT);
     fireEvent.click(tab("Send"));
     fireEvent.click(within(visiblePanel()).getByRole("button", { name: "Receive" }));
     expect(
@@ -1039,9 +1034,7 @@ describe("Claims with locked keys", () => {
 
     // The scan found nothing to claim, so the server's row stops counting (item 533).
     expect(screen.queryByRole("tab", { name: /ready to claim/ })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: /waiting on Base\. Open Stealth funds/ }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Claim 4\.98 DAI/ })).toBeNull();
     fireEvent.click(tab("Activity"));
     expect(screen.queryByText(/claimable/)).toBeNull();
   });
@@ -1069,9 +1062,7 @@ describe("Claims with locked keys", () => {
 // ============================================================
 
 describe("account chip", () => {
-  const chipName = new RegExp(
-    `^Account ${TEST_ACCOUNT.slice(0, 6)}\\.\\.\\.${TEST_ACCOUNT.slice(-4)} on `,
-  );
+  const chipName = new RegExp(`^Account ${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)} on `);
 
   it("is absent while disconnected", async () => {
     stubApi();

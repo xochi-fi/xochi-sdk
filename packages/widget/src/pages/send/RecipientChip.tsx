@@ -1,7 +1,7 @@
 import type { PrimaryName, ResolvedRecipient } from "../../lib/recipient/index.js";
 import { AddressMark } from "../../components/AddressMark.js";
 import { useNameAvatar } from "../../hooks/useNameAvatar.js";
-import { abbreviateMetaAddress } from "./stealthRecipient.js";
+import { checkedAddress } from "../../utils/format.js";
 
 const SERVICES = { address: "ENS", ens: "ENS", gns: "GNS", wns: "WNS" } as const;
 
@@ -34,11 +34,8 @@ export function RecipientChip({
   const avatar = useNameAvatar(verifiedName(recipient, stored), recipient.address, "counterparty");
   const value =
     recipient.address ?? recipient.stealthMetaAddress ?? recipient.shieldedAlias ?? recipient.input;
-  const short = value.startsWith("0x")
-    ? `${value.slice(0, 6)}…${value.slice(-4)}`
-    : value.startsWith("st:eth:")
-      ? abbreviateMetaAddress(value)
-      : value;
+  const short =
+    value.startsWith("0x") || value.startsWith("st:eth:") ? checkedAddress(value) : value;
   return (
     <span className="send-recipient">
       <AddressMark value={value} className="send-identicon" shape="round" sources={avatar} />

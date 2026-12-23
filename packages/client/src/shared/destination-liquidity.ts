@@ -40,9 +40,8 @@ const THIN_DESTINATIONS: Readonly<Record<string, ThinDestination>> = {
   [`${TRON_CHAIN_ID}:USDC`]: {
     preferred: "USDT",
     headline: "Most people cannot use USDC on Tron",
-    detail:
-      "Tron holds about $91 billion of USDT and only about $28 million of USDC, and Circle stopped supporting USDC on Tron in 2024. Whoever you send it to may not be able to spend it or trade it for anything else. USDT is what almost everyone on Tron uses.",
-    action: "Send USDT instead",
+    detail: "The recipient may not be able to spend it.",
+    action: "Use USDT",
   },
 };
 

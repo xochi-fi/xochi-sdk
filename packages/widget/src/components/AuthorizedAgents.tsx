@@ -13,7 +13,7 @@
 
 import { useRef, useState } from "react";
 import { isAddress } from "viem";
-import { truncateAddress } from "../utils/format.js";
+import { AddressValue } from "./AddressValue.js";
 import { useAgentRegistry } from "../hooks/useAgentRegistry.js";
 import { isAgentActive, type AuthorizedAgent } from "../lib/agentRegistry.js";
 import { buildAgentConnectSnippet, revealedTopic } from "../lib/agentConnect.js";
@@ -63,7 +63,7 @@ function AgentRow({
       <div className="agents-list__row">
         <span className="agents-list__main">
           <span className="agents-list__label">{agent.label}</span>
-          <span className="agents-list__wallet">{truncateAddress(agent.agentWallet)}</span>
+          <AddressValue value={agent.agentWallet} label="Agent wallet" copy={false} />
         </span>
         <span className={`agents-list__badge ${active ? "active" : "expired"}`}>
           {active ? "active" : "expired"}
@@ -89,7 +89,7 @@ function AgentRow({
       {revealed && shownTopic !== null && (
         <div className="agents-connect">
           <p className="agents-connect__warning">
-            Anyone with this key can post activity to this feed. Share it only with a trusted agent.
+            Share only with a trusted agent: this key can post here.
           </p>
 
           <div className="agents-connect__field">
@@ -138,9 +138,7 @@ function AgentRow({
           </div>
 
           {(keyCopy === "fallback" || snippetCopy === "fallback") && (
-            <p className="agents-connect__status">
-              Copy did not work. The text is selected, press Cmd+C to copy it.
-            </p>
+            <p className="agents-connect__status">Copy failed. Text selected: copy it.</p>
           )}
         </div>
       )}

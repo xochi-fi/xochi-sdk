@@ -156,10 +156,7 @@ describe("exact settlement authority", () => {
         tokenBalance: 10n ** 12n,
       },
     );
-    await waitFor(
-      () => expect(submitButton().textContent).toBe("Choose another privacy mode"),
-      WAIT,
-    );
+    await waitFor(() => expect(submitButton().textContent).toBe("Try another route"), WAIT);
 
     vi.useFakeTimers();
     fireEvent.change(payAmount(), { target: { value: "5" } });

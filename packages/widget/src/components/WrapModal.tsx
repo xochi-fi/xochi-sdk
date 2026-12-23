@@ -14,7 +14,7 @@ import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useAccount } from "wagmi";
 import { parseEther, formatEther } from "viem";
-import { CHAIN_NAMES, type ChainId } from "@xochi/client";
+import type { ChainId } from "@xochi/client";
 import { WETH_ADDRESSES } from "@xochi/client";
 import { useWrapEth, type WrapDirection } from "../hooks/useWrapEth.js";
 import { usePublicBalances } from "../hooks/usePublicBalances.js";
@@ -48,7 +48,6 @@ export function WrapModal({ open, onClose, unwrapOnly = false }: WrapModalProps)
   const [amount, setAmount] = useState("");
 
   const direction: WrapDirection = unwrapOnly ? "unwrap" : rawDirection;
-  const chainName = CHAIN_NAMES[chainId as ChainId];
   const ethBalance = readBalanceOf(chainId, "native");
   const wethBalance = wethAvailable
     ? readBalanceOf(chainId, WETH_ADDRESSES[chainId as ChainId]!)
@@ -201,9 +200,7 @@ export function WrapModal({ open, onClose, unwrapOnly = false }: WrapModalProps)
           </div>
 
           <p className="modal-note">
-            {wethAvailable
-              ? `1 ${fromSym} = 1 ${toSym} on ${chainName}. No protocol fee; gas only.`
-              : `WETH is not available on ${chainName}.`}
+            {wethAvailable ? `1 ${fromSym} = 1 ${toSym}. Gas only.` : "WETH is unavailable here."}
           </p>
           {overBalance && <p className="modal-note modal-note--error">Amount exceeds balance.</p>}
           {error && !busy && (

@@ -257,8 +257,8 @@ it("removes only the failed chain's funding choices after a refresh error", asyn
   }
   await renderTrade(<CashOut />, { connected: true, tokenBalance: 100000000n });
   fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
-  const arb = { name: /Bridge USDC from Arbitrum/ };
-  const eth = { name: /Bridge USDC from Ethereum/ };
+  const arb = { name: /^Use .* USDC on Arbitrum/ };
+  const eth = { name: /^Use .* USDC on Ethereum/ };
   await screen.findByRole("button", arb, WAIT);
   await screen.findByRole("button", eth, WAIT);
   const query = client.getQueryCache().find({
@@ -301,8 +301,8 @@ it.each([true, false])(
       { connected: true, tokenBalance: 100000000n },
     );
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5.5" } });
-    await screen.findByText(/You need 4.25 USDC more/, {}, WAIT);
-    const bridge = await screen.findByRole("button", { name: /Bridge USDC from Arbitrum/ }, WAIT);
+    await screen.findByText(/^Need 4\.25 more/, {}, WAIT);
+    const bridge = await screen.findByRole("button", { name: /^Use .* USDC on Arbitrum/ }, WAIT);
     expect(discovery).not.toHaveBeenCalled();
     fireEvent.click(bridge);
     await waitFor(() => expect(receiveField().value).toBe(exact ? "4.25" : ""), WAIT);
@@ -311,7 +311,7 @@ it.each([true, false])(
     expect(screen.getByLabelText("USDC to cash out")).toHaveProperty("value", "5.5");
     await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
     expect(port.spendable).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(/You need/)).toBeNull();
+    expect(screen.queryByText(/^Need /)).toBeNull();
     expect(port.signed).toEqual([]);
   },
 );

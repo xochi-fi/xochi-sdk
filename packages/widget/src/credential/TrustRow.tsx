@@ -39,6 +39,7 @@
  * reads "Human (World ID)", and a World ID record renews from that issuer.
  */
 
+import { truncateAddress } from "../utils/format.js";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   useEffect,
@@ -129,7 +130,7 @@ export function agoText(seconds: number): string {
 
 /** `0x7a3F…9c21`. */
 export function shortAddress(address: string): string {
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+  return truncateAddress(address);
 }
 
 /** The network menu's own words: short enough for the title's line on a phone. */
@@ -1143,16 +1144,13 @@ export function TrustPicker({
           <dt>Private</dt>
           <dd>{card.shared.private}</dd>
         </dl>
-        <p>Renew adds a new record; the old one stays.</p>
+        <p>Renewing adds a record; the old one stays.</p>
       </InfoTip>
     ) : null;
   // No proof: what proving records, behind the footnote's (i).
   const recordTip = (
     <InfoTip label="What the record reveals">
-      <p>
-        Your wallet signs; the issuer's test signers vouch. Then one paid send records it. No app
-        needed.
-      </p>
+      <p>Sign, then one paid send records it.</p>
       <dl>
         <dt>Public</dt>
         <dd>{shares.public}</dd>
@@ -1224,7 +1222,7 @@ export function TrustPicker({
           {busyLine}
         </div>
       ) : (
-        !failed && <p className="trust-foot">First proof: sign, then send it (gas). {recordTip}</p>
+        !failed && <p className="trust-foot">Sign, then send (gas). {recordTip}</p>
       )}
     </div>
   );
@@ -1354,7 +1352,7 @@ export function TrustPicker({
                     >
                       {type === 4
                         ? "Credential"
-                        : `${String(choiceThreshold(settings.jurisdictionIds))} of ${String(providerCount)} signed`}
+                        : `${String(choiceThreshold(settings.jurisdictionIds))} of ${String(providerCount)}`}
                     </button>
                   ))}
                 </div>
@@ -1392,9 +1390,7 @@ export function TrustPicker({
         {/* Without an action (a hard refusal, a status read), it stands alone. */}
         {action === null && errorBlock}
         {state.unsent !== null && state.lastCredential !== null && choice.proofType === 4 && (
-          <p className="credential-proof-note">
-            {unsentNote(state.unsent, state.lastCredential.providerId, settings.providerNames)}
-          </p>
+          <p className="credential-proof-note">{unsentNote(state.unsent)}</p>
         )}
         {action}
         {tip.element}

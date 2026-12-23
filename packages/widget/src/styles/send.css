@@ -195,6 +195,7 @@
 }
 
 .send-note {
+  text-wrap: pretty;
   margin: 0;
   font-size: 0.8rem;
   line-height: 1.5;
@@ -407,22 +408,6 @@
 }
 
 /* A meta-address with its Copy, in review and on the Swap card. */
-.send-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.send-meta code {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.send-meta__copy {
-  flex: 0 0 auto;
-}
 
 .stealth-payee-note {
   display: flex;
@@ -788,18 +773,6 @@
     grid-column: auto;
     grid-row: auto;
   }
-}
-
-.activity-meta {
-  flex-wrap: wrap;
-}
-
-.activity-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
 }
 
 @media (max-width: 300px) {

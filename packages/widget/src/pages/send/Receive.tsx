@@ -11,7 +11,8 @@ import { StealthIdentityControls } from "../../components/StealthIdentityControl
 import { STEALTH_IDENTITY_ACTION_COPY } from "../../lib/stealthIdentityCopy.js";
 import { STEALTH_IDENTITY_V2_LIVE } from "../../config.js";
 import { chainName } from "./addressSend.js";
-import { abbreviateMetaAddress } from "./stealthRecipient.js";
+import { AddressValue } from "../../components/AddressValue.js";
+import { modeIcon } from "../../components/SettlementIcons.js";
 import { useRecipientDeps } from "./useSendRecipient.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { StealthInvite } from "./StealthInvite.js";
@@ -21,40 +22,24 @@ import { STEALTH_SIGN_WARNING } from "../trade/settlementCopy.js";
 
 function ReceiveValue({ label, value }: { label: string; value: string }) {
   const { path, size } = buildQrSvg(value);
-  const [feedback, setFeedback] = useState("");
-  const code = useRef<HTMLElement>(null);
-  const shortened = label === "Stealth address" ? abbreviateMetaAddress(value) : value;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setFeedback("Copied");
-    } catch {
-      setFeedback("Select the address to copy it");
-      requestAnimationFrame(() => {
-        if (code.current) window.getSelection()?.selectAllChildren(code.current);
-      });
-    }
-  };
   return (
     <div className="send-receive__value">
-      <strong>{label}</strong>
-      <code ref={code} className="send-review__mono" title={value}>
-        {feedback === "Select the address to copy it" ? value : shortened}
-      </code>
-      <button type="button" className="send-secondary" onClick={() => void copy()}>
-        Copy {label}
-      </button>
-      <span role="status">{feedback}</span>
       <svg
         viewBox={`0 0 ${size} ${size}`}
-        width="110"
-        height="110"
+        width="150"
+        height="150"
         role="img"
         aria-label={`${label} QR code`}
       >
         <rect width={size} height={size} fill="white" />
         <path d={path} fill="black" shapeRendering="crispEdges" />
       </svg>
+      <AddressValue
+        value={value}
+        label={label}
+        copyLabel={label === "Stealth address" ? "Copy full Stealth address" : undefined}
+        boxed
+      />
     </div>
   );
 }
@@ -80,7 +65,7 @@ export function Receive({ compact = false, onConnect, reviewRequested }: Receive
     <section className="send-review" aria-label="Receive">
       {status === "disconnected" ? (
         <>
-          <p className="send-note">Connect your wallet so people can send to you with Stealth.</p>
+          <p className="send-note">Connect to receive with Stealth.</p>
           <button type="button" className="submit-btn send-cta" onClick={onConnect}>
             Connect wallet
           </button>
@@ -300,6 +285,7 @@ function ConnectedReceive({
             onClick={() => chooseAddress("stealth")}
             onKeyDown={moveAddress}
           >
+            {modeIcon("Stealth")}
             Stealth
           </button>
           <button
@@ -311,15 +297,14 @@ function ConnectedReceive({
             onClick={() => chooseAddress("wallet")}
             onKeyDown={moveAddress}
           >
-            Wallet
+            {modeIcon("Public")}
+            Public
           </button>
         </div>
       )}
       {meta && (!compact || addressKind === "stealth") ? (
         <>
-          <p className="send-note">
-            {locked ? "Share this address without unlocking." : "Share this reusable address."}
-          </p>
+          <p className="send-note">{locked ? "Safe to share." : "Safe to share and reuse."}</p>
           <ReceiveValue key={meta} label="Stealth address" value={meta} />
         </>
       ) : !stealth.identityReadOnly && !stealth.hasV2Identity ? (
@@ -359,9 +344,9 @@ function ConnectedReceive({
             {entry
               ? matches
                 ? `Wallet lookup on · ${chainName(entry.chainId)}`
-                : "Stealth payments go to another wallet"
+                : "Lookup points to another wallet"
               : registration?.status === "not_published"
-                ? "Wallet lookup off on checked networks"
+                ? "Wallet lookup off"
                 : registration?.status === "unknown" || !deps || !chainId
                   ? "Wallet lookup status unavailable"
                   : "Checking wallet lookup…"}
@@ -384,21 +369,18 @@ function ConnectedReceive({
                 </button>
               </>
             )}
-          {canPublish && !tx && (
-            <p className="send-note">Publishing is unavailable on this network.</p>
-          )}
+          {canPublish && !tx && <p className="send-note">Can't publish on this network.</p>}
           {submission === "failed" && <p role="alert">Publication could not be confirmed</p>}
           {canPublish &&
             tx &&
             chainId &&
             (review ? (
-              <section className="send-review" aria-label="Publish wallet lookup?">
+              <section className="send-review" aria-label="Make me findable?">
                 <strong ref={reviewHeading} tabIndex={-1}>
-                  Publish wallet lookup?
+                  Make me findable?
                 </strong>
                 <p className="send-note">
-                  Anyone can link this wallet to your Stealth receiving address. Payments still use
-                  one-time addresses.
+                  Links your wallet publicly to your Stealth address. Payments stay one-time.
                 </p>
                 <p className="send-note">Publish on {chainName(chainId)}</p>
                 <div className="send-review__actions">
@@ -429,7 +411,7 @@ function ConnectedReceive({
                   setReview(true);
                 }}
               >
-                Publish wallet lookup
+                Make me findable
               </button>
             ))}
         </section>

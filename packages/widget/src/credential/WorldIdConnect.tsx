@@ -512,10 +512,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
             <p className="trust-world__line" id="world-id-reveals">
               {`Adds a permanent public record on ${network}. `}
               <InfoTip label="What the World ID record reveals">
-                <p>
-                  It shows this wallet belongs to a verified human. Anyone can read it; it cannot be
-                  deleted.
-                </p>
+                <p>Anyone can see this wallet is a verified human. It can't be deleted.</p>
               </InfoTip>
             </p>
             <div className="trust-world__actions">
@@ -547,7 +544,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                   {simulator ? "Use the simulator, not World App. " : `Scan with ${app}. `}
                   {simulator && (
                     <InfoTip label="Why the simulator is required" className="cd-info--inline">
-                      <p>Staging answers only simulator.worldcoin.org. World App cannot.</p>
+                      <p>Staging works only with simulator.worldcoin.org.</p>
                     </InfoTip>
                   )}
                 </p>
@@ -583,8 +580,8 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                   ? "Approve in the simulator."
                   : `Approve the request in ${app}.`
                 : stalledPrompt
-                  ? "No prompt? Turn off other wallet extensions, then retry."
-                  : "Checking your World ID proof. Sign the request in your wallet."}
+                  ? "No prompt? Turn off other wallets."
+                  : "Sign the request in your wallet."}
             </p>
             {phase.step === "app" && (
               <div className="trust-world__actions">
@@ -601,7 +598,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
             <p className="trust-world__line" ref={focusTarget} tabIndex={-1}>
               {busy
                 ? "Verified by World ID. Proving your credential."
-                : "Verified by World ID. Nothing was recorded yet."}
+                : "Verified. Nothing recorded yet."}
             </p>
             {!busy && (
               <div className="trust-world__actions">
@@ -649,7 +646,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
         return (
           <div className="trust-world__panel">
             <p className="trust-world__line" data-tone="bad" id="world-id-used">
-              {`${WORLD_ID_USED_LINE} Prove from that wallet, or with another provider.`}
+              {`${WORLD_ID_USED_LINE} Use that wallet or another provider.`}
             </p>
             <div className="trust-world__actions">
               <button
@@ -686,7 +683,7 @@ export function WorldIdRow({ connect, world, provider, badge, busy, network }: W
                 onClick={connect.proceed}
               >
                 {waiting && phase.retryAtMs !== null
-                  ? `Try again after ${clock(phase.retryAtMs)}`
+                  ? `Retry ${clock(phase.retryAtMs)}`
                   : "Try again"}
               </button>
               {/* Back to the picker's own Prove (World ID's steps hold its body). */}

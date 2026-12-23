@@ -466,14 +466,6 @@ html:has(.launch-screen--fixed) .modal-content {
   text-overflow: ellipsis;
 }
 
-.activity-strip__latest .chain-arrow {
-  color: var(--text-muted);
-}
-
-.activity-strip__latest .activity-status-badge {
-  margin-left: 0.15rem;
-}
-
 .activity-strip__count,
 .activity-strip__claim-chip {
   display: inline-flex;
@@ -629,12 +621,6 @@ html:has(.launch-screen--fixed) .modal-content {
 .agents-list__label {
   font-size: 0.8125rem;
   color: var(--pearl-cream);
-}
-
-.agents-list__wallet {
-  font-size: 0.7rem;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .agents-list__badge {
@@ -834,7 +820,6 @@ html:has(.launch-screen--fixed) .modal-content {
 
 .activity-history > li {
   min-inline-size: 0;
-  overflow-wrap: anywhere;
 }
 
 .activity-strip__stat {

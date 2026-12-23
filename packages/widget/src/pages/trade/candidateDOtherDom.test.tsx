@@ -285,16 +285,17 @@ describe("Candidate D other tabs fixture", () => {
     showHistory();
     const rows = await screen.findAllByRole("button", { name: /USDC/ }, WAIT);
     await waitFor(
-      () => expect(document.querySelectorAll(".activity-feed .activity-row")).toHaveLength(12),
+      () =>
+        expect(document.querySelectorAll(".activity-feed button.activity-line")).toHaveLength(12),
       WAIT,
     );
     check("activityRows", shownPanel());
-    const first = document.querySelector<HTMLElement>(".activity-feed .activity-row");
+    const first = document.querySelector<HTMLElement>(".activity-feed button.activity-line");
     expect(rows.length).toBeGreaterThan(0);
     await act(async () => {
       first?.click();
     });
-    await waitFor(() => expect(document.querySelector(".activity-expanded")).not.toBeNull(), WAIT);
+    await waitFor(() => expect(document.querySelector(".activity-open")).not.toBeNull(), WAIT);
     check("activityExpanded", shownPanel());
   });
 

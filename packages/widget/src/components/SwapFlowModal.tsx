@@ -45,12 +45,12 @@ import { DepositInstructions } from "./swap-flow/DepositInstructions.js";
 import { buildDepositScreen } from "./swap-flow/depositScreen.js";
 import type { StoredDepositAttestation, DepositAttestationFields } from "@xochi/client";
 import { useWidgetTabsShown } from "./widgetTabsContext.js";
-import { confirmSend, type SendRecipientDisplay } from "../pages/send/sendCopy.js";
+import type { SendRecipientDisplay } from "../pages/send/sendCopy.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { APP_VERSION } from "../config.js";
 
 const PHASE_TITLES: Record<SwapPhase, string> = {
-  confirm: "Confirm swap",
+  confirm: "Review swap",
   "awaiting-wallet": "Confirm in wallet",
   // Not "Send your deposit". The deposit window can close while this modal is
   // open, and DepositInstructions then says "Do not send anything to that
@@ -74,15 +74,15 @@ const PHASE_TITLES: Record<SwapPhase, string> = {
 function refusalLine(refusal: SignRefusal, fromSymbol: string): string {
   switch (refusal.kind) {
     case "wrong_chain":
-      return `Switch the wallet to ${EXTENDED_CHAIN_NAMES[refusal.chainId]}, then press Confirm.`;
+      return `Switch to ${EXTENDED_CHAIN_NAMES[refusal.chainId]}, then confirm.`;
     case "wallet_changed":
-      return "The wallet changed after this quote. Get a new quote to continue.";
+      return "Wallet changed.";
     case "payout_mismatch":
-      return "This quote did not match what is on screen, so nothing was signed. Get a new quote.";
+      return "Quote didn't match the screen. Nothing signed.";
     case "pull_unpinned":
-      return "Nothing was moved. This quote's payment authorization pointed somewhere it shouldn't, so we stopped before asking for a signature. Get a new quote.";
+      return "Unsafe payment address. Nothing signed or moved.";
     case "approval_required":
-      return `${fromSymbol} needs approval first. Press Confirm and approve it in the wallet.`;
+      return `Approve ${fromSymbol} first. Press Confirm.`;
   }
 }
 
@@ -163,13 +163,14 @@ export interface IntentView {
    */
   receipt: Pick<Receipt, "phase" | "signing">;
   notExecuted: boolean;
+  /** Support code of the failure on screen; it goes with a report. */
+  intentSupportCode?: string;
 }
 
 interface SwapFlowModalProps {
   open: boolean;
   /** Everything the flow renders about the intent itself. */
   intent: IntentView;
-  failureSupport?: React.ReactNode;
   // display data
   fromAmount: string;
   fromSymbol: string;
@@ -180,6 +181,8 @@ interface SwapFlowModalProps {
   fromChainId: SelectableChainId;
   toChainId: SelectableChainId;
   swapRecipientLabel?: string;
+  /** Someone else's full address or Stealth address, in memory only. */
+  recipientValue?: string;
   destination: IntentDestination & { sendRecipientDisplay?: SendRecipientDisplay };
   /** On a Stealth destination: `"other"` paid someone else's keys, so the ending has no claim. */
   stealthPayee?: "self" | "other";
@@ -215,6 +218,8 @@ interface SwapFlowModalProps {
    * (pass-1 4.6, "Claim your payment"). Absent on public routes.
    */
   onGoToClaims?: () => void;
+  /** Closes the flow and shows Activity; absent where the widget has no Activity tab. */
+  onOpenActivity?: () => void;
   /** This review follows the one-time Stealth key signature. */
   firstStealthSwap?: boolean;
 }
@@ -284,10 +289,8 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
   const title =
     phase === "confirm"
       ? sendRecipientDisplay
-        ? confirmSend(sendRecipientDisplay)
-        : swapPayee
-          ? `Confirm swap to ${swapPayee}`
-          : PHASE_TITLES.confirm
+        ? "Review send"
+        : PHASE_TITLES.confirm
       : phase === "success" && swapPayee && !sendRecipientDisplay
         ? "Swap receipt"
         : sendRecipientDisplay && phase === "failed"
@@ -328,7 +331,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
   }, [phase]);
 
   // Stamp the failure reference once per distinct failure (not every render), so
-  // the timestamp is stable and the auto-report fires once.
+  // the timestamp is stable.
   const failureRef = useMemo(
     () =>
       phase === "failed" || phase === "may-have-moved"
@@ -485,7 +488,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               <div className="swap-flow-notice" role="status">
                 {expired ? (
                   <>
-                    <span>Quote expired. Refresh to get a new price.</span>
+                    <span>Quote expired.</span>
                     <button
                       type="button"
                       className="btn btn--ghost btn--sm"
@@ -495,7 +498,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                     </button>
                   </>
                 ) : (
-                  <span>Signature cancelled. Press Confirm to try again.</span>
+                  <span>Signature cancelled.</span>
                 )}
               </div>
             )}
@@ -514,9 +517,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               </div>
             )}
             {swapToStealthPayee && (
-              <p className="swap-recipient-flow">
-                Funds land at a one-time stealth address controlled by {swapToStealthPayee}’s keys.
-              </p>
+              <p className="swap-recipient-flow">Only the recipient can claim it.</p>
             )}
             <TransactionPreview
               quote={swapToStealthPayee ? { ...quote, claimInfo: undefined } : quote}
@@ -529,6 +530,8 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               toChainId={props.toChainId}
               destination={props.destination}
               sendRecipientDisplay={sendRecipientDisplay}
+              recipientLabel={sendRecipientDisplay?.label ?? swapPayee}
+              recipientValue={props.recipientValue}
               onConfirm={props.onConfirm}
               onCancel={onClose}
               isLoading={isSigning}
@@ -594,10 +597,8 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                 The deposit address can't be shown.
               </p>
               <p className="deposit-instructions__closed-note">
-                We could not confirm this address is the one we issued, so we are not showing it. Do
-                not send anything from an older screen. If funds were already sent, they are still
-                handled on our side and are returned to the sending address if the swap cannot go
-                through.
+                We couldn't verify it. Don't send to an older address. Funds already sent are
+                swapped or refunded to the sender.
               </p>
               {props.onStartOver && (
                 <button
@@ -619,8 +620,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
             <div className="sign-step2">
               <span className="sign-step2__label">Signature 2 of 2</span>
               <p className="sign-step2__desc">
-                The swap is authorized. One more signature lets the solver pull the{" "}
-                {props.fromSymbol} and fill it. This one is gasless too.
+                One more gasless signature lets the solver collect the {props.fromSymbol}.
               </p>
               {errorMessage && <p className="sign-step2__error">{errorMessage}</p>}
               <button
@@ -732,15 +732,15 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               <p className="swap-flow-safenote">
                 {phase === "not-sent"
                   ? pollExhausted
-                    ? "This tab will not resend the order and has stopped checking it."
-                    : "This tab will not resend the order. Keep it open to see how it ends."
+                    ? "Stopped checking. This tab won't resend."
+                    : "This tab won't resend. Keep it open for the result."
                   : busy
-                    ? "Keep this tab open. If it closes, this tab will not resend the order."
+                    ? "Keep this tab open, or the order won't resend."
                     : sending
-                      ? "Keep this tab open until the solver accepts the order."
+                      ? "Keep this tab open until accepted."
                       : tabsShown
-                        ? "Safe to close this tab. The order continues and Activity keeps the result."
-                        : "Safe to close this tab. The order continues."}
+                        ? "Safe to close."
+                        : "Safe to close. The order continues."}
               </p>
             )}
           </div>
@@ -750,10 +750,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
             especially) can open the wallet without ever delivering the sign
             request. Point the user to a browser/wallet that signs reliably. */}
         {(phase === "awaiting-wallet" || awaitingPull) && shouldOfferInAppBrowser() && (
-          <p className="swap-flow-inapp-hint">
-            No wallet prompt? Some browsers (such as DuckDuckGo) block it. Open Xochi in Safari, or
-            connect with Coinbase Wallet.
-          </p>
+          <p className="swap-flow-inapp-hint">No prompt? Use Safari or Coinbase Wallet.</p>
         )}
 
         {cantonOrder && (cantonEscrowPhase || phase === "may-have-moved") && (
@@ -808,12 +805,13 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                 refundReason={refundReason}
                 refundAddress={depositView?.refund_address}
                 originTokens={originTokens}
+                supportCode={intent.intentSupportCode}
                 onRetry={props.onRetry}
                 onClose={onClose}
+                onOpenActivity={props.onOpenActivity}
                 onGoToClaims={props.onGoToClaims}
                 payoutAmount={quote?.toAmount}
               />
-              {(phase === "failed" || phase === "may-have-moved") && props.failureSupport}
             </div>
           )}
       </div>

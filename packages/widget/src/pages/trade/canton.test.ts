@@ -220,7 +220,7 @@ describe("recipient party", () => {
     for (const typed of [` ${PARTY}`, `${PARTY}\n`]) {
       expect(cantonRecipientCheck(typed)).toEqual({
         valid: false,
-        error: "Remove the spaces around the party id. It is sent exactly as typed.",
+        error: "Remove the spaces around the party id.",
       });
     }
   });
@@ -241,7 +241,7 @@ describe("refused Canton quotes", () => {
     const decline = cantonDecline("recipient_not_preapproved");
     expect(decline?.title).toBe("This party can't receive Canton Coin yet");
     expect(decline?.detail).toMatch(/transfer preapproval/);
-    expect(decline?.detail).toMatch(/Nothing was locked/);
+    expect(decline?.detail).toMatch(/Nothing locked/);
     expect(decline?.requote).toBe(true);
   });
 

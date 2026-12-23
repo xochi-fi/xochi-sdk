@@ -17,11 +17,12 @@
  * `ramp:started`; a summary without one emits nothing (lib/rampLifecycle).
  */
 
+import { truncateAddress } from "../../utils/format.js";
 import { useEffect, useMemo, useState } from "react";
 import type { RampOperationStore, RampSnapshot } from "@xochi/client";
 import type { PublicClient, WalletClient } from "viem";
 import type { PeerOnrampRuntime } from "../peer/onramp.js";
-import { OnrampSteps } from "../peer/OnrampSteps.js";
+import { BuyFlowLine, OnrampSteps } from "../peer/OnrampSteps.js";
 import { OnrampRoute } from "../route/OnrampRoute.js";
 import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "../peer/runtime.js";
 import {
@@ -53,7 +54,7 @@ export interface ResumeOnrampProps {
   visible?: boolean;
 }
 
-const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+const short = (address: string) => truncateAddress(address);
 const money = (value: RampOperationSummary["pay"]) =>
   `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol}`;
 
@@ -99,10 +100,11 @@ export function ResumeOnramp({
     upsertRampSummary(over ? { ...row, terminal: true } : row);
   };
   const dismiss = (
-    <p className="onramp-resume__dismiss">
-      Hides it here only. Paid? Ask Peer support.{" "}
+    <p className="onramp-guide__line">
+      <span className="move-card__note">Hides it here only.</span>
       <button
         type="button"
+        className="onramp-steps__cancel"
         onClick={() => {
           dismissRampSummary(id);
           onDone?.();
@@ -167,11 +169,9 @@ export function ResumeOnramp({
             : null,
   );
 
-  const facts = (
-    <p>
-      {money(summary.receive)} for {money(summary.pay)} · Peer / {summary.rail.label}
-    </p>
-  );
+  const routing =
+    snapshot?.peer.state === "completed" && snapshot.peer.payout_state !== "held" && !!runtime;
+  const facts = <BuyFlowLine rail={summary.rail} receive={money(summary.receive)} />;
   const abandon = (
     <button type="button" onClick={() => abandonRampSummary(id)}>
       Discard
@@ -210,12 +210,13 @@ export function ResumeOnramp({
 
   return (
     <section className="onramp-resume" aria-label="Resumed purchase">
-      <h3 className="send-review__title">Resume purchase</h3>
-      {facts}
-      <p>Finish this first</p>
+      {/* The card below takes over once the USDC is in the wallet. */}
+      {!routing && <h3 className="send-review__title">Resume purchase</h3>}
+      {!snapshot && facts}
+      {!routing && <p>Finish this first</p>}
       {!runtime || !client ? (
         <p role="status">Connect wallet {short(summary.wallet)} on Base</p>
-      ) : snapshot ? (
+      ) : routing ? null : snapshot ? (
         <OnrampSteps
           key={snapshot.operation_id}
           runtime={runtime}
@@ -231,6 +232,8 @@ export function ResumeOnramp({
           heldSince={summary.held_since}
           pay={money(summary.pay)}
           transaction={summary.signal_tx}
+          flow={{ rail: summary.rail, receive: money(summary.receive) }}
+          since={summary.approved_at}
           resumed
           onBusy={setStepsBusy}
         />
@@ -242,7 +245,7 @@ export function ResumeOnramp({
       {!(runtime && client && snapshot) && summary.signal_tx && (
         <TxReceipt hash={summary.signal_tx} label="Purchase transaction" />
       )}
-      {snapshot?.peer.state === "completed" && snapshot.peer.payout_state !== "held" && runtime && (
+      {routing && snapshot && runtime && (
         <OnrampRoute
           snapshot={snapshot}
           onSnapshot={(next) => {
@@ -253,9 +256,11 @@ export function ResumeOnramp({
           peer={runtime.provider}
           received={summary.receive}
           wallet={summary.wallet}
+          rail={summary.rail}
+          onDone={onDone}
         />
       )}
-      {snapshot?.terminal && onDone && (
+      {snapshot?.terminal && !routing && onDone && (
         <button type="button" onClick={onDone}>
           New purchase
         </button>

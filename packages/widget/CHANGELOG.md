@@ -2,9 +2,36 @@
 
 ## [Unreleased]
 
+### Added
+
+- Buy, the move after it and Cash out share one line of money (app logo, amount, token with its network) and one segmented progress bar. Cash out turns amber after 30 minutes without a buyer.
+- Buy reads a waiting order's status every 30 seconds while the page is visible. That read never opens the wallet, never takes focus from another field, and never turns a known state into "Payment unconfirmed".
+- Cash out funding shows each token you can swap from as a logo tile, and "Recheck balance" is an icon.
+- Report a bug opens a small panel beside its control: recent failures with their time, Feedback, and Other with a text field. Click 1 opens it, click 2 sends. It says "Sent" or "Not sent", and ignores a second tap while sending. A refused note reads "Not sent", and the link comes back for a second report.
+- An order report carries a `submission_id`, the same one on a retry.
+- The payment-app list says why an app is not available, once per reason, above its logos.
+
 ### Changed
 
 - Robinhood Chain (4663) reads fall back to PublicNode when the chain's own RPC fails. Stealth scans cover 4663 once `@xochi/client` trusts its factory (Riddler item 368), and a chain whose reads fail leaves the whole scan incomplete.
+- Shorter text across the widget.
+- Addresses and hashes take one line, shortened in the middle with "…". Where you check one before sending, it shows 10 characters, then 8. Tap it for the full value; Copy and QR codes always use the full value.
+- "Move" replaces "Route" after a Buy. The card is rebuilt for every state, with one main action.
+- Activity rows are one line. "Unconfirmed" marks an order whose funds may have moved; "Try again" shows only on one that never executed.
+- Confirm, Deposit, Transfer review and sent, Receive, and the failed swap dialog have new layouts. The deposit warning is 12 px and readable in the Light theme, and its buttons are 44 px.
+- A partly paid Cash out says its sums on one line: "10 of 25 paid · 10 to withdraw".
+- Public and Stealth show an icon and the word everywhere.
+
+### Fixed
+
+- A move to a Stealth address keeps Stealth after a failed quote or a reload. The mode is saved with the purchase before the first quote. Another person's address is not saved; the card asks for it again.
+- A cancelled or finished Buy no longer shows its old quote above the result.
+- Cash out names the withdrawal step instead of "Finding a buyer" while it waits for the wallet.
+
+### Removed
+
+- A failed swap no longer sends a report on its own.
+- The suggestions to switch to Public after Stealth or Canton was chosen.
 
 ## [0.19.18] - 2026-12-23
 

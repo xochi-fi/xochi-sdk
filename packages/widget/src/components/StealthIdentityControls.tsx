@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { STEALTH_IDENTITY_V2_LIVE, STEALTH_IDENTITY_RECOVERY_LIVE } from "../config.js";
 import type { StealthHistoryRange } from "../lib/stealthHistory.js";
+import { AddressValue } from "./AddressValue.js";
 import { useStealth } from "../hooks/useStealth.js";
 import type { StealthBackupHandoff } from "../lib/stealthIdentity.js";
 import { STEALTH_IDENTITY_ACTION_COPY as copy } from "../lib/stealthIdentityCopy.js";
@@ -136,7 +137,10 @@ export function StealthIdentityControls({
     !stealth.identityStorageUnknown;
   const historicalReady = !!stealth.getHistoricalKeys() || stealth.identityVersion === 1;
   return (
-    <section className="send-review" aria-label="Stealth identity">
+    <section
+      className={`send-review${step?.kind === "identity" ? " identity-check" : ""}`}
+      aria-label="Stealth identity"
+    >
       {stealth.identityReadOnly && <p className="send-note">{copy.readOnly}</p>}
       {blocker && (restore || canCreate) && <p className="send-note">{copy.unavailable}</p>}
       {!step && !restore && (
@@ -299,9 +303,14 @@ export function StealthIdentityControls({
       )}
       {step?.kind === "identity" && (
         <>
-          <p>{copy.identity}</p>
-          <code className="send-review__mono">{step.metaAddress}</code>
-          <button type="button" onClick={() => resolveStep.current?.(true)}>
+          <h3 className="send-review__title">{copy.identity}</h3>
+          <AddressValue value={step.metaAddress} label="Stealth address" boxed />
+          <p className="send-note">{copy.identityWarning}</p>
+          <button
+            type="button"
+            className="submit-btn send-cta"
+            onClick={() => resolveStep.current?.(true)}
+          >
             {copy.confirmIdentity}
           </button>
         </>
@@ -344,7 +353,11 @@ export function StealthIdentityControls({
         </>
       )}
       {step && (
-        <button type="button" onClick={() => resolveStep.current?.(false)}>
+        <button
+          type="button"
+          className="send-secondary"
+          onClick={() => resolveStep.current?.(false)}
+        >
           {copy.cancel}
         </button>
       )}

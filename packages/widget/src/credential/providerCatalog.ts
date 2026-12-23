@@ -146,8 +146,7 @@ export interface ProviderDisplay {
 }
 
 /** World ID's provider: what it supplies and who signs, in one line. */
-export const WORLD_ID_ISSUER_CAPTION =
-  "Human verified by World ID; credential signed by Xochi's issuer";
+export const WORLD_ID_ISSUER_CAPTION = "World ID verifies; Xochi signs";
 
 /** Said after the caption while World ID runs against its simulator. */
 export const WORLD_ID_SIMULATOR_NOTE = "(staging, simulator)";

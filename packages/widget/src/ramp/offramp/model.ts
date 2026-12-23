@@ -12,6 +12,8 @@ import type { MakerEstimate, MakerPhase, MakerReason, MakerWalletAction } from "
 import { formatTokenAmount } from "../../utils/format.js";
 import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
+import { shortAmount } from "../../components/ActivityRow.js";
+import type { StepState } from "../../components/StepProgress.js";
 
 /** Peer's maker deposits settle Base USDC only (six decimals). */
 export const USDC_DECIMALS = 6;
@@ -32,9 +34,9 @@ export function usdcDecimal(atomic: string): string {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
-/** An approximate fiat amount, always prefixed so it never reads as exact. */
+/** An approximate fiat amount, always marked so it never reads as exact. */
 export function formatEstimate(atomic: string, currency: string, decimals: number): string {
-  return `about ${formatTokenAmount(BigInt(atomic), decimals, 2)} ${currency}`;
+  return `≈ ${formatTokenAmount(BigInt(atomic), decimals, 2)} ${currency}`;
 }
 
 /** Why an amount is over the deployment's per-cash-out canary cap, if it is. */
@@ -76,125 +78,6 @@ export function disclosureCodes(preview: Pick<RampPreview, "disclosures">): stri
   return [...d.public_state, ...d.identity_visible_to, ...d.liveness_dependencies];
 }
 
-export type ProgressStepId = "deposit" | "awaiting_buyer" | "matched" | "delivering" | "delivered";
-
-export interface ProgressStep {
-  id: ProgressStepId;
-  label: string;
-  state: "done" | "current" | "upcoming";
-}
-
-const STEP_LABELS: Record<ProgressStepId, string> = {
-  deposit: "Deposited",
-  awaiting_buyer: "Awaiting a buyer",
-  matched: "Matched",
-  delivering: "Payout in progress",
-  delivered: "Paid out",
-};
-
-const ORDER: ProgressStepId[] = ["deposit", "awaiting_buyer", "matched", "delivering", "delivered"];
-
-/** The forward path. `returned` is shown beside it, not as a step on it. */
-export function progressSteps(phase: MakerPhase | undefined): ProgressStep[] {
-  const at =
-    phase === undefined || phase === "returned" ? -1 : ORDER.indexOf(phase as ProgressStepId);
-  return ORDER.map((id, i) => ({
-    id,
-    label: STEP_LABELS[id],
-    state:
-      phase === "delivered" || i < at || (id === "deposit" && phase !== undefined)
-        ? "done"
-        : i === at
-          ? "current"
-          : "upcoming",
-  }));
-}
-
-export interface OrderHeadline {
-  title: string;
-  detail: string;
-  tone: "progress" | "done" | "attention";
-}
-
-/** The order's headline while changed terms wait for one confirmation. */
-export function estimateChangedHeadline(estimate: MakerEstimate): OrderHeadline {
-  const { receive } = estimate;
-  const figure =
-    receive.asset.kind === "fiat"
-      ? formatEstimate(receive.atomic, receive.asset.currency, receive.asset.decimals)
-      : formatUsdc(receive.atomic);
-  return {
-    title: "Estimate changed",
-    detail: `Now ${figure}. Nothing sent.`,
-    tone: "attention",
-  };
-}
-
-/** One sentence for where the order is, from the phase and the leg state only. */
-export function orderHeadline(
-  snapshot: RampSnapshot,
-  phase: MakerPhase | undefined,
-  reason: MakerReason | undefined,
-): OrderHeadline {
-  const leg = snapshot.peer;
-  if (leg.state === "in_doubt")
-    return {
-      title: "Checking status",
-      detail: "Unconfirmed. Check status. Nothing is resent.",
-      tone: "attention",
-    };
-  if (snapshot.terminal && leg.partial_result)
-    return {
-      title: "Partly paid, rest returned",
-      detail: formatMixedCashOut(
-        leg.partial_result.filled_atomic,
-        leg.partial_result.returned_atomic,
-      ),
-      tone: "done",
-    };
-  if (phase === "delivered")
-    return {
-      title: "Paid out",
-      detail: "Order closed",
-      tone: "done",
-    };
-  if (phase === "returned")
-    return {
-      title: "Returned to wallet",
-      detail: "Paid parts stay paid.",
-      tone: "done",
-    };
-  if (phase === "delivering")
-    return {
-      title: "Partly paid out",
-      detail: "Rest is open or withdrawable.",
-      tone: "progress",
-    };
-  if (phase === "matched")
-    return {
-      title: "Matched",
-      detail: "Buyer is paying your account.",
-      tone: "progress",
-    };
-  if (phase === "awaiting_buyer")
-    return {
-      title: "Awaiting a buyer",
-      detail: "Held by Peer. Can pay out in parts.",
-      tone: "progress",
-    };
-  if (leg.state === "failed")
-    return {
-      title: "Step failed",
-      detail: failureText(leg.failure_code, reason),
-      tone: "attention",
-    };
-  return {
-    title: "Approve in wallet",
-    detail: "Check your wallet",
-    tone: "progress",
-  };
-}
-
 /**
  * The coded report for a refused approval. The order card words the cause
  * (`failureText`) and no notice repeats it, so this is its only diagnostic.
@@ -219,14 +102,14 @@ function failureText(code: string | undefined, reason: MakerReason | undefined):
     return "Estimate expired. Nothing deposited.";
   if (reason === "quote_changed" || code === "quote_changed")
     return "Terms changed. Nothing deposited.";
-  if (code === "approval_rejected") return "Declined in wallet";
-  return "Peer declined. Check status.";
+  if (code === "approval_rejected") return "Nothing deposited.";
+  return "Peer declined.";
 }
 
 export const WALLET_ACTION_LABELS: Record<MakerWalletAction, string> = {
-  approve_usdc: "Allow this USDC",
-  create_deposit: "Create deposit",
-  withdraw_unmatched: "Withdraw unmatched USDC",
+  approve_usdc: "Allow USDC",
+  create_deposit: "Deposit",
+  withdraw_unmatched: "Withdraw",
 };
 
 /** Phases where unmatched USDC may still be in escrow. */
@@ -236,4 +119,167 @@ export function canWithdraw(snapshot: RampSnapshot, phase: MakerPhase | undefine
     snapshot.peer.state === "processing" &&
     (phase === "awaiting_buyer" || phase === "matched" || phase === "delivering")
   );
+}
+
+/** With no buyer matched for this long, the wait is shown as slow. */
+export const CASH_OUT_SLOW_MS = 30 * 60_000;
+
+/** The cash-out's four segments: deposit, buyer, payment, paid. */
+export const CASH_OUT_STEPS = 4;
+
+export interface CashOutProgress {
+  step: number;
+  state: StepState;
+  label: string;
+  /** Deposited USDC already paid out, 0 to 1, from the chain. */
+  fraction?: number;
+  /** How long this has run is worth showing. */
+  timed: boolean;
+}
+
+/** An order's USDC, atomic: what the last two hold is not in every read. */
+interface OrderAmounts {
+  deposited: string;
+  filled: string;
+  withdrawable?: string;
+  withdrawn?: string;
+}
+
+const paidOf = ({ filled, deposited }: OrderAmounts, show = usdcDecimal): string =>
+  `${show(filled)} of ${show(deposited)} paid`;
+
+/** The longest split that keeps one line beside the time on a 360 px screen. */
+const SPLIT_LINE_MAX = 32;
+
+/** "10 of 25 paid · 10 to withdraw": a split order's sums, on one line. */
+function splitLine(amounts: OrderAmounts): string {
+  const line = (show: (atomic: string) => string) => {
+    const rest =
+      BigInt(amounts.withdrawable ?? 0) > 0n
+        ? `${show(amounts.withdrawable!)} to withdraw`
+        : BigInt(amounts.withdrawn ?? 0) > 0n
+          ? `${show(amounts.withdrawn!)} withdrawn`
+          : undefined;
+    return [paidOf(amounts, show), rest].filter(Boolean).join(" · ");
+  };
+  const exact = line(usdcDecimal);
+  return exact.length <= SPLIT_LINE_MAX
+    ? exact
+    : line((atomic) => shortAmount(usdcDecimal(atomic)));
+}
+
+/**
+ * Where a deposited cash-out is, from S5's phase only. `elapsedMs` counts from
+ * the order's start: Peer gives no buyer estimate, so it never becomes one.
+ */
+export function cashOutProgress(
+  phase: MakerPhase | undefined,
+  elapsedMs: number,
+  amounts?: OrderAmounts,
+): CashOutProgress {
+  switch (phase) {
+    case "delivered":
+      return { step: 3, state: "done", label: "Paid", timed: false };
+    case "returned":
+      return {
+        step: 1,
+        state: "stopped",
+        label: amounts && BigInt(amounts.filled) > 0n ? paidOf(amounts) : "Withdrawn",
+        timed: false,
+      };
+    case "delivering": {
+      const deposited = Number(amounts?.deposited ?? 0);
+      const filled = Number(amounts?.filled ?? 0);
+      return {
+        step: 2,
+        state: "running",
+        label: amounts && deposited > 0 ? splitLine(amounts) : "Partly paid",
+        ...(deposited > 0 ? { fraction: filled / deposited } : {}),
+        timed: true,
+      };
+    }
+    case "matched":
+      return { step: 2, state: "running", label: "Buyer is paying you", timed: true };
+    case "awaiting_buyer":
+      return elapsedMs >= CASH_OUT_SLOW_MS
+        ? { step: 1, state: "slow", label: "Still finding a buyer", timed: true }
+        : { step: 1, state: "running", label: "Finding a buyer", timed: true };
+    default:
+      return { step: 0, state: "waiting", label: "Deposit in wallet", timed: false };
+  }
+}
+
+const UNCONFIRMED: Record<MakerWalletAction, { label: string; detail: string }> = {
+  approve_usdc: { label: "Approval unconfirmed", detail: "Nothing is resent." },
+  create_deposit: { label: "Deposit unconfirmed", detail: "Don’t deposit again." },
+  withdraw_unmatched: { label: "Withdrawal unconfirmed", detail: "Don’t withdraw again." },
+};
+
+/**
+ * The whole order as one bar and at most one line under it. The leg's own
+ * outcome comes before the phase: an unconfirmed step never reads as progress.
+ */
+export function orderProgress(order: {
+  snapshot: RampSnapshot;
+  phase?: MakerPhase;
+  reason?: MakerReason;
+  estimate?: MakerEstimate;
+  amounts?: OrderAmounts;
+  nextAction?: MakerWalletAction;
+  pendingAction?: MakerWalletAction;
+  elapsedMs: number;
+}): CashOutProgress & { detail?: string } {
+  const { snapshot, phase, reason, estimate, amounts, nextAction, pendingAction } = order;
+  const leg = snapshot.peer;
+  if (estimate) {
+    const { receive } = estimate;
+    const figure =
+      receive.asset.kind === "fiat"
+        ? formatEstimate(receive.atomic, receive.asset.currency, receive.asset.decimals)
+        : formatUsdc(receive.atomic);
+    return {
+      step: 0,
+      state: "waiting",
+      label: "Estimate changed",
+      detail: `Now ${figure}. Nothing sent.`,
+      timed: false,
+    };
+  }
+  if (leg.state === "in_doubt")
+    return {
+      step: pendingAction === "withdraw_unmatched" ? 1 : 0,
+      state: "doubt",
+      ...UNCONFIRMED[pendingAction ?? "create_deposit"],
+      timed: false,
+    };
+  if (snapshot.terminal && leg.partial_result)
+    return {
+      step: 2,
+      state: "stopped",
+      label: "Partly paid, rest returned",
+      detail: formatMixedCashOut(
+        leg.partial_result.filled_atomic,
+        leg.partial_result.returned_atomic,
+      ),
+      timed: false,
+    };
+  if (nextAction === "withdraw_unmatched" && leg.state === "action_required")
+    return { step: 1, state: "waiting", label: "Withdraw in wallet", timed: false };
+  if (phase !== undefined) return cashOutProgress(phase, order.elapsedMs, amounts);
+  if (leg.state === "failed")
+    return {
+      step: 0,
+      state: "failed",
+      label: leg.failure_code === "approval_rejected" ? "Declined in wallet" : "Not deposited",
+      detail: failureText(leg.failure_code, reason),
+      timed: false,
+    };
+  if (leg.state === "processing")
+    return { step: 0, state: "running", label: "Depositing", timed: false };
+  return {
+    step: 0,
+    state: "waiting",
+    label: nextAction === "create_deposit" ? "Deposit in wallet" : "Allow USDC in wallet",
+    timed: false,
+  };
 }

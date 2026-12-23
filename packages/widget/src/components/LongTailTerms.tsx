@@ -10,7 +10,7 @@
 
 import type { VerifiedLongTailQuote } from "@xochi/signer";
 import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
-import { shortAddress } from "../lib/tokenAddress.js";
+import { AddressValue } from "./AddressValue.js";
 
 export const LONG_TAIL_COPY = {
   sale: "Sale",
@@ -43,7 +43,7 @@ export function LongTailTerms({ terms }: { terms: VerifiedLongTailQuote }) {
             )}{" "}
             {proceedsFloor.symbol}
             {LONG_TAIL_COPY.to}
-            {shortAddress(atomicSale.recipient)}
+            <AddressValue value={atomicSale.recipient} label="Sale recipient" copy={false} />
           </span>
         </div>
       )}

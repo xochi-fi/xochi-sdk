@@ -73,10 +73,9 @@ export interface UseAddressSendReturn {
   reconcile: (hash: string) => Promise<void>;
 }
 
-const UNKNOWN_SUBMISSION =
-  "Submission status is unknown. Do not send again. Attach the transaction hash to check this transfer.";
-const NOT_SWITCHED = "The wallet did not switch networks.";
-const SWITCH_DECLINED = "You declined the network switch.";
+const UNKNOWN_SUBMISSION = "Don't send again. Paste the transaction hash to check.";
+const NOT_SWITCHED = "Network not switched.";
+const SWITCH_DECLINED = "Network switch declined.";
 
 /** The coded report a send phase shows (lib/diagnostics), or null for a healthy one. */
 export function sendDiagReport(phase: AddressSendPhase): DiagReport | null {
@@ -317,7 +316,7 @@ export function useAddressSend(): UseAddressSendReturn {
     const { order } = phase;
     const hash = phase.attempt.hash ?? supplied.trim();
     if (!isHash(hash)) {
-      setPhase({ ...phase, notice: "Enter a valid transaction hash. Do not send again." });
+      setPhase({ ...phase, notice: "Invalid hash. Don't send again." });
       return;
     }
     busy.current = true;
@@ -369,8 +368,7 @@ export function useAddressSend(): UseAddressSendReturn {
       setPhase({
         ...phase,
         attempt,
-        notice:
-          "Unable to verify this transfer. Do not send again. Check the hash and try checking status later.",
+        notice: "Not verified. Don't send again. Check the hash and retry later.",
       });
     } finally {
       busy.current = false;

@@ -172,7 +172,6 @@
 /* Settlement mode icons (eye, mask, shield) beside a mode's name. */
 .stealth-payee-note strong > svg,
 .send-mode strong > svg,
-.activity-mode > svg,
 .wallet-overview__privacy-cell > svg,
 .config-sees__mode > svg {
   flex-shrink: 0;

@@ -244,10 +244,12 @@ it("shows the original quote's fill bound after activity merges with server hist
   );
   vi.useFakeTimers();
   try {
-    fireEvent.click(screen.getByRole("button", { name: /swap\s*base/i }));
-    expect(screen.getByText("Est. 30s")).toBeTruthy();
-    act(() => vi.advanceTimersByTime(30_001));
-    expect(screen.queryByText("Est. 30s")).toBeNull();
+    fireEvent.click(document.querySelector<HTMLElement>("button.activity-line")!);
+    // The bar counts against the quote's own fill time, and turns slow past it.
+    const line = () => document.querySelector(".step-progress__line")?.textContent;
+    expect(line()).toMatch(/^Moving.* of ≈ 0:30$/);
+    act(() => vi.advanceTimersByTime(10 * 60_000));
+    expect(line()).toMatch(/^Slower than usual/);
   } finally {
     vi.useRealTimers();
   }
@@ -290,7 +292,7 @@ describe("the flow capture carries the served legs_withheld verdict", () => {
       { connected: true },
     );
     fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
-    fireEvent.click(document.querySelector(".activity-row") as HTMLElement);
+    fireEvent.click(document.querySelector("button.activity-line") as HTMLElement);
     expect(screen.getByRole("button", { name: LINKS_SIGN_IN_LABEL })).not.toBeNull();
   });
 
@@ -386,7 +388,7 @@ describe("the flow capture of a Stealth send to someone else", () => {
 
     await feed(record);
     fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
-    fireEvent.click(document.querySelector(".activity-row") as HTMLElement);
+    fireEvent.click(document.querySelector("button.activity-line") as HTMLElement);
     expect(screen.queryByRole("button", { name: "View Stealth funds" })).toBeNull();
   });
 
@@ -400,7 +402,7 @@ describe("the flow capture of a Stealth send to someone else", () => {
 
     await feed(record);
     fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
-    fireEvent.click(document.querySelector(".activity-row") as HTMLElement);
+    fireEvent.click(document.querySelector("button.activity-line") as HTMLElement);
     expect(screen.getByRole("button", { name: "View Stealth funds" })).not.toBeNull();
   });
 });

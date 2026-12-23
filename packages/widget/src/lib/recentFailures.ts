@@ -11,18 +11,24 @@ export type FailureScreen = "quote_failed" | "intent_failed";
 export interface RecentFailure {
   readonly screen: FailureScreen;
   readonly code?: string;
+  /** When it was shown (epoch ms), so the list tells two failures apart. */
+  readonly at: number;
 }
+
+type Shown = Omit<RecentFailure, "at">;
 
 const LIMIT = 3;
 let failures: readonly RecentFailure[] = [];
 const listeners = new Set<() => void>();
 
-const same = (a: RecentFailure, b: RecentFailure): boolean =>
-  a.screen === b.screen && a.code === b.code;
+const same = (a: Shown, b: Shown): boolean => a.screen === b.screen && a.code === b.code;
 
-export function recordFailure(failure: RecentFailure): void {
+export function recordFailure(failure: Shown): void {
   if (failures[0] !== undefined && same(failures[0], failure)) return;
-  failures = [failure, ...failures.filter((known) => !same(known, failure))].slice(0, LIMIT);
+  failures = [
+    { ...failure, at: Date.now() },
+    ...failures.filter((known) => !same(known, failure)),
+  ].slice(0, LIMIT);
   for (const listener of listeners) listener();
 }
 

@@ -67,8 +67,7 @@ export function credentialSummary(input: CredentialSummaryInput): CredentialSumm
   const { noun, label } = input.proof ?? CREDENTIAL;
   if (input.refused) {
     return {
-      summary:
-        "Credential proofs need a wallet connected in the widget; this site's wallet cannot be used.",
+      summary: "Connect a wallet in the widget to prove.",
       note: null,
       refreshError: null,
       action: null,
@@ -87,9 +86,7 @@ export function credentialSummary(input: CredentialSummaryInput): CredentialSumm
   const refreshError =
     statusError === null
       ? null
-      : `Could not refresh: ${statusError}. Showing the status as of ${
-          checkedAt === null ? "the last check" : formatTime(checkedAt)
-        }.`;
+      : `Could not refresh: ${statusError}. Last checked ${checkedAt === null ? "earlier" : formatTime(checkedAt)}.`;
   switch (status.state) {
     case "none":
       return {
@@ -108,14 +105,14 @@ export function credentialSummary(input: CredentialSummaryInput): CredentialSumm
     case "revoked":
       return {
         summary: `Your ${noun} proof on ${network} was revoked.`,
-        note: `Prove your ${noun} again to be verified.`,
+        note: null,
         refreshError,
         action: `Prove ${label} again`,
       };
     case "invalid":
       return {
         summary: `Your ${noun} proof on ${network} is not valid.`,
-        note: `Prove your ${noun} again to be verified.`,
+        note: null,
         refreshError,
         action: `Prove ${label} again`,
       };
@@ -125,7 +122,7 @@ export function credentialSummary(input: CredentialSummaryInput): CredentialSumm
         summary:
           `Verified on ${network} until ${formatTime(status.expiresAt)}` +
           (left === null ? "." : ` (${formatRemaining(left)} left).`),
-        note: status.renewDue ? "Expires soon: renew to stay verified." : null,
+        note: status.renewDue ? "Expires soon." : null,
         refreshError,
         // Renewable any time: each renewal is a new public record.
         action: "Renew",
@@ -233,7 +230,7 @@ export function credentialRefusalNotice(
   const message = ((): string => {
     switch (refusal.code) {
       case "RATE_LIMITED_IP_DAILY_NEW_HOLDER":
-        return "Daily limit reached on your network. Try again tomorrow.";
+        return "Daily limit reached. Try tomorrow.";
       case "RATE_LIMITED_IP":
         return retryAt === null
           ? "Limit reached on your network. Try again in an hour."
@@ -243,13 +240,13 @@ export function credentialRefusalNotice(
       case "RATE_LIMITED_HOLDER":
         return again("Too many requests for this wallet", "later");
       case "RATE_LIMITED_GLOBAL":
-        return again("The credential service is at capacity", "later");
+        return again("Service at capacity", "later");
       case "RATE_LIMITED":
         return again("Too many requests", "later");
       case "ISSUER_BUSY":
         return again("The credential service is busy", "in a few seconds");
       case "ISSUER_FULL":
-        return "The credential service has no room for new wallets; try again later.";
+        return "Service full. Try later.";
       case "UNAVAILABLE":
         return again("The credential service is unavailable", "later");
       case "PROVIDER_UNAVAILABLE":
@@ -265,7 +262,7 @@ export function credentialRefusalNotice(
       case "WRONG_DEPLOYMENT":
         return `The credential service does not serve ${network}.`;
       case "WRONG_ISSUER":
-        return "The request named another credential service; reload and try again.";
+        return "Wrong service. Reload and try again.";
       case "ORIGIN_NOT_ALLOWED":
         return "This site may not request credentials.";
       case "NOT_FOUND":
