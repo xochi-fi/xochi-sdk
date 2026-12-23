@@ -60,12 +60,16 @@ const POLL_MS = 6_000;
  * - 200 `landed` / `reverted` settle it; 200 `pending` means the op may be out: poll the
  *   same op, then wait for the nonce.
  * - 422 (a bundler refusal included) and 500 `internal_error` are final: never sent.
- * - 503 (only `temporarily_unavailable` means never sent; a plain 503 is load shedding in
- *   front of the submit) and 429: this request sent nothing, so wait `retryAfter` and
- *   submit the same op again.
- * - 400, 401, 403 and 410 (`prepare_expired`) stop, and say nothing about an earlier
- *   submit of the same hash: not sent unless an earlier answer left the op maybe sent.
+ * - 503 and 429 wait `retryAfter` and submit the same op again. Only a 503
+ *   `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), the
+ *   Xochi API's `claim_service_unavailable` (Riddler timed out or was unreachable, maybe
+ *   after a send) or a 429 says nothing about an earlier submit of the same hash.
+ * - 400, 401, 403 and 410 (`prepare_expired`) stop, and say nothing about an earlier submit.
  * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
+ *
+ * "Not sent" needs proof: a final answer (422, 500 `internal_error`), or a stop or running
+ * out of polls when every earlier answer was a 503 `temporarily_unavailable`. Otherwise the
+ * send stays pending and settles by the nonce or balance.
  */
 const STOPS: ReadonlySet<number> = new Set([400, 401, 403, 410]);
 const POLLS = 20;
@@ -169,7 +173,8 @@ export async function sendHeld(
     signature,
     ...(authorizationSignature && { authorizationSignature }),
   };
-  // Whether an answer so far (a 200 pending) left the op maybe broadcast.
+  // Whether any answer so far fails to prove the op never went out: a 200 pending, or a
+  // 503 or 429 other than a 503 temporarily_unavailable.
   let maybeSent = false;
   for (let attempt = 0; attempt < POLLS; attempt++) {
     const answer = await deps.client.submit(body);
@@ -181,6 +186,7 @@ export async function sendHeld(
       if (status !== undefined && STOPS.has(status))
         return maybeSent ? { status: "pending" } : { status: "failed" };
       if (status !== 503 && status !== 429) return { status: "pending" };
+      if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;

@@ -328,7 +328,20 @@ describe("held move", () => {
     ["offline", { offline: "submit" as const }, "offline", 0],
     ["a 500", { serveSubmit: () => ({ status: 500, body: "oops" }) }, "pending", 1],
     ["a 500 internal_error", { serveSubmit: () => refuse(500, "internal_error") }, "failed", 1],
-    ["only 503s", { serveSubmit: () => refuse(503, "internal_error") }, "failed", 20],
+    [
+      "only 503 temporarily_unavailable",
+      { serveSubmit: () => refuse(503, "temporarily_unavailable") },
+      "failed",
+      20,
+    ],
+    ["only plain 503s", { serveSubmit: () => ({ status: 503, body: null }) }, "pending", 20],
+    [
+      "only 503 claim_service_unavailable",
+      { serveSubmit: () => refuse(503, "claim_service_unavailable") },
+      "pending",
+      20,
+    ],
+    ["only 429s", { serveSubmit: () => refuse(429, "rate_limited") }, "pending", 20],
     ["a 422", { serveSubmit: () => refuse(422, "bundler_refused") }, "failed", 1],
     [
       "a 422 with an unknown code",
@@ -356,34 +369,54 @@ describe("held move", () => {
     ).toBeLessThanOrEqual(1);
   });
 
-  it.each([
-    ["temporarily_unavailable", refuse(503, "temporarily_unavailable", 1)],
-    ["a plain 503 (load shedding)", { status: 503, body: null }],
-    ["a 429", refuse(429, "rate_limited", 1)],
-  ])(
-    "fails a move whose every submit answered %s, so it can be sent again",
-    async (_name, answer) => {
-      const { stub, deps, held } = setup({ serveSubmit: () => answer });
-      const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
-      if (!quoted.ok) throw new Error("refused");
-      expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status: "failed" });
-      expect(new Set(stub.requests.submit.map((request) => request.signature)).size).toBe(1);
-    },
-  );
-
-  it.each([
-    ["503s", refuse(503, "temporarily_unavailable", 1)],
-    ["a 400", refuse(400, "multi_claim")],
-    ["a 401", { status: 401, body: null }],
-    ["a 410", refuse(410, "prepare_expired")],
-  ])("keeps a move pending, never failed, when %s follow a 200 pending", async (_name, later) => {
-    const { deps, held } = setup({
-      serveSubmit: (n) => (n === 0 ? { status: 200, body: { status: "pending" } } : later),
+  it("fails a move whose every submit answered 503 temporarily_unavailable, so it can be sent again", async () => {
+    const { stub, deps, held } = setup({
+      serveSubmit: () => refuse(503, "temporarily_unavailable", 1),
     });
     const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
     if (!quoted.ok) throw new Error("refused");
-    expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status: "pending" });
+    expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status: "failed" });
+    expect(new Set(stub.requests.submit.map((request) => request.signature)).size).toBe(1);
   });
+
+  const stops = [
+    ["a 400", refuse(400, "multi_claim")],
+    ["a 401", { status: 401, body: null }],
+    ["a 403", { status: 403, body: null }],
+    ["a 410", refuse(410, "prepare_expired")],
+  ] as const;
+  const unproven = [
+    ["a 200 pending", { status: 200, body: { status: "pending" } }],
+    ["a plain 503", { status: 503, body: null }],
+    ["a 503 claim_service_unavailable", refuse(503, "claim_service_unavailable", 1)],
+    ["a 429", refuse(429, "rate_limited", 1)],
+  ] as const;
+  const after = [
+    ["503 temporarily_unavailable", refuse(503, "temporarily_unavailable", 1)],
+    ...stops,
+  ] as const;
+
+  it.each(unproven.flatMap(([first, a]) => after.map(([then, b]) => [then, first, a, b] as const)))(
+    "keeps a move pending, never failed, when %s follows %s",
+    async (_then, _first, first, then) => {
+      const { deps, held } = setup({ serveSubmit: (n) => (n === 0 ? first : then) });
+      const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+      if (!quoted.ok) throw new Error("refused");
+      expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status: "pending" });
+    },
+  );
+
+  it.each(stops)(
+    "fails a move when %s follows only 503 temporarily_unavailable",
+    async (_name, then) => {
+      const { deps, held } = setup({
+        serveSubmit: (n) => (n === 0 ? refuse(503, "temporarily_unavailable", 1) : then),
+      });
+      const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);
+      if (!quoted.ok) throw new Error("refused");
+      expect(await sendHeld(quoted.quote, keys, deps)).toEqual({ status: "failed" });
+    },
+  );
 
   it("waits a 429's retryAfter and polls the same op again", async () => {
     const { stub, deps, held } = setup({
