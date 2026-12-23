@@ -468,10 +468,15 @@ quote. Signed integers are compared as numbers: a JSON number agrees only while 
 is a safe integer (a larger one was already rounded by `JSON.parse`). The signed
 list is `intentData.referralFees`; the top-level `referralFees` is not what Peer
 signs (a list the request sends is "checked but never signed") and is read only
-when `intentData` has none, as Peer's SDK does. A third party's fee, a larger fee,
-or a split whose per-entry rounding moves the delivered amount is refused before
-the wallet transaction (`quote_changed`), and the console names the failed check
-(`Peer signed intent refused`, `{ reason }`).
+when `intentData` has none, as Peer's SDK does.
+
+The signed fees must leave the buyer at least the reviewed USDC. A third party's fee
+or a larger fee leaves less and is refused before the wallet transaction
+(`quote_changed`). A smaller fee, per-entry rounding up, or no fee leaves more and is
+accepted, and the payout check after fulfillment accepts at least the reviewed USDC.
+The console logs one plain string with the compared amounts and fee fractions, never
+an address: `Peer signed intent refused {"reason":"delivered","amount",...}`, or
+`Peer signed fees leave more than quoted {...}`.
 
 Enrollment covers rails with a documented standalone identity action (`venmo`,
 `paypal`, `wise`, `cashapp`, `alipay`, `revolut`, `chime`, `monzo`, `xmoney`). Zelle's

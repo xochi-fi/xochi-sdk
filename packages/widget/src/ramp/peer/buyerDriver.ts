@@ -248,9 +248,14 @@ type SignatureField = "signedIntent" | "signatureExpiration" | "payerCommitment"
 function signedIntentRefused(
   reason: SignedIntentMismatch,
   field?: SignatureField,
+  values?: Record<string, string | number | string[]>,
 ): PeerPresubmitFailure {
   console.warn(
-    `[xochi-widget] Peer signed intent refused ${JSON.stringify(field ? { reason, field } : { reason })}`,
+    `[xochi-widget] Peer signed intent refused ${JSON.stringify({
+      reason,
+      ...(field ? { field } : {}),
+      ...(values ?? {}),
+    })}`,
   );
   return new PeerPresubmitFailure("quote_changed");
 }
@@ -318,9 +323,10 @@ function sameUint(a: string | number, b: string): boolean {
  * list is `intentData.referralFees`; the top-level `referralFees` is read only when
  * `intentData` has none, as Peer's SDK does (a list the request sends is checked
  * but never signed, so the two may differ). They are accepted only when
- * the USDC they leave the buyer is exactly the reviewed receive amount: any other
- * fee, a third party's included, changes that and is refused before the wallet
- * transaction. The intent values Peer signed must match the quote.
+ * the USDC they leave the buyer is at least the reviewed receive amount: a larger
+ * fee, a third party's included, leaves less and is refused before the wallet
+ * transaction; a smaller one (or per-entry rounding up) leaves more and is the
+ * buyer's gain. The intent values Peer signed must match the quote.
  */
 export function signedReferralFees(
   response: walletAuth.PeerSignedIntent,
@@ -353,7 +359,21 @@ export function signedReferralFees(
     delivered -= (amount * value) / PRECISE_UNIT;
     return { recipient: recipient as Address, fee: value };
   });
-  if (delivered !== receive) throw signedIntentRefused("delivered");
+  // Amounts and fee fractions only (public, no address): enough to see what Peer
+  // signed against what the buyer reviewed.
+  const values = {
+    amount: amount.toString(),
+    receive: receive.toString(),
+    delivered: delivered.toString(),
+    fees: fees.map(({ fee }) => fee.toString()),
+  };
+  // Never less than the reviewed USDC. More is the buyer's gain (Peer signed a
+  // smaller fee, or rounded up), never a reason to refuse.
+  if (delivered < receive) throw signedIntentRefused("delivered", undefined, values);
+  if (delivered > receive)
+    console.warn(
+      `[xochi-widget] Peer signed fees leave more than quoted ${JSON.stringify(values)}`,
+    );
   return fees;
 }
 
@@ -1415,7 +1435,8 @@ export function createPeerBuyerDriver(
         eventName: "IntentFulfilled",
         logs: receipt.logs,
       }).find((log) => same(log.address, config.orchestrator) && same(log.args.intentHash, hash));
-      if (!fulfilled || fulfilled.args.amount !== binding.expectedNetAmount) return "unknown";
+      // At least the reviewed USDC (signed fees may leave the buyer more).
+      if (!fulfilled || fulfilled.args.amount < binding.expectedNetAmount) return "unknown";
       const deferred = parseDeferredPayoutFromLogs(
         receipt.logs,
         hash as Hex,

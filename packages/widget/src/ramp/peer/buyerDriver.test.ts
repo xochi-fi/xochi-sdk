@@ -577,7 +577,6 @@ describe("Peer's signed service fee", () => {
       { referralFees: [fee("29500000000000000"), fee("1000000000000000", `0x${"7".repeat(40)}`)] },
     ],
     ["a larger fee", { referralFees: [fee("30000000000000000")] }],
-    ["a missing fee the quote charged", {}],
     [
       "a zero-address recipient",
       { referralFees: [fee("29500000000000000", `0x${"0".repeat(40)}`)] },
@@ -592,18 +591,63 @@ describe("Peer's signed service fee", () => {
     expect(() => signedReferralFees(signed(intentData), quoted, 5000000n)).toThrow("quote_changed");
   });
 
-  it("refuses a split whose rounding would not deliver exactly the reviewed USDC", () => {
-    // Each entry is floored on its own: 2.5% + 0.45% here delivers 1 atomic more than
-    // reviewed, which fulfillment could not match. Refused before the transaction.
-    expect(() =>
+  it("accepts signed fees that leave the buyer more than reviewed, and logs the numbers", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // Each entry is floored on its own: 2.5% + 0.45% delivers 1 atomic more.
+      expect(
+        signedReferralFees(
+          signed({
+            referralFees: [
+              fee("25000000000000000"),
+              fee("4500000000000000", `0x${"6".repeat(40)}`),
+            ],
+          }),
+          quoted,
+          5000000n,
+        ),
+      ).toHaveLength(2);
+      expect(warn).toHaveBeenLastCalledWith(
+        '[xochi-widget] Peer signed fees leave more than quoted {"amount":"5151983","receive":"5000000","delivered":"5000001","fees":["25000000000000000","4500000000000000"]}',
+      );
+      // No fee signed at all, where the quote charged one: the buyer gets it all.
+      expect(signedReferralFees(signed({}), quoted, 5000000n)).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("refuses signed fees that leave the buyer less than reviewed, naming the numbers", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // 3% signed where the quote charged 2.95%: 2577 atomic short of the reviewed USDC.
+      expect(() =>
+        signedReferralFees(signed({ referralFees: [fee("30000000000000000")] }), quoted, 5000000n),
+      ).toThrow("quote_changed");
+      expect(warn).toHaveBeenCalledWith(
+        '[xochi-widget] Peer signed intent refused {"reason":"delivered","amount":"5151983","receive":"5000000","delivered":"4997424","fees":["30000000000000000"]}',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("accepts the fees Peer signed for the owner's live purchase (Base tx 0x99392db5)", () => {
+    // signalIntent calldata of 0x99392db54c365ec548e108e012ed8db77fcaea499e46d7cf5d64d19e2ef207e5.
+    expect(
       signedReferralFees(
         signed({
-          referralFees: [fee("25000000000000000"), fee("4500000000000000", `0x${"6".repeat(40)}`)],
+          referralFees: [
+            { recipient: "0x0bC26FF515411396DD588Abd6Ef6846E04470227", fee: "29500000000000000" },
+          ],
+          amount: "3091190",
         }),
-        quoted,
-        5000000n,
+        { ...quoted, amount: "3091190" },
+        3000000n,
       ),
-    ).toThrow("quote_changed");
+    ).toEqual([
+      { recipient: "0x0bC26FF515411396DD588Abd6Ef6846E04470227", fee: 29500000000000000n },
+    ]);
   });
 
   it("signals with the signed intentData fees, not a differing top-level list", () => {
@@ -625,13 +669,16 @@ describe("Peer's signed service fee", () => {
         5151983n,
       ),
     ).toEqual([]);
-    expect(() =>
+    // Read as no fee: the buyer gets the whole amount, more than reviewed.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
       signedReferralFees(
         signed({ referralFees: [] }, [fee("29500000000000000")]),
         quoted,
         5000000n,
       ),
-    ).toThrow("quote_changed");
+    ).toEqual([]);
+    vi.restoreAllMocks();
   });
 
   it("reads the top-level fee list only when intentData carries none, as Peer's SDK does", () => {
