@@ -99,7 +99,8 @@ const ADDRESS: ReadonlySet<QuoteRefusal> = new Set([
 ]);
 
 /** Whether a retry of the same quote may pass: Send becomes Try again. */
-export const passing = (refusal: QuoteRefusal) => refusal === "offline" || LATER.has(refusal);
+export const passing = (refusal: QuoteRefusal) =>
+  refusal === "offline" || refusal === "fee_too_high" || LATER.has(refusal);
 
 export function refusalWords(refusal: QuoteRefusal): string {
   if (refusal === "fee_too_high") return STEALTH_SEND_COPY.feeHigh;

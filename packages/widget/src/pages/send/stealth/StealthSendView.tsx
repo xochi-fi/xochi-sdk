@@ -17,6 +17,8 @@ export interface StealthSendViewProps {
   state: QuoteState;
   /** Move focus to the heading on open. */
   focus?: boolean;
+  /** The address field's id (the form focuses it on Try again). */
+  fieldId?: string;
   onBack: () => void;
   onEdit: (value: string) => void;
   onMine: () => void;
@@ -31,6 +33,7 @@ export function StealthSendView({
   mine,
   state,
   focus = false,
+  fieldId,
   onBack,
   onEdit,
   onMine,
@@ -73,7 +76,7 @@ export function StealthSendView({
       >
         <input
           ref={field}
-          id={`${id}-field`}
+          id={fieldId ?? `${id}-field`}
           className="send-field__control"
           aria-label={COPY.placeholder}
           placeholder={COPY.placeholder}
@@ -111,7 +114,7 @@ export function StealthSendView({
           className="stealth-send__progress"
           role="progressbar"
           aria-busy="true"
-          aria-labelledby={`${id}-field`}
+          aria-labelledby={fieldId ?? `${id}-field`}
         />
       )}
       <div aria-live="polite" className="stealth-send__match">

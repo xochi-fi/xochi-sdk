@@ -294,6 +294,11 @@ describe("send", () => {
     openSend();
     type("alice.eth");
     expect((await screen.findByRole("alert")).textContent).toBe("Fees are high. Try later.");
+    // A high fee may pass: Send is Try again, and pressing it keeps the keyboard's place.
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name or address" }));
+    await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByText("Too small")).toBeNull();
     expect(screen.getByRole("button", { name: /^Send 20 USDC/ })).toBeTruthy();
@@ -459,6 +464,62 @@ describe("send", () => {
       payment,
       getAddress(FRIEND),
     );
+  });
+});
+
+describe("second critique", () => {
+  it("ignores a held Enter's repeats on the confirm step", async () => {
+    resolve.mockResolvedValue(named(WALLET, WALLET));
+    mount();
+    openSend();
+    fireEvent.click(screen.getByRole("button", { name: "My wallet" }));
+    await screen.findByText("Publicly links wallet.");
+    fireEvent.click(screen.getByRole("button", { name: "Hold to send" }));
+    const confirm = screen.getByRole("button", { name: "Send" });
+    // fireEvent returns false when the press was cancelled.
+    expect(fireEvent.keyDown(confirm, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(confirm, { key: "Enter" })).toBe(true);
+  });
+
+  it("can't pay a recipient whose Stealth registration can't be read", async () => {
+    resolve.mockResolvedValue({
+      status: "resolved",
+      recipient: {
+        kind: "ens",
+        input: "alice.eth",
+        name: "alice.eth",
+        address: FRIEND,
+        stealthUnreadable: true,
+      },
+    });
+    const { riddler } = mount();
+    openSend();
+    type("alice.eth");
+    expect((await screen.findByRole("alert")).textContent).toBe("Can't pay this address.");
+    expect(sendButton()).toHaveProperty("disabled", true);
+    expect(riddler.requests.prepare).toHaveLength(0);
+  });
+
+  it("says Try later. when the lookup fails outright", async () => {
+    resolve.mockResolvedValue({ status: "unavailable", reason: "x" });
+    mount();
+    openSend();
+    type("alice.eth");
+    expect((await screen.findByRole("alert")).textContent).toBe("Try later.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("shows a pasted Stealth address on Sent, whole on tap", async () => {
+    resolve.mockResolvedValue(named(meta, undefined, meta));
+    mount();
+    openSend();
+    type(meta);
+    await screen.findByText("New address each time");
+    fireEvent.click(sendButton());
+    const sent = await screen.findByRole("button", { name: meta });
+    expect(sent.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(sent);
+    expect(sent.textContent).toBe(meta);
   });
 });
 
@@ -664,6 +725,12 @@ describe("own wallet", () => {
     await screen.findByText("Publicly links wallet.");
     fireEvent.change(field, { target: { value: "My walleta" } });
     expect(field).toHaveProperty("value", "a");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "My wallet" }));
+    await screen.findByText("Publicly links wallet.");
+    // Typed with the cursor at the start.
+    fireEvent.change(field, { target: { value: "bMy wallet" } });
+    expect(field).toHaveProperty("value", "b");
   });
 
   it("checks the final address: a typed own address gets the warning too", async () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Address } from "viem";
 import type { RecipientDeps } from "../../../lib/recipient/index.js";
 import type { QuoteRefusal } from "./copy.js";
@@ -42,6 +42,7 @@ export function StealthSendForm({
 }: StealthSendFormProps) {
   const [input, setInput] = useState(typed?.input ?? "");
   const [mine, setMine] = useState(typed?.mine ?? false);
+  const fieldId = useId();
   const { state, take, retry } = useStealthQuote({
     row,
     input,
@@ -63,10 +64,12 @@ export function StealthSendForm({
       mine={mine}
       state={state}
       focus={focus}
+      fieldId={fieldId}
       onBack={onBack}
       onEdit={(value) => {
-        // "My wallet" is a choice, not text: the first edit clears it whole.
-        if (mine) edit(value.startsWith(COPY.myWallet) ? value.slice(COPY.myWallet.length) : "");
+        // "My wallet" is a choice, not text: the first edit clears it whole, keeping only
+        // what was typed (before or after it); a deletion inside it leaves nothing.
+        if (mine) edit(value.includes(COPY.myWallet) ? value.replace(COPY.myWallet, "") : "");
         else edit(value);
       }}
       onMine={() => setMine(true)}
@@ -76,7 +79,11 @@ export function StealthSendForm({
           .then((text) => edit(text.trim()))
           .catch(() => undefined);
       }}
-      onRetry={retry}
+      onRetry={() => {
+        retry();
+        // The Try again button turns back into a disabled Send: keep the keyboard's place.
+        document.getElementById(fieldId)?.focus();
+      }}
       onSend={() => {
         const quote = take();
         if (quote && state.status === "ready") onSend(quote, state.to, { input, mine });

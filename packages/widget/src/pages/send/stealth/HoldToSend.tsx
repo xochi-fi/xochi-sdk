@@ -51,6 +51,8 @@ export function HoldToSend({
         disabled={disabled}
         onKeyDown={(event) => {
           if (event.key === "Escape") setConfirming(false);
+          // A held Enter or Space repeats: the press that opened this step must not send.
+          if (event.repeat) event.preventDefault();
         }}
         onClick={() => {
           if (performance.now() - shownAt.current < CONFIRM_GUARD_MS) return;

@@ -54,6 +54,8 @@ export async function resolveTarget(
   if (lookup.status === "unavailable") return { kind: "unavailable" };
   if (lookup.status !== "resolved") return { kind: "not_found" };
   const { recipient, networkMismatch } = lookup;
+  // Stealth that can't be read is still Stealth: never their public address.
+  if (recipient.stealthUnreadable) return { kind: "cant_send" };
   const label = recipient.name ?? short(recipient.address ?? value);
   const normal = !networkMismatch && recipient.address ? usable(recipient.address, row) : undefined;
   if (recipient.stealthMetaAddress) {

@@ -53,16 +53,16 @@
 }
 
 .stealth-send__mark > .stealth-send__token-logo {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
 }
 
 .stealth-send__mark > .stealth-send__chain-logo {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 12px;
-  height: 12px;
+  right: -5px;
+  bottom: -5px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   box-shadow: 0 0 0 1.5px var(--obsidian, #000);
 }
@@ -189,11 +189,12 @@
 
 .stealth-send .stealth-send__row-send {
   flex: 0 0 auto;
-  margin-left: auto;
   width: auto;
   min-width: 64px;
   min-height: 44px;
   margin: 0;
+  /* After the margin reset: Send drops to the right, like a status, when a row wraps. */
+  margin-left: auto;
   padding: 0.5rem 1rem;
 }
 
@@ -267,7 +268,8 @@
   display: none;
 }
 
-@container stealth (max-width: 20rem) {
+/* 12rem: only at large text. A phone card (270 to 320 px) keeps 10 + 8 at normal size. */
+@container stealth (max-width: 12rem) {
   .stealth-addr__long {
     display: none;
   }
@@ -348,7 +350,10 @@
 .stealth-send .send-invite > .send-secondary {
   width: 100%;
   min-height: 48px;
+  height: auto;
+  padding: 0.75rem 1rem;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .stealth-send .hold-btn {

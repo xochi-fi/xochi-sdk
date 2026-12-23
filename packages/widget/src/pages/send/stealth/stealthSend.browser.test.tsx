@@ -170,6 +170,14 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
     }),
   },
   {
+    name: "06d-sent-to-stealth-address",
+    markup: status({
+      kind: "sent",
+      ...money(19_990_000n),
+      to: { kind: "address", address: `st:eth:0x02${"ab".repeat(32)}03${"cd".repeat(32)}` },
+    }),
+  },
+  {
     name: "06c-sent-to-my-wallet",
     markup: status({ kind: "sent", ...money(20_000_000n), to: { kind: "mine" } }),
   },
@@ -302,6 +310,13 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
           ...rect(el),
         })),
         addresses: [...card.querySelectorAll(".stealth-addr")].map((el) => lines(el)),
+        longAddresses: [...card.querySelectorAll(".stealth-addr__long")].map(
+          (el) => getComputedStyle(el).display !== "none",
+        ),
+        rowSends: [...card.querySelectorAll(".stealth-send__row-send")].map((el) => {
+          const row = el.closest(".stealth-send__row")!.getBoundingClientRect();
+          return row.right - el.getBoundingClientRect().right;
+        }),
         text: {
           warn: style(".stealth-send__warn > svg", "color"),
           warnEdge: style(".stealth-send__warn", "borderTopColor"),
@@ -332,6 +347,10 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
       if (control.text !== "INPUT") expect(control.height, control.text).toBeGreaterThanOrEqual(44);
     }
     for (const count of layout.addresses) expect(count).toBe(1);
+    // 10 + 8 characters at normal text on a phone; 6 + 4 only at large text.
+    for (const long of layout.longAddresses) expect(long, "10 + 8 address").toBe(scale === 1);
+    // Row Send sits at the row's right edge, wrapped or not.
+    for (const gap of layout.rowSends) expect(gap, "row Send right edge").toBeLessThan(1);
 
     const [page, cardFill] = layout.surfaces as [Rgba, Rgba];
     const card = over(cardFill, page);

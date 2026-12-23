@@ -18,9 +18,13 @@ export type SentTo =
   | { kind: "address"; address: string }
   | { kind: "name"; label: string };
 
-function sentTo(quote: ReadyQuote, label: string): SentTo {
+function sentTo(quote: ReadyQuote, label: string, typed: string): SentTo {
   const route = quote.route;
-  if (route.kind !== "plain") return { kind: "name", label };
+  if (route.kind !== "plain")
+    // A pasted Stealth address has no name: show it whole, tappable, like any address.
+    return label.toLowerCase() === shorten(typed).toLowerCase() && typed.length > 20
+      ? { kind: "address", address: typed }
+      : { kind: "name", label };
   if (route.target.own) return { kind: "mine" };
   return label.toLowerCase() === shorten(route.target.address).toLowerCase()
     ? { kind: "address", address: route.target.address }
@@ -75,8 +79,12 @@ export function useStealthQuote({
             ? await resolveTarget(value, row, wallet, recipients, signal)
             : { kind: "unavailable" };
         if (signal.aborted) return;
+        // A lookup that failed outright may pass later; offline only when the device says so.
         if (target.kind === "unavailable")
-          return setState({ status: "refused", refusal: "offline" });
+          return setState({
+            status: "refused",
+            refusal: navigator.onLine === false ? "offline" : "temporarily_unavailable",
+          });
         if (target.kind === "not_found") return setState({ status: "not_found" });
         // An address this payment can't go to (zk.money, another network, a shielded alias).
         if (target.kind === "cant_send") return setState({ status: "cant_pay" });
@@ -94,7 +102,7 @@ export function useStealthQuote({
           status: "ready",
           quote: answer.quote,
           label: target.label,
-          to: sentTo(answer.quote, target.label),
+          to: sentTo(answer.quote, target.label, value),
           invite: target.kind === "address",
         });
       })().catch(() => {
