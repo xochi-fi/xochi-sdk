@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Robinhood Chain (4663) reads fall back to PublicNode when the chain's own RPC fails. Stealth scans cover 4663 once `@xochi/client` trusts its factory (Riddler item 368), and a chain whose reads fail leaves the whole scan incomplete.
+
 ## [0.19.18] - 2026-12-23
 
 ### Fixed

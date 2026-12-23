@@ -72,14 +72,14 @@ export const TRUSTED_STEALTH_FACTORIES: Readonly<Record<number, readonly string[
   // differ from 42161's only in their cached chain id and EIP-712 domain separator.
   // Claims on 137 are client-signed only, as on 42161. No 7702 delegate is listed.
   [CHAIN_IDS.polygon]: [SIMPLE_ACCOUNT_FACTORY],
-  // Riddler item 368 (Base USDC to Robinhood Chain USDG). Checked 2026-12-23, read-only, on
+  // Riddler item 368 (Robinhood Chain staging preview). Checked 2026-12-23, read-only, on
   // rpc.mainnet.chain.robinhood.com, PublicNode and robinhood.drpc.org (all 4663), compared
   // with 1, 8453, 42161 and 137 on PublicNode: the same factory codehash
   // (0xa2e63515...b991b7), the same accountImplementation() 0x28426d75...9ec3 with the same
   // codehash and the v0.8 EntryPoint, and the same two getAddress counterfactuals as listed
-  // for 42161. The ERC-5564 announcer and EntryPoint v0.7 codehashes also match; EntryPoint
-  // v0.8 and the ERC-6538 registry match in size only, since their code embeds the chain id
-  // and EIP-712 domain separator. Claims on 4663 are client-signed only, as on 42161. No
+  // for 42161. The ERC-5564 announcer and EntryPoint v0.7 codehashes also match;
+  // EntryPoint v0.8 and the ERC-6538 registry differ from 42161's only in their cached chain
+  // id and EIP-712 domain separator. Claims on 4663 are client-signed only, as on 42161. No
   // 7702 delegate is listed (see TRUSTED_7702_DELEGATES).
   [CHAIN_IDS.robinhood]: [SIMPLE_ACCOUNT_FACTORY],
 };
