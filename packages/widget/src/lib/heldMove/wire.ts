@@ -109,6 +109,8 @@ export const heldRefusalSchema = z.object({
 });
 
 export interface HeldSubmitRequest {
+  /** The chain prepare served; the Xochi API routes by it and strips it before Riddler. */
+  chainId: number;
   userOpHash: string;
   signature: string;
   authorizationSignature?: string;

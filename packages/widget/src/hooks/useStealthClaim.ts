@@ -412,10 +412,9 @@ const CLAIM_BLOCKS: Partial<Record<ClaimErrorCategory, ClaimBlock>> = {
   // Defensive: Riddler answers a not-yet-claimable intent 404, not 400.
   not_claimable: "cant_claim",
   claim_unsupported: "cant_claim",
+  // Riddler #1665's claim_store_failed arrives from the Worker as this one (409).
   claim_record_invalid: "cant_claim",
   claim_chain_unsupported: "cant_claim",
-  // Riddler #1665: the Worker serves it as final, not retryable.
-  claim_store_failed: "cant_claim",
 };
 
 const SWEEP_BLOCKS: Partial<Record<ClaimErrorCategory, SweepBlock>> = {

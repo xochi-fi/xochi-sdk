@@ -161,6 +161,7 @@ export async function sendHeld(
     : undefined;
   if (oneTime) wipeOneTime(oneTime.address);
   const body = {
+    chainId: prepared.chainId,
     userOpHash: prepared.userOpHash,
     signature,
     ...(authorizationSignature && { authorizationSignature }),

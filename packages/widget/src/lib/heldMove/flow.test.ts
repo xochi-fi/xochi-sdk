@@ -262,7 +262,7 @@ describe("held move", () => {
     ],
   ])("reads %s refusal shape", async (_name, body) => {
     const client = createHeldMoveClient(async () => ({ status: 422, body }));
-    expect(await client.submit({ userOpHash: "0x", signature: "0x" })).toEqual({
+    expect(await client.submit({ chainId: 8453, userOpHash: "0x", signature: "0x" })).toEqual({
       ok: false,
       refusal: "fee_too_high",
       retryAfter: 9,
@@ -275,7 +275,7 @@ describe("held move", () => {
       status: 422,
       body: { success: false, error: "x", error_category: "validation_failed" },
     }));
-    expect(await client.submit({ userOpHash: "0x", signature: "0x" })).toEqual({
+    expect(await client.submit({ chainId: 8453, userOpHash: "0x", signature: "0x" })).toEqual({
       ok: false,
       refusal: "validation_failed",
       status: 422,
@@ -287,7 +287,7 @@ describe("held move", () => {
       status: 503,
       body: { success: false, error: "x", error_category: "something_new", retryAfter: 4 },
     }));
-    expect(await client.submit({ userOpHash: "0x", signature: "0x" })).toEqual({
+    expect(await client.submit({ chainId: 8453, userOpHash: "0x", signature: "0x" })).toEqual({
       ok: false,
       refusal: null,
       offline: false,
@@ -386,6 +386,7 @@ describe("held move", () => {
     await sendHeld(quoted.quote, keys, deps);
     expect(deps.sleep).toHaveBeenCalledWith(7000);
     expect(stub.requests.submit[0]).toEqual(stub.requests.submit[1]);
+    expect(stub.requests.submit[0]).toMatchObject({ chainId: held.chainId });
   });
 
   it("reads validUntil, null for native", async () => {
