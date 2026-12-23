@@ -255,6 +255,8 @@ interface PaymentChoice {
   payee?: string;
   proof: PeerBuyerPaymentProof;
   requestId: string;
+  /** When the capture's session material lapses: no pick after it. */
+  expiresAt: number;
 }
 
 /** What the buyer sees of a payment to pick: no params, no session material. */
@@ -582,9 +584,11 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       });
       // The reason shown is the most telling one: a wrong currency over a wrong amount.
       op.captureMiss =
-        (["currency", "amount", "recipient", "not_completed", "date_window"] as const).find(
-          (reason) => reasons[reason],
-        ) ?? (rows.length === 0 ? "no_row" : "ambiguous_rows");
+        rows.length > 1
+          ? "ambiguous_rows"
+          : ((["currency", "amount", "recipient", "not_completed", "date_window"] as const).find(
+              (reason) => reasons[reason],
+            ) ?? "no_row");
       return op.choices.length > 0 ? "choose" : undefined;
     }
     const { row, index } = rows[0];
@@ -632,6 +636,9 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     return message.metadata
       .flatMap((row, index): PaymentChoice[] => {
         if (row.hidden || !row.params || typeof row.currency !== "string") return [];
+        // Only a payment this capture's session can prove, as a matched one.
+        const params = JSON.stringify(row.params);
+        if (!message.buyerTeeCapture?.params?.some((c) => JSON.stringify(c) === params)) return [];
         if (op.rail === "revolut" && row.state !== undefined && row.state !== "COMPLETED")
           return [];
         const at = paymentTime(row.date);
@@ -651,6 +658,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
             ...(payee ? { payee } : {}),
             proof: rowProof(op, row, index, material),
             requestId: message.requestId,
+            expiresAt: message.expiresAt,
           },
         ];
       })
@@ -842,8 +850,17 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         try {
           await options.driver.fulfill(op.intentHash, proof);
         } catch (error) {
-          // A payment the buyer picked is Peer's to accept: its refusal is the reason shown.
-          if (op.chosen) op.captureMiss = "refused";
+          // Nothing reached Base (Peer's attestation refused the proof, or the
+          // wallet said no): the order stays open, so the buyer may capture
+          // again or pick another payment. Anything else may have been sent.
+          const refused = error instanceof Error && error.message === "attestation_refused";
+          if (refused || isUserRejection(error)) {
+            op.fulfillAttempted = false;
+            op.state = "action_required";
+            op.phase = "choose";
+            op.choices = [];
+            op.captureMiss = refused ? "refused" : "wallet_declined";
+          }
           console.warn(
             "[xochi-widget] Peer fulfillment failed",
             JSON.stringify({
@@ -1266,6 +1283,12 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       const choice = op.phase === "choose" ? op.choices?.find((c) => c.key === key) : undefined;
       if (!choice || !op.expiresAt || op.expiresAt <= now() || usedCaptures.has(choice.requestId))
         throw new Error("invalid_request");
+      if (choice.expiresAt <= now()) {
+        // The capture's session lapsed: its payments cannot be proved. Capture again.
+        op.choices = [];
+        op.captureMiss = "capture_expired";
+        return snapshot(id);
+      }
       usedCaptures.add(choice.requestId);
       op.proof = choice.proof;
       op.choices = undefined;

@@ -26,9 +26,11 @@ export function toRampWidgetEvent(value: unknown): RampWidgetEvent | null {
       const xochi = RAMP_LEG_STATES.find((v) => v === value.xochi);
       if (peer === undefined || (value.xochi !== undefined && xochi === undefined)) return null;
       const event = { name, rampRef, peer, ...(xochi === undefined ? {} : { xochi }) };
-      if (name === "ramp:status" || value.outcome === undefined) return event;
-      // Only the one known ending; anything else is not a ramp event.
-      return value.outcome === "cancelled" ? { ...event, name, outcome: "cancelled" } : null;
+      // Only the one known ending, on the state it describes. Any other value is
+      // dropped from the event, never the event itself: a host still hears it end.
+      return name === "ramp:terminal" && value.outcome === "cancelled" && peer === "failed"
+        ? { ...event, name, outcome: "cancelled" }
+        : event;
     }
     case "ramp:recovery-required": {
       const code = RAMP_RECOVERY_CODES.find((v) => v === value.code);

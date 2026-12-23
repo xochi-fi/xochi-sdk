@@ -11,9 +11,10 @@ describe("paymentMissText", () => {
     ["not_completed", [], "Payment still pending in Revolut."],
     ["date_window", [], "No payment since this order."],
     ["no_row", [], "No 3.10 USD payment found in Revolut."],
-    ["refused", [], "Peer refused that payment."],
-    ["no_history", [], "Peer didn't read Revolut in time."],
-    ["capture_params", [], "Peer couldn't check the payment."],
+    ["refused", [], "Peer didn’t accept that payment."],
+    ["wallet_declined", [], "Not confirmed in wallet. Nothing sent."],
+    ["no_history", [], "Peer didn’t read Revolut in time."],
+    ["capture_params", [], "Peer couldn’t check the payment."],
   ])("words %s (%j)", (reason, currencies, text) => {
     expect(paymentMissText({ reason, currencies }, "3.10 USD", "Revolut")).toBe(text);
   });

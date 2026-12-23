@@ -212,6 +212,79 @@ describe("Peer buyer provider", () => {
     expect(h.proofs()).toEqual([sgd.params]);
     expect(h.counts().fulfills).toBe(1);
   });
+  it.each([
+    ["attestation_refused", new Error("attestation_refused"), "refused"],
+    [
+      "a wallet no",
+      Object.assign(new Error("User rejected the request."), { code: 4001 }),
+      "wallet_declined",
+    ],
+  ] as const)(
+    "keeps the order open after %s, so the buyer can capture again",
+    async (_name, error, reason) => {
+      const h = await buyerHarness();
+      await h.runtime.provider.preview(h.intent, h.offer);
+      await h.runtime.provider.approve(h.preview, context());
+      const id = h.preview.operation_id;
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      h.extension.deliver(h.goodCapture());
+      await pending;
+      h.failFulfill(error);
+      const snap = await h.runtime.provider.interact(id, context());
+      expect(snap.peer.state).toBe("action_required");
+      expect(h.runtime.phase(id)).toBe("choose");
+      expect(h.runtime.paymentMiss(id)?.reason).toBe(reason);
+      expect(h.runtime.paymentChoices(id)).toEqual([]);
+      // A status read leaves it there; capturing again works.
+      await h.runtime.provider.status(id);
+      expect(h.runtime.phase(id)).toBe("choose");
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const again = h.runtime.provider.interact(id, context());
+      h.extension.deliver(h.goodCapture());
+      await again;
+      expect(h.runtime.phase(id)).toBe("finalize");
+    },
+  );
+  it("lists only payments the capture can prove, and none after its session lapsed", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const message = h.goodCapture();
+    const row = message.metadata[0];
+    message.metadata = [
+      { ...row, currency: "SGD" },
+      // Not in the capture's own params: Peer could never verify it.
+      { ...row, currency: "EUR", params: { selection: "other" } },
+    ];
+    h.extension.deliver(message);
+    await pending;
+    const choices = h.runtime.paymentChoices(id);
+    expect(choices.map((choice) => choice.currency)).toEqual(["SGD"]);
+    h.clock.now = message.expiresAt + 1;
+    h.runtime.choosePayment(id, choices[0].key);
+    expect(h.runtime.phase(id)).toBe("choose");
+    expect(h.runtime.paymentMiss(id)?.reason).toBe("capture_expired");
+    expect(h.runtime.paymentChoices(id)).toEqual([]);
+    expect(h.counts().fulfills).toBe(0);
+  });
+  it("names two exact matches as ambiguous, whatever else missed", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const message = h.goodCapture();
+    const row = message.metadata[0];
+    message.metadata = [row, { ...row }, { ...row, currency: "SGD" }];
+    h.extension.deliver(message);
+    await pending;
+    expect(h.runtime.paymentMiss(id)?.reason).toBe("ambiguous_rows");
+  });
   it("words a Peer support mail with the order link and the issue", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);

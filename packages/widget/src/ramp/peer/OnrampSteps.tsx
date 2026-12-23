@@ -372,12 +372,28 @@ export function OnrampSteps({
       }
     });
   };
-  /** The buyer's pick is the proof: confirming it in the wallet follows at once. */
-  const choose = (key: string) =>
+  /** The buyer's pick is the proof: confirming it in the wallet follows at once. Once per pick. */
+  const picking = useRef(false);
+  const choose = (key: string) => {
+    if (picking.current || runtime.phase(id) !== "choose") return;
+    picking.current = true;
     void run(async () => {
-      runtime.choosePayment(id, key);
-      onSnapshot(await client.interact(id, {}, context()));
+      try {
+        const picked = runtime.choosePayment(id, key);
+        if (runtime.phase(id) !== "finalize") return onSnapshot(picked);
+        onSnapshot(await client.interact(id, {}, context()));
+      } finally {
+        picking.current = false;
+      }
     });
+  };
+  // While the list is up, keep Peer's readiness fresh, so "Capture again"
+  // opens the extension even after the buyer read the list for a while.
+  useEffect(() => {
+    if (!choosing || !rail) return;
+    const timer = setInterval(() => void runtime.checkReadiness(rail), 20_000);
+    return () => clearInterval(timer);
+  }, [choosing, rail, runtime]);
 
   const expiredAfterSignal =
     peer.state === "failed" && peer.failure_code === "quote_expired" && submitted;
@@ -519,7 +535,7 @@ export function OnrampSteps({
             </fieldset>
           )}
           <div className="onramp-guide__line">
-            Not listed?
+            {choices.length > 0 && "Not listed?"}
             <button
               type="button"
               className="onramp-steps__cancel"

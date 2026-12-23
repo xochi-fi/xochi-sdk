@@ -90,6 +90,8 @@ export async function buyerHarness(
   /** Holds the next fulfills until abandoned (`holdFulfill`): nothing is sent. */
   let fulfillGate: Promise<void> | undefined;
   let fulfillStarts = 0;
+  /** What the next fulfill throws before anything is sent (`failFulfill`). */
+  let fulfillError: unknown;
   // In-memory "chain": what a reload can re-find by read-only lookup.
   // `signedPayee`: Peer reveals the payee only to a wallet-signed read (`revealPayee`).
   const chain = {
@@ -175,6 +177,11 @@ export async function buyerHarness(
     },
     async fulfill(hash, proof) {
       fulfillStarts++;
+      if (fulfillError) {
+        const error = fulfillError;
+        fulfillError = undefined;
+        throw error;
+      }
       // A held confirmation: the page goes away before the wallet answers.
       if (fulfillGate) await fulfillGate;
       // Plain checks, not vitest's expect: the Chromium bridge harness bundles this port.
@@ -267,6 +274,10 @@ export async function buyerHarness(
     goodCapture,
     counts: () => ({ signals, fulfills }),
     proofs: () => proofs,
+    /** The next fulfill fails before the wallet sends anything. */
+    failFulfill: (error: unknown) => {
+      fulfillError = error;
+    },
     /** Intents cancelled through the driver. */
     cancels: () => cancels,
     /** Hold the next cancel at its wallet prompt; the result settles it. */

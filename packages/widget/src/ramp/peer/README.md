@@ -363,8 +363,12 @@ and fulfillment follows in the wallet without another click; Peer's attestation
 decides whether it pays the order (a wrong currency costs 3%). "Capture again"
 reopens the extension. The list lives only in the runtime's memory, never in a
 snapshot, summary or event, and carries no params or session material to the view.
-A capture with no message in its window, or a picked payment Peer refuses, stays
-in doubt with its reason. Each reason comes with "Email Peer support": a
+Only rows the capture's own session can prove are listed, and a pick after that
+session lapsed is refused ("Capture again"). Two exact matches read as ambiguous.
+When fulfillment fails before anything reaches Base (Peer's attestation refuses the
+proof, which the driver reports as `attestation_refused`, or the wallet says no),
+the order stays open in `choose` with that reason, so the buyer can capture again.
+A capture with no message in its window stays in doubt with its reason. Each reason comes with "Email Peer support": a
 `mailto:support@peer.xyz` with the order link
 (`https://app.peer.xyz/explorer/buy/<intent hash>`, public on Base) and the issue,
 as Peer's app writes it. A cancel from the widget is the buyer's choice: the host

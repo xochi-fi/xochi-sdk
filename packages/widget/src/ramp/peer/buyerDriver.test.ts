@@ -300,7 +300,8 @@ it.each([
         kind: "active",
         intentHash: signalHash,
       });
-      await expect(fixture.fulfill(signalHash, proof)).rejects.toBe(stop);
+      // A failed attestation never reaches the wallet: it reads as Peer's refusal.
+      await expect(fixture.fulfill(signalHash, proof)).rejects.toThrow("attestation_refused");
       expect(prepare).toHaveBeenCalledExactlyOnceWith({
         intentHash: signalHash,
         proof,

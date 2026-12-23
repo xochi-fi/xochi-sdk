@@ -35,14 +35,18 @@ export function paymentMissText(miss: PaymentMiss, send: string, app: string): s
     case "ambiguous_rows":
       return `More than one ${send} payment found.`;
     case "refused":
-      return "Peer refused that payment.";
+      return "Peer didn’t accept that payment.";
+    case "wallet_declined":
+      return "Not confirmed in wallet. Nothing sent.";
+    case "capture_expired":
+      return "That list expired. Capture again.";
     case "extension_error":
-      return `Peer couldn't read ${app}.`;
+      return `Peer couldn’t read ${app}.`;
     case "no_history":
-      return `Peer didn't read ${app} in time.`;
+      return `Peer didn’t read ${app} in time.`;
     case "intent_expired":
       return "The order expired.";
     default:
-      return "Peer couldn't check the payment.";
+      return "Peer couldn’t check the payment.";
   }
 }
