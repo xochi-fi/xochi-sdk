@@ -225,7 +225,8 @@ export function OnrampSteps({
   /**
    * This view captured the payment: confirming it on Base follows on its own
    * (the wallet prompt opens without another click). Once per capture; a
-   * failure leaves "Confirm payment" as the way forward.
+   * wallet no leaves "Confirm payment" as the way forward, and a payment Peer
+   * does not accept goes back to "Capture again".
    */
   const autoFinalize = useRef(false);
   useEffect(() => {
@@ -391,6 +392,7 @@ export function OnrampSteps({
   // opens the extension even after the buyer read the list for a while.
   useEffect(() => {
     if (!choosing || !rail) return;
+    void runtime.checkReadiness(rail);
     const timer = setInterval(() => void runtime.checkReadiness(rail), 20_000);
     return () => clearInterval(timer);
   }, [choosing, rail, runtime]);

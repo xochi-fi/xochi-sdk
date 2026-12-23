@@ -6,7 +6,7 @@
 
 ### Added
 
-- When Buy's capture finds no payment that matches the order, it says why in words ("Paid in SGD, not USD.", "Paid to another account.", "No 3.10 USD payment found in Revolut.") and lists up to five payments sent since the order. Tapping yours confirms it in the wallet, and Peer checks it (a wrong currency costs 3%). "Capture again" reopens Peer, and "Email Peer support" opens a mail to support@peer.xyz with the order link and the issue filled in. A capture that stays unconfirmed shows the same reason and link. If Peer does not accept the payment, or the wallet prompt is declined, nothing was sent and the order stays open to capture again.
+- When Buy's capture finds no payment that matches the order, it says why in words ("Paid in SGD, not USD.", "Paid to another account.", "No 3.10 USD payment found in Revolut.") and lists up to five payments sent since the order. Tapping yours confirms it in the wallet, and Peer checks it (a wrong currency costs 3%). "Capture again" reopens Peer, and "Email Peer support" opens a mail to support@peer.xyz with the order link and the issue filled in. A capture that stays unconfirmed shows the same reason and link. If Peer does not accept the payment, nothing was sent and the order stays open to capture again; a declined wallet prompt leaves "Confirm payment".
 
 ### Changed
 

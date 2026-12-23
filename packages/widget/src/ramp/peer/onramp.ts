@@ -853,13 +853,19 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           // Nothing reached Base (Peer's attestation refused the proof, or the
           // wallet said no): the order stays open, so the buyer may capture
           // again or pick another payment. Anything else may have been sent.
-          const refused = error instanceof Error && error.message === "attestation_refused";
-          if (refused || isUserRejection(error)) {
+          const code = error instanceof Error ? error.message : "";
+          if (isUserRejection(error)) {
+            // The buyer said no in the wallet: the same proof, "Confirm payment" again.
+            op.fulfillAttempted = false;
+            op.proof = proof;
+            op.state = "action_required";
+            op.phase = "finalize";
+          } else if (code === "attestation_refused" || code === "fulfill_not_sent") {
             op.fulfillAttempted = false;
             op.state = "action_required";
             op.phase = "choose";
             op.choices = [];
-            op.captureMiss = refused ? "refused" : "wallet_declined";
+            op.captureMiss = code === "attestation_refused" ? "refused" : "not_sent";
           }
           console.warn(
             "[xochi-widget] Peer fulfillment failed",

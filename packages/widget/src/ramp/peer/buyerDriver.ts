@@ -1435,7 +1435,16 @@ export function createPeerBuyerDriver(
         );
         throw new Error("attestation_refused");
       }
-      await validateWallet(tx);
+      try {
+        await validateWallet(tx);
+      } catch (error) {
+        // Refused before the wallet sends: nothing reached Base.
+        console.warn(
+          "[xochi-widget] Peer fulfillment refused before sending",
+          error instanceof Error ? error.name : "unknown",
+        );
+        throw new Error("fulfill_not_sent");
+      }
       binding.fulfillHash = await send(tx);
       await confirmed(binding.fulfillHash);
     },

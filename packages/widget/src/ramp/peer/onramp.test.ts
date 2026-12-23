@@ -213,14 +213,10 @@ describe("Peer buyer provider", () => {
     expect(h.counts().fulfills).toBe(1);
   });
   it.each([
-    ["attestation_refused", new Error("attestation_refused"), "refused"],
-    [
-      "a wallet no",
-      Object.assign(new Error("User rejected the request."), { code: 4001 }),
-      "wallet_declined",
-    ],
+    ["Peer refuses the proof", new Error("attestation_refused"), "refused"],
+    ["the wallet check stops it before sending", new Error("fulfill_not_sent"), "not_sent"],
   ] as const)(
-    "keeps the order open after %s, so the buyer can capture again",
+    "keeps the order open when %s, so the buyer can capture again",
     async (_name, error, reason) => {
       const h = await buyerHarness();
       await h.runtime.provider.preview(h.intent, h.offer);
@@ -246,6 +242,22 @@ describe("Peer buyer provider", () => {
       expect(h.runtime.phase(id)).toBe("finalize");
     },
   );
+  it("keeps the proof after a wallet no, so Confirm payment works again", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    h.extension.deliver(h.goodCapture());
+    await pending;
+    h.failFulfill(Object.assign(new Error("User rejected the request."), { code: 4001 }));
+    expect((await h.runtime.provider.interact(id, context())).peer.state).toBe("action_required");
+    expect(h.runtime.phase(id)).toBe("finalize");
+    expect(h.runtime.paymentMiss(id)).toBeUndefined();
+    await h.runtime.provider.interact(id, context());
+    expect(h.counts().fulfills).toBe(1);
+  });
   it("lists only payments the capture can prove, and none after its session lapsed", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);

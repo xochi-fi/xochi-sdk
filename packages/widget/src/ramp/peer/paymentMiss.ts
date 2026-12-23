@@ -36,8 +36,8 @@ export function paymentMissText(miss: PaymentMiss, send: string, app: string): s
       return `More than one ${send} payment found.`;
     case "refused":
       return "Peer didn’t accept that payment.";
-    case "wallet_declined":
-      return "Not confirmed in wallet. Nothing sent.";
+    case "not_sent":
+      return "Nothing sent. Capture again.";
     case "capture_expired":
       return "That list expired. Capture again.";
     case "extension_error":

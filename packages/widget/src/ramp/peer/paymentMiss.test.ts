@@ -12,7 +12,7 @@ describe("paymentMissText", () => {
     ["date_window", [], "No payment since this order."],
     ["no_row", [], "No 3.10 USD payment found in Revolut."],
     ["refused", [], "Peer didn’t accept that payment."],
-    ["wallet_declined", [], "Not confirmed in wallet. Nothing sent."],
+    ["not_sent", [], "Nothing sent. Capture again."],
     ["no_history", [], "Peer didn’t read Revolut in time."],
     ["capture_params", [], "Peer couldn’t check the payment."],
   ])("words %s (%j)", (reason, currencies, text) => {
