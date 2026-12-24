@@ -60,7 +60,10 @@ export function recordFlowStates(fixture: string, pick: (name: string) => boolea
           if (!ids.has(id)) ids.set(id, `id${ids.size}`);
           return ids.get(id)!;
         })
-        .replace(/\b\d{1,2}:\d\d\b(?!\.\d)/g, "0:20")
+        // The half of the day a run falls in is not part of the screen: AM and PM both read PM.
+        .replace(/\b\d{1,2}:\d\d\b(?!\.\d)(?:[ \u202f][AP]M\b)?/g, (time) =>
+          /M$/.test(time) ? "0:20 PM" : "0:20",
+        )
         .replace(/\b\d+ ?s\b(?=[^a-z"=-])/g, "20 s")
     );
   }
