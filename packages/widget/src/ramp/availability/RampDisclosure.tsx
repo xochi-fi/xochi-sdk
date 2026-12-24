@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { RampDirection } from "@xochi/client";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { rampFacts } from "./model.js";
@@ -41,15 +42,19 @@ export function RampDisclosure({ direction }: { direction: RampDirection }) {
 
 /**
  * What holding accepts, on one line, with the full disclosures behind its (i)
- * ("Terms"), so the review never grows or scrolls on a phone. The list stays
- * in the DOM under `id`, so the hold button's aria-describedby reads every
- * fact before the action.
+ * ("Terms"), then the hold itself (`children`). The list stays in the DOM under
+ * `id`, so the hold button's aria-describedby reads every fact before the
+ * action. On a phone (Candidate D, phone.css) the accepts line is read, not
+ * shown: `short` (where the USDC goes) is shown instead, and the (i) sits
+ * beside the hold, its popover opening upward with the accepts line on top.
  */
 export function RampTerms({
   direction,
   id,
   acceptsId,
   accepts,
+  short,
+  children,
 }: {
   direction: RampDirection;
   /** The list's id, named by the hold button's aria-describedby. */
@@ -58,6 +63,10 @@ export function RampTerms({
   acceptsId?: string;
   /** What holding accepts, e.g. "Holding accepts the quote and terms." */
   accepts: string;
+  /** The part a phone keeps on screen, e.g. "To 0x1234…5678". */
+  short?: string;
+  /** The hold and any action beside it. */
+  children?: ReactNode;
 }) {
   return (
     <div className="ramp-consent">
@@ -65,11 +74,21 @@ export function RampTerms({
         <p id={acceptsId} className="send-note ramp-consent__accepts">
           {accepts}
         </p>
-        <InfoPopover label="Terms">
+        {short !== undefined && (
+          <p className="send-note ramp-consent__short" aria-hidden="true">
+            {short}
+          </p>
+        )}
+        <InfoPopover label="Terms" className="ramp-consent__terms" align="end">
+          {/* Shown only where the accepts line is not (phone.css). */}
+          <p className="ramp-consent__accepts-copy" aria-hidden="true">
+            {accepts}
+          </p>
           <p>{summaries[direction]}</p>
           <RampFacts direction={direction} id={id} />
         </InfoPopover>
       </div>
+      {children}
     </div>
   );
 }

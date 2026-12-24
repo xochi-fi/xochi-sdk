@@ -275,7 +275,12 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         CAPTURED.filter((state) => state !== "setup").map((state) => measure(form(state))),
       );
       const tallest = Math.max(...others.map((other) => other.form));
-      expect(warned.form).toBeLessThanOrEqual(tallest + warned.line + 0.5);
+      // A phone frame (400 px or less) reads the plain caption without showing
+      // it (phone.css), so the other states have no caption line to replace:
+      // the warning may cost two lines there, still inside the page budget
+      // (rampFit and the sweep hold the heights).
+      const lines = width <= 400 ? 2 : 1;
+      expect(warned.form).toBeLessThanOrEqual(tallest + lines * warned.line + 0.5);
     },
   );
 

@@ -25,6 +25,7 @@ import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress, type StepState } from "../../components/StepProgress.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { formatRampDay, formatRampTime, railName } from "../availability/model.js";
+import { RampFacts, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { useStepFocus } from "../stepFocus.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
@@ -81,13 +82,14 @@ export function BuyFlowLine({
   children?: ReactNode;
 }) {
   return (
-    <p className="flow-line">
+    // A div: its tools may hold an (i), whose panel is block content.
+    <div className="flow-line">
       <RailMark id={rail.id} label={rail.label} prefix="Paid with" />
       <FlowArrow />
       <TokenMark symbol="USDC" chainId={8453} />
       <span>{receive}</span>
       {children && <span className="flow-line__tools">{children}</span>}
-    </p>
+    </div>
   );
 }
 
@@ -438,6 +440,12 @@ export function OnrampSteps({
       {flow && (
         <BuyFlowLine {...flow}>
           {receipt && <IconLink label="View transaction" href={receipt} />}
+          {/* A phone hides the locked amount and its (i) while under way
+              (phone.css): Buy's disclosures stay one tap away here. */}
+          <InfoPopover label="Buy disclosures" className="onramp-steps__disclosures">
+            <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
+            <RampFacts direction="onramp" />
+          </InfoPopover>
           {checkable && !checkIsMain && (
             <IconButton
               label={busy ? "Checking…" : "Check status"}
@@ -477,16 +485,13 @@ export function OnrampSteps({
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}
-          {guide && (
-            <div className="onramp-guide__line">
-              {guide.summary}
-              {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
-            </div>
-          )}
+          {/* How to pay, the no-refund warning, the app link and the rules: one block. */}
           <div className="onramp-guide__line onramp-guide__line--warn">
+            {guide && <span>{guide.summary}</span>}
             <p className="move-card__note tone-warn">Late or unverifiable: no refund.</p>
+            {guide?.link && <PaymentLink link={guide.link} app={guide.app} />}
             {guide && (
-              <InfoPopover label="Payment rules" align="start">
+              <InfoPopover label="Payment rules" align="end" className="onramp-guide__rules-info">
                 <p>Paying any other way, or late, can lose your money: no refund.</p>
                 <ul className="onramp-guide__rules">
                   {guide.rules.map((rule) => (
@@ -621,7 +626,7 @@ function PaymentLink({ link, app }: { link: string; app: string }) {
       <a href={link} target="_blank" rel="noopener noreferrer">
         Open in {app}
       </a>
-      <InfoPopover label="Payment QR code" align="start">
+      <InfoPopover label="Payment QR code" align="end">
         <svg
           className="onramp-guide__qr"
           viewBox={`0 0 ${qr.size} ${qr.size}`}

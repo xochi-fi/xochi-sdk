@@ -1159,7 +1159,8 @@ function ReviewStep({
         </dl>
         <div className="ramp-quote__meta-row">
           <dl className="ramp-quote__meta">
-            <div>
+            {/* The picker above names the app; a phone drops it here (phone.css). */}
+            <div className="ramp-quote__app">
               <dt>App</dt>
               <dd>{quote.railName}</dd>
             </div>
@@ -1183,7 +1184,7 @@ function ReviewStep({
                 </dd>
               </div>
             )}
-            <div>
+            <div className="ramp-quote__estimate">
               <dt>Estimate</dt>
               <dd role="status">
                 {stale ? "Expired" : `Valid until ${formatRampTime(preview.expires_at)}`}
@@ -1205,39 +1206,40 @@ function ReviewStep({
         </div>
       )}
 
+      {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
+
       <RampTerms
         direction="offramp"
         id={termsId}
         acceptsId={acceptsId}
         accepts="Holding deposits to Peer and accepts the terms."
-      />
-
-      {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
-      <div className="send-review__actions ramp-actions">
-        {stale ? (
-          // A lapsed estimate is never a dead end: the renewal under way, or
-          // one click for a new one when it did not come (or was not tried).
-          <button
-            type="button"
-            className="submit-btn send-cta"
-            disabled={flow.busy !== false}
-            onClick={() => onLapsed(true)}
-          >
-            {flow.busy === "estimating" ? "Getting estimate…" : "New estimate"}
-          </button>
-        ) : (
-          <HoldButton
-            label="Hold to cash out"
-            busy={flow.busy === "confirming"}
-            busyLabel="Confirming…"
-            disabled={!ready}
-            describedBy={`${acceptsId} ${termsId}`}
-            onConfirm={() => {
-              void flow.confirm(quote.registeredPayee ? undefined : payee);
-            }}
-          />
-        )}
-      </div>
+      >
+        <div className="send-review__actions ramp-actions">
+          {stale ? (
+            // A lapsed estimate is never a dead end: the renewal under way, or
+            // one click for a new one when it did not come (or was not tried).
+            <button
+              type="button"
+              className="submit-btn send-cta"
+              disabled={flow.busy !== false}
+              onClick={() => onLapsed(true)}
+            >
+              {flow.busy === "estimating" ? "Getting estimate…" : "New estimate"}
+            </button>
+          ) : (
+            <HoldButton
+              label="Hold to cash out"
+              busy={flow.busy === "confirming"}
+              busyLabel="Confirming…"
+              disabled={!ready}
+              describedBy={`${acceptsId} ${termsId}`}
+              onConfirm={() => {
+                void flow.confirm(quote.registeredPayee ? undefined : payee);
+              }}
+            />
+          )}
+        </div>
+      </RampTerms>
     </section>
   );
 }

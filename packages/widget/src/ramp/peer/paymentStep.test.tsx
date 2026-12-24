@@ -47,7 +47,7 @@ describe("Peer payment guide", () => {
 
   it("names the amount to send, the currency and the rail's exclusions", () => {
     const guide = guideFor("revolut", "3.415765 USD", "mfdroo");
-    expect(guide.summary).toBe("Your Revolut account. Pay in USD, not your local currency.");
+    expect(guide.summary).toBe("From your Revolut account, in USD only.");
     expect([guide.amount, guide.currency]).toEqual(["3.42", "USD"]);
     const texts = guide.rules.map((rule) => rule.text);
     expect(texts).toContain("Send exactly 3.42 USD in a single payment, in USD.");
@@ -72,9 +72,7 @@ describe("Peer payment guide", () => {
     expect(guide.amount).toBe(amount);
     expect(guide.currency).toBe(pay.slice(-3));
     expect(guide.link).toBe(link);
-    expect(guide.summary).toBe(
-      `Your Revolut account. Pay in ${pay.slice(-3)}, not your local currency.`,
-    );
+    expect(guide.summary).toBe(`From your Revolut account, in ${pay.slice(-3)} only.`);
   });
 
   it("rounds up to the currency's minor unit, never down", () => {
@@ -105,9 +103,7 @@ describe("Peer payment guide", () => {
 describe("Buy's payment step", () => {
   it("shows the rules in one line with the list behind its info button, and no checkbox", async () => {
     await atPaymentStep();
-    expect(
-      screen.getByText(/^Your Wise account\. Pay in USD, not your local currency\./),
-    ).toBeTruthy();
+    expect(screen.getByText(/^From your Wise account, in USD only\./)).toBeTruthy();
     // The no-refund warning stays visible, not only behind the info button.
     expect(screen.getByText(/Late or unverifiable: no refund\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Payment rules" })).toBeTruthy();
@@ -121,7 +117,7 @@ describe("Buy's payment step", () => {
     const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
     expect(screen.getByText(`${payable.amount} USD`)).toBeTruthy();
     expect(screen.getByRole("button", { name: `Copy amount ${payable.amount}` })).toBeTruthy();
-    expect(screen.getByText(/Pay in USD, not your local currency\./)).toBeTruthy();
+    expect(screen.getByText(/From your Revolut account, in USD only\./)).toBeTruthy();
     // The step names the same payable amount, never the provider's six decimals.
     expect(screen.getAllByText(`Pay exactly ${payable.amount} USD`).length).toBeGreaterThan(0);
     const link = screen.getByRole("link", { name: "Open in Revolut" }) as HTMLAnchorElement;

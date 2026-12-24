@@ -1,0 +1,256 @@
+/* Phones (a frame up to 400 px wide: a 360 to 390 px screen less the host's
+   margins). The host page around the frame (its header, and its analytics bar
+   until answered) leaves the widget about 540 px at 360 x 640, and the page
+   must never scroll (xochi e2e trade-fit). Same look, denser: tighter gaps and
+   padding, one line where two said the same thing, and the line a hold accepts
+   behind the (i) beside it. Wider frames (the 440 px desktop card) keep their
+   spacing. */
+@media (max-width: 400px) {
+  /* The card: 8 px padding, 8 px between its parts. */
+  :root[data-look="candidate-d"] .launch-screen > .widget-panel {
+    gap: 8px;
+    padding-block: 6px 8px;
+  }
+
+  /* Segmented choices (Buy | Cash out, Send | Receive): 2 px well, 44 px segments. */
+  :root[data-look="candidate-d"] :is(.trade-modes) {
+    padding: 2px;
+  }
+
+  /* Buy under way: the amount is locked and the flow line says it. */
+  :root[data-look="candidate-d"]
+    .ramp-rails:has(.onramp-steps)
+    > :is(.send-form__row, .ramp-facts) {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] .ramp-rails:has(.onramp-steps) {
+    padding-top: 0;
+  }
+
+  :root[data-look="candidate-d"] .onramp-steps {
+    gap: 6px;
+  }
+
+  :root[data-look="candidate-d"] .onramp-steps .step-progress {
+    gap: 6px;
+  }
+
+  /* Quotes: the amounts and the rate on one line, a tighter card. */
+  :root[data-look="candidate-d"] .ramp-quote {
+    padding-block: 8px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-quote__lead:has(> :nth-child(3)) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 1rem;
+  }
+
+  /* A number never breaks inside: a long one moves the rate to its own line. */
+  :root[data-look="candidate-d"] .ramp-quote__lead .ramp-quote__amount {
+    overflow-wrap: normal;
+    white-space: nowrap;
+  }
+
+  /* "Rate 1:0.99  Valid until 12:00 PM": the picker names the app, "≈" the estimate. */
+  :root[data-look="candidate-d"] :is(.ramp-quote__app, .ramp-quote__estimate > dt) {
+    display: none;
+  }
+
+  /* What holding accepts: read with the hold, shown in its (i) beside it; on
+     screen only where the USDC goes ("To 0x1234…5678", Buy). */
+  :root[data-look="candidate-d"] .ramp-consent {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-areas:
+      "short short"
+      "actions terms";
+    gap: 4px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent:not(:has(.ramp-consent__short)) {
+    grid-template-areas: "actions terms";
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__row {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"] .onramp-steps__disclosures {
+    display: inline-flex;
+  }
+
+  /* The flow line is bold; its (i)'s panel reads like every other. */
+  :root[data-look="candidate-d"] .onramp-steps__disclosures .info-popover__panel {
+    font-weight: 400;
+  }
+
+  /* The flow line keeps its three tools on one line at 344 px. */
+  :root[data-look="candidate-d"] .onramp-steps .flow-line {
+    gap: 4px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__accepts {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__short {
+    grid-area: short;
+    display: block;
+    margin: 0;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__terms {
+    grid-area: terms;
+    align-self: center;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent > .ramp-actions {
+    grid-area: actions;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__terms .info-popover__panel {
+    top: auto;
+    bottom: calc(100% - 0.25rem);
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__accepts-copy {
+    display: block;
+  }
+}
+
+@media (max-width: 400px) {
+  /* After a Buy: the move form and its two actions on one row. */
+  :root[data-look="candidate-d"] :is(.move-card, .move-form) {
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] .move-card__actions:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] .move-card__actions > .send-secondary {
+    order: -1;
+    padding-inline: 12px;
+  }
+
+  /* Cash out setup: the app's name on one line. */
+  :root[data-look="candidate-d"] .ramp-account-setup .ramp-rail__name {
+    font-size: 14px;
+  }
+
+  /* Cash out funding: tighter tiles. */
+  :root[data-look="candidate-d"] .fund {
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] button.fund__tile {
+    min-height: 56px;
+    gap: 4px;
+    padding-block: 6px;
+  }
+}
+
+@media (max-width: 400px) {
+  /* Swap (#567's look, denser): the mode's caption is read, not shown (the
+     segments and their (i) say it); tighter From / To wells and quote. */
+  :root[data-look="candidate-d"]
+    .trade-settlement
+    > .type-btn__meta:not(.type-btn__meta--warn, .type-btn__meta--fix) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The head's 24 px controls keep 10 px above and below for their 44 px taps. */
+  :root[data-look="candidate-d"] .cd-field {
+    gap: 4px;
+    padding: 10px 8px 6px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field__head {
+    margin-bottom: 6px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field__foot {
+    row-gap: 4px;
+  }
+
+  /* "Exceeds balance" and the balance share the foot's one line. */
+  :root[data-look="candidate-d"] .cd-balance__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .cd-quote {
+    margin-top: 2px;
+    padding-block: 4px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .submit-btn {
+    margin-top: 4px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .input-group {
+    margin-bottom: 4px;
+  }
+
+  /* The flip sits on the seam between From and To: its 44 px button overlaps
+     both wells' edges (only the button takes taps), so the seam is 4 px. */
+  :root[data-look="candidate-d"] .trade-card .swap-divider {
+    height: 16px;
+  }
+
+  :root[data-look="candidate-d"] .trade-settlement .trade-header {
+    margin-bottom: 0;
+  }
+
+  /* With the caption read, not shown, the Trust row has its line to itself. */
+  :root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
+    grid-column: 1 / -1;
+  }
+
+  /* A Stealth fix caption stays on screen, on the line under the Trust row. */
+  :root[data-look="candidate-d"] .trade-settlement > .type-btn__meta--fix {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+
+  :root[data-look="candidate-d"] .cd-quote__warn {
+    line-height: 1.25;
+  }
+
+  /* "Payment: Gasless" when there is nothing to approve: the usual case, unsaid. */
+  :root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  /* Transfer: the same form, 6 px between its rows. */
+  :root[data-look="candidate-d"] .launch-screen > .widget-panel .send-form--recipient {
+    gap: 6px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient .send-input {
+    padding-block: 2px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient > .send-cta {
+    margin-top: 0;
+  }
+}

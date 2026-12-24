@@ -604,10 +604,19 @@ export function QuoteDetails({
           )}
           {/* No Route row: the two sides name their networks and the
               segments the mode. */}
-          <div className="cd-quote__row">
-            <dt>Payment</dt>
-            <dd>{paymentWords(paymentMethod, Boolean(quote.pullAuthorization), approval)}</dd>
-          </div>
+          {(() => {
+            const words = paymentWords(paymentMethod, Boolean(quote.pullAuthorization), approval);
+            return (
+              // Plain "Gasless" (nothing to approve) is the row a phone drops (phone.css).
+              <div
+                className="cd-quote__row cd-quote__row--payment"
+                data-routine={words === "Gasless" ? "" : undefined}
+              >
+                <dt>Payment</dt>
+                <dd>{words}</dd>
+              </div>
+            );
+          })()}
         </dl>
 
         {showTierLever && nextTier && leverSavingsLabel && (

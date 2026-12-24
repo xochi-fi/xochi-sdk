@@ -129,7 +129,7 @@ export function peerPaymentGuide(
     app,
     amount: payable.amount,
     currency,
-    summary: `Your ${app} account. Pay in ${currency}, not your local currency.`,
+    summary: `From your ${app} account, in ${currency} only.`,
     rules,
     ...(link ? { link } : {}),
   };
