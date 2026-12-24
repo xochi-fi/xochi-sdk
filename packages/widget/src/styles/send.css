@@ -874,6 +874,6 @@
 }
 
 /* Receive's QR toggle: only a phone hides the code behind it (candidate-d/phone.css). */
-.send-receive__qr-toggle {
+.send-receive__value .send-receive__qr-toggle {
   display: none;
 }

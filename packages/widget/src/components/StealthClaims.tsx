@@ -582,7 +582,13 @@ export function StealthClaims({
               {toWallet && <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>}
             </div>
           )}
-          <div className="stealth-claims-list">
+          {/* Scrolls inside the card on a phone (phone.css): reachable by keyboard. */}
+          <div
+            className="stealth-claims-list"
+            tabIndex={0}
+            role="region"
+            aria-label="Claimable payments"
+          >
             {[...groupPayments(listed)].map(([groupId, group]) => {
               const chainId = group.chainId as ChainId;
               const network = CHAIN_NAMES[chainId] ?? `Network ${chainId}`;

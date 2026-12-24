@@ -84,9 +84,12 @@ function pages(): Page[] {
     all.push({ name: `buy:${name}`, body: sweep.buy, card: { html, selector: null } });
   for (const [name, html] of Object.entries(fixture("flow-states-buy-dom")))
     all.push({ name: `buyflow:${name}`, body: sweep.buy, card: { html, selector: ".send-card" } });
-  for (const [name, html] of Object.entries(fixture("flow-states-dom")))
-    if (/^(cash|move|transfer|receive)/.test(name))
+  for (const [name, html] of Object.entries(fixture("flow-states-dom"))) {
+    // Transfer's and Receive's recorded pages carry their own bars: as recorded.
+    if (/^(transfer|receive)/.test(name)) all.push({ name: `flow:${name}`, body: html });
+    else if (/^(cash|move)/.test(name))
       all.push({ name: `flow:${name}`, body: sweep.buy, card: { html, selector: ".send-card" } });
+  }
   return all;
 }
 
@@ -122,10 +125,9 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
             const target = document.querySelector(".launch-screen > .widget-panel .send-card");
             if (target === null) throw new Error("no card in the Buy page");
             const doc = parse(card.html);
-            target.innerHTML =
-              card.selector === null
-                ? doc.body.innerHTML
-                : (doc.querySelector(card.selector)?.innerHTML ?? "");
+            const part = card.selector === null ? doc.body : doc.querySelector(card.selector);
+            if (part === null) throw new Error(`no ${card.selector} in the recorded state`);
+            target.innerHTML = part.innerHTML;
           }
           for (const chip of document.querySelectorAll(".account-chip, .connect-wallet-btn"))
             chip.remove();

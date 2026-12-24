@@ -794,10 +794,15 @@ describe("send with Stealth to someone else", () => {
     expect(
       within(note).getByText(candidateD() ? /Base to Ethereum/ : "From Base to Ethereum"),
     ).toBeTruthy();
-    // What the mode hides: on the card, or behind Candidate D's (i).
+    // What the mode hides: on the card, or behind Candidate D's (i) (a portaled tip).
     if (candidateD()) fireEvent.click(within(note).getByRole("button", { name: "About Stealth" }));
-    expect(screen.getByText(/Xochi can still link them/)).toBeTruthy();
-    expect(screen.getAllByText(/Funding, amount and timing stay visible/)).toHaveLength(1);
+    const limits = candidateD() ? screen : within(note);
+    expect(limits.getByText(/Xochi can still link them/)).toBeTruthy();
+    expect(
+      (candidateD() ? screen : within(card)).getAllByText(
+        /Funding, amount and timing stay visible/,
+      ),
+    ).toHaveLength(1);
 
     await waitFor(
       () => expect(bodies.some((b) => b.settlement_preference === "stealth")).toBe(true),
