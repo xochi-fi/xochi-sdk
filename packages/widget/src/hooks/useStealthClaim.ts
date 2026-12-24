@@ -78,6 +78,7 @@ import {
 import { apiPost } from "../lib/api.js";
 import {
   CLAIM_PREPARE_WINDOW_MS,
+  FREE_CLAIMS_EXHAUSTED,
   submitClaimUntilSettled,
   type ClaimSubmitBody,
   type ClaimSubmitted,
@@ -470,6 +471,22 @@ const AUTHORITY_CHANGED =
 const KEY_NOT_DERIVED = "Stealth spending key not derived";
 const NO_PRIVATE_ADDRESS = "Can't make a private address. Unlock and scan again.";
 const TRANSFER_UNVERIFIED = "Unable to verify the Stealth funds transfer.";
+/**
+ * The approved line for a daily limit: Xochi's free sponsored claims for the UTC day
+ * are used ({@link FREE_CLAIMS_EXHAUSTED}; 3 a day, sweeps and held moves not
+ * counted). The caller's, not the payment's: the row stays claimable and nothing
+ * retries it before the next 00:00 UTC.
+ */
+export const CLAIM_TRY_TOMORROW = "Try tomorrow.";
+/** A failed claim's line: the daily limit's own, else the answer's text. */
+function claimFailureLine(
+  result: { error?: string; errorCategory?: string },
+  fallback: string,
+): string {
+  return result.errorCategory === FREE_CLAIMS_EXHAUSTED
+    ? CLAIM_TRY_TOMORROW
+    : result.error || fallback;
+}
 /** The existing generic retry line (the credential proof flow shows the same). */
 export const SWEEP_TRY_AGAIN = "Something went wrong. Try again.";
 /**
@@ -922,6 +939,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
             markClaimBlocked(source, block);
             return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
           }
+          if (prepared.errorCategory === FREE_CLAIMS_EXHAUSTED)
+            return err(CLAIM_TRY_TOMORROW, { errorCategory: FREE_CLAIMS_EXHAUSTED });
           return err("Unable to prepare a live Stealth funds transfer.");
         }
         const verified = verifyPrepared(
@@ -1125,7 +1144,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
                 errorCategory: "claim_cli_required",
               };
             }
-            const errorMsg = prepared.error || "Claim prepare failed";
+            const errorMsg = claimFailureLine(prepared, "Claim prepare failed");
             setClaimError(errorMsg);
             return { success: false, error: errorMsg, errorCategory: prepared.errorCategory };
           }
@@ -1288,7 +1307,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
               payout,
             };
           }
-          const errorMsg = outcome.error || "Claim failed";
+          const errorMsg = claimFailureLine(outcome, "Claim failed");
           setClaimError(errorMsg);
           return { success: false, error: errorMsg, errorCategory: outcome.errorCategory, payout };
         }
@@ -1640,7 +1659,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
             //
             // `claim_unavailable` (stealth claims switched off) is the deployment's,
             // and every later prepare would spend a rate-limit token on it.
+            //
+            // `free_claims_exhausted` is the user's daily limit: every later row
+            // would be refused until 00:00 UTC. The rest stay claimable.
             return result.errorCategory === "claim_rate_limited" ||
+              result.errorCategory === FREE_CLAIMS_EXHAUSTED ||
               result.errorCategory === "claim_op_unverified" ||
               result.errorCategory === "claim_authority_revoked" ||
               result.errorCategory === "claim_unavailable"

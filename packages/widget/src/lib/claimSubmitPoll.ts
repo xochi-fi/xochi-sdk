@@ -37,6 +37,9 @@
  * 410 because a window closed, a 409 -- ends as `unconfirmed`, never `failed`:
  * the op may still land, and "failed" invites a new claim that competes with it
  * for the account's nonce.
+ *
+ * Xochi's daily free-claim limit ({@link FREE_CLAIMS_EXHAUSTED}) ends the poll at
+ * once: nothing passes it before 00:00 UTC.
  */
 
 import { StealthClaimPendingBodySchema } from "@xochi/client";
@@ -127,6 +130,12 @@ export interface ClaimSubmitPollDeps {
   onPending?: (opHash: string) => void;
 }
 
+/**
+ * Xochi's 429 once the user's free sponsored claims for the UTC day are used
+ * (`@xochi/shared` `FREE_CLAIM_ERROR_CATEGORIES`, on claim prepare and submit).
+ */
+export const FREE_CLAIMS_EXHAUSTED = "free_claims_exhausted";
+
 export async function submitClaimUntilSettled(
   body: ClaimSubmitBody,
   deps: ClaimSubmitPollDeps,
@@ -154,6 +163,8 @@ export async function submitClaimUntilSettled(
         MIN_CLAIM_POLL_INTERVAL_MS,
       );
       deps.onPending?.(inFlight);
+    } else if (result.errorCategory === FREE_CLAIMS_EXHAUSTED) {
+      return inFlight === undefined ? failed(result) : { kind: "unconfirmed", opHash: inFlight };
     } else if (inFlight !== undefined && (outcomeUnknown(result) || result.status === 429)) {
       // In flight: a blip, or the poll's own pacing, says nothing about the op.
       waitMs = MIN_CLAIM_POLL_INTERVAL_MS;
