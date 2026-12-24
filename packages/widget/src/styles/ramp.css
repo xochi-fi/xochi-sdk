@@ -676,7 +676,8 @@ button.ramp-tile {
 /* Wider frames and classic show the accepts line itself: neither the short
    line nor the (i)'s copy of it (Candidate D phones: candidate-d/phone.css). */
 .ramp-consent__short,
-.ramp-consent__accepts-copy {
+.ramp-consent__accepts-copy,
+.onramp-steps__disclosures {
   display: none;
 }
 

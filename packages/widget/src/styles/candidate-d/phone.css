@@ -69,8 +69,21 @@
     gap: 4px;
   }
 
+  :root[data-look="candidate-d"] .ramp-consent:not(:has(.ramp-consent__short)) {
+    grid-template-areas: "actions terms";
+  }
+
   :root[data-look="candidate-d"] .ramp-consent__row {
     display: contents;
+  }
+
+  :root[data-look="candidate-d"] .onramp-steps__disclosures {
+    display: inline-flex;
+  }
+
+  /* The flow line keeps its three tools on one line at 344 px. */
+  :root[data-look="candidate-d"] .onramp-steps .flow-line {
+    gap: 4px;
   }
 
   :root[data-look="candidate-d"] .ramp-consent__accepts {

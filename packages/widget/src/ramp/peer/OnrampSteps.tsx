@@ -25,7 +25,7 @@ import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress, type StepState } from "../../components/StepProgress.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { formatRampDay, formatRampTime, railName } from "../availability/model.js";
-import { RampFacts } from "../availability/RampDisclosure.js";
+import { RampFacts, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { useStepFocus } from "../stepFocus.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
@@ -82,13 +82,14 @@ export function BuyFlowLine({
   children?: ReactNode;
 }) {
   return (
-    <p className="flow-line">
+    // A div: its tools may hold an (i), whose panel is block content.
+    <div className="flow-line">
       <RailMark id={rail.id} label={rail.label} prefix="Paid with" />
       <FlowArrow />
       <TokenMark symbol="USDC" chainId={8453} />
       <span>{receive}</span>
       {children && <span className="flow-line__tools">{children}</span>}
-    </p>
+    </div>
   );
 }
 
@@ -439,6 +440,12 @@ export function OnrampSteps({
       {flow && (
         <BuyFlowLine {...flow}>
           {receipt && <IconLink label="View transaction" href={receipt} />}
+          {/* A phone hides the locked amount and its (i) while under way
+              (phone.css): Buy's disclosures stay one tap away here. */}
+          <InfoPopover label="Buy disclosures" className="onramp-steps__disclosures">
+            <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
+            <RampFacts direction="onramp" />
+          </InfoPopover>
           {checkable && !checkIsMain && (
             <IconButton
               label={busy ? "Checking…" : "Check status"}
@@ -493,8 +500,6 @@ export function OnrampSteps({
                     </li>
                   ))}
                 </ul>
-                {/* Buy's disclosures stay reachable once the purchase is under way. */}
-                <RampFacts direction="onramp" />
               </InfoPopover>
             )}
           </div>
@@ -621,7 +626,7 @@ function PaymentLink({ link, app }: { link: string; app: string }) {
       <a href={link} target="_blank" rel="noopener noreferrer">
         Open in {app}
       </a>
-      <InfoPopover label="Payment QR code" align="start">
+      <InfoPopover label="Payment QR code" align="end">
         <svg
           className="onramp-guide__qr"
           viewBox={`0 0 ${qr.size} ${qr.size}`}
