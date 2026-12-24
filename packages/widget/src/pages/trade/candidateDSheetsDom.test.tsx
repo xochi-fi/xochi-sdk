@@ -99,7 +99,13 @@ const panel = async ({ receive = false }: { receive?: boolean } = {}): Promise<v
       tokenBalance: 125_430_000n,
     },
   );
-  await screen.findAllByText(/^Balance: 125\.43 USDC$/, {}, WAIT);
+  await screen.findAllByText(
+    // The balance line's word is its own span (a phone shows the coin and the amount).
+    (_, el) =>
+      el?.matches(".cd-balance > span") === true && el.textContent === "Balance: 125.43 USDC",
+    {},
+    WAIT,
+  );
 };
 const recipientButton = (): HTMLElement => screen.getByRole("button", { name: /^To:/ });
 

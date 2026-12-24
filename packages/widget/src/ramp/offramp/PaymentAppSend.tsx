@@ -1159,7 +1159,8 @@ function ReviewStep({
         </dl>
         <div className="ramp-quote__meta-row">
           <dl className="ramp-quote__meta">
-            <div>
+            {/* The picker above names the app; a phone drops it here (phone.css). */}
+            <div className="ramp-quote__app">
               <dt>App</dt>
               <dd>{quote.railName}</dd>
             </div>
@@ -1183,7 +1184,7 @@ function ReviewStep({
                 </dd>
               </div>
             )}
-            <div>
+            <div className="ramp-quote__estimate">
               <dt>Estimate</dt>
               <dd role="status">
                 {stale ? "Expired" : `Valid until ${formatRampTime(preview.expires_at)}`}

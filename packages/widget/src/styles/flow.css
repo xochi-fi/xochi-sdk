@@ -435,6 +435,18 @@ button.address-value__text:focus-visible {
   gap: 0.75rem;
 }
 
+/* The privacy choice and its (i) on one row. */
+.move-form__privacy {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.move-form__privacy > .choice {
+  flex: 1;
+  min-width: 0;
+}
+
 .move-form__to select {
   flex: 1;
   min-width: 0;
@@ -521,6 +533,31 @@ button.address-value__text:focus-visible {
 .onramp-guide__line--warn {
   flex-wrap: nowrap;
   min-height: 44px;
+}
+
+/* How to pay and the warning read as one sentence run, the app link and the
+   rules' (i) at its end. */
+.onramp-guide__line--warn:has(> span) {
+  position: relative;
+  display: block;
+  min-height: 0;
+  padding-right: 44px;
+  line-height: 1.5;
+}
+
+.onramp-guide__line--warn:has(> span) > :is(span, p) {
+  display: inline;
+}
+
+.onramp-guide__line--warn:has(> span) > p::before {
+  content: " ";
+}
+
+.onramp-guide__line--warn:has(> span) > .info-popover {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
 }
 
 /* --- Funding a cash out --- */

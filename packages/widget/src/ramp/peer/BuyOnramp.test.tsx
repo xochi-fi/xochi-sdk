@@ -573,7 +573,11 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   );
   expect(within(about).getByTitle(h.intent.recipient)).toBeTruthy();
   // Where the USDC goes is also read with the hold, before any wallet prompt.
-  expect(screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./)).toBeTruthy();
+  expect(
+    screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./, {
+      selector: ".ramp-consent__accepts",
+    }),
+  ).toBeTruthy();
   // Terms sit behind one (i), so the review never grows; the hold still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
   const describedBy = screen

@@ -21,6 +21,7 @@ import {
 } from "../../components/widgetTabsContext.js";
 import { CloseIcon, IconButton } from "../../components/Icons.js";
 import { AddressValue } from "../../components/AddressValue.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
 import { TokenMark } from "../../components/Marks.js";
 import { modeIcon } from "../../components/SettlementIcons.js";
 import { Elapsed } from "../../components/StepProgress.js";
@@ -412,16 +413,26 @@ function ConnectedOnrampRoute({
           </select>
         </label>
       )}
-      <Choice
-        label="Privacy"
-        value={settlement}
-        disabled={busy}
-        options={[
-          { value: "public", label: "Public", icon: modeIcon("Public") },
-          { value: "stealth", label: "Stealth", icon: modeIcon("Stealth") },
-        ]}
-        onChange={choose}
-      />
+      {/* What the choice shows to whom, behind its (i): the form stays short. */}
+      <div className="move-form__privacy">
+        <Choice
+          label="Privacy"
+          value={settlement}
+          disabled={busy}
+          options={[
+            { value: "public", label: "Public", icon: modeIcon("Public") },
+            { value: "stealth", label: "Stealth", icon: modeIcon("Stealth") },
+          ]}
+          onChange={choose}
+        />
+        <InfoPopover label="What it shows">
+          <p>
+            {settlement === "stealth"
+              ? "Recipient hidden, except from Xochi. Funding, amount and timing stay visible."
+              : "Recipient and amount visible."}
+          </p>
+        </InfoPopover>
+      </div>
       {settlement === "stealth" && (
         <>
           <Choice
@@ -462,9 +473,6 @@ function ConnectedOnrampRoute({
                 {metaInput.trim() !== "" && <span role="alert">{checked.error}</span>}
               </label>
             ))}
-          <p className="move-card__note">
-            Recipient hidden, except from Xochi. Funding, amount and timing stay visible.
-          </p>
         </>
       )}
     </div>

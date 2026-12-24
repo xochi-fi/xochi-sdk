@@ -65,7 +65,11 @@ export function RampTerms({
         <p id={acceptsId} className="send-note ramp-consent__accepts">
           {accepts}
         </p>
-        <InfoPopover label="Terms">
+        <InfoPopover label="Terms" className="ramp-consent__terms">
+          {/* A phone shows the accepts line only here, beside the hold (phone.css). */}
+          <p className="ramp-consent__accepts-copy" aria-hidden="true">
+            {accepts}
+          </p>
           <p>{summaries[direction]}</p>
           <RampFacts direction={direction} id={id} />
         </InfoPopover>

@@ -1,0 +1,202 @@
+/* Phones (a frame up to 400 px wide: a 360 to 390 px screen less the host's
+   margins). The host page around the frame (its header, and its analytics bar
+   until answered) leaves the widget about 540 px at 360 x 640, and the page
+   must never scroll (xochi e2e trade-fit). Same look, denser: tighter gaps and
+   padding, one line where two said the same thing, and the line a hold accepts
+   behind the (i) beside it. Wider frames (the 440 px desktop card) keep their
+   spacing. */
+@media (max-width: 400px) {
+  /* The card: 8 px padding, 8 px between its parts. */
+  :root[data-look="candidate-d"] .launch-screen > .widget-panel {
+    gap: 8px;
+    padding-block: 8px;
+  }
+
+  /* Segmented choices (Buy | Cash out, Send | Receive): 2 px well, 44 px segments. */
+  :root[data-look="candidate-d"] :is(.trade-modes) {
+    padding: 2px;
+  }
+
+  /* Buy under way: the amount is locked and the flow line says it. */
+  :root[data-look="candidate-d"]
+    .ramp-rails:has(.onramp-steps)
+    > :is(.send-form__row, .ramp-facts) {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] .ramp-rails:has(.onramp-steps) {
+    padding-top: 0;
+  }
+
+  :root[data-look="candidate-d"] .onramp-steps {
+    gap: 6px;
+  }
+
+  :root[data-look="candidate-d"] .onramp-steps .step-progress {
+    gap: 6px;
+  }
+
+  /* Quotes: the amounts and the rate on one line, a tighter card. */
+  :root[data-look="candidate-d"] .ramp-quote {
+    padding-block: 8px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-quote__lead:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+    column-gap: 1rem;
+  }
+
+  /* "Rate 1:0.99  Valid until 12:00 PM": the picker names the app, "≈" the estimate. */
+  :root[data-look="candidate-d"] :is(.ramp-quote__app, .ramp-quote__estimate > dt) {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] :is(.send-review, .onramp-review):has(> .ramp-consent) {
+    position: relative;
+    gap: 8px;
+  }
+
+  /* What holding accepts: inside the (i) beside the hold, not a line above it. */
+  :root[data-look="candidate-d"] :is(.ramp-consent, .ramp-consent__row) {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__accepts {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__terms {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent__terms .info-popover__panel {
+    top: auto;
+    bottom: calc(100% - 0.25rem);
+  }
+
+  :root[data-look="candidate-d"] .ramp-consent ~ .ramp-actions {
+    padding-right: 48px;
+  }
+}
+
+@media (max-width: 400px) {
+  /* After a Buy: the move form and its two actions on one row. */
+  :root[data-look="candidate-d"] :is(.move-card, .move-form) {
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] .move-card__actions:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] .move-card__actions > .send-secondary {
+    order: -1;
+    padding-inline: 12px;
+  }
+
+  /* Cash out setup: the app's name on one line. */
+  :root[data-look="candidate-d"] .ramp-account-setup .ramp-rail__name {
+    font-size: 14px;
+  }
+
+  /* Cash out funding: tighter tiles. */
+  :root[data-look="candidate-d"] .fund {
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] button.fund__tile {
+    min-height: 56px;
+    gap: 4px;
+    padding-block: 6px;
+  }
+}
+
+@media (max-width: 400px) {
+  /* Swap (#567's look, denser): the mode's caption is read, not shown (the
+     segments and their (i) say it); tighter From / To wells and quote. */
+  :root[data-look="candidate-d"] .trade-settlement > .type-btn__meta:not(.type-btn__meta--warn) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The head's 24 px controls keep 10 px above and below for their 44 px taps. */
+  :root[data-look="candidate-d"] .cd-field {
+    gap: 6px;
+    padding: 10px 8px 8px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field__head {
+    margin-bottom: 4px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field__foot {
+    row-gap: 4px;
+  }
+
+  /* "Exceeds balance" and the balance share the foot's one line. */
+  :root[data-look="candidate-d"] .cd-balance__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .cd-quote {
+    margin-top: 4px;
+    padding-block: 4px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .submit-btn {
+    margin-top: 6px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .input-group {
+    margin-bottom: 4px;
+  }
+
+  /* "Payment: Gasless" when there is nothing to approve: the usual case, unsaid. */
+  :root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  /* Transfer: the same form, 6 px between its rows. */
+  :root[data-look="candidate-d"] .launch-screen > .widget-panel .send-form--recipient {
+    gap: 6px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient .send-input {
+    padding-block: 2px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient > .send-cta {
+    margin-top: 0;
+  }
+}
+
+/* The accepts line is on screen above wider holds: the (i) need not repeat it. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .ramp-consent__accepts-copy {
+    display: none;
+  }
+}
+
+:root[data-look="candidate-d"] .ramp-consent__accepts-copy {
+  margin-bottom: 0.5rem;
+}

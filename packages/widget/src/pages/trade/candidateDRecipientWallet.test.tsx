@@ -296,7 +296,13 @@ describe("Candidate D wallet sheet", () => {
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
     });
-    await screen.findAllByText(/^Balance: 125\.43 USDC$/, {}, WAIT);
+    await screen.findAllByText(
+      // The balance line's word is its own span (a phone shows the coin and the amount).
+      (_, el) =>
+        el?.matches(".cd-balance > span") === true && el.textContent === "Balance: 125.43 USDC",
+      {},
+      WAIT,
+    );
     fireEvent.click(screen.getByRole("button", { name: `Wallet ${short}, details` }));
     const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
     const address = within(sheet).getByTitle(TEST_ACCOUNT);

@@ -477,14 +477,11 @@ export function OnrampSteps({
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}
-          {guide && (
-            <div className="onramp-guide__line">
-              {guide.summary}
-              {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
-            </div>
-          )}
+          {/* How to pay, the no-refund warning, the app link and the rules: one block. */}
           <div className="onramp-guide__line onramp-guide__line--warn">
+            {guide && <span>{guide.summary}</span>}
             <p className="move-card__note tone-warn">Late or unverifiable: no refund.</p>
+            {guide?.link && <PaymentLink link={guide.link} app={guide.app} />}
             {guide && (
               <InfoPopover label="Payment rules" align="start">
                 <p>Paying any other way, or late, can lose your money: no refund.</p>
