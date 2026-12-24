@@ -14,7 +14,7 @@
  * or one short line when the service will not sweep it.
  */
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CHAIN_NAMES, getTokenInfoForChain } from "@xochi/client";
 import { announcedPayout, ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
@@ -354,6 +354,26 @@ function groupPayments(payments: ChainStealthPayment[]) {
   return groups;
 }
 
+/**
+ * Whether the element scrolls inside its own box (the claims list on a phone,
+ * phone.css): only then is it a labelled keyboard stop.
+ */
+function useScrolls(ref: RefObject<HTMLElement | null>): boolean {
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    const check = () => setScrolls(element.scrollHeight > element.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    for (const child of Array.from(element.children)) observer.observe(child);
+    return () => observer.disconnect();
+  });
+  return scrolls;
+}
+
 export function StealthClaims({
   payments,
   isClaiming,
@@ -379,6 +399,8 @@ export function StealthClaims({
   onSweepLeftovers,
   sweepBlock,
 }: StealthClaimsProps) {
+  const list = useRef<HTMLDivElement>(null);
+  const listScrolls = useScrolls(list);
   const [toWallet, setToWallet] = useState(false);
   const [claimAllNow, setClaimAllNow] = useState(false);
   const scopeRef = useRef(authority);
@@ -582,7 +604,14 @@ export function StealthClaims({
               {toWallet && <p className="stealth-claim-warning">{CLAIM_COPY.walletWarning}</p>}
             </div>
           )}
-          <div className="stealth-claims-list">
+          {/* Scrolls inside the card on a phone (phone.css): then reachable by keyboard. */}
+          <div
+            ref={list}
+            className="stealth-claims-list"
+            {...(listScrolls
+              ? { tabIndex: 0, role: "region", "aria-label": "Claimable payments" }
+              : {})}
+          >
             {[...groupPayments(listed)].map(([groupId, group]) => {
               const chainId = group.chainId as ChainId;
               const network = CHAIN_NAMES[chainId] ?? `Network ${chainId}`;

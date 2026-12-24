@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Transfer, its Stealth send quote, Receive, Claim and Activity fit the /trade page on phones too (360 x 640 and 375 x 667, the host's analytics bar up), as Ramp and Swap do since 0.19.21. Same look, phones only (a frame up to 400 px, `styles/candidate-d/phone.css`), heights at a 344 px frame:
+  - Transfer 554 -> 528 px: the Stealth help's (i) moves to the To line; its words are read.
+  - Send quote 788 -> 529 px: "Back" sits on the recipient card's line; the card reads "Stealth · Base to Ethereum" with what Stealth hides behind its (i) (every width in Candidate D); the From / To labels are read, not shown, and the wallet chip leaves the quote, whose amounts are locked (the tab row's account chip and Swap keep it; "Show all" stays for a cut-off amount); the receipt drops the "… receives" line the card and the To amount already say.
+  - Receive 661 -> 503 px: the address first, its QR code behind a QR button beside Copy.
+  - Claim with many payments 1359 -> 524 px: the title on one line, "Send to" and its two choices on one row, and the payments in a list that scrolls inside the card past 150 px, as Activity's does (a keyboard-focusable "Claimable payments" region).
+  - Activity: its list caps at 220 px.
+- `phoneFit.browser.test.tsx` holds every recorded state to the host's budget at both phones (542 and 569 px).
+
 ## [0.20.0] - 2026-12-24
 
 Pins `@xochi/client` 0.15.0 and `@xochi/signer` 0.18.0 (publish both first). Held Stealth payments move through Riddler's held-move API, gated on the `/capabilities` flags `heldMove`, `heldMoveAnnouncement` and `claimAnnouncement`; Base Sepolia (84532) is covered for the staging rehearsal.

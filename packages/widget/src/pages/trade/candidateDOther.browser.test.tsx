@@ -146,6 +146,9 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
               element.closest('[data-tap-target-exemption="compact-wallet-overview"]') === null,
           )
           .filter((element) => {
+            // A long list scrolls inside its own box (Claim on a phone): bring
+            // the control into view, as the sweep does.
+            element.scrollIntoView({ block: "center", inline: "center" });
             const r = box(element);
             const cx = r.left + r.width / 2;
             const cy = r.top + r.height / 2;

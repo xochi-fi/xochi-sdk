@@ -254,3 +254,115 @@
     margin-top: 0;
   }
 }
+
+@media (max-width: 400px) {
+  /* Transfer: the Stealth help's (i) on the To line; its words are read. */
+  :root[data-look="candidate-d"] .send-form--recipient {
+    position: relative;
+  }
+
+  /* Beside "To" (its 44 px tap overhangs the To line only, clear of the
+     funding choice above and the clipboard button below). */
+  :root[data-look="candidate-d"] .send-form--recipient > .send-stealth-help:has(.cd-info) {
+    position: absolute;
+    top: -10px;
+    left: 20px;
+    margin: 0;
+  }
+
+  :root[data-look="candidate-d"] .send-stealth-help__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Receive: the address first; its QR code on request. */
+  :root[data-look="candidate-d"] .send-receive__value .send-receive__qr-toggle {
+    display: inline-flex;
+  }
+
+  :root[data-look="candidate-d"] .send-receive__value:not([data-qr="open"]) > svg {
+    display: none;
+  }
+
+  /* Transfer's send quote: "Back" on the recipient card's line; the card's
+     From / To labels read, not shown; the receipt's "… receives" line, which
+     the recipient card and the To amount already say, gives way. */
+  :root[data-look="candidate-d"] .send-quote {
+    position: relative;
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] .send-quote > .send-quote__back {
+    position: absolute;
+    top: 10px;
+    right: 8px;
+    z-index: 10;
+    min-width: 44px;
+    padding-inline: 10px;
+  }
+
+  /* The recipient clears "Back" to its right, and the mode line's (i) clears
+     Back's 44 px tap below it. */
+  :root[data-look="candidate-d"] .send-quote .stealth-payee-note > :first-child {
+    margin-right: 72px;
+    margin-bottom: 14px;
+  }
+
+  /* The head keeps "Show all" when an amount is cut off; empty, it gives way. */
+  :root[data-look="candidate-d"]
+    :is(
+      .send-quote__back-rest,
+      .send-quote .cd-field__label,
+      .send-quote .cd-field__head:not(:has(.amount-reveal))
+    ) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .send-quote :is(.cd-wallet-group, .cd-quote__head) {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  /* Activity's Tokens or History list: 220 px at most on a phone, so the tab
+     fits 360 x 640 under the host's bar even where the host reports no fold
+     (the list scrolls inside, as it does at its 236 px cap). */
+  :root[data-look="candidate-d"] .wallet-overview .wallet-overview__panel {
+    max-height: min(var(--cd-overview-list-max, 220px), 220px);
+  }
+}
+
+@media (max-width: 400px) {
+  /* Claim: the title on one line, Send to on one row, and the claimable
+     payments in a list that scrolls inside the card past 150 px (as Activity's
+     does), so the tab fits 360 x 640 under the host's bar however many wait. */
+  :root[data-look="candidate-d"] .stealth-claims .section-title {
+    font-size: 17px;
+  }
+
+  /* "Send to" and both choices on one row. */
+  :root[data-look="candidate-d"] .stealth-claim-destination {
+    column-gap: 2px;
+  }
+
+  :root[data-look="candidate-d"] .stealth-claim-destination .stealth-claim-choice {
+    padding-inline: 0;
+  }
+
+  :root[data-look="candidate-d"] .stealth-claims-list {
+    max-height: 150px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Room for the first and last rows' focus outlines. */
+    padding-block: 2px;
+  }
+}

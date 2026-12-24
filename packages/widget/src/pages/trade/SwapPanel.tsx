@@ -809,16 +809,33 @@ export function SwapPanel({
           {sendRecipient ? (
             <section className="stealth-payee-note" aria-label={`${sendMode} recipient`}>
               <RecipientChip recipient={sendRecipient} />
-              <strong>
-                {modeIcon(sendMode)} {sendMode}
-              </strong>
-              {sendQuoteMatches && (
-                <p>
-                  From {EXTENDED_CHAIN_NAMES[fromChainId]} to {EXTENDED_CHAIN_NAMES[toChainId]}
+              {candidateD ? (
+                // One line: the mode and the route, what the mode hides behind its (i).
+                <p className="stealth-payee-note__line">
+                  <strong>
+                    {modeIcon(sendMode)} {sendMode}
+                  </strong>
+                  {sendQuoteMatches &&
+                    ` · ${EXTENDED_CHAIN_NAMES[fromChainId]} to ${EXTENDED_CHAIN_NAMES[toChainId]}`}{" "}
+                  <InfoTip label={`About ${sendMode}`} className="cd-info--inline">
+                    <p>{sendMode === "Stealth" ? STEALTH_PRIVACY_LIMITS : SHIELDED_DESCRIPTION}</p>
+                    {sendMode === "Shielded" && <p>{SHIELDED_DEPOSIT_NOTE}</p>}
+                  </InfoTip>
                 </p>
+              ) : (
+                <>
+                  <strong>
+                    {modeIcon(sendMode)} {sendMode}
+                  </strong>
+                  {sendQuoteMatches && (
+                    <p>
+                      From {EXTENDED_CHAIN_NAMES[fromChainId]} to {EXTENDED_CHAIN_NAMES[toChainId]}
+                    </p>
+                  )}
+                  <p>{sendMode === "Stealth" ? STEALTH_PRIVACY_LIMITS : SHIELDED_DESCRIPTION}</p>
+                  {sendMode === "Shielded" && <p>{SHIELDED_DEPOSIT_NOTE}</p>}
+                </>
               )}
-              <p>{sendMode === "Stealth" ? STEALTH_PRIVACY_LIMITS : SHIELDED_DESCRIPTION}</p>
-              {sendMode === "Shielded" && <p>{SHIELDED_DEPOSIT_NOTE}</p>}
             </section>
           ) : (
             <div className="trade-settlement">
