@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-24
+
 ### Changed
 
 - Transfer, its Stealth send quote, Receive, Claim and Activity fit the /trade page on phones too (360 x 640 and 375 x 667, the host's analytics bar up), as Ramp and Swap do since 0.19.21. Same look, phones only (a frame up to 400 px, `styles/candidate-d/phone.css`), heights at a 344 px frame:
