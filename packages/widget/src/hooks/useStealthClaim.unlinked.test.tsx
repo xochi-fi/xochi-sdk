@@ -38,7 +38,7 @@ import {
   type FetchStub,
 } from "../pages/trade/harness.js";
 import { StealthProvider, useStealth } from "./useStealth.js";
-import { useStealthClaim } from "./useStealthClaim.js";
+import { CLAIM_TRY_TOMORROW, useStealthClaim } from "./useStealthClaim.js";
 
 const TOKEN = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as const;
 const keys = deriveStealthKeys(signAsTestAccount(STEALTH_DERIVE_MESSAGE));
@@ -215,6 +215,81 @@ describe("unlinked claims (item 416)", () => {
     });
     expect(outcome).toEqual({ claimed: 0, failed: 1, pending: 0 });
     expect(prepared).toHaveLength(1);
+  });
+
+  // Xochi's daily free-claim limit (3 a UTC day) is the user's, not a payment's:
+  // claim all stops at the first refusal, says "Try tomorrow." and leaves every
+  // row claimable, retrying nothing.
+  const FREE_CLAIMS_EXHAUSTED_BODY = {
+    success: false,
+    error: "Free claims for today are used.",
+    error_category: "free_claims_exhausted",
+    retryAfter: 1_798_416_000,
+  };
+  const stillClaimable = (claim: ReturnType<typeof useStealthClaim>) => {
+    expect(claim.payments).toHaveLength(2);
+    for (const payment of claim.payments) {
+      expect(claim.requiresClaimCli(payment)).toBe(false);
+      expect(claim.isAlreadyClaimed(payment)).toBe(false);
+      expect(claim.claimBlock(payment)).toBeNull();
+      expect(claim.settledPayments.has(payment)).toBe(false);
+    }
+  };
+
+  it("claim-all stops at the daily free-claim limit on prepare and leaves the rows claimable", async () => {
+    const prepared: unknown[] = [];
+    const submit = vi.fn();
+    const { result } = await renderClaims(routes([], []));
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/stealth/claim/prepare": {
+          status: 429,
+          answer: (request) => {
+            prepared.push(request);
+            return FREE_CLAIMS_EXHAUSTED_BODY;
+          },
+        },
+        "/api/stealth/claim/submit": { answer: () => submit() },
+      }),
+    );
+    let outcome!: { claimed: number; failed: number; pending: number };
+    await act(async () => {
+      outcome = await result.current.claim.claimAll("private", { now: true });
+    });
+    expect(outcome).toEqual({ claimed: 0, failed: 1, pending: 0 });
+    expect(prepared).toHaveLength(1);
+    expect(submit).not.toHaveBeenCalled();
+    expect(result.current.claim.error).toBe(CLAIM_TRY_TOMORROW);
+    expect(result.current.claim.claimAllProgress).toBeNull();
+    stillClaimable(result.current.claim);
+  });
+
+  it("claim-all stops at the daily free-claim limit on submit, without resubmitting", async () => {
+    const prepared: PrepareBody[] = [];
+    const submitted: unknown[] = [];
+    const fallback = routes(prepared, []);
+    const { result } = await renderClaims(fallback);
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes("/api/stealth/claim/submit")) return fallback(input, init);
+      submitted.push(JSON.parse(String(init?.body)));
+      return Promise.resolve(
+        new Response(JSON.stringify(FREE_CLAIMS_EXHAUSTED_BODY), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "3600" },
+        }),
+      );
+    });
+    let outcome!: { claimed: number; failed: number; pending: number };
+    await act(async () => {
+      outcome = await result.current.claim.claimAll("private", { now: true });
+    });
+    expect(outcome).toEqual({ claimed: 0, failed: 1, pending: 0 });
+    expect(prepared).toHaveLength(1);
+    expect(submitted).toHaveLength(1);
+    expect(result.current.claim.error).toBe(CLAIM_TRY_TOMORROW);
+    stillClaimable(result.current.claim);
   });
 
   it("claim-all: one request per payment, each to its own destination, never the multi form, spaced", async () => {

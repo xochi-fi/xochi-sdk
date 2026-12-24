@@ -353,3 +353,57 @@ describe("historical identity scanning", () => {
     queryClient.clear();
   });
 });
+
+describe("held rows", () => {
+  it("binds each held row to the identity that found it, until the keys lock", async () => {
+    const passkey = deriveStealthScheme1Keys(new Uint8Array(32).fill(13));
+    const row = {
+      chainId: 1,
+      address: "0x41e58ab515f12a484b8ceeb72abff056f61a8042",
+      source: "0x2222222222222222222222222222222222222222",
+      token: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      amount: 5n,
+    };
+    vi.spyOn(restealth, "scanRestealth").mockImplementation(async (_sources, keys, _c, chainId) =>
+      keys === passkey && chainId === 1 ? [row] : [],
+    );
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/stealth/announcements": { body: { success: true, announcements: [], count: 0 } },
+      }),
+    );
+    sessionStorage.setItem(
+      STORAGE_KEYS.walletSession,
+      JSON.stringify({ token: "wallet.session.jwt", wallet: TEST_ACCOUNT.toLowerCase() }),
+    );
+    const config = makeTestConfig(1n);
+    await connect(config, { connector: config.connectors[0] });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WagmiProvider config={config}>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </WagmiProvider>
+    );
+    let historical: StealthKeys | null = passkey;
+    const { result } = renderHook(
+      () =>
+        useStealthScanner({
+          keys: KEYS,
+          historicalKeys: passkey,
+          getHistoricalKeys: () => historical,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(config.state.status).toBe("connected"));
+    await act(() => result.current.scan());
+    expect(result.current.held).toEqual([row]);
+    expect(result.current.getHeldKeys(result.current.held[0]!)).toBe(passkey);
+    expect(result.current.getHeldKeys({ ...row })).toBeNull();
+    historical = null;
+    expect(result.current.getHeldKeys(result.current.held[0]!)).toBeNull();
+    queryClient.clear();
+  });
+});

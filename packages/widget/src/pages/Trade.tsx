@@ -1,3 +1,4 @@
+import { heldMoveFlags } from "../lib/heldMove/capabilities.js";
 import { BugReport } from "../components/BugReport.js";
 /**
  * Trade -- the widget.
@@ -252,6 +253,7 @@ export function Trade({
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
   const { features, capabilities, state: capabilityState, credentialUnlocks } = useCapabilities();
+  const heldFlags = useMemo(() => heldMoveFlags(capabilities.raw), [capabilities]);
 
   const {
     orders,
@@ -1216,6 +1218,7 @@ export function Trade({
                             scan: handleClaimsAction,
                             scanning: claimsBusy !== null,
                             onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
+                            flags: heldFlags,
                           }
                         : undefined
                     }

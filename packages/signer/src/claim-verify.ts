@@ -18,8 +18,15 @@ import {
   type Eip7702AuthorizationRequest,
   type UserOperationV08,
 } from "./erc4337";
+import { ethers } from "ethers";
 import { sameAddressish, sameNumeric } from "./compare";
-import { ERC5564_NATIVE_TOKEN } from "./stealth-receive";
+import { coder } from "./primitives";
+import {
+  encodeStandardAnnouncementMetadata,
+  ERC5564_ANNOUNCER,
+  ERC5564_NATIVE_TOKEN,
+  STEALTH_SCHEME_ID,
+} from "./stealth-receive";
 
 export class XochiClaimMismatchError extends Error {
   constructor(message: string) {
@@ -83,8 +90,97 @@ export interface ClaimExpectation {
    * `0xeeee...eeee`) is `execute(recipient, amount, "")`. Valid only for `action: "transfer"`.
    */
   fullBalance?: FullBalanceExpectation | null;
+  /**
+   * Set exactly when the request sent an `announcement` (Riddler item 633): the recipient is a
+   * one-time stealth address the client derived, and the claim also logs its ERC-5564
+   * announcement. Then `callData` must be `executeBatch` of exactly two calls: the payout to
+   * `recipient`, then `announce(1, recipient, ephemeralPubKey, metadata)` on the pinned
+   * {@link ERC5564_ANNOUNCER}, with the metadata rebuilt here from `viewTag` and the payout's
+   * token and amount. Absent, a batch is refused as before.
+   */
+  recipientAnnouncement?: RecipientAnnouncement | null;
   /** Turn every gap into a refusal instead of a `{verified: false}` report. Opt-in. */
   requireVerified?: boolean;
+}
+
+/** The announcement a claim to a one-time stealth recipient carries: the client's own R and view tag. */
+export interface RecipientAnnouncement {
+  /** Compressed secp256k1 ephemeral public key R, 33 bytes hex. */
+  ephemeralPubKey: string;
+  /** ERC-5564 view tag, one byte. */
+  viewTag: number;
+}
+
+/** `announce(uint256,address,bytes,bytes)` on the ERC-5564 announcer. */
+const ANNOUNCE_SELECTOR = ethers.id("announce(uint256,address,bytes,bytes)").slice(0, 10);
+
+type DecodedPayout = ReturnType<typeof decodeErc20TransferExecute>;
+
+/**
+ * The payout of an announced claim: `executeBatch([payment, announce])`, the announce rebuilt
+ * byte for byte from what the client sent and what the payment moves.
+ */
+function decodeAnnouncedPayout(
+  callData: unknown,
+  nativePayout: boolean,
+  announcement: RecipientAnnouncement,
+): DecodedPayout {
+  const refuse = (why: string): never => {
+    throw new XochiClaimMismatchError(
+      `the UserOperation ${why} -- an announced claim is executeBatch([payout, announce]). ` +
+        "Refusing to sign.",
+    );
+  };
+  let calls: ReturnType<typeof decodeExecuteBatch>;
+  try {
+    calls = decodeExecuteBatch(callData);
+  } catch (e) {
+    if (e instanceof UserOperationError) throw new XochiClaimMismatchError(e.message);
+    throw e;
+  }
+  if (calls.length !== 2) return refuse(`makes ${calls.length} calls`);
+  const [payment, announce] = calls as [(typeof calls)[0], (typeof calls)[0]];
+  let transfer: DecodedPayout;
+  if (nativePayout) {
+    if (payment.data !== "0x") return refuse("carries an inner call in its native payout");
+    transfer = {
+      token: ERC5564_NATIVE_TOKEN,
+      value: 0n,
+      to: payment.target,
+      amount: payment.value,
+    };
+  } else {
+    const inner = decodeErc20TransferData(payment.data);
+    if (!inner) return refuse("does not pay out with transfer(recipient, amount)");
+    transfer = { token: payment.target, value: payment.value, to: inner.to, amount: inner.amount };
+  }
+  let expected: string;
+  try {
+    const metadata = encodeStandardAnnouncementMetadata({
+      viewTag: announcement.viewTag,
+      token: transfer.token,
+      amount: transfer.amount,
+    });
+    expected =
+      ANNOUNCE_SELECTOR +
+      coder
+        .encode(
+          ["uint256", "address", "bytes", "bytes"],
+          // Announced to whoever the payment pays; the caller then holds that to the recipient.
+          [STEALTH_SCHEME_ID, transfer.to, announcement.ephemeralPubKey, metadata],
+        )
+        .slice(2);
+  } catch {
+    return refuse("cannot be checked against this announcement");
+  }
+  if (
+    !sameAddressish(announce.target, ERC5564_ANNOUNCER) ||
+    announce.value !== 0n ||
+    announce.data !== expected.toLowerCase()
+  ) {
+    return refuse("does not announce exactly this payment to the recipient");
+  }
+  return transfer;
 }
 
 export interface ClaimVerification {
@@ -227,9 +323,11 @@ export function assertPreparedClaimMatchesRequest(
     typeof expected.expectedToken === "string" &&
     expected.expectedToken.toLowerCase() === ERC5564_NATIVE_TOKEN;
 
-  let transfer: ReturnType<typeof decodeErc20TransferExecute>;
+  let transfer: DecodedPayout;
   try {
-    if (nativePayout) {
+    if (expected.recipientAnnouncement) {
+      transfer = decodeAnnouncedPayout(op.callData, nativePayout, expected.recipientAnnouncement);
+    } else if (nativePayout) {
       const native = decodeNativeTransferExecute(op.callData);
       // The ETH rides as the call's value; report it as the amount, with no extra value.
       transfer = { token: ERC5564_NATIVE_TOKEN, value: 0n, to: native.to, amount: native.amount };
@@ -447,7 +545,7 @@ export type VerifyClaimUserOpResult<A extends ClaimAnnouncement = ClaimAnnouncem
 export function verifyClaimUserOp<A extends ClaimAnnouncement>(
   params: VerifyClaimUserOpParams<A>,
 ): VerifyClaimUserOpResult<A> {
-  return verifySimpleAccountClaim(params, null);
+  return verifySimpleAccountClaim(params, null, null);
 }
 
 /** The inputs a `fullBalance: true` claim adds (Riddler item 535). Both are required. */
@@ -472,12 +570,36 @@ export interface FullBalanceClaimParams {
 export function verifyFullBalanceClaimUserOp<A extends ClaimAnnouncement>(
   params: VerifyClaimUserOpParams<A> & FullBalanceClaimParams,
 ): VerifyClaimUserOpResult<A> {
-  return verifySimpleAccountClaim(params, params);
+  return verifySimpleAccountClaim(params, params, null);
+}
+
+/**
+ * What a prepare that sent an `announcement` (Riddler item 633) adds: the claim pays a
+ * one-time stealth recipient and logs its ERC-5564 announcement in the same op. Both fields
+ * are required; `fullBalance` is null unless the request also sent `fullBalance: true`.
+ */
+export interface AnnouncedClaimParams {
+  /** The R and view tag the client sent; see {@link ClaimExpectation.recipientAnnouncement}. */
+  recipientAnnouncement: RecipientAnnouncement;
+  /** The full-balance inputs, or null for an exact-amount claim. */
+  fullBalance: FullBalanceClaimParams | null;
+}
+
+/**
+ * {@link verifyClaimUserOp} (or, with `fullBalance`, {@link verifyFullBalanceClaimUserOp}) for
+ * a prepare that sent an announcement: every check they run, with `callData` held to
+ * `executeBatch([payout, announce])` as {@link ClaimExpectation.recipientAnnouncement} says.
+ */
+export function verifyAnnouncedClaimUserOp<A extends ClaimAnnouncement>(
+  params: VerifyClaimUserOpParams<A> & AnnouncedClaimParams,
+): VerifyClaimUserOpResult<A> {
+  return verifySimpleAccountClaim(params, params.fullBalance, params.recipientAnnouncement);
 }
 
 function verifySimpleAccountClaim<A extends ClaimAnnouncement>(
   params: VerifyClaimUserOpParams<A>,
   full: FullBalanceClaimParams | null,
+  announceTo: RecipientAnnouncement | null,
 ): VerifyClaimUserOpResult<A> {
   const { userOperation: op, entryPoint, servedChainId, expectedChainId, announced } = params;
   const refuse = (reason: string): VerifyClaimUserOpResult<A> => ({ ok: false, reason });
@@ -514,6 +636,7 @@ function verifySimpleAccountClaim<A extends ClaimAnnouncement>(
         // target, so the outer call is bound to the token the announcement names.
         expectedToken: announced.token,
         fullBalance: full?.fullBalance ?? null,
+        recipientAnnouncement: announceTo,
         requireVerified: true,
       },
     );
@@ -636,7 +759,7 @@ export type VerifyEip7702ClaimUserOpResult<
 export function verifyEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
   params: VerifyEip7702ClaimUserOpParams<A>,
 ): VerifyEip7702ClaimUserOpResult<A> {
-  return verifyEip7702Claim(params, null);
+  return verifyEip7702Claim(params, null, null);
 }
 
 /**
@@ -646,12 +769,20 @@ export function verifyEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
 export function verifyFullBalanceEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
   params: VerifyEip7702ClaimUserOpParams<A> & FullBalanceClaimParams,
 ): VerifyEip7702ClaimUserOpResult<A> {
-  return verifyEip7702Claim(params, params);
+  return verifyEip7702Claim(params, params, null);
+}
+
+/** {@link verifyAnnouncedClaimUserOp} for an `eip7702` payment. */
+export function verifyAnnouncedEip7702ClaimUserOp<A extends Eip7702ClaimAnnouncement>(
+  params: VerifyEip7702ClaimUserOpParams<A> & AnnouncedClaimParams,
+): VerifyEip7702ClaimUserOpResult<A> {
+  return verifyEip7702Claim(params, params.fullBalance, params.recipientAnnouncement);
 }
 
 function verifyEip7702Claim<A extends Eip7702ClaimAnnouncement>(
   params: VerifyEip7702ClaimUserOpParams<A>,
   full: FullBalanceClaimParams | null,
+  announceTo: RecipientAnnouncement | null,
 ): VerifyEip7702ClaimUserOpResult<A> {
   const { userOperation: op, entryPoint, servedChainId, expectedChainId, announced } = params;
   const refuse = (reason: string): VerifyEip7702ClaimUserOpResult<A> => ({ ok: false, reason });
@@ -712,6 +843,7 @@ function verifyEip7702Claim<A extends Eip7702ClaimAnnouncement>(
         settlementChainId: expectedChainId,
         expectedToken: announced.token,
         fullBalance: full?.fullBalance ?? null,
+        recipientAnnouncement: announceTo,
         requireVerified: true,
       },
     );

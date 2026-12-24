@@ -35,6 +35,11 @@ export interface ResolvedRecipient {
    * the address is not remembered; use it only for the send it was resolved for.
    */
   readonly gatewayAddress?: true;
+  /**
+   * The recipient has a Stealth registration that could not be read as a meta-address.
+   * They have Stealth, so a payer must not fall back to their public address.
+   */
+  readonly stealthUnreadable?: true;
 }
 
 export type ResolveResult =
@@ -320,7 +325,23 @@ async function registryEntry(
   address: Address,
   deps: RecipientDeps,
   signal?: AbortSignal,
-): Promise<RegistryEntry | undefined> {
+): Promise<RegistryEntry | undefined>;
+async function registryEntry(
+  address: Address,
+  deps: RecipientDeps,
+  signal: AbortSignal | undefined,
+  strict: true,
+): Promise<RegistryEntry | "unreadable" | undefined>;
+/**
+ * With `strict`, the first chain holding any registration decides: one that does not parse
+ * is `"unreadable"`, never skipped for a lower chain or read as no registration.
+ */
+async function registryEntry(
+  address: Address,
+  deps: RecipientDeps,
+  signal?: AbortSignal,
+  strict = false,
+): Promise<RegistryEntry | "unreadable" | undefined> {
   signal?.throwIfAborted();
   const bound = deadline(signal, LOOKUP_DEADLINE_MS);
   try {
@@ -349,6 +370,8 @@ async function registryEntry(
       if (!result.ok) throw new Error("Registry lookup unavailable.");
       const metaAddress = validMetaAddress(`${STEALTH_PREFIX}${result.bytes}`);
       if (metaAddress) return { chainId, metaAddress };
+      if (strict && typeof result.bytes === "string" && result.bytes.length > 2)
+        return "unreadable";
     }
     return undefined;
   } finally {
@@ -619,11 +642,12 @@ export async function resolveRecipient(
       }
     };
     const [entry, reversed] = await Promise.all([
-      registryEntry(address, deps, signal),
+      registryEntry(address, deps, signal, true),
       kind === "address" ? reverse() : undefined,
     ]);
     if (reversed) name = reversed;
-    const stealthMetaAddress = entry?.metaAddress;
+    const unreadable = entry === "unreadable";
+    const stealthMetaAddress = entry && entry !== "unreadable" ? entry.metaAddress : undefined;
     signal?.throwIfAborted();
     return {
       status: "resolved",
@@ -634,6 +658,7 @@ export async function resolveRecipient(
         ...(name && { name }),
         ...(stealthMetaAddress && { stealthMetaAddress }),
         ...(gateway && { gatewayAddress: true as const }),
+        ...(unreadable && { stealthUnreadable: true as const }),
       },
       ...(networkMismatch && { networkMismatch: true }),
     };

@@ -54,6 +54,8 @@ export const STORAGE_KEYS = {
    * claim day; purged after 90 days (src/lib/stealthClaimMarks.ts).
    */
   stealthClaimMarks: "xochi_stealth_claim_marks",
+  /** Salted ids of Stealth payments sent from this device, purged after 7 days (src/lib/stealthSent.ts). */
+  stealthSent: "xochi_stealth_sent",
   /**
    * Viewing-key-keyed hashes of Stealth announcements known settled, so scans skip
    * them; at most 1000 (src/lib/stealthSettled.ts).
