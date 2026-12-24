@@ -122,5 +122,9 @@ export const heldSubmitSchema = z.object({
 
 export type HeldSubmitted = z.infer<typeof heldSubmitSchema>;
 
-/** Chains whose ERC-5564 announcer Riddler pins; elsewhere an announcement is refused. */
-export const ANNOUNCE_CHAINS: ReadonlySet<number> = new Set([8453, 42161, 100, 4663]);
+/**
+ * Chains whose ERC-5564 announcer Riddler pins; elsewhere an announcement is refused. 84532
+ * (Base Sepolia, testnet only) takes the same singleton from the testnet deploy's
+ * `XOCHI_ANNOUNCER_ADDRESS`, not from Riddler's canonical list.
+ */
+export const ANNOUNCE_CHAINS: ReadonlySet<number> = new Set([8453, 42161, 100, 4663, 84532]);

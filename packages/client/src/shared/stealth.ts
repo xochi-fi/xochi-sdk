@@ -170,6 +170,9 @@ export const TRUSTED_ERC20_PAYMASTERS: Readonly<Record<number, readonly string[]
   42161: [PIMLICO_ERC20_PAYMASTER_V08],
   100: [PIMLICO_ERC20_PAYMASTER_V08],
   4663: [PIMLICO_ERC20_PAYMASTER_V08],
+  // Base Sepolia, testnet only (Riddler `HeldMove.Config` default; same runtime code as on
+  // 8453, read 2026-12-24 on sepolia.base.org).
+  84532: [PIMLICO_ERC20_PAYMASTER_V08],
 };
 
 /**
