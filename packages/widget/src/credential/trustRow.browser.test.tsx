@@ -217,9 +217,14 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     });
     expect(box.card.width).toBeLessThanOrEqual(440);
     // Trust ends at the card's edge, and the caption keeps a share of the
-    // line beside it (or, under 300 px, the line under it).
+    // line beside it (or, under 300 px, the line under it). A phone frame (400
+    // px or less) reads the caption without showing it (phone.css): there the
+    // Trust row has the line to itself.
     expect(Math.abs(box.order.right - box.settlement.right)).toBeLessThanOrEqual(0.5);
-    expect(box.caption.width).toBeGreaterThanOrEqual(128);
+    if (size.frame <= 400) {
+      expect(box.caption.width).toBeLessThanOrEqual(1);
+      expect(box.order.left - box.settlement.left).toBeLessThanOrEqual(0.5);
+    } else expect(box.caption.width).toBeGreaterThanOrEqual(128);
     expect(box.key.display).not.toBe("none");
     expect(box.word.display).not.toBe("none");
     expect(box.text.replace(/\s+/g, " ")).toContain("Trust: Institutional");

@@ -6,8 +6,8 @@
 
 ### Changed
 
-- Candidate D on phones (a frame up to 400 px wide) is denser, so every Ramp and Swap state fits the /trade page at 360 x 640 and 375 x 667 with the host's analytics bar up (tallest state 543 px at a 344 px frame, from 715 px). Same look, set in `styles/candidate-d/phone.css`: 8 px card padding and gaps, 2 px segmented wells, tighter From / To wells and quote rows.
-  - Swap: the mode caption ("Recipient and amount visible") is read, not shown (the segments and their (i) say it); the balance shows its coin and amount without the word; "Payment: Gasless" is dropped when there is nothing to approve.
+- Candidate D on phones (a frame up to 400 px wide) is denser, so every Ramp and Swap state fits the /trade page at 360 x 640 and 375 x 667 with the host's analytics bar up (tallest state 542 px at a 344 px frame with the host's Trust row, from 715 px). Same look, set in `styles/candidate-d/phone.css`: 8 px card padding and gaps, 2 px segmented wells, tighter From / To wells and quote rows.
+  - Swap: the mode caption ("Recipient and amount visible") is read, not shown (the segments and their (i) say it), so the host's Trust row has its line to itself; the flip sits on a 4 px seam between From and To; the balance shows its coin and amount without the word; "Payment: Gasless" is dropped when there is nothing to approve.
   - Buy: while a purchase is under way the locked amount field and its (i) give way to the flow line; the amount and rate sit on one line; how to pay, the no-refund warning, the app link and the rules are one block ("From your Wise account, in USD only. Late or unverifiable: no refund.").
   - Buy and Cash out: the (i) with the terms sits beside the hold button and opens upward with what holding accepts on top; on screen stays where the USDC goes ("To 0x1234…5678", Buy). Cash out's quote drops "App" (the picker names it) and reads "Rate 1:0.99 Valid until 12:00 PM".
   - The move after a Buy: Keep USDC sits beside Get quote. Cash out funding tiles and the setup heading are tighter.

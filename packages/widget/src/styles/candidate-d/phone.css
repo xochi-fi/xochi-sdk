@@ -9,7 +9,7 @@
   /* The card: 8 px padding, 8 px between its parts. */
   :root[data-look="candidate-d"] .launch-screen > .widget-panel {
     gap: 8px;
-    padding-block: 8px;
+    padding-block: 6px 8px;
   }
 
   /* Segmented choices (Buy | Cash out, Send | Receive): 2 px well, 44 px segments. */
@@ -174,12 +174,12 @@
 
   /* The head's 24 px controls keep 10 px above and below for their 44 px taps. */
   :root[data-look="candidate-d"] .cd-field {
-    gap: 6px;
-    padding: 10px 8px 8px;
+    gap: 4px;
+    padding: 10px 8px 6px;
   }
 
   :root[data-look="candidate-d"] .cd-field__head {
-    margin-bottom: 4px;
+    margin-bottom: 6px;
   }
 
   :root[data-look="candidate-d"] .cd-field__foot {
@@ -197,16 +197,35 @@
   }
 
   :root[data-look="candidate-d"] .trade-card .cd-quote {
-    margin-top: 4px;
+    margin-top: 2px;
     padding-block: 4px;
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn {
-    margin-top: 6px;
+    margin-top: 4px;
   }
 
   :root[data-look="candidate-d"] .trade-card .input-group {
     margin-bottom: 4px;
+  }
+
+  /* The flip sits on the seam between From and To: its 44 px button overlaps
+     both wells' edges (only the button takes taps), so the seam is 4 px. */
+  :root[data-look="candidate-d"] .trade-card .swap-divider {
+    height: 16px;
+  }
+
+  :root[data-look="candidate-d"] .trade-settlement .trade-header {
+    margin-bottom: 0;
+  }
+
+  /* With the caption read, not shown, the Trust row has its line to itself. */
+  :root[data-look="candidate-d"] .trade-settlement > .trust-order-row {
+    grid-column: 1 / -1;
+  }
+
+  :root[data-look="candidate-d"] .cd-quote__warn {
+    line-height: 1.25;
   }
 
   /* "Payment: Gasless" when there is nothing to approve: the usual case, unsaid. */
