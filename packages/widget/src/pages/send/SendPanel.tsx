@@ -119,8 +119,9 @@ export function SendPanel({
         </div>
       )}
       <section className="send-quote" hidden={receive || !showQuote} aria-label="Send quote">
-        <button type="button" className="send-secondary" onClick={onCloseQuote}>
-          Back to Send
+        <button type="button" className="send-secondary send-quote__back" onClick={onCloseQuote}>
+          {/* A phone shows "Back" on the recipient card's line (phone.css). */}
+          Back <span className="send-quote__back-rest">to Send</span>
         </button>
         <div className="send-swap-mount" ref={quoteMount} />
       </section>

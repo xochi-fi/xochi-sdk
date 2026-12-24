@@ -790,9 +790,14 @@ describe("send with Stealth to someone else", () => {
     );
     const note = within(card).getByRole("region", { name: "Stealth recipient" });
     expect(within(note).getByTitle(META)).toBeTruthy();
-    expect(within(note).getByText("From Base to Ethereum")).toBeTruthy();
-    expect(within(note).getByText(/Xochi can still link them/)).toBeTruthy();
-    expect(within(card).getAllByText(/Funding, amount and timing stay visible/)).toHaveLength(1);
+    // Candidate D says the mode and the route on one line ("Stealth · Base to Ethereum").
+    expect(
+      within(note).getByText(candidateD() ? /Base to Ethereum/ : "From Base to Ethereum"),
+    ).toBeTruthy();
+    // What the mode hides: on the card, or behind Candidate D's (i).
+    if (candidateD()) fireEvent.click(within(note).getByRole("button", { name: "About Stealth" }));
+    expect(screen.getByText(/Xochi can still link them/)).toBeTruthy();
+    expect(screen.getAllByText(/Funding, amount and timing stay visible/)).toHaveLength(1);
 
     await waitFor(
       () => expect(bodies.some((b) => b.settlement_preference === "stealth")).toBe(true),
@@ -928,7 +933,11 @@ describe("send with Stealth to someone else", () => {
 
     const card = screen.getByRole("region", { name: "Send quote" });
     const payee = within(card).getByRole("region", { name: "Shielded recipient" });
-    await within(payee).findByText("From Base to Ethereum", {}, WAIT);
+    await within(payee).findByText(
+      candidateD() ? /Base to Ethereum/ : "From Base to Ethereum",
+      {},
+      WAIT,
+    );
     expect(within(card).queryByLabelText("zk.money @tag or link")).toBeNull();
     expect(within(card).queryByRole("link", { name: /Create account/ })).toBeNull();
     expect(within(card).getByText(candidateD() ? "zk.money" : "DAI on zk.money")).toBeTruthy();

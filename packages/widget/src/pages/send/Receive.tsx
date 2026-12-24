@@ -12,6 +12,7 @@ import { STEALTH_IDENTITY_ACTION_COPY } from "../../lib/stealthIdentityCopy.js";
 import { STEALTH_IDENTITY_V2_LIVE } from "../../config.js";
 import { chainName } from "./addressSend.js";
 import { AddressValue } from "../../components/AddressValue.js";
+import { IconButton, QrIcon } from "../../components/Icons.js";
 import { modeIcon } from "../../components/SettlementIcons.js";
 import { useRecipientDeps } from "./useSendRecipient.js";
 import { buildQrSvg } from "../../lib/qr.js";
@@ -22,8 +23,10 @@ import { STEALTH_SIGN_WARNING } from "../trade/settlementCopy.js";
 
 function ReceiveValue({ label, value }: { label: string; value: string }) {
   const { path, size } = buildQrSvg(value);
+  // A phone shows the QR code on request (phone.css); wider frames always.
+  const [qr, setQr] = useState(false);
   return (
-    <div className="send-receive__value">
+    <div className="send-receive__value" data-qr={qr ? "open" : undefined}>
       <svg
         viewBox={`0 0 ${size} ${size}`}
         width="150"
@@ -39,7 +42,16 @@ function ReceiveValue({ label, value }: { label: string; value: string }) {
         label={label}
         copyLabel={label === "Stealth address" ? "Copy full Stealth address" : undefined}
         boxed
-      />
+      >
+        <IconButton
+          className="send-receive__qr-toggle"
+          label={qr ? "Hide QR code" : "Show QR code"}
+          aria-expanded={qr}
+          onClick={() => setQr((open) => !open)}
+        >
+          <QrIcon />
+        </IconButton>
+      </AddressValue>
     </div>
   );
 }

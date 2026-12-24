@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Transfer, its Stealth send quote, Receive, Claim and Activity fit the /trade page on phones too (360 x 640 and 375 x 667, the host's analytics bar up), as Ramp and Swap do since 0.19.21. Same look, phones only (a frame up to 400 px, `styles/candidate-d/phone.css`), heights at a 344 px frame:
+  - Transfer 554 -> 528 px: the Stealth help's (i) moves to the To line; its words are read.
+  - Send quote 788 -> 529 px: "Back" sits on the recipient card's line; the card reads "Stealth · Base to Ethereum" with what Stealth hides behind its (i) (every width in Candidate D); the From / To labels are read, not shown; the receipt drops the "… receives" line the card and the To amount already say.
+  - Receive 661 -> 503 px: the address first, its QR code behind a QR button beside Copy.
+  - Claim with many payments 1359 -> 527 px: the title on one line, Send to on one row, and the payments in a list that scrolls inside the card past 150 px, as Activity's does.
+  - Activity: its list caps at 220 px.
+- `phoneFit.browser.test.tsx` holds every recorded state to the host's budget at both phones (542 and 569 px).
+
 ## [0.19.21] - 2026-12-24
 
 ### Changed
