@@ -4,9 +4,13 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-24
+
+Requires `@xochi/signer` ^0.18.0.
+
 ### Added
 
-- `HELD_MOVE_7702_DELEGATES` (the payout delegates plus `SIMPLE_7702_ACCOUNT` on 100 and 4663), `PIMLICO_ERC20_PAYMASTER_V08` and `TRUSTED_ERC20_PAYMASTERS` (chains 1, 10, 137, 8453, 42161, 100, 4663): pins for the widget's held-move check. Payout scans keep `TRUSTED_7702_DELEGATES`.
+- `HELD_MOVE_7702_DELEGATES` (the payout delegates plus `SIMPLE_7702_ACCOUNT` on 100 and 4663), `PIMLICO_ERC20_PAYMASTER_V08` and `TRUSTED_ERC20_PAYMASTERS` (chains 1, 10, 137, 8453, 42161, 100, 4663, and Base Sepolia 84532 for testnet): pins for the widget's held-move check. Payout scans keep `TRUSTED_7702_DELEGATES`.
 
 ## [0.14.3] - 2026-12-23
 
