@@ -107,7 +107,7 @@ const prove = trustRowView({
 });
 
 /** The production settlement children and their order inside SwapPanel. */
-const card = (trust: TrustRowView, caption: string) =>
+const card = (trust: TrustRowView, caption: string, metaClass = "type-btn__meta") =>
   renderToStaticMarkup(
     <main className="launch-screen launch-screen--full">
       <div className="widget-panel" role="tabpanel">
@@ -136,7 +136,7 @@ const card = (trust: TrustRowView, caption: string) =>
                     <TrustRowButton view={trust} onOpen={() => undefined} />
                   </span>
                 </div>
-                <p className="type-btn__meta" role="status">
+                <p className={metaClass} role="status">
                   {caption}
                 </p>
               </div>
@@ -168,6 +168,7 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     size: (typeof SIZES)[number],
     trust: TrustRowView = view,
     caption: string = MODE_META.public,
+    metaClass?: string,
   ): Promise<Frame> => {
     const page = await browser.newPage({
       viewport: { width: size.width, height: size.height },
@@ -182,7 +183,7 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     if (frame === undefined) throw new Error("no widget frame");
     await frame.setContent(
       `<!doctype html><html data-look="candidate-d"><head><style>${css}</style></head>` +
-        `<body style="margin:0">${card(trust, caption)}</body></html>`,
+        `<body style="margin:0">${card(trust, caption, metaClass)}</body></html>`,
     );
     await frame.evaluate(() => document.fonts.ready.then(() => undefined));
     return frame;
@@ -230,6 +231,31 @@ describe.skipIf(!available)("Trust row in the Candidate D frame", () => {
     expect(box.text.replace(/\s+/g, " ")).toContain("Trust: Institutional");
     expect(box.row.scroll).toBeLessThanOrEqual(box.row.client);
     expect(box.row.right).toBeLessThanOrEqual(box.order.right + 0.5);
+    await frame.page().close();
+  });
+
+  // A Stealth fix ("Try another route") stays on screen on phones, on its own
+  // line under the Trust row, never over it.
+  it.each(SIZES)("keeps a fix caption clear of the Trust row at $name", async (size) => {
+    const frame = await open(
+      size,
+      prove,
+      "Try another route",
+      "type-btn__meta type-btn__meta--fix",
+    );
+    const box = await frame.evaluate(() => {
+      const c = document.querySelector<HTMLElement>(".type-btn__meta")!.getBoundingClientRect();
+      const t = document.querySelector<HTMLElement>(".trust-order-row")!.getBoundingClientRect();
+      return {
+        c: { top: c.top, bottom: c.bottom, left: c.left, right: c.right, width: c.width },
+        t: { top: t.top, bottom: t.bottom, left: t.left, right: t.right },
+      };
+    });
+    expect(box.c.width).toBeGreaterThan(40);
+    const overlap =
+      Math.max(0, Math.min(box.c.right, box.t.right) - Math.max(box.c.left, box.t.left)) *
+      Math.max(0, Math.min(box.c.bottom, box.t.bottom) - Math.max(box.c.top, box.t.top));
+    expect(overlap).toBe(0);
     await frame.page().close();
   });
 

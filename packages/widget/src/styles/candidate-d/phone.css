@@ -224,6 +224,12 @@
     grid-column: 1 / -1;
   }
 
+  /* A Stealth fix caption stays on screen, on the line under the Trust row. */
+  :root[data-look="candidate-d"] .trade-settlement > .type-btn__meta--fix {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+
   :root[data-look="candidate-d"] .cd-quote__warn {
     line-height: 1.25;
   }
