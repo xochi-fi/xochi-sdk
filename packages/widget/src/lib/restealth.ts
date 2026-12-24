@@ -11,9 +11,9 @@
  * restealth destination while the address it came from was spent from (nonce > 0, the
  * signal a claimed EIP-7702 EOA leaves). A hop holding a balance is listed as held.
  *
- * Riddler sponsors claims of its own payout records only, so a held `P''` is listed,
- * never offered as a sponsored claim. Spending it is the self-claim CLI's path
- * (docs/guides/claim-without-xochi.md) until the sweeper lands.
+ * Riddler sponsors claims of its own payout records only, so a held `P''` is never a
+ * sponsored claim: the widget moves it as path 4a of docs/guides/claim-without-xochi.md
+ * (`heldMove.ts`), or the self-claim CLI does.
  */
 
 import { erc20Abi, type Hex, type PublicClient } from "viem";
@@ -28,6 +28,8 @@ export interface HeldPayment {
   chainId: number;
   /** `P''` (or a later hop), lowercase. */
   address: string;
+  /** The address whose claim paid this hop (`address(P')` or the hop before). */
+  source: string;
   token: string;
   amount: bigint;
 }
@@ -46,7 +48,7 @@ export function privateDestination(keys: RestealthKeys, owner: string): Hex {
   return restealthDestination(keys, owner).stealthAddress as Hex;
 }
 
-async function balanceAt(client: PublicClient, token: string, holder: Hex): Promise<bigint> {
+export async function balanceAt(client: PublicClient, token: string, holder: Hex): Promise<bigint> {
   if (token.toLowerCase() === ERC5564_NATIVE_TOKEN) return client.getBalance({ address: holder });
   return client.readContract({
     address: token as Hex,
@@ -77,7 +79,13 @@ export async function scanRestealth(
       const next = privateDestination(keys, from);
       const amount = await balanceAt(client, source.token, next);
       if (amount > 0n) {
-        held.push({ chainId, address: next.toLowerCase(), token: source.token, amount });
+        held.push({
+          chainId,
+          address: next.toLowerCase(),
+          source: from.toLowerCase(),
+          token: source.token,
+          amount,
+        });
       }
       // A claimed hop has sent at least one op (its nonce moved); an unclaimed one
       // ends the walk.

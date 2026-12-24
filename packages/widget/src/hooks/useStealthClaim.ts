@@ -46,12 +46,15 @@ import {
   signClaimSweepProof,
   signEip7702Authorization,
   signUserOpHash,
+  verifyAnnouncedClaimUserOp,
+  verifyAnnouncedEip7702ClaimUserOp,
   verifyClaimUserOp,
   verifyEip7702ClaimUserOp,
   verifyFullBalanceClaimUserOp,
   verifyFullBalanceEip7702ClaimUserOp,
   verifySweepUserOp,
   type Eip7702AuthorizationRequest,
+  type RecipientAnnouncement,
   type StealthKeys,
   type SweepLiveBalance,
   type UserOperationV08,
@@ -75,6 +78,7 @@ import {
 import { apiPost } from "../lib/api.js";
 import {
   CLAIM_PREPARE_WINDOW_MS,
+  FREE_CLAIMS_EXHAUSTED,
   submitClaimUntilSettled,
   type ClaimSubmitBody,
   type ClaimSubmitted,
@@ -224,16 +228,24 @@ export interface UseStealthClaimReturn {
    */
   scan: () => Promise<void>;
   scanHistory: (range: StealthHistoryRange) => Promise<void>;
-  /** Funds at the user's own restealth destinations. Listed, not claimable here. */
+  /** Funds at the user's own restealth destinations. Moved by `useHeldMove`, not claimed. */
   held: HeldPayment[];
+  /** The keys that found a held row, while the scan's scope is current. */
+  getHeldKeys: (row: HeldPayment) => StealthKeys | null;
   /** Payments announced and not final yet. */
   arriving: ArrivingPayment[];
   /** Claim a specific stealth payment on the chain it settled on */
   claim: (payment: ChainStealthPayment, destination: ClaimDestination) => Promise<ClaimResult>;
-  /** Prepare an unsigned, verified direct payout for explicit review. */
+  /**
+   * Prepare an unsigned, verified direct payout for explicit review. With `announcement`,
+   * `destination` is a one-time stealth address this client derived and the claim also
+   * announces it (Riddler item 633); a refusal of it carries a {@link ClaimAnnouncementRefusal}
+   * as `errorCategory`.
+   */
   preparePayout: (
     payment: ChainStealthPayment,
     destination: Address,
+    announcement?: RecipientAnnouncement,
   ) => Promise<Result<ReviewedStealthPayout>>;
   /** Consume this review once, if its source and resolved destination still match. */
   confirmPayout: (
@@ -300,6 +312,47 @@ interface PreparedClaimData {
   payoutAmount?: string;
   /** `action: "sweep"`: the served entries, checked by `verifySweepUserOp`. */
   sweep?: unknown;
+  /** Served only for an announced claim: the recipient is owed one sponsored move of the token. */
+  carriesRecipientCredit?: unknown;
+}
+
+/**
+ * Why `/claim/prepare` refused an announced claim (Riddler item 633): 422 `validation_failed`
+ * with one of the first three as `details.reason` (a retry cannot change it), or 503 with
+ * `announcement_unchecked` (it can).
+ */
+export const CLAIM_ANNOUNCEMENT_REFUSALS = [
+  "announcement_invalid",
+  "chain_unsupported",
+  "recipient_cannot_move_token",
+  "announcement_unchecked",
+] as const;
+
+export type ClaimAnnouncementRefusal = (typeof CLAIM_ANNOUNCEMENT_REFUSALS)[number];
+
+function detailsReason(body: unknown): unknown {
+  if (body === null || typeof body !== "object") return undefined;
+  const record = body as Record<string, unknown>;
+  const nested =
+    record.error !== null && typeof record.error === "object"
+      ? (record.error as Record<string, unknown>).details
+      : undefined;
+  const details = record.details ?? nested;
+  return details !== null && typeof details === "object"
+    ? (details as Record<string, unknown>).reason
+    : undefined;
+}
+
+/** The announcement refusal of a failed announced prepare, or null for any other failure. */
+function announcementRefusalOf(result: {
+  status?: number;
+  errorCategory?: string;
+  body?: unknown;
+}): ClaimAnnouncementRefusal | null {
+  const reason = detailsReason(result.body) ?? result.errorCategory;
+  if (reason === "announcement_unchecked") return result.status === 503 ? reason : null;
+  if (result.status !== 422) return null;
+  return CLAIM_ANNOUNCEMENT_REFUSALS.find((known) => known === reason) ?? null;
 }
 
 /** The client's own numbers for a `fullBalance: true` claim (item 533). */
@@ -332,6 +385,8 @@ export interface ReviewedStealthPayout {
   readonly amount: bigint;
   readonly fee: bigint;
   readonly expiresAt: number;
+  /** An announced claim only: whether the recipient is owed one sponsored move of the token. */
+  readonly carriesRecipientCredit?: boolean;
 }
 
 interface StoredReview {
@@ -341,6 +396,8 @@ interface StoredReview {
   balance: bigint;
   /** The full-balance expectation the review was prepared under, or null (exact amount). */
   full: FullBalance | null;
+  /** The announcement the review was prepared with, or null (a plain destination). */
+  announcement: RecipientAnnouncement | null;
   confirming: boolean;
 }
 
@@ -356,6 +413,7 @@ const CLAIM_BLOCKS: Partial<Record<ClaimErrorCategory, ClaimBlock>> = {
   // Defensive: Riddler answers a not-yet-claimable intent 404, not 400.
   not_claimable: "cant_claim",
   claim_unsupported: "cant_claim",
+  // Riddler #1665's claim_store_failed arrives from the Worker as this one (409).
   claim_record_invalid: "cant_claim",
   claim_chain_unsupported: "cant_claim",
 };
@@ -413,6 +471,22 @@ const AUTHORITY_CHANGED =
 const KEY_NOT_DERIVED = "Stealth spending key not derived";
 const NO_PRIVATE_ADDRESS = "Can't make a private address. Unlock and scan again.";
 const TRANSFER_UNVERIFIED = "Unable to verify the Stealth funds transfer.";
+/**
+ * The approved line for a daily limit: Xochi's free sponsored claims for the UTC day
+ * are used ({@link FREE_CLAIMS_EXHAUSTED}; 3 a day, sweeps and held moves not
+ * counted). The caller's, not the payment's: the row stays claimable and nothing
+ * retries it before the next 00:00 UTC.
+ */
+export const CLAIM_TRY_TOMORROW = "Try tomorrow.";
+/** A failed claim's line: the daily limit's own, else the answer's text. */
+function claimFailureLine(
+  result: { error?: string; errorCategory?: string },
+  fallback: string,
+): string {
+  return result.errorCategory === FREE_CLAIMS_EXHAUSTED
+    ? CLAIM_TRY_TOMORROW
+    : result.error || fallback;
+}
 /** The existing generic retry line (the credential proof flow shows the same). */
 export const SWEEP_TRY_AGAIN = "Something went wrong. Try again.";
 /**
@@ -461,12 +535,22 @@ function requestClaim(
   payment: ChainStealthPayment,
   recipientAddress: string,
   fullBalance: boolean,
+  announcement: RecipientAnnouncement | null = null,
 ) {
   return apiPost<PreparedClaimData>("/api/stealth/claim/prepare", {
     counterfactualAddress: payment.announcement.stealthAddress,
     recipientAddress,
     chainId: payment.chainId,
     ...(fullBalance ? { fullBalance: true } : {}),
+    ...(announcement
+      ? {
+          announcement: {
+            schemeId: 1,
+            ephemeralPubKey: announcement.ephemeralPubKey,
+            viewTag: announcement.viewTag,
+          },
+        }
+      : {}),
   });
 }
 
@@ -493,6 +577,7 @@ function verifyPrepared(
   recipientAddress: string,
   stealthPrivHex: Hex,
   full: FullBalance | null,
+  announcement: RecipientAnnouncement | null,
 ): PreparedClaimVerification {
   const common = {
     userOperation: prepared.userOperation,
@@ -513,9 +598,15 @@ function verifyPrepared(
       trustedDelegates: TRUSTED_7702_DELEGATES[payment.chainId] ?? [],
       announced: decodeStandardAnnouncementMetadata(payment.announcement.metadata),
     };
-    const verified = fullParams
-      ? verifyFullBalanceEip7702ClaimUserOp({ ...params, ...fullParams })
-      : verifyEip7702ClaimUserOp(params);
+    const verified = announcement
+      ? verifyAnnouncedEip7702ClaimUserOp({
+          ...params,
+          recipientAnnouncement: announcement,
+          fullBalance: fullParams,
+        })
+      : fullParams
+        ? verifyFullBalanceEip7702ClaimUserOp({ ...params, ...fullParams })
+        : verifyEip7702ClaimUserOp(params);
     if (!verified.ok) return verified;
     if (verified.authorization) {
       // The digest recomputed, the delegate pinned, chainId the payment's and not 0,
@@ -534,9 +625,15 @@ function verifyPrepared(
     counterfactualAddress: payment.announcement.stealthAddress,
     announced: decodeAnnouncementMetadata(payment.announcement.metadata),
   };
-  const verified = fullParams
-    ? verifyFullBalanceClaimUserOp({ ...params, ...fullParams })
-    : verifyClaimUserOp(params);
+  const verified = announcement
+    ? verifyAnnouncedClaimUserOp({
+        ...params,
+        recipientAnnouncement: announcement,
+        fullBalance: fullParams,
+      })
+    : fullParams
+      ? verifyFullBalanceClaimUserOp({ ...params, ...fullParams })
+      : verifyClaimUserOp(params);
   return verified.ok ? { ...verified, authorization: null } : verified;
 }
 
@@ -778,8 +875,10 @@ export function useStealthClaim(): UseStealthClaimReturn {
     async (
       payment: ChainStealthPayment,
       destination: Address,
+      oneTime?: RecipientAnnouncement,
     ): Promise<Result<ReviewedStealthPayout>> => {
       if (reviewRequestRef.current) return err("A review is already being prepared.");
+      const announcement = oneTime ?? null;
       discardPayout();
       const source = sourceId(payment);
       if (!scanner.isPaymentAuthorized(payment) || !payment.stealthPrivKey?.length)
@@ -819,10 +918,17 @@ export function useStealthClaim(): UseStealthClaimReturn {
         if (announced && liveBalance !== undefined && liveBalance < announced.amount)
           return err(BALANCE_SHORT);
         const full = fullBalanceFor(announced, liveBalance);
-        const prepared = await requestClaim(payment, destination, full !== null);
+        const prepared = await requestClaim(payment, destination, full !== null, announcement);
         if (!isCurrent()) return err(REVIEW_AGAIN);
         if (!prepared.success) {
           if (prepared.errorCategory === "claim_payout_balance_short") return err(BALANCE_SHORT);
+          // About this destination's announcement, not the payment: the row stays claimable.
+          const refusal = announcement ? announcementRefusalOf(prepared) : null;
+          if (refusal)
+            return err("Unable to prepare a live Stealth funds transfer.", {
+              status: prepared.status,
+              errorCategory: refusal,
+            });
           if (prepareSaysAlreadyClaimed(prepared)) {
             markAlreadyClaimed(source);
             markAddressClaimed(payment);
@@ -833,6 +939,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
             markClaimBlocked(source, block);
             return err(STEALTH_IDENTITY_ACTION_COPY.cliFallback);
           }
+          if (prepared.errorCategory === FREE_CLAIMS_EXHAUSTED)
+            return err(CLAIM_TRY_TOMORROW, { errorCategory: FREE_CLAIMS_EXHAUSTED });
           return err("Unable to prepare a live Stealth funds transfer.");
         }
         const verified = verifyPrepared(
@@ -841,6 +949,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           destination,
           bytesToHex(payment.stealthPrivKey),
           full,
+          announcement,
         );
         // The Worker only requests the sponsored Riddler transfer action. It pays
         // the full announced token amount in a single ERC-20 transfer, or on a
@@ -875,6 +984,10 @@ export function useStealthClaim(): UseStealthClaimReturn {
           amount: verified.decoded.amount,
           fee: 0n,
           expiresAt,
+          // Read only when an announcement was sent: no other claim says either way.
+          ...(announcement && typeof prepared.data.carriesRecipientCredit === "boolean"
+            ? { carriesRecipientCredit: prepared.data.carriesRecipientCredit }
+            : {}),
         });
         reviewRef.current = {
           view,
@@ -882,6 +995,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           data: prepared.data,
           balance,
           full,
+          announcement,
           confirming: false,
         };
         return ok(view);
@@ -972,6 +1086,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
 
       // The full-balance expectation this claim is prepared and verified under.
       let full: FullBalance | null = review?.full ?? null;
+      // Only a review can carry one: the plain path never pays a one-time address.
+      const announcement = review?.announcement ?? null;
       try {
         // The plain path runs the review's checks before spending a prepare (and a
         // sponsorship): prepare names only the chain and account, so another payment
@@ -1028,7 +1144,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
                 errorCategory: "claim_cli_required",
               };
             }
-            const errorMsg = prepared.error || "Claim prepare failed";
+            const errorMsg = claimFailureLine(prepared, "Claim prepare failed");
             setClaimError(errorMsg);
             return { success: false, error: errorMsg, errorCategory: prepared.errorCategory };
           }
@@ -1051,6 +1167,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
             recipientAddress,
             stealthPrivHex,
             full,
+            announcement,
           );
           if (!verified.ok) {
             // Refuse, never warn. The signature is the entire authorisation and
@@ -1148,7 +1265,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
             !sawUnknownSubmission
           ) {
             preparedAt = Date.now();
-            prepared = await requestClaim(payment, recipientAddress, full !== null);
+            prepared = await requestClaim(payment, recipientAddress, full !== null, announcement);
             continue;
           }
 
@@ -1161,7 +1278,8 @@ export function useStealthClaim(): UseStealthClaimReturn {
           if (reported) {
             // A private destination is the user's own unannounced address, not a
             // wallet the Cash out warning should know about.
-            if (!privateDestinationUsed) {
+            // Nor is a recipient's one-time address (an announced claim).
+            if (!privateDestinationUsed && !announcement) {
               setClaimedTo((prev) => new Set(prev).add(recipientAddress.toLowerCase()));
               markStealthClaim(recipientAddress);
             }
@@ -1189,7 +1307,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
               payout,
             };
           }
-          const errorMsg = outcome.error || "Claim failed";
+          const errorMsg = claimFailureLine(outcome, "Claim failed");
           setClaimError(errorMsg);
           return { success: false, error: errorMsg, errorCategory: outcome.errorCategory, payout };
         }
@@ -1541,7 +1659,11 @@ export function useStealthClaim(): UseStealthClaimReturn {
             //
             // `claim_unavailable` (stealth claims switched off) is the deployment's,
             // and every later prepare would spend a rate-limit token on it.
+            //
+            // `free_claims_exhausted` is the user's daily limit: every later row
+            // would be refused until 00:00 UTC. The rest stay claimable.
             return result.errorCategory === "claim_rate_limited" ||
+              result.errorCategory === FREE_CLAIMS_EXHAUSTED ||
               result.errorCategory === "claim_op_unverified" ||
               result.errorCategory === "claim_authority_revoked" ||
               result.errorCategory === "claim_unavailable"
@@ -1563,6 +1685,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
   return {
     payments: scanner.payments,
     held: scanner.held,
+    getHeldKeys: scanner.getHeldKeys,
     arriving: scanner.arriving,
     settledPayments:
       claimState.authority === authority

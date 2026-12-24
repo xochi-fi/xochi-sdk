@@ -115,7 +115,7 @@ export function SendPanel({
       </div>
       {stealthFunds && fromStealth && active && !receive && !showQuote && (
         <div className="send-card">
-          <StealthFundsSend {...stealthFunds} />
+          <StealthFundsSend onShare={() => onReceiveChange(true)} {...stealthFunds} />
         </div>
       )}
       <section className="send-quote" hidden={receive || !showQuote} aria-label="Send quote">
