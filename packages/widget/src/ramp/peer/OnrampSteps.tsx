@@ -25,6 +25,7 @@ import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress, type StepState } from "../../components/StepProgress.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { formatRampDay, formatRampTime, railName } from "../availability/model.js";
+import { RampFacts } from "../availability/RampDisclosure.js";
 import { useStepFocus } from "../stepFocus.js";
 import type { PeerOnrampRuntime } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
@@ -483,7 +484,7 @@ export function OnrampSteps({
             <p className="move-card__note tone-warn">Late or unverifiable: no refund.</p>
             {guide?.link && <PaymentLink link={guide.link} app={guide.app} />}
             {guide && (
-              <InfoPopover label="Payment rules" align="start">
+              <InfoPopover label="Payment rules" align="end" className="onramp-guide__rules-info">
                 <p>Paying any other way, or late, can lose your money: no refund.</p>
                 <ul className="onramp-guide__rules">
                   {guide.rules.map((rule) => (
@@ -492,6 +493,8 @@ export function OnrampSteps({
                     </li>
                   ))}
                 </ul>
+                {/* Buy's disclosures stay reachable once the purchase is under way. */}
+                <RampFacts direction="onramp" />
               </InfoPopover>
             )}
           </div>

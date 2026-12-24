@@ -673,10 +673,22 @@ button.ramp-tile {
   justify-content: space-between;
 }
 
+/* Wider frames and classic show the accepts line itself: neither the short
+   line nor the (i)'s copy of it (Candidate D phones: candidate-d/phone.css). */
+.ramp-consent__short,
+.ramp-consent__accepts-copy {
+  display: none;
+}
+
+.ramp-consent__accepts-copy {
+  margin-bottom: 0.5rem;
+}
+
 .ramp-consent {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  /* The hold sits inside it: the same space as the review's other parts. */
+  gap: inherit;
 }
 
 .ramp-consent__row {

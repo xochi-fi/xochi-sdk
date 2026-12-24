@@ -553,7 +553,7 @@ button.address-value__text:focus-visible {
   content: " ";
 }
 
-.onramp-guide__line--warn:has(> span) > .info-popover {
+.onramp-guide__line--warn:has(> span) > .onramp-guide__rules-info {
   position: absolute;
   top: 50%;
   right: 0;
