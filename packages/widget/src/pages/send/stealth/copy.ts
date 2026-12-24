@@ -81,9 +81,10 @@ export function rowStatus(mark: RefusalMark | undefined, now = Date.now()): stri
   return mark.refusal === "daily_budget_exhausted" ? STEALTH_SEND_COPY.tryTomorrow : null;
 }
 
+// Not `sponsorship_unavailable`: Riddler's 422 for a chain that does not sponsor (a token
+// Pimlico will not take its fee in, with sponsoring off). It reads "Can't be sent.".
 const LATER: ReadonlySet<QuoteRefusal> = new Set([
   "move_too_costly",
-  "sponsorship_unavailable",
   "paymaster_refused",
   "rate_limited",
   "bundler_unavailable",

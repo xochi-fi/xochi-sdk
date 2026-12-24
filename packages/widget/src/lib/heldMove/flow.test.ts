@@ -70,6 +70,25 @@ function setup(options: Partial<StubOptions> = {}, held = row()) {
 }
 
 describe("held move", () => {
+  it("quotes a self-pay move on Base Sepolia (84532) under its pins, for the staging rehearsal", async () => {
+    // Pimlico quotes Base Sepolia USDC through 0x8888...2402 (pimlico_getTokenQuotes, 2026-12-24).
+    const sepolia = {
+      ...row(),
+      chainId: 84532,
+      token: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+    };
+    const { deps } = setup({ mode: "self_pay" }, sepolia);
+    const quoted = await quoteHeld({ row: sepolia, destination: FRIEND }, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(quoted.quote.prepared).toMatchObject({ chainId: 84532, mode: "self_pay" });
+    // Without the 84532 paymaster pin the same quote is refused.
+    const unpinned = await quoteHeld({ row: sepolia, destination: FRIEND }, keys, {
+      ...deps,
+      paymasters: () => [],
+    });
+    expect(unpinned.ok).toBe(false);
+  });
+
   it("prepares with a proof P'' signed, then signs the verified op and its authorization", async () => {
     const { stub, deps, held } = setup();
     const quoted = await quoteHeld({ row: held, destination: FRIEND }, keys, deps);

@@ -467,6 +467,33 @@ describe("send", () => {
   });
 });
 
+describe("sponsoring off (production starts self-pay only)", () => {
+  it("quotes a held USDC row as a self-pay move, the fee from the payment, and offers Send", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    const { riddler } = mount({ mode: "self_pay", feeCap: 10_000n });
+    openSend();
+    type("alice.eth");
+    expect(await screen.findByRole("button", { name: getAddress(FRIEND) })).toBeTruthy();
+    expect(screen.getByText("Arrives")).toBeTruthy();
+    expect(screen.getByText("19.99 USDC")).toBeTruthy();
+    expect(sendButton()).toHaveProperty("disabled", false);
+    expect(riddler.requests.prepare).toHaveLength(1);
+    expect(riddler.requests.prepare[0]).toMatchObject({ chainId: 8453, token: USDC.toLowerCase() });
+  });
+
+  it("refuses a token that cannot pay its own fee with Can't be sent. and no Send", async () => {
+    resolve.mockResolvedValue(named("alice.eth", FRIEND));
+    const { riddler } = mount({ refuse: { code: "sponsorship_unavailable" } });
+    openSend();
+    type("alice.eth");
+    expect((await screen.findByRole("alert")).textContent).toBe("Can't be sent.");
+    expect(sendButton()).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByText(/public/i)).toBeNull();
+    expect(riddler.requests.submit).toHaveLength(0);
+  });
+});
+
 describe("second critique", () => {
   it("ignores a held Enter's repeats on the confirm step", async () => {
     resolve.mockResolvedValue(named(WALLET, WALLET));

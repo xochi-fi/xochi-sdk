@@ -17,6 +17,7 @@ Pins `@xochi/client` 0.15.0 and `@xochi/signer` 0.18.0 (publish both first). Hel
 - Held-move refusals are read in the Xochi API's shape (`{error, error_category, retryAfter}`, xochi PR 1098) as well as Riddler's (`error.code`, `details.reason`) and the earlier draft's; the most specific known code wins, and `retryAfter` is read at the top level too. New codes: `account_unsupported` and `validation_failed` read "Can't be sent."; a pending submit without `txHash` or `feeCharged` parses.
 - Held submit answers follow Riddler 6c33671c2, and "Not sent" needs proof. A 503 or a 429 waits `retryAfter` and submits the same op again. Only a 503 `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), `claim_service_unavailable`, a 429 or a 200 `pending` does not. A send ends as not sent on a 422 or a 500 `internal_error`, or on a 400, 401, 403, 410 or running out of polls when every earlier answer was a 503 `temporarily_unavailable`. Otherwise it stays Sending and settles by the nonce or balance.
 - A held submit answered 500 `internal_error` (Riddler #1665: it comes only before any send attempt) ends as not sent at once, without polling; any other 500 still keeps the send pending. On a quote it reads "Try later.". Held submit now sends the `chainId` prepare served, so the Xochi API picks that chain's Riddler.
+- A held quote refused `sponsorship_unavailable` (Riddler's 422: this chain does not sponsor, so a token Pimlico takes no fee in cannot move) reads "Can't be sent." with Send disabled, not "Try later.".
 
 ## [0.19.21] - 2026-12-24
 
