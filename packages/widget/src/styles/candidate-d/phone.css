@@ -81,6 +81,11 @@
     display: inline-flex;
   }
 
+  /* The flow line is bold; its (i)'s panel reads like every other. */
+  :root[data-look="candidate-d"] .onramp-steps__disclosures .info-popover__panel {
+    font-weight: 400;
+  }
+
   /* The flow line keeps its three tools on one line at 344 px. */
   :root[data-look="candidate-d"] .onramp-steps .flow-line {
     gap: 4px;
