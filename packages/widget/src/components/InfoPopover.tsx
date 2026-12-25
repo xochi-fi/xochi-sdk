@@ -12,6 +12,7 @@ export function InfoPopover({
   label,
   align = "end",
   className,
+  icon,
   children,
 }: {
   /** Names the button and the dialog. */
@@ -19,6 +20,8 @@ export function InfoPopover({
   /** Which edge of the button the panel lines up with. */
   align?: "start" | "end";
   className?: string;
+  /** The button's mark instead of the (i) (`InfoButton`). */
+  icon?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -49,6 +52,7 @@ export function InfoPopover({
         label={label}
         expanded={open}
         controls={id}
+        icon={icon}
         onClick={() => setOpen((value) => !value)}
       />
       <div

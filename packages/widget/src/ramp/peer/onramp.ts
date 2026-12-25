@@ -385,6 +385,21 @@ type PeerPresubmitCode =
   | "provider_timeout"
   | "provider_declined";
 
+/**
+ * How long a readiness check lets Capture open Peer without another: the
+ * extension can be disabled or disconnected meanwhile.
+ */
+export const READINESS_FRESH_MS = 30_000;
+
+/** Why Capture cannot open Peer (`captureBlocker`). */
+export type CaptureBlocker =
+  | PeerSetupCode
+  | "stale"
+  | "capturing"
+  | "not_payable"
+  | "expired"
+  | "no_recipient";
+
 /** A definitive checkout failure before the driver requested wallet submission. */
 export class PeerPresubmitFailure extends Error {
   constructor(readonly code: PeerPresubmitCode) {
@@ -448,6 +463,24 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     }
     if (check === readinessCheck) readiness = { platform, at: now(), code };
     return code;
+  }
+  /**
+   * Why Capture cannot open Peer for `id` right now, or `undefined` when it
+   * can. A setup code means the extension itself needs the buyer; `stale`
+   * means only that the last readiness check is older than
+   * `READINESS_FRESH_MS`, so a new `checkReadiness` clears it.
+   */
+  function captureBlocker(id: string): CaptureBlocker | undefined {
+    const op = operation(id);
+    if (capturing) return "capturing";
+    if ((op.phase !== "payment" && op.phase !== "choose") || !op.intentHash) return "not_payable";
+    if (!op.expiresAt || op.expiresAt <= now()) return "expired";
+    if (!op.paymentRecipient) return "no_recipient";
+    if (isPeerMobileWeb()) return "peer_desktop_extension_or_app";
+    if (!readiness || readiness.platform !== op.rail) return "stale";
+    if (readiness.code) return readiness.code;
+    if (now() - readiness.at > READINESS_FRESH_MS) return "stale";
+    return undefined;
   }
   function operation(id: string): Operation {
     const op = operations.get(id);
@@ -1199,23 +1232,11 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       await options.driver.enroll(op.rail, capture);
       setup = undefined;
     },
+    captureBlocker,
     /** Call directly in the click handler BEFORE any await or client command. */
     openFromGesture(id: string) {
+      if (captureBlocker(id) !== undefined) return false;
       const op = operation(id);
-      if (
-        capturing ||
-        (op.phase !== "payment" && op.phase !== "choose") ||
-        !op.intentHash ||
-        !op.expiresAt ||
-        op.expiresAt <= now() ||
-        !readiness ||
-        readiness.platform !== op.rail ||
-        !op.paymentRecipient ||
-        readiness.code ||
-        now() - readiness.at > 30_000 ||
-        isPeerMobileWeb()
-      )
-        return false;
       capturing = id;
       op.captureAttempted = true;
       op.phase = "capture";

@@ -200,6 +200,7 @@ describe("Peer extension bridge", () => {
       metadata: [
         {
           hidden: false,
+          originalIndex: 0,
           amount: "25.10",
           currency: "USD",
           recipient: "maker",
@@ -220,6 +221,82 @@ describe("Peer extension bridge", () => {
     stop();
     await peer!.getState();
     expect(extension.callbacks.size).toBe(0);
+  });
+
+  it("keeps each row's place in the app's history and its state, without the hidden rows", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    peer.onMetadataMessage((message) => seen.push(message));
+    peer.authenticate(AUTH);
+    await peer.getState();
+    // Revolut hides a row missing a payee (a card payment) and proves a
+    // payment by its index in the whole list: the visible row is still 1.
+    extension.deliver(
+      capture({
+        metadata: [
+          { hidden: true, originalIndex: 0, amount: "-1200", currency: "USD", state: "COMPLETED" },
+          {
+            hidden: false,
+            originalIndex: 1,
+            amount: "-310",
+            currency: "USD",
+            recipient: "maker",
+            state: "COMPLETED",
+            params: {},
+          },
+        ],
+      }),
+    );
+    await peer.getState();
+    expect(seen[0].metadata).toEqual([
+      {
+        hidden: false,
+        originalIndex: 1,
+        amount: "-310",
+        currency: "USD",
+        recipient: "maker",
+        state: "COMPLETED",
+        params: {},
+      },
+    ]);
+  });
+
+  it("passes an extension error that names no request, and refuses a bad index", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    peer.onMetadataMessage((message) => seen.push(message));
+    peer.authenticate(AUTH);
+    await peer.getState();
+    // What PeerAuth sends when it cannot start a capture: no request, no rows.
+    extension.deliver({
+      platform: "wise",
+      requestId: "",
+      expiresAt: Date.now(),
+      metadata: [],
+      errorMessage: "Another Peer request is in progress.",
+    });
+    // A result with no request and no error, or a broken index, is dropped.
+    extension.deliver(capture({ requestId: "" }));
+    for (const originalIndex of [-1, 1.5, "1"])
+      extension.deliver(
+        capture({ requestId: "req-bad", metadata: [{ hidden: false, originalIndex }] }),
+      );
+    await peer.getState();
+    expect(seen).toEqual([
+      {
+        platform: "wise",
+        requestId: "",
+        expiresAt: expect.any(Number),
+        errorMessage: "error",
+        metadata: [],
+      },
+    ]);
   });
 
   it("forwards no capture result before authenticate or for another platform", async () => {
@@ -352,31 +429,34 @@ describe("Peer extension bridge", () => {
     expect(loads).toBe(2);
   });
 
-  it.each(["wise", "revolut"])("allows five minutes for %s enrollment only", async (platform) => {
-    const extension = new TestExtension();
-    const { connection } = mount({ peerExtension: extension });
-    await settled(connection);
-    const peer = connection.peerExtension()!;
-    const seen: PeerMetadata[] = [];
-    const stop = peer.onMetadataMessage((message) => seen.push(message));
-    const request = { ...AUTH, platform, actionType: `register_${platform}` };
-    const opened = Date.now();
-    const now = vi.spyOn(Date, "now").mockReturnValue(opened);
-    restore.push(() => now.mockRestore());
-    peer.authenticate(request);
-    await peer.getState();
-    expect(extension.authenticated).toEqual([request]);
-    expect(PEER_ENROLL_CAPTURE_WINDOW_MS).toBe(300_000);
-    now.mockReturnValue(opened + PEER_CAPTURE_WINDOW_MS + 1);
-    extension.deliver(capture({ platform, metadata: [] }));
-    await peer.getState();
-    expect(seen).toHaveLength(1);
-    now.mockReturnValue(opened + PEER_ENROLL_CAPTURE_WINDOW_MS + 1);
-    extension.deliver(capture({ platform, metadata: [] }));
-    await peer.getState();
-    expect(seen).toHaveLength(1);
-    stop();
-  });
+  it.each(["wise", "revolut"])(
+    "allows %s enrollment the extension's 15 minutes",
+    async (platform) => {
+      const extension = new TestExtension();
+      const { connection } = mount({ peerExtension: extension });
+      await settled(connection);
+      const peer = connection.peerExtension()!;
+      const seen: PeerMetadata[] = [];
+      const stop = peer.onMetadataMessage((message) => seen.push(message));
+      const request = { ...AUTH, platform, actionType: `register_${platform}` };
+      const opened = Date.now();
+      const now = vi.spyOn(Date, "now").mockReturnValue(opened);
+      restore.push(() => now.mockRestore());
+      peer.authenticate(request);
+      await peer.getState();
+      expect(extension.authenticated).toEqual([request]);
+      expect(PEER_ENROLL_CAPTURE_WINDOW_MS).toBe(900_000);
+      now.mockReturnValue(opened + PEER_ENROLL_CAPTURE_WINDOW_MS);
+      extension.deliver(capture({ platform, metadata: [] }));
+      await peer.getState();
+      expect(seen).toHaveLength(1);
+      now.mockReturnValue(opened + PEER_ENROLL_CAPTURE_WINDOW_MS + 1);
+      extension.deliver(capture({ platform, metadata: [] }));
+      await peer.getState();
+      expect(seen).toHaveLength(1);
+      stop();
+    },
+  );
 
   it("closes the capture window after PEER_CAPTURE_WINDOW_MS, and on unwatch", async () => {
     const extension = new TestExtension();
@@ -418,6 +498,34 @@ describe("Peer extension bridge", () => {
     expect(await call(500)).toMatchObject({ result: null });
     expect(await call(501)).toMatchObject({ error: { code: RPC_ERROR.limitExceeded } });
     expect(extension.authenticated).toHaveLength(1);
+  });
+
+  it("tells the watchers when the host refuses a capture", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    peer.onMetadataMessage((message) => seen.push(message));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    restore.push(() => warn.mockRestore());
+    peer.authenticate(AUTH);
+    peer.authenticate(AUTH); // One capture at a time: the host refuses this one.
+    await peer.getState();
+    expect(extension.authenticated).toHaveLength(1);
+    expect(seen).toEqual([
+      {
+        platform: "wise",
+        requestId: "",
+        expiresAt: expect.any(Number),
+        errorMessage: "error",
+        metadata: [],
+      },
+    ]);
+    expect(warn).toHaveBeenCalledWith(
+      "[xochi-widget-lib] Peer authenticate failed",
+      expect.any(String),
+    );
   });
 
   it("caps the calls in flight and ignores a repeated id", async () => {

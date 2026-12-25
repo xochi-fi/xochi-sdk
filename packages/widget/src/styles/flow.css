@@ -529,35 +529,59 @@ button.address-value__text:focus-visible {
   opacity: 0.6;
 }
 
-/* The payment rules: one short line and its (i). */
+/* The payment warning: one line, its rules behind the (i) at its end. */
 .onramp-guide__line--warn {
   flex-wrap: nowrap;
   min-height: 44px;
 }
 
-/* How to pay and the warning read as one sentence run, the app link and the
-   rules' (i) at its end. */
-.onramp-guide__line--warn:has(> span) {
+.onramp-guide__line--warn > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The app link and its QR code button, one row under the warning. */
+.onramp-guide__app {
+  column-gap: 0.25rem;
+}
+
+/* The QR code opens upward, clear of its own button: below it sits Capture,
+   which it must never cover. */
+.onramp-guide__qr-toggle .info-popover__panel {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+
+/* The rules take the step's full width and grow upward from the last row
+   above Capture, which they never cover; a list taller than the frame
+   scrolls inside, never the page. */
+.onramp-guide__how {
   position: relative;
-  display: block;
-  min-height: 0;
-  padding-right: 44px;
-  line-height: 1.5;
+  display: grid;
+  gap: inherit;
 }
 
-.onramp-guide__line--warn:has(> span) > :is(span, p) {
-  display: inline;
+.onramp-guide__line--warn > .onramp-guide__rules-info {
+  position: static;
 }
 
-.onramp-guide__line--warn:has(> span) > p::before {
-  content: " ";
+.onramp-guide__rules-info .info-popover__panel {
+  top: auto;
+  bottom: 0;
+  inset-inline: 0;
+  width: auto;
+  max-width: none;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
 }
 
-.onramp-guide__line--warn:has(> span) > .onramp-guide__rules-info {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
+.onramp-guide__rules-info .onramp-guide__rules {
+  gap: 0.1rem;
 }
 
 /* --- Funding a cash out --- */

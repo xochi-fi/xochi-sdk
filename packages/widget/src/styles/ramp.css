@@ -314,7 +314,7 @@ button.onramp-choice:disabled {
   overflow-wrap: anywhere;
 }
 /* Peer support by mail: a plain link, 44 px tall like the actions beside it. */
-a.onramp-support {
+a:is(.onramp-support, .onramp-pay-link) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

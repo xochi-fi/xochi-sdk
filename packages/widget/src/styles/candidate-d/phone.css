@@ -366,3 +366,32 @@
     padding-block: 2px;
   }
 }
+
+@media (max-width: 400px) {
+  /* Buy's payment step: the amount and the payee share one row (below a
+     344 px frame the payee wraps under the amount). */
+  :root[data-look="candidate-d"] .onramp-guide__pay > .address-value:last-child {
+    flex: 1 1 7rem;
+    min-width: 0;
+  }
+
+  /* A long payee ends in an ellipsis; tapping it shows the whole handle. */
+  :root[data-look="candidate-d"] .onramp-guide__pay > .address-value:last-child code {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  :root[data-look="candidate-d"] .onramp-guide__pay > .address-value:first-child {
+    flex: none;
+  }
+
+  :root[data-look="candidate-d"]
+    .onramp-guide__pay
+    > .address-value:first-child
+    .address-value__text
+    code {
+    font-size: 17px;
+  }
+}

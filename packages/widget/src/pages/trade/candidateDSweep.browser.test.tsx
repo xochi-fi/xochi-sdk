@@ -381,9 +381,12 @@ describe.skipIf(!available)("Candidate D sweep", () => {
             (element) =>
               element.closest('[data-tap-target-exemption="compact-wallet-overview"]') === null,
           )
-          // Under an open menu (the recipient menu over the To card): not live.
+          // Under an open menu (the recipient menu over the To card) or an open
+          // (i) panel (Buy's payment rules over the step): not live.
           .filter((element) => {
-            const menu = Array.from(document.querySelectorAll('[role="menu"]')).find(visible);
+            const menu = Array.from(
+              document.querySelectorAll('[role="menu"], .info-popover__panel[role="dialog"]'),
+            ).find(visible);
             if (!menu || menu.contains(element)) return true;
             const r = box(element);
             const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

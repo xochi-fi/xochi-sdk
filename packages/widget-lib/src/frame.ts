@@ -451,7 +451,23 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       authenticate(params) {
         const request = toPeerAuthenticate(params);
         if (request === null) throw new TypeError("invalid Peer authenticate request");
-        callPeer("authenticate", PEER_READ_TIMEOUT_MS, { ...request }).catch(() => {});
+        // A refused or unanswered capture (another one open, the extension gone)
+        // reaches the watchers as the extension's own error result would, so
+        // Buy says so at once instead of waiting out the capture window.
+        callPeer("authenticate", PEER_READ_TIMEOUT_MS, { ...request }).catch((error: unknown) => {
+          console.warn(
+            "[xochi-widget-lib] Peer authenticate failed",
+            error instanceof Error ? error.message : "unknown",
+          );
+          const failed: PeerMetadata = {
+            platform: request.platform,
+            requestId: "",
+            expiresAt: Date.now(),
+            errorMessage: "error",
+            metadata: [],
+          };
+          for (const listener of [...peerMetadataListeners]) listener(failed);
+        });
       },
       onMetadataMessage(callback) {
         const listener = (message: PeerMetadata): void => callback(message);

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BuyOnramp } from "./BuyOnramp.js";
 import { buyerHarness } from "../../test/buyerPort.js";
-import type { PeerOnrampRuntime } from "./onramp.js";
+import { READINESS_FRESH_MS, type PeerOnrampRuntime } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
 import type { XochiWidgetEvent } from "@xochi/widget-lib";
 import { createRampEmitter } from "../../lib/rampLifecycle.js";
@@ -47,15 +47,12 @@ describe("Peer payment guide", () => {
 
   it("names the amount to send, the currency and the rail's exclusions", () => {
     const guide = guideFor("revolut", "3.415765 USD", "mfdroo");
-    expect(guide.summary).toBe("From your Revolut account, in USD only.");
     expect([guide.amount, guide.currency]).toEqual(["3.42", "USD"]);
     const texts = guide.rules.map((rule) => rule.text);
-    expect(texts).toContain("Send exactly 3.42 USD in a single payment, in USD.");
-    expect(texts).toContain(
-      "Don't convert currency: a payment in another currency is penalized 3%.",
-    );
-    expect(texts).toContain("Don't pay from a Revolut Business account.");
-    expect(texts).toContain("Don't pay from a joint or shared Revolut account.");
+    expect(texts).toContain("Exactly 3.42 USD, in one payment, in USD.");
+    expect(texts).toContain("No currency conversion: it costs 3%.");
+    expect(texts).toContain("No Business account.");
+    expect(texts).toContain("No joint or shared account.");
     expect(guide.rules.filter((rule) => rule.kind === "dont").length).toBeGreaterThanOrEqual(5);
   });
 
@@ -72,7 +69,6 @@ describe("Peer payment guide", () => {
     expect(guide.amount).toBe(amount);
     expect(guide.currency).toBe(pay.slice(-3));
     expect(guide.link).toBe(link);
-    expect(guide.summary).toBe(`From your Revolut account, in ${pay.slice(-3)} only.`);
   });
 
   it("rounds up to the currency's minor unit, never down", () => {
@@ -90,22 +86,21 @@ describe("Peer payment guide", () => {
     expect(guideFor("wise", "1 USD", "someone").link).toBeUndefined();
     // Every rail keeps the shared rules.
     expect(guideFor("wise", "1 USD", "someone").rules.map((r) => r.text)).toContain(
-      "Send exactly 1.00 USD in a single payment, in USD.",
+      "Exactly 1.00 USD, in one payment, in USD.",
     );
     // Revolut's balance and currency-penalty rules stay Revolut's: Zelle has no balance.
     const zelle = guideFor("zelle", "1 USD", "a@b.c")
       .rules.map((r) => r.text)
       .join(" ");
-    expect(zelle).not.toMatch(/balance|penaliz/);
+    expect(zelle).not.toMatch(/balance|3%/);
   });
 });
 
 describe("Buy's payment step", () => {
   it("shows the rules in one line with the list behind its info button, and no checkbox", async () => {
     await atPaymentStep();
-    expect(screen.getByText(/^From your Wise account, in USD only\./)).toBeTruthy();
-    // The no-refund warning stays visible, not only behind the info button.
-    expect(screen.getByText(/Late or unverifiable: no refund\./)).toBeTruthy();
+    // The currency and the no-refund warning stay visible, in one line.
+    expect(screen.getByText("USD only. Late: no refund.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Payment rules" })).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     // Wise has no confirmed payment link: none is offered.
@@ -117,7 +112,9 @@ describe("Buy's payment step", () => {
     const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
     expect(screen.getByText(`${payable.amount} USD`)).toBeTruthy();
     expect(screen.getByRole("button", { name: `Copy amount ${payable.amount}` })).toBeTruthy();
-    expect(screen.getByText(/From your Revolut account, in USD only\./)).toBeTruthy();
+    expect(screen.getByText("USD only. Late: no refund.")).toBeTruthy();
+    // The QR code is its own visible button beside the link.
+    expect(screen.getByRole("button", { name: "Payment QR code" })).toBeTruthy();
     // The step names the same payable amount, never the provider's six decimals.
     expect(screen.getAllByText(`Pay exactly ${payable.amount} USD`).length).toBeGreaterThan(0);
     const link = screen.getByRole("link", { name: "Open in Revolut" }) as HTMLAnchorElement;
@@ -144,6 +141,34 @@ describe("Buy's payment step", () => {
     // The pick is the consent: confirming it in the wallet follows at once.
     fireEvent.click(screen.getByRole("button", { name: /^3\.09 SGD/ }));
     await waitFor(() => expect(h.counts().fulfills).toBe(1));
+  });
+
+  it("checks Peer again when its readiness went stale while the buyer paid", async () => {
+    const h = await atPaymentStep("revolut");
+    // Paying took a while: the last check is older than READINESS_FRESH_MS.
+    h.clock.now += READINESS_FRESH_MS + 1;
+    fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+    expect(h.extension.opens).toBe(0);
+    await screen.findByText("Peer ready. Press Capture again.");
+    fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+    expect(h.extension.opens).toBe(1);
+    // While Peer is open, the step says where the buyer goes next.
+    expect(await screen.findByText("Sign in to Revolut in the tab Peer opened.")).toBeTruthy();
+  });
+
+  it("says what the extension needs as soon as the payment step opens, and fixes it", async () => {
+    const h = await atPaymentStep("revolut");
+    h.extension.state = "needs_connection";
+    // Coming back to the tab checks again, before the buyer presses anything.
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(await screen.findByText("Peer extension not connected. Connect it.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+    expect(h.extension.opens).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Connect Peer extension" }));
+    await screen.findByText("Peer ready.");
+    expect(screen.queryByText("Peer extension not connected. Connect it.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+    expect(h.extension.opens).toBe(1);
   });
 
   it("disarms an armed cancel when the buyer comes back from the payment app", async () => {

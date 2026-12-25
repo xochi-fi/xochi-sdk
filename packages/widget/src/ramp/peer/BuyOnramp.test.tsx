@@ -136,10 +136,10 @@ it("times out a pending bridge and ignores its late readiness", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   expect(screen.getByText("Checking Peer extension…")).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(10_000));
-  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  expect(screen.getByText("Peer extension didn’t answer. Open it once in Chrome.")).toBeTruthy();
   await act(async () => resolve("ready"));
   expect(version).not.toHaveBeenCalled();
-  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  expect(screen.getByText("Peer extension didn’t answer. Open it once in Chrome.")).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 });
@@ -250,7 +250,7 @@ it("keeps an embedded extension with a broken version API on the update path", a
   vi.spyOn(h.extension, "getVersion").mockRejectedValue(new Error());
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   await checkout();
-  await screen.findByText(/Update the Peer extension/);
+  await screen.findByText(/Peer extension out of date/);
   expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
   expect(h.counts().signals).toBe(0);
 });
