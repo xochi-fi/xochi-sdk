@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- "Send" on each "Held privately" row in the claims list opens that payment in Transfer > Stealth funds, ready to send. A payment that can't be sent right now opens on the list, with its status.
+
 ### Removed
 
 - The "How to move them" guide link under "Held privately" in the claims list.

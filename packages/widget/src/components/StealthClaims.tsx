@@ -42,6 +42,7 @@ import type {
   HeldPayment,
 } from "../hooks/useStealthScanner.js";
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
+import { STEALTH_SEND_COPY } from "../pages/send/stealth/copy.js";
 import { STEALTH_SIGN_WARNING } from "../pages/trade/settlementCopy.js";
 
 /** Item 416 strings: short on purpose. Listed in the PR for the owner. */
@@ -242,6 +243,8 @@ interface StealthClaimsProps {
   ) => Promise<{ claimed: number; failed: number; pending: number }>;
   /** Funds at the user's own restealth addresses. */
   held?: readonly HeldPayment[];
+  /** Open a held row's Send screen; no action without it. */
+  onSendHeld?: (row: HeldPayment) => void;
   /** Payments announced and not final yet. */
   arriving?: readonly ArrivingPayment[];
   claimAllProgress?: ClaimAllProgress | null;
@@ -382,6 +385,7 @@ export function StealthClaims({
   onClaim,
   onClaimAll,
   held = [],
+  onSendHeld,
   arriving = [],
   claimAllProgress = null,
   requiresClaimCli,
@@ -870,6 +874,17 @@ export function StealthClaims({
               <span className="assets-strip__amt stealth-claim-amount">
                 {amountLine(row.amount, row.token, row.chainId)}
               </span>
+              {onSendHeld && (
+                <div className="stealth-claim-action">
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm"
+                    onClick={() => onSendHeld(row)}
+                  >
+                    {STEALTH_SEND_COPY.send}
+                  </button>
+                </div>
+              )}
               <PaymentAddress address={row.address} />
             </div>
           ))}

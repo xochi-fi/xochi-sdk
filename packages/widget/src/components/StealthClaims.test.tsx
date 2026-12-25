@@ -621,5 +621,43 @@ describe("Stealth funds", () => {
     expect(held.getByText("3 USDC · Base")).toBeTruthy();
     expect(held.queryByRole("button", { name: "Claim" })).toBeNull();
     expect(held.queryByRole("link")).toBeNull();
+    expect(held.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("sends the held row its button is on", () => {
+    const row = (amount: bigint, address: string) => ({
+      chainId: 8453,
+      address,
+      source: oneTimeAddress,
+      token: baseUsdc,
+      amount,
+    });
+    const held = [row(3_000_000n, oneTimeAddress), row(5_000_000n, wallet)];
+    const onSendHeld = vi.fn();
+    render(
+      <StealthClaims
+        payments={[]}
+        isClaiming={false}
+        action="scan"
+        busy={null}
+        onAction={vi.fn()}
+        walletAddress={wallet}
+        error={null}
+        scanError={null}
+        authority={{}}
+        hasScanned
+        waiting={[]}
+        onClaim={vi.fn()}
+        onClaimAll={vi.fn()}
+        held={held}
+        onSendHeld={onSendHeld}
+      />,
+    );
+    const buttons = within(screen.getByRole("region", { name: CLAIM_COPY.held })).getAllByRole(
+      "button",
+      { name: "Send" },
+    );
+    fireEvent.click(buttons[1]!);
+    expect(onSendHeld).toHaveBeenCalledExactlyOnceWith(held[1]);
   });
 });

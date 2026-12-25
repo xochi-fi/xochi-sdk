@@ -8,6 +8,8 @@
  * - a spaced claim-all in progress ("Claiming privately…", "N left", Stop);
  * - an empty scan with a payment arriving, and funds held privately.
  *
+ * A held row's Send stays on one line beside its amount, in both looks.
+ *
  * Each must fit the column: no horizontal overflow, every control inside the section,
  * each warning on at most two lines, and the destination and opt-in choices at least
  * 44 px tall to tap. The opt-in states are the component's own markup with the two
@@ -54,6 +56,7 @@ const VIEWPORTS = [
 const WALLET = "0x1111111111111111111111111111111111111111";
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const ARBITRUM_USDC = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
 
 const payment = (logIndex: number, amount: string): ChainStealthPayment => ({
   chainId: 1,
@@ -236,4 +239,62 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
       await context.close();
     },
   );
+
+  it.each(
+    (["classic", "candidate-d"] as const).flatMap((look) =>
+      [344, 390, 1366].map((width) => ({ look, width })),
+    ),
+  )("a held row's Send sits beside its amount ($look, $width px)", async ({ look, width }) => {
+    const context = await browser.newContext({
+      viewport: { width, height: 640 },
+      hasTouch: width < 1000,
+    });
+    const tab = await context.newPage();
+    const held = [
+      { chainId: 8453, token: BASE_USDC, amount: 20_000_000n },
+      { chainId: 42161, token: ARBITRUM_USDC, amount: 1_234_567_891n },
+    ].map((row, index) => ({
+      ...row,
+      address: `0x${String(index + 1).repeat(40)}`,
+      source: WALLET,
+    }));
+    await tab.setContent(
+      `<!doctype html><html${look === "candidate-d" ? ` data-look="candidate-d"` : ""}><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
+        `<body style="margin:0"><main class="launch-screen launch-screen--full"><div class="widget-panel" role="tabpanel" id="t-panel-claims">` +
+        `${renderToStaticMarkup(<StealthClaims {...base} payments={[]} held={held} onSendHeld={() => {}} />)}</div></main></body></html>`,
+    );
+    const rows = await tab.evaluate(() => {
+      const lines = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      };
+      return [...document.querySelectorAll(".stealth-claim-item")].map((item) => {
+        const row = item.getBoundingClientRect();
+        const amount = item.querySelector(".stealth-claim-amount")!;
+        const button = item.querySelector(".stealth-claim-action button")!;
+        const a = amount.getBoundingClientRect();
+        const b = button.getBoundingClientRect();
+        return {
+          label: button.textContent,
+          amountLines: lines(amount),
+          lines: lines(button),
+          beside: b.left >= a.right && b.top < a.bottom && a.top < b.bottom,
+          inside: b.right <= row.right && b.bottom <= row.bottom,
+          height: b.height,
+        };
+      });
+    });
+    const shots = process.env.STEALTH_CLAIMS_SHOTS;
+    if (shots)
+      await tab.screenshot({ path: resolve(shots, `claims-held-send-${look}-${width}.png`) });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.amountLines).toBe(1);
+    expect(rows[1]!.amountLines).toBeLessThanOrEqual(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({ label: "Send", lines: 1, beside: true, inside: true });
+      if (width < 1000) expect(row.height).toBeGreaterThanOrEqual(44);
+    }
+    await context.close();
+  });
 });

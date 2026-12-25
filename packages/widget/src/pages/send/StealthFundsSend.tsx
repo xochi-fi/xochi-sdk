@@ -8,6 +8,7 @@ import type { HeldPost } from "../../lib/heldMove/client.js";
 import { HELD_MOVE_OFF, type HeldMoveFlags } from "../../lib/heldMove/capabilities.js";
 import { heldDeps, pendingReads } from "../../lib/heldMove/deps.js";
 import { sentRecordFor, sentSettled } from "../../lib/heldMove/pending.js";
+import type { HeldPayment } from "../../lib/restealth.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
 import {
   clearSent,
@@ -17,9 +18,15 @@ import {
   markSent,
   sentRecord,
 } from "../../lib/stealthSent.js";
-import { markRefusal, type RefusalMark } from "./stealth/copy.js";
+import { markRefusal, rowStatus, type RefusalMark } from "./stealth/copy.js";
 import { sendQuote, type ReadyQuote, type StealthSendDeps } from "./stealth/quote.js";
-import { stealthRows, type SendableRow, type StealthRow, type TokenInfo } from "./stealth/rows.js";
+import {
+  heldId,
+  stealthRows,
+  type SendableRow,
+  type StealthRow,
+  type TokenInfo,
+} from "./stealth/rows.js";
 import { StealthList } from "./stealth/StealthList.js";
 import { StealthSendForm, type Typed } from "./stealth/StealthSendForm.js";
 import { StealthSendStatus, type SendScreen } from "./stealth/StealthSendStatus.js";
@@ -46,6 +53,9 @@ export interface StealthFundsSendProps {
   scanning: boolean;
   onConnect?: () => void;
   onShare?: () => void;
+  /** A held payment picked elsewhere: opens on its Send screen, or on the list if it can't be sent. */
+  selected?: HeldPayment;
+  onSelectedShown?: () => void;
   /** Riddler's held-move flags from `/capabilities` (all off until set). */
   flags?: HeldMoveFlags;
   /** Test seam: the held-move transport (defaults to the Worker). */
@@ -65,6 +75,8 @@ export function StealthFundsSend({
   scanning,
   onConnect,
   onShare,
+  selected,
+  onSelectedShown,
   flags = HELD_MOVE_OFF,
   heldPost,
 }: StealthFundsSendProps) {
@@ -161,9 +173,26 @@ export function StealthFundsSend({
     return isDust(row.id) || (hint !== undefined && hint * 20n > row.amount);
   };
 
+  const locked = !claim.keysReady || !claim.hasScanned;
+  const blocked = (row: StealthRow) => row.kind === "held" && !flags.heldMove;
+
   useLayoutEffect(() => {
     setScreenState({ kind: "list" });
   }, [authority, address]);
+
+  useLayoutEffect(() => {
+    if (!selected) return;
+    const row = rows.find((row) => row.id === heldId(selected));
+    const open =
+      row?.kind === "held" &&
+      !locked &&
+      !isSent(row.id) &&
+      !tooSmall(row) &&
+      !blocked(row) &&
+      !rowStatus(refusals.get(row.id), Date.now());
+    setScreen(open ? { kind: "form", row } : { kind: "list" });
+    onSelectedShown?.();
+  }, [selected]);
 
   // Refusals expire (a daily limit at 00:00 UTC): re-read them when the first one does.
   const nextExpiry = Math.min(...[...refusals.values()].map((mark) => mark.until));
@@ -274,11 +303,11 @@ export function StealthFundsSend({
   return (
     <StealthList
       rows={rows}
-      locked={!claim.keysReady || !claim.hasScanned}
+      locked={locked}
       scanning={scanning}
       sent={(row) => isSent(row.id)}
       tooSmall={tooSmall}
-      blocked={(row) => row.kind === "held" && !flags.heldMove}
+      blocked={blocked}
       refusals={refusals}
       now={now}
       focus={navigated.current}

@@ -1,4 +1,5 @@
 import { heldMoveFlags } from "../lib/heldMove/capabilities.js";
+import type { HeldPayment } from "../lib/restealth.js";
 import { BugReport } from "../components/BugReport.js";
 /**
  * Trade -- the widget.
@@ -736,6 +737,18 @@ export function Trade({
   useEffect(() => cancelSendRetry, [address, cancelSendRetry]);
   const [sendQuoteRecipient, setSendQuoteRecipient] = useState<ResolvedRecipient>();
   const showSendQuote = sendQuoteRecipient !== undefined;
+  const closeSendQuote = () => {
+    setSendQuoteRecipient(undefined);
+    setRetryPrefill(null);
+  };
+  const [selectedHeld, setSelectedHeld] = useState<HeldPayment>();
+  const sendHeld = (row: HeldPayment): void => {
+    cancelSendRetry();
+    setSendRetry(undefined);
+    closeSendQuote();
+    setSelectedHeld(row);
+    selectNavigation({ tab: "send", receive: false });
+  };
   const tradeSwapMount = useRef<HTMLDivElement>(null);
   const sendSwapMount = useRef<HTMLDivElement>(null);
   const [swapSurface] = useState(() => {
@@ -893,6 +906,11 @@ export function Trade({
           onClaim={stealthClaim.claim}
           onClaimAll={stealthClaim.claimAll}
           held={stealthClaim.held}
+          onSendHeld={
+            tabsShown && tabShown("send") && surfaces.destinations.includes("address")
+              ? sendHeld
+              : undefined
+          }
           arriving={stealthClaim.arriving}
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}
@@ -1219,6 +1237,8 @@ export function Trade({
                             scanning: claimsBusy !== null,
                             onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
                             flags: heldFlags,
+                            selected: selectedHeld,
+                            onSelectedShown: () => setSelectedHeld(undefined),
                           }
                         : undefined
                     }
@@ -1227,10 +1247,7 @@ export function Trade({
                     onEditRetry={cancelSendRetry}
                     quoteMount={sendSwapMount}
                     onQuote={handleSendQuote}
-                    onCloseQuote={() => {
-                      setSendQuoteRecipient(undefined);
-                      setRetryPrefill(null);
-                    }}
+                    onCloseQuote={closeSendQuote}
                     onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
                   />
                 )}

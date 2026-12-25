@@ -17,6 +17,8 @@ import { privateDestination, type HeldPayment } from "../../lib/restealth.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
 import type { HeldMoveFlags } from "../../lib/heldMove/capabilities.js";
+import { markSent } from "../../lib/stealthSent.js";
+import { heldId } from "./stealth/rows.js";
 import { StealthFundsSend, type StealthFundsSendProps } from "./StealthFundsSend.js";
 
 const rpc = vi.hoisted(() => ({ mainnetClient: {}, clientFor: () => undefined }));
@@ -173,6 +175,46 @@ describe("list", () => {
     expect(screen.getByText("No payments yet.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Share address" }));
     expect(onShare).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a held payment picked in Claims", () => {
+  const pick = (claim = claimOf(), flags = ON) => {
+    const shown = vi.fn();
+    render(
+      <StealthFundsSend
+        claim={claim}
+        scan={vi.fn()}
+        scanning={false}
+        flags={flags}
+        heldPost={heldMoveStub({ balance: held.amount }).post}
+        selected={held}
+        onSelectedShown={shown}
+      />,
+    );
+    expect(shown).toHaveBeenCalledOnce();
+  };
+
+  it("opens its Send screen", () => {
+    pick(claimOf({ held: [{ ...held, address: FRIEND, amount: 7_000_000n }, held] }));
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Send 20 USDC, Base" }),
+    );
+  });
+
+  it("stays on the list while it is being sent", () => {
+    markSent(heldId(held), {});
+    pick();
+    expect(screen.getByText("Sending")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("stays on the list when held moves are off or the keys are locked", () => {
+    pick(claimOf(), { ...ON, heldMove: false });
+    expect(screen.getByText("Try later.")).toBeTruthy();
+    cleanup();
+    pick(claimOf({ keysReady: false }));
+    expect(screen.getByRole("button", { name: "Unlock" })).toBeTruthy();
   });
 });
 
