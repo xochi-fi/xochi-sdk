@@ -579,7 +579,9 @@ Resume first re-finds the intent from the local checkpoint. When no checkpoint e
 it falls back to the summary's public signal transaction (`signal_tx`):
 
 - **Receipt:** it must hold exactly one `IntentSignaled` of this wallet's on this
-  orchestrator, escrow, rail and currency.
+  orchestrator, escrow, rail and currency, for at least the reviewed USDC (and with the
+  checkpoint's exact terms when one is readable). The event is the proof, never the
+  transaction's `from`/`to`: a smart account's go through a bundler and the EntryPoint.
 - **Over only on a positive close:** the orchestrator's own `getIntent` reads a zero
   owner (one direct read, so a network error throws and stays unknown), and Peer's
   indexer says how. `PRUNED` (cancelled or expired) reads as over. `FULFILLED` is
@@ -608,7 +610,8 @@ After a reload (or when the purchase view unmounts), Trade/Buy renders
 `ResumeOnramp` for a summary no live runtime owns. A submitted operation is rebound
 with `runtime.resume`, which calls the driver's read-only `resume(binding)`: the
 production driver looks up the owner's intents in the Peer indexer by public wallet,
-rail payment-method hash, currency and approval time, requires exactly one match,
+rail payment-method hash, currency and approval time, requires exactly one match (of
+identical repeat buys, the one whose signal time no other checkpoint's window covers),
 re-reads the live intent on chain. It never signs, signals or submits, and a resumed
 operation has no signal function. A found active intent stays `in_doubt` (and so do
 the automatic status checks on load) until the buyer clicks **Check status**: only

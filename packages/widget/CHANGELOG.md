@@ -11,6 +11,9 @@
   - Embedded on a host, a Revolut payment is proved by its place in Revolut's whole list (`originalIndex`, carried by widget-lib's bridge), not among the visible rows; a card payment or top-up above it no longer makes Peer check a different transaction. A row without it (a host on widget-lib 0.18.1 or older) is never guessed: hosts need widget-lib 0.18.2.
   - The capture waits the extension's 15 minutes, not 2: signing in to Revolut's website often took longer. An extension error (another Peer request open, the tab closed, the host refused) ends it at once with "Peer couldn't read Revolut." and **Capture again**, and so does any result that proves nothing (PeerAuth answers a capture once); identity enrollment ends the same way on an error. On an older host the step says "This page can't verify Revolut payments yet.", never "no payment found".
 
+- Buy with Peer: Check status settles purchases from smart-account wallets (ERC-4337, or any relayer) after a reload. The purchase is matched by the orchestrator's event (owner, deposit, amount), not by the transaction's sender and target.
+- Two identical Peer buys within two minutes are told apart by signal time; if that can't tell, the purchase stays unconfirmed.
+
 ### Changed
 
 - Buy's payment step on a phone: the amount and the payee on one row; the warning in one line ("USD only. No card. Late: no refund.", "No card" where the rail has a payment link); one row of tools under it: "Open in Revolut", a QR code button and the rules' (i); both panels open upward from that row, never over their buttons, Capture or past the frame; terser rule wording (no rule dropped; "No currency conversion: Peer deducts 3%."). The phone-fit check holds an open panel inside the frame and above Capture.
