@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Buy with Peer: a dismissed purchase that was submitted and hasn't finished has "Open purchase" in Activity again. It reopens in Buy and its status is checked, so one that was paid ends as bought. No new purchase can start until it is settled or dismissed again.
+
 ## [0.20.3] - 2026-12-25
 
 ### Added

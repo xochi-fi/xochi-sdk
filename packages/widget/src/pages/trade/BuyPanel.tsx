@@ -48,9 +48,10 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
   const [pinned, setPinned] = useState<string>();
   const [draft] = useState(readPeerBuyHandoff);
   const gate = useRampHostGate();
-  const waiting = summaries.filter(
-    (row) => !summaryResolved(row) && !rampOperationLive(row.operation_id),
-  );
+  // One reopened from Activity waits for the purchase under way below: resuming
+  // it now would unmount that one mid-payment.
+  const underWay = summaries.some((row) => rampOperationLive(row.operation_id));
+  const waiting = underWay ? [] : summaries.filter((row) => !summaryResolved(row));
   const candidate = waiting.find((row) => row.wallet === me) ?? waiting[0];
   const kept = summaries.find((row) => row.operation_id === pinned && !row.abandoned);
   const resume = kept ?? candidate;
@@ -59,7 +60,10 @@ export function BuyPanel({ active, fiatCurrency, onConnectRequest }: BuyPanelPro
     if (!kept && candidate?.operation_id !== pinned) setPinned(candidate?.operation_id);
   }, [kept, candidate, pinned]);
   // Only this wallet's submitted, unresolved purchase holds new ones back.
-  const blocked = resume !== undefined && resume.wallet === me && summaryBlocksNewPurchase(resume);
+  // It may wait behind a finished one still on screen.
+  const blocked = [resume, candidate].some(
+    (row) => row !== undefined && row.wallet === me && summaryBlocksNewPurchase(row),
+  );
 
   useDiagOnce(
     active && switchError
