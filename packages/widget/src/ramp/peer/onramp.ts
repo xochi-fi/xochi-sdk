@@ -232,8 +232,8 @@ interface Operation {
   captureAttempted?: boolean;
   /** Rebuilt after a reload: an earlier page may have shown the payee. */
   resumed?: boolean;
-  /** Seen closed on-chain (zero owner) before Peer said how. */
-  closedOnChain?: boolean;
+  /** When it was first seen closed on-chain (zero owner) before Peer said how. */
+  closedOnChainAt?: number;
   failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
@@ -399,6 +399,9 @@ type PeerPresubmitCode =
  * extension can be disabled or disconnected meanwhile.
  */
 export const READINESS_FRESH_MS = 30_000;
+
+/** How long an order closed on-chain waits for Peer's record before it may be hidden. */
+export const CLOSED_SETTLE_MS = 3_600_000;
 
 /** Why Capture cannot open Peer (`captureBlocker`). */
 export type CaptureBlocker =
@@ -971,7 +974,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       } else if (state === "settling") {
         // Closed on-chain, most likely fulfilled elsewhere: never paid here again,
         // read until Peer says how, and never dismissed meanwhile.
-        op.closedOnChain = true;
+        op.closedOnChainAt ??= now();
         if (!op.capture) {
           op.state = "in_doubt";
           op.phase = "processing";
@@ -1204,8 +1207,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return (
         !op ||
         (op.state === "in_doubt" &&
-          // Closed on-chain, outcome not known yet: likely paid, maybe held.
-          !op.closedOnChain &&
+          // Closed on-chain, outcome not known yet: likely paid, maybe held. After
+          // an hour Peer's record will not say (a manual release, a missing row):
+          // the buyer may hide it then.
+          (op.closedOnChainAt === undefined || now() - op.closedOnChainAt >= CLOSED_SETTLE_MS) &&
           !op.capture &&
           !op.fulfillAttempted &&
           !op.cancelSent &&
