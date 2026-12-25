@@ -51,9 +51,8 @@ describe("Peer payment guide", () => {
     const texts = guide.rules.map((rule) => rule.text);
     expect(texts).toContain("Exactly 3.42 USD, in one payment, in USD.");
     expect(texts).toContain("No currency conversion: Peer deducts 3%.");
-    expect(texts).toContain("No Business account.");
-    expect(texts).toContain("No joint or shared account.");
-    expect(guide.rules.filter((rule) => rule.kind === "dont").length).toBeGreaterThanOrEqual(5);
+    expect(texts).toContain("No Business, Kids & Teens, joint or shared account.");
+    expect(guide.rules.filter((rule) => rule.kind === "dont").length).toBeGreaterThanOrEqual(4);
   });
 
   // revolut.me prefills its form from `amount` (minor units) and `currency`;
