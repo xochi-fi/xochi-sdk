@@ -624,7 +624,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
             ) ?? "no_row");
       return op.choices.length > 0 ? "choose" : undefined;
     }
-    const { row, index } = rows[0];
+    const { row } = rows[0];
     const params = row.params!;
     if (
       !message.buyerTeeCapture.params?.some(
@@ -634,13 +634,12 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return refuse("capture_params");
     usedCaptures.add(message.requestId);
     op.captureMiss = undefined;
-    return rowProof(op, row, index, material);
+    return rowProof(op, row, material);
   }
   /** The proof for one history row, as Peer's app builds it. */
   function rowProof(
     op: Operation,
     row: PeerBuyerMetadata["metadata"][number],
-    index: number,
     material: string,
   ): PeerBuyerPaymentProof {
     const params = row.params!;
@@ -648,9 +647,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       proofType: "buyerTee",
       encryptedSessionMaterial: material,
       // Revolut proves one entry of the fetched history: Peer's app adds its index.
-      params: METADATA_INDEX_RAILS.has(op.rail)
-        ? { ...params, index: Number.isInteger(row.originalIndex) ? row.originalIndex! : index }
-        : params,
+      params: METADATA_INDEX_RAILS.has(op.rail) ? { ...params, index: row.originalIndex! } : params,
       actionPlatform: op.rail,
       actionType: `transfer_${op.rail}`,
     };
@@ -669,6 +666,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     return message.metadata
       .flatMap((row, index): PaymentChoice[] => {
         if (row.hidden || !row.params || typeof row.currency !== "string") return [];
+        if (METADATA_INDEX_RAILS.has(op.rail) && !Number.isSafeInteger(row.originalIndex))
+          return [];
         // Only a payment this capture's session can prove, as a matched one.
         const params = JSON.stringify(row.params);
         if (!message.buyerTeeCapture?.params?.some((c) => JSON.stringify(c) === params)) return [];
@@ -689,7 +688,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
             currency: row.currency,
             at,
             ...(payee ? { payee } : {}),
-            proof: rowProof(op, row, index, material),
+            proof: rowProof(op, row, material),
             requestId: message.requestId,
             expiresAt: message.expiresAt,
           },
@@ -706,6 +705,10 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
   ): string | undefined {
     if (row.hidden) return "hidden";
     if (!row.params) return "no_params";
+    // Peer proves this rail's payment by its place in the whole history; a row
+    // without it (an older host's bridge dropped it) is never guessed.
+    if (METADATA_INDEX_RAILS.has(op.rail) && !Number.isSafeInteger(row.originalIndex))
+      return "no_index";
     if (row.currency !== op.intent.fiat.currency) return "currency";
     if (op.rail === "revolut" && row.state !== undefined && row.state !== "COMPLETED")
       return "not_completed";
@@ -1202,6 +1205,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       let stop!: () => void;
       const captured = new Promise<PeerIdentityCapture | undefined>((resolve) => {
         const unsubscribe = extension.onMetadataMessage((message) => {
+          // The extension could not capture: end now, not at the window's end.
+          if (message.platform === op.rail && message.errorMessage) return finish(undefined);
           const capture = identityCapture(message, op.rail);
           if (capture) finish(capture);
         });
@@ -1248,6 +1253,18 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         let timer: ReturnType<typeof setTimeout>;
         const unsubscribe = extension.onMetadataMessage((message) => {
           if (capturing !== id) return;
+          // The extension could not capture (another request open, the tab
+          // closed, the host refused): end now, with "Capture again", instead
+          // of waiting out the window.
+          if (message.platform === op.rail && message.errorMessage) {
+            console.warn(
+              "[xochi-widget] Peer capture: extension error",
+              JSON.stringify({ rail: op.rail }),
+            );
+            op.captureMiss = "extension_error";
+            op.choices = [];
+            return stop("choose");
+          }
           const found = paymentMatches(message, op);
           if (!found) return;
           if (found === "choose") return stop("choose");

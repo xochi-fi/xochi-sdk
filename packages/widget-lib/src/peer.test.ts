@@ -500,8 +500,11 @@ describe("Peer extension bridge", () => {
     expect(extension.authenticated).toHaveLength(1);
   });
 
-  it("tells the watchers when the host refuses a capture", async () => {
+  it("tells the watchers when the host cannot open a capture", async () => {
     const extension = new TestExtension();
+    extension.authenticate = () => {
+      throw new Error("extension gone");
+    };
     const { connection } = mount({ peerExtension: extension });
     await settled(connection);
     const peer = connection.peerExtension()!;
@@ -510,9 +513,8 @@ describe("Peer extension bridge", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     restore.push(() => warn.mockRestore());
     peer.authenticate(AUTH);
-    peer.authenticate(AUTH); // One capture at a time: the host refuses this one.
     await peer.getState();
-    expect(extension.authenticated).toHaveLength(1);
+    await peer.getState();
     expect(seen).toEqual([
       {
         platform: "wise",
@@ -526,6 +528,27 @@ describe("Peer extension bridge", () => {
       "[xochi-widget-lib] Peer authenticate failed",
       expect.any(String),
     );
+  });
+
+  it("leaves an open capture's watchers alone when a second one is refused", async () => {
+    const extension = new TestExtension();
+    const { connection } = mount({ peerExtension: extension });
+    await settled(connection);
+    const peer = connection.peerExtension()!;
+    const seen: PeerMetadata[] = [];
+    peer.onMetadataMessage((message) => seen.push(message));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    restore.push(() => warn.mockRestore());
+    peer.authenticate(AUTH);
+    await peer.getState(); // The host accepted it: a capture is open.
+    peer.authenticate(AUTH); // One capture at a time: the host refuses this one.
+    await peer.getState();
+    expect(extension.authenticated).toHaveLength(1);
+    expect(seen).toEqual([]);
+    // The open capture's own result still arrives.
+    extension.deliver(capture());
+    await peer.getState();
+    expect(seen).toHaveLength(1);
   });
 
   it("caps the calls in flight and ignores a repeated id", async () => {

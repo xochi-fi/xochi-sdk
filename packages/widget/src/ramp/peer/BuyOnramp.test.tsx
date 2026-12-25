@@ -136,10 +136,14 @@ it("times out a pending bridge and ignores its late readiness", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   expect(screen.getByText("Checking Peer extension…")).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(10_000));
-  expect(screen.getByText("Peer extension didn’t answer. Open it once in Chrome.")).toBeTruthy();
+  expect(
+    screen.getByText("Peer extension didn’t answer. Open it once in your browser."),
+  ).toBeTruthy();
   await act(async () => resolve("ready"));
   expect(version).not.toHaveBeenCalled();
-  expect(screen.getByText("Peer extension didn’t answer. Open it once in Chrome.")).toBeTruthy();
+  expect(
+    screen.getByText("Peer extension didn’t answer. Open it once in your browser."),
+  ).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 });

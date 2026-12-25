@@ -35,7 +35,7 @@ const RAIL_RULES: Record<string, PeerPaymentRule[]> = {
   revolut: [
     { kind: "do", text: "Pay from your Revolut balance, in the app." },
     { kind: "dont", text: "No card on the link: Peer can't verify it." },
-    { kind: "dont", text: "No currency conversion: it costs 3%." },
+    { kind: "dont", text: "No currency conversion: Peer deducts 3%." },
     { kind: "dont", text: "No Business account." },
     { kind: "dont", text: "No Kids & Teens account." },
     { kind: "dont", text: "No joint or shared account." },

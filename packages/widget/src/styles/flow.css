@@ -529,59 +529,54 @@ button.address-value__text:focus-visible {
   opacity: 0.6;
 }
 
-/* The payment warning: one line, its rules behind the (i) at its end. */
-.onramp-guide__line--warn {
-  flex-wrap: nowrap;
-  min-height: 44px;
+/* The payment step: the warning in one line, then one row of tools (the
+   app link, its QR code, the rules' (i) at the end). */
+.onramp-guide__how {
+  display: grid;
+  gap: 0.25rem;
 }
 
-.onramp-guide__line--warn > p {
-  flex: 1;
-  min-width: 0;
+.onramp-guide__warn {
   margin: 0;
 }
 
-/* The app link and its QR code button, one row under the warning. */
-.onramp-guide__app {
+.onramp-guide__tools {
+  position: relative;
+  min-height: 44px;
   column-gap: 0.25rem;
 }
 
-/* The QR code opens upward, clear of its own button: below it sits Capture,
-   which it must never cover. */
-.onramp-guide__qr-toggle .info-popover__panel {
+.onramp-guide__tools > .onramp-guide__rules-info {
+  position: static;
+  margin-inline-start: auto;
+}
+
+/* Both panels open upward from the tools row, so they cover neither their own
+   buttons nor Capture below; the rules take the row's full width. */
+.onramp-guide__tools .info-popover__panel {
   top: auto;
   bottom: calc(100% + 2px);
 }
 
-/* The rules take the step's full width and grow upward from the last row
-   above Capture, which they never cover; a list taller than the frame
-   scrolls inside, never the page. */
-.onramp-guide__how {
-  position: relative;
-  display: grid;
-  gap: inherit;
-}
-
-.onramp-guide__line--warn > .onramp-guide__rules-info {
-  position: static;
-}
-
 .onramp-guide__rules-info .info-popover__panel {
-  top: auto;
-  bottom: 0;
   inset-inline: 0;
   width: auto;
   max-width: none;
   max-height: calc(100vh - 8rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-block: 0.5rem;
+  padding-block: 0.4rem;
   font-size: 0.75rem;
-  line-height: 1.3;
+  line-height: 1.25;
 }
 
 .onramp-guide__rules-info .onramp-guide__rules {
   gap: 0.1rem;
+}
+
+/* No setup needed: the setup line keeps its live region, out of the layout. */
+.ramp-setup.ramp-setup--idle {
+  display: contents;
 }
 
 /* --- Funding a cash out --- */

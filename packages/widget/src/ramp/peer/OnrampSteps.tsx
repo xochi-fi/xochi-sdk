@@ -435,7 +435,10 @@ export function OnrampSteps({
     const check = () =>
       void runtime.checkReadiness(rail).then(
         (code) => {
-          if (live) setSetup(code);
+          if (!live) return;
+          setSetup(code);
+          // A "Peer ready" from an earlier press no longer holds.
+          if (code) setNote("");
         },
         (error: unknown) =>
           console.warn(
@@ -534,10 +537,13 @@ export function OnrampSteps({
         </p>
       )}
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
-      {canCapture && setup && !cancelPending && !cancelled && (
-        <div className="ramp-setup">
-          <p role="status">{setupMessage(setup)}</p>
-          {EXTENSION_SETUP.has(setup) && (
+      {/* Mounted while the buyer can capture, so a change is announced. */}
+      {canCapture && !cancelPending && !cancelled && (
+        <div className={setup ? "ramp-setup" : "ramp-setup ramp-setup--idle"}>
+          <p role="status" className={setup ? undefined : "sr-only"}>
+            {setup ? setupMessage(setup) : ""}
+          </p>
+          {setup && EXTENSION_SETUP.has(setup) && (
             <button type="button" className="send-secondary" disabled={!canAct} onClick={fixSetup}>
               {setup === "peer_extension_connection" ? "Connect Peer extension" : "Check again"}
             </button>
@@ -568,11 +574,14 @@ export function OnrampSteps({
           {/* The warning in one line with the rules behind its (i); the app link and its QR
               below. The rules open over the rows above, never over Capture. */}
           <div className="onramp-guide__how">
-            <div className="onramp-guide__line onramp-guide__line--warn">
-              <p className="move-card__note tone-warn">
-                {guide ? `${guide.currency} only. Late: no refund.` : "Late: no refund."}
-              </p>
-              {guide && (
+            <p className="move-card__note tone-warn onramp-guide__warn">
+              {guide
+                ? `${guide.currency} only.${guide.link ? " No card." : ""} Late: no refund.`
+                : "Late: no refund."}
+            </p>
+            {guide && (
+              <div className="onramp-guide__line onramp-guide__tools">
+                {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
                 <InfoPopover label="Payment rules" align="end" className="onramp-guide__rules-info">
                   <ul className="onramp-guide__rules">
                     {guide.rules.map((rule) => (
@@ -582,11 +591,6 @@ export function OnrampSteps({
                     ))}
                   </ul>
                 </InfoPopover>
-              )}
-            </div>
-            {guide?.link && (
-              <div className="onramp-guide__line onramp-guide__app">
-                <PaymentLink link={guide.link} app={guide.app} />
               </div>
             )}
           </div>

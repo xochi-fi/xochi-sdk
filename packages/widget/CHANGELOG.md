@@ -6,14 +6,14 @@
 
 - Buy's capture works from the payment step again (live 0.20.1 retest: "Peer not ready", then the owner had to finish on peer.xyz):
   - Peer's readiness is checked when the payment step opens, every 20 s and on coming back to the tab. Capture never says "Peer not ready" because the buyer spent over 30 s paying; a stale check is redone from the press ("Peer ready. Press Capture again.").
-  - What the extension needs is named before the buyer pays, with its fix: "Peer extension not found. Install or enable it in Chrome.", "Peer extension not connected. Connect it." (**Connect Peer extension**), "Peer extension out of date. Update it in Chrome.", "Peer extension didn't answer. Open it once in Chrome." (**Check again**). Checkout uses the same words.
+  - What the extension needs is named before the buyer pays, with its fix: "Peer extension not found. Install or enable it in your browser.", "Peer extension not connected. Connect it." (**Connect Peer extension**), "Peer extension out of date. Update it in your browser.", "Peer extension didn't answer. Open it once in your browser." (**Check again**). Checkout uses the same words.
   - While Peer is open: "Sign in to {app} in the tab Peer opened."
-  - Embedded on a host, a Revolut payment is proved by its place in Revolut's whole list (`originalIndex`, carried by widget-lib's bridge), not among the visible rows; a card payment or top-up above it no longer makes Peer check a different transaction.
-  - The capture waits the extension's 15 minutes, not 2: signing in to Revolut's website often took longer.
+  - Embedded on a host, a Revolut payment is proved by its place in Revolut's whole list (`originalIndex`, carried by widget-lib's bridge), not among the visible rows; a card payment or top-up above it no longer makes Peer check a different transaction. A row without it (a host on widget-lib 0.18.1 or older) is never guessed: hosts need widget-lib 0.18.2.
+  - The capture waits the extension's 15 minutes, not 2: signing in to Revolut's website often took longer. An extension error (another Peer request open, the tab closed, the host refused) ends it at once with "Peer couldn't read Revolut." and **Capture again**; identity enrollment ends the same way.
 
 ### Changed
 
-- Buy's payment step on a phone: the amount and the payee on one row; the warning in one line ("USD only. Late: no refund."); the rules list opens upward over the rows above it, never over Capture or past the frame; the QR code is its own button beside "Open in Revolut"; terser rule wording (no rule dropped).
+- Buy's payment step on a phone: the amount and the payee on one row; the warning in one line ("USD only. No card. Late: no refund.", "No card" where the rail has a payment link); one row of tools under it: "Open in Revolut", a QR code button and the rules' (i); both panels open upward from that row, never over their buttons, Capture or past the frame; terser rule wording (no rule dropped; "No currency conversion: Peer deducts 3%."). The phone-fit check holds an open panel inside the frame and above Capture.
 
 ## [0.20.1] - 2026-12-24
 

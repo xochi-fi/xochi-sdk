@@ -398,11 +398,11 @@ accepted by this integration.
 
 The payment step shows "Pay exactly {amount} to {payee}", then the rules and the cancel:
 
-- **Rules:** one warning line ("USD only. Late: no refund.") and the full list from
+- **Rules:** one warning line ("USD only. No card. Late: no refund.", "No card" where the rail has a payment link) and the full list from
   `paymentGuide.ts` behind its info button: your own individual account, before expiry,
   exactly the amount in one payment and the rail's currency, any fees on the buyer, no
   refund if late, plus each rail's own rules (Revolut: pay from the balance in the app,
-  no card on the link, no currency conversion (it costs 3%), no Business, Kids & Teens,
+  no card on the link, no currency conversion (Peer deducts 3%), no Business, Kids & Teens,
   or joint accounts). The list opens upward over the rows above it, full width, and
   never covers Capture. Peer's SDK ships send rules only for Zelle banks, so these come
   from Peer's own payment screen. Add to a rail's list; never drop from it.
@@ -422,7 +422,7 @@ The payment step shows "Pay exactly {amount} to {payee}", then the rules and the
   `app.revolut.com`), where the buyer signs in, and answers with the last 20
   transactions within its 15-minute deadline, which `PEER_CAPTURE_WINDOW_MS` matches.
   Revolut hides a row missing a field (card payments, top-ups) and proves a payment by
-  `originalIndex`, its place in the whole list, which the frame bridge carries.
+  `originalIndex`, its place in the whole list, which the frame bridge carries. A row without it is refused, never guessed. An extension error ends the capture at once (phase `choose`, "Capture again").
 - **Cancel:** "Cancel order" cancels the intent on Base with one wallet transaction
   (`cancelIntent`), after checking the live intent belongs to this wallet. A cancel
   forfeits any payment already made, so the safety rules are strict:

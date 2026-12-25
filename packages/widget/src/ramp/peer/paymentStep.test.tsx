@@ -4,7 +4,7 @@
  * away (no checkbox), the rail's payment link where it has one, and an
  * in-widget cancel of an unpaid intent.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BuyOnramp } from "./BuyOnramp.js";
 import { buyerHarness } from "../../test/buyerPort.js";
@@ -50,7 +50,7 @@ describe("Peer payment guide", () => {
     expect([guide.amount, guide.currency]).toEqual(["3.42", "USD"]);
     const texts = guide.rules.map((rule) => rule.text);
     expect(texts).toContain("Exactly 3.42 USD, in one payment, in USD.");
-    expect(texts).toContain("No currency conversion: it costs 3%.");
+    expect(texts).toContain("No currency conversion: Peer deducts 3%.");
     expect(texts).toContain("No Business account.");
     expect(texts).toContain("No joint or shared account.");
     expect(guide.rules.filter((rule) => rule.kind === "dont").length).toBeGreaterThanOrEqual(5);
@@ -112,7 +112,7 @@ describe("Buy's payment step", () => {
     const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
     expect(screen.getByText(`${payable.amount} USD`)).toBeTruthy();
     expect(screen.getByRole("button", { name: `Copy amount ${payable.amount}` })).toBeTruthy();
-    expect(screen.getByText("USD only. Late: no refund.")).toBeTruthy();
+    expect(screen.getByText("USD only. No card. Late: no refund.")).toBeTruthy();
     // The QR code is its own visible button beside the link.
     expect(screen.getByRole("button", { name: "Payment QR code" })).toBeTruthy();
     // The step names the same payable amount, never the provider's six decimals.
@@ -156,7 +156,7 @@ describe("Buy's payment step", () => {
     expect(await screen.findByText("Sign in to Revolut in the tab Peer opened.")).toBeTruthy();
   });
 
-  it("says what the extension needs as soon as the payment step opens, and fixes it", async () => {
+  it("says what the extension needs when the buyer comes back to the tab, and fixes it", async () => {
     const h = await atPaymentStep("revolut");
     h.extension.state = "needs_connection";
     // Coming back to the tab checks again, before the buyer presses anything.
@@ -169,6 +169,51 @@ describe("Buy's payment step", () => {
     expect(screen.queryByText("Peer extension not connected. Connect it.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
     expect(h.extension.opens).toBe(1);
+  });
+
+  it("ends a capture the extension could not run at once, with Capture again", async () => {
+    const h = await atPaymentStep("revolut");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+      expect(h.extension.opens).toBe(1);
+      // What PeerAuth sends when it cannot start (another request open, tab closed).
+      act(() =>
+        h.extension.deliver({
+          platform: "revolut",
+          requestId: "",
+          expiresAt: Date.now(),
+          metadata: [],
+          errorMessage: "Another Peer request is in progress.",
+        }),
+      );
+      expect(await screen.findByText("Peer couldn’t read Revolut.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Capture again" }));
+      expect(h.extension.opens).toBe(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("never guesses a Revolut payment's place in the history", async () => {
+    const h = await atPaymentStep("revolut");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+      // An older host's bridge dropped originalIndex: the row cannot be proved.
+      const message = h.goodCapture();
+      delete (message.metadata[0] as { originalIndex?: number }).originalIndex;
+      act(() => h.extension.deliver(message));
+      await waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "[xochi-widget] Peer capture: no matching payment",
+          expect.stringContaining('"no_index":1'),
+        ),
+      );
+      expect(h.counts().fulfills).toBe(0);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("disarms an armed cancel when the buyer comes back from the payment app", async () => {

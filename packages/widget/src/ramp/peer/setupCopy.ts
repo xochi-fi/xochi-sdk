@@ -8,10 +8,10 @@ import type { PeerSetupCode } from "./onramp.js";
 
 export const setupCopy: Record<PeerSetupCode, string> = {
   peer_desktop_extension_or_app: "Buy on desktop",
-  peer_extension_install: "Peer extension not found. Install or enable it in Chrome.",
-  peer_extension_unavailable: "Peer extension didn’t answer. Open it once in Chrome.",
+  peer_extension_install: "Peer extension not found. Install or enable it in your browser.",
+  peer_extension_unavailable: "Peer extension didn’t answer. Open it once in your browser.",
   peer_extension_connection: "Peer extension not connected. Connect it.",
-  peer_extension_update: "Peer extension out of date. Update it in Chrome.",
+  peer_extension_update: "Peer extension out of date. Update it in your browser.",
   peer_identity_enrollment: "Verify your account in Peer",
   peer_contract_wallet: "Peer doesn't support smart wallets",
 };
