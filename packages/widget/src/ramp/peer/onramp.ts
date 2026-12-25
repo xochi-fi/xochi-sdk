@@ -129,7 +129,14 @@ export interface PeerBuyerDriver {
   }>;
   /** Must verify on-chain intent identity/amount/recipient before requesting attestation. */
   fulfill(intentHash: string, proof: PeerBuyerPaymentProof): Promise<void>;
-  status(intentHash: string): Promise<"pending" | "held" | "paid" | "released" | "unknown">;
+  /**
+   * `closed`: the intent was pruned (expired or cancelled) outside this page;
+   * nothing was paid out. `settling`: closed on-chain, how not known yet (most
+   * likely fulfilled in Peer's own app).
+   */
+  status(
+    intentHash: string,
+  ): Promise<"pending" | "held" | "paid" | "released" | "closed" | "settling" | "unknown">;
   /**
    * Re-find an intent this wallet already signaled, after the transient runtime was
    * lost (reload). Read-only: must never sign, signal or submit. `undefined` means
@@ -225,6 +232,8 @@ interface Operation {
   captureAttempted?: boolean;
   /** Rebuilt after a reload: an earlier page may have shown the payee. */
   resumed?: boolean;
+  /** When it was first seen closed on-chain (zero owner) before Peer said how. */
+  closedOnChainAt?: number;
   failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
@@ -390,6 +399,9 @@ type PeerPresubmitCode =
  * extension can be disabled or disconnected meanwhile.
  */
 export const READINESS_FRESH_MS = 30_000;
+
+/** How long an order closed on-chain waits for Peer's record before it may be hidden. */
+export const CLOSED_SETTLE_MS = 3_600_000;
 
 /** Why Capture cannot open Peer (`captureBlocker`). */
 export type CaptureBlocker =
@@ -959,6 +971,45 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         if (state === "released") op.payout = "released";
         op.proof = undefined;
         op.stopCapture?.();
+      } else if (state === "settling") {
+        // Closed on-chain, most likely fulfilled elsewhere: never paid here again,
+        // read until Peer says how, and never dismissed meanwhile.
+        op.closedOnChainAt ??= now();
+        if (!op.capture) {
+          op.state = "in_doubt";
+          op.phase = "processing";
+        }
+      } else if (
+        state === "closed" ||
+        (state === "pending" &&
+          op.expiresAt !== undefined &&
+          op.expiresAt <= now() &&
+          !op.proof &&
+          !op.capture &&
+          !op.fulfillAttempted &&
+          !op.captureAttempted &&
+          !op.resumed)
+      ) {
+        // Over: pruned in Peer, or past its expiry with no capture ever opened.
+        // Ends as a resume that finds it pruned does ("Cancelled or expired").
+        op.stopCapture?.();
+        op.choices = undefined;
+        op.state = "failed";
+        op.failure = "quote_expired";
+        op.intentExpired = true;
+      } else if (
+        state === "pending" &&
+        op.expiresAt !== undefined &&
+        op.expiresAt <= now() &&
+        !op.proof &&
+        !op.capture &&
+        !op.fulfillAttempted
+      ) {
+        // Past expiry, still open, and the buyer may have paid (a capture was
+        // opened, or an earlier page showed the payee): Peer may still fulfill it
+        // until it is pruned. Unconfirmed, read on, never back to paying.
+        op.state = "in_doubt";
+        op.phase = "processing";
       } else if (
         state === "pending" &&
         op.phase !== "choose" &&
@@ -1156,14 +1207,18 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return (
         !op ||
         (op.state === "in_doubt" &&
-          // Never an open intent the buyer may still pay or prove: its payee waits
-          // for a read, a capture was ever opened, or a proof is held.
-          !op.payeePending &&
-          !op.captureAttempted &&
-          !op.proof &&
+          // Closed on-chain, outcome not known yet: likely paid, maybe held. After
+          // an hour Peer's record will not say (a manual release, a missing row):
+          // the buyer may hide it then.
+          (op.closedOnChainAt === undefined || now() - op.closedOnChainAt >= CLOSED_SETTLE_MS) &&
           !op.capture &&
           !op.fulfillAttempted &&
-          !op.cancelSent)
+          !op.cancelSent &&
+          // Never an open intent the buyer may still pay or prove (its payee waits
+          // for a read, a capture was ever opened, or a proof is held), unless it
+          // is past its expiry: nothing can be proved for it any more.
+          ((op.expiresAt !== undefined && op.expiresAt <= now()) ||
+            (!op.payeePending && !op.captureAttempted && !op.proof)))
       );
     },
     /** A cancel was sent but not confirmed: the buyer must not pay. */

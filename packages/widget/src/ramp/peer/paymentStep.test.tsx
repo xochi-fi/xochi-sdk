@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BuyOnramp } from "./BuyOnramp.js";
+import { STATUS_CHECK_MS } from "./OnrampSteps.js";
 import { buyerHarness } from "../../test/buyerPort.js";
 import { READINESS_FRESH_MS, type PeerOnrampRuntime } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
@@ -217,6 +218,69 @@ describe("Buy's payment step", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it.each([
+    ["finished in Peer's app", "paid", "25 USDC bought"],
+    ["closed in Peer's app", "closed", "Cancelled or expired"],
+  ] as const)(
+    "settles an order %s on Check status, without the buyer paying here",
+    async (_name, outcome, label) => {
+      const h = await atPaymentStep("revolut");
+      h.setPayout(outcome);
+      fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
+      expect(h.counts().fulfills).toBe(0);
+    },
+  );
+
+  it("settles an order finished in Peer's app while the page stays open, with no press", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const h = await atPaymentStep("revolut");
+      h.setPayout("paid");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(STATUS_CHECK_MS);
+      });
+      expect((await screen.findAllByText("25 USDC bought")).length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an order the buyer may have paid unconfirmed past its expiry, never expired", async () => {
+    const h = await atPaymentStep("revolut");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // A capture was opened and found nothing: the buyer may have paid.
+      fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+      act(() =>
+        h.extension.deliver({
+          platform: "revolut",
+          requestId: "",
+          expiresAt: Date.now(),
+          metadata: [],
+          errorMessage: "closed",
+        }),
+      );
+      await screen.findByRole("button", { name: "Capture again" });
+      h.clock.now += 24 * 3_600_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+      expect((await screen.findAllByText("Payment unconfirmed")).length).toBeGreaterThan(0);
+      expect(screen.queryByText("Cancelled or expired")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Capture/ })).toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("ends an order still open past its expiry, never back to paying", async () => {
+    const h = await atPaymentStep("revolut");
+    h.clock.now += 24 * 3_600_000;
+    fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+    expect((await screen.findAllByText("Cancelled or expired")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
   });
 
   it("disarms an armed cancel when the buyer comes back from the payment app", async () => {
