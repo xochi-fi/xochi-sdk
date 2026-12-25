@@ -10,7 +10,8 @@
  * out, since they size to the visible part of the frame instead. Swap states
  * also run with the host's Trust row, which staging shows; Buy, Cash out and
  * Transfer flow states run inside the Buy page's card, as the widget nests
- * them.
+ * them. An open (i) panel in Buy's steps must stay inside the frame and above
+ * the step's main button.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -104,7 +105,9 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
   });
 
   it.each(PHONES)("every state at $name, under the host's header and bar", async (phone) => {
-    const context = await browser.newContext({ viewport: { width: phone.frame, height: 300 } });
+    const context = await browser.newContext({
+      viewport: { width: phone.frame, height: phone.budget },
+    });
     const over: string[] = [];
     try {
       for (const page of pages()) {
@@ -113,7 +116,7 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
           `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
             `</head><body style="margin:0"><div id="root">${page.body}</div></body></html>`,
         );
-        const height = await tab.evaluate(({ card, trust }) => {
+        const { height, misplaced } = await tab.evaluate(({ card, trust }) => {
           const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
           if (trust !== undefined) {
             const row = parse(trust).querySelector(".trust-order-row");
@@ -132,9 +135,25 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
           for (const chip of document.querySelectorAll(".account-chip, .connect-wallet-btn"))
             chip.remove();
           for (const overlay of document.querySelectorAll(".prefs-overlay")) overlay.remove();
-          return Math.ceil(document.getElementById("root")!.getBoundingClientRect().height);
+          // An open (i) panel stays inside the frame and off the main button below it.
+          const panel = Array.from(
+            document.querySelectorAll<HTMLElement>(".info-popover__panel:not([hidden])"),
+          ).find((element) => element.closest(".onramp-steps") !== null);
+          const main = document.querySelector(".onramp-steps .send-cta");
+          let misplaced: string | undefined;
+          if (panel) {
+            const r = panel.getBoundingClientRect();
+            const below = main?.getBoundingClientRect().top ?? Infinity;
+            if (r.top < 0 || r.right > innerWidth || r.left < 0 || r.bottom > below)
+              misplaced = `panel ${Math.round(r.top)}..${Math.round(r.bottom)}, button at ${Math.round(below)}`;
+          }
+          return {
+            height: Math.ceil(document.getElementById("root")!.getBoundingClientRect().height),
+            misplaced,
+          };
         }, page);
         if (height > phone.budget) over.push(`${page.name} ${height} px`);
+        if (misplaced) over.push(`${page.name} ${misplaced}`);
         await tab.close();
       }
     } finally {
