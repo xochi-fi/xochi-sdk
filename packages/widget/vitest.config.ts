@@ -31,6 +31,7 @@ import { defineConfig } from "vitest/config";
  */
 export const LOOK_SUITES = [
   "src/pages/send/sendPanel.test.tsx",
+  "src/pages/trade/heldSend.test.tsx",
   "src/components/swap-flow/swapPayee.test.tsx",
   "src/pages/trade/frameLayout.test.tsx",
   "src/pages/trade/tradeHierarchy.test.tsx",

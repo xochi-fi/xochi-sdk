@@ -20,8 +20,9 @@
  *   - a result with nothing that expires (a failed read: no offers, no
  *     lookup expiry) schedules nothing, so an erroring API is not retried in a
  *     loop and the user falls back to "Check again".
- * The caller turns it off while a rail is selected or locked: a new offer
- * would supersede that rail's review and quote.
+ * With `"present"` (a rail is selected) a read also needs someone at the page
+ * (lib/userPresence); otherwise the result expires as usual. The caller turns
+ * auto-refresh off while a purchase is locked.
  */
 
 import {
@@ -38,6 +39,7 @@ import type { RampDirection, RampIntent, RampSettlement } from "@xochi/client";
 import { fetchPeerCapabilities, peerConfiguration } from "../peer/index.js";
 import type { PeerDiscoveryResult } from "../peer/index.js";
 import { buildRampIntent, nextExpiry } from "./model.js";
+import { userPresent } from "../../lib/userPresence.js";
 import { ONRAMP_CANARY_CAP_ATOMIC, TIMEOUTS } from "../../config.js";
 
 export interface RampDiscoveryPort {
@@ -123,7 +125,7 @@ export interface RampDiscoveryInput {
   /** Only the visible surface reads Peer. */
   enabled: boolean;
   /** Re-read expiring results in the background (module header). Default off. */
-  autoRefresh?: boolean;
+  autoRefresh?: boolean | "present";
 }
 
 /** Whether an onramp amount exceeds the deployment cap. Unset cap: never. */
@@ -194,7 +196,8 @@ export function useRampDiscovery({
     return () => clearTimeout(timer);
   }, [port, offers, offerStatusUntil, now]);
 
-  const live = autoRefresh && enabled && visible && !capped;
+  const live = autoRefresh !== false && enabled && visible && !capped;
+  const needsPresence = autoRefresh === "present";
   useEffect(() => {
     if (!live || state.status !== "done") return;
     const { intent, result } = state;
@@ -209,6 +212,7 @@ export function useRampDiscovery({
     const controller = new AbortController();
     const timer = setTimeout(
       () => {
+        if (needsPresence && !userPresent()) return;
         lastRead.current = port.now();
         void port
           .discover(intent, intent.recipient, controller.signal)
@@ -225,7 +229,7 @@ export function useRampDiscovery({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [port, state, live]);
+  }, [port, state, live, needsPresence]);
 
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
   return { state, now, readClock: port.now, settlement, refresh, cap: capped ? cap : undefined };

@@ -4,8 +4,6 @@
  * Newest first, at most three, kept in memory only (nothing is stored).
  */
 
-import { useSyncExternalStore } from "react";
-
 export type FailureScreen = "quote_failed" | "intent_failed";
 
 export interface RecentFailure {
@@ -19,7 +17,6 @@ type Shown = Omit<RecentFailure, "at">;
 
 const LIMIT = 3;
 let failures: readonly RecentFailure[] = [];
-const listeners = new Set<() => void>();
 
 const same = (a: Shown, b: Shown): boolean => a.screen === b.screen && a.code === b.code;
 
@@ -29,26 +26,12 @@ export function recordFailure(failure: Shown): void {
     { ...failure, at: Date.now() },
     ...failures.filter((known) => !same(known, failure)),
   ].slice(0, LIMIT);
-  for (const listener of listeners) listener();
 }
 
 /** Test seam: forget every failure. */
 export function clearRecentFailures(): void {
   failures = [];
-  for (const listener of listeners) listener();
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-export function useRecentFailures(): readonly RecentFailure[] {
-  return useSyncExternalStore(
-    subscribe,
-    () => failures,
-    () => failures,
-  );
-}
+/** The list as it is now: read when the form opens, not when it last rendered. */
+export const recentFailures = (): readonly RecentFailure[] => failures;

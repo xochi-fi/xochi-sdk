@@ -3,7 +3,7 @@
  * fixture. `candidateDSweep.browser.test.tsx` audits the same markup in
  * Chromium: text size, contrast, 44 px targets, no sideways scroll.
  *
- * Clock times, countdowns and generated ids are fixed first. Update with
+ * Clock times, countdowns, release days and generated ids are fixed first. Update with
  * `UPDATE_FIXTURES=1`.
  */
 

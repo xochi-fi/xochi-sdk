@@ -1,6 +1,6 @@
 import { Receive } from "./Receive.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
-import { useState, type ReactNode, type Ref } from "react";
+import { useLayoutEffect, useState, type ReactNode, type Ref } from "react";
 import { StealthFundsSend, type StealthFundsSendProps } from "./StealthFundsSend.js";
 import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
@@ -44,6 +44,10 @@ export function SendPanel({
   ...props
 }: SendPanelProps) {
   const [funding, setFunding] = useState<"wallet" | "stealth">("wallet");
+  const selected = stealthFunds?.selected;
+  useLayoutEffect(() => {
+    if (selected) setFunding("stealth");
+  }, [selected]);
   const canSendStealthFunds = !!stealthFunds && destinations.includes("address") && !props.retry;
   const fromStealth = canSendStealthFunds && funding === "stealth";
   return (

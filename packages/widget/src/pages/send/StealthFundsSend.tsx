@@ -1,28 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getPublicClient } from "@wagmi/core";
-import { useAccount, useConfig } from "wagmi";
-import { getTokenInfoForChain } from "@xochi/client";
-import { ERC5564_NATIVE_TOKEN } from "@xochi/signer";
+import { useAccount } from "wagmi";
 import type { UseStealthClaimReturn } from "../../hooks/useStealthClaim.js";
 import type { HeldPost } from "../../lib/heldMove/client.js";
 import { HELD_MOVE_OFF, type HeldMoveFlags } from "../../lib/heldMove/capabilities.js";
-import { heldDeps, pendingReads } from "../../lib/heldMove/deps.js";
-import { sentRecordFor, sentSettled } from "../../lib/heldMove/pending.js";
+import { heldDeps } from "../../lib/heldMove/deps.js";
+import { sentRecordFor } from "../../lib/heldMove/pending.js";
+import type { HeldPayment } from "../../lib/restealth.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
-import {
-  clearSent,
-  isDust,
-  isSent,
-  markDust,
-  markSent,
-  sentRecord,
-} from "../../lib/stealthSent.js";
-import { markRefusal, type RefusalMark } from "./stealth/copy.js";
+import { clearSent, isSent, markDust, markSent } from "../../lib/stealthSent.js";
 import { sendQuote, type ReadyQuote, type StealthSendDeps } from "./stealth/quote.js";
-import { stealthRows, type SendableRow, type StealthRow, type TokenInfo } from "./stealth/rows.js";
+import { heldId, stealthRows, type SendableRow } from "./stealth/rows.js";
+import { sendStatus, useSendMarks, type SendMarks } from "./stealth/sendMarks.js";
 import { StealthList } from "./stealth/StealthList.js";
 import { StealthSendForm, type Typed } from "./stealth/StealthSendForm.js";
 import { StealthSendStatus, type SendScreen } from "./stealth/StealthSendStatus.js";
+import { useSettleSent } from "./stealth/useSettleSent.js";
+import { useStealthChains } from "./stealth/useStealthChains.js";
 import type { SentTo } from "./stealth/useStealthQuote.js";
 import { useRecipientDeps } from "./useSendRecipient.js";
 
@@ -46,13 +39,18 @@ export interface StealthFundsSendProps {
   scanning: boolean;
   onConnect?: () => void;
   onShare?: () => void;
+  /** A held payment picked elsewhere: opens on its Send screen, or on the list if it can't be sent. */
+  selected?: HeldPayment;
+  onSelectedShown?: () => void;
+  /** Leaves the Send screen of a `selected` payment, back to where it was picked. */
+  onReturn?: () => void;
+  /** The session's send marks, when another screen shows them too. */
+  marks?: SendMarks;
   /** Riddler's held-move flags from `/capabilities` (all off until set). */
   flags?: HeldMoveFlags;
   /** Test seam: the held-move transport (defaults to the Worker). */
   heldPost?: HeldPost;
 }
-
-const SETTLE_MS = 30_000;
 
 type Screen =
   | { kind: "list" }
@@ -65,35 +63,31 @@ export function StealthFundsSend({
   scanning,
   onConnect,
   onShare,
+  selected,
+  onSelectedShown,
+  onReturn,
+  marks: sharedMarks,
   flags = HELD_MOVE_OFF,
   heldPost,
 }: StealthFundsSendProps) {
-  const config = useConfig();
   const { isConnected, address } = useAccount();
   const recipients = useRecipientDeps();
   const [screen, setScreenState] = useState<Screen>({ kind: "list" });
   // Set once the user has moved between screens: each new screen then takes focus.
-  const navigated = useRef(false);
+  const navigated = useRef(selected !== undefined);
   const setScreen = useCallback((next: Screen) => {
     navigated.current = true;
     setScreenState(next);
   }, []);
-  const [refusals, setRefusals] = useState<ReadonlyMap<string, RefusalMark>>(new Map());
+  const [picked, setPicked] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [sentTick, setSentTick] = useState(0);
-  const [feeHints, setFeeHints] = useState<ReadonlyMap<string, bigint>>(new Map());
-  const [balances, setBalances] = useState<ReadonlyMap<string, bigint>>(new Map());
+  const ownMarks = useSendMarks();
+  const marks = sharedMarks ?? ownMarks;
+  const { refusals, balances, setBalance } = marks;
   const busy = useRef(false);
   const { getHeldKeys, preparePayout, confirmPayout, discardPayout, authority } = claim;
 
-  const clientFor = useCallback(
-    (chainId: number) =>
-      config.chains.some((chain) => chain.id === chainId)
-        ? getPublicClient(config, { chainId })
-        : undefined,
-    [config],
-  );
-  const reads = useMemo(() => pendingReads(clientFor), [clientFor]);
+  const { clientFor, reads, tokenInfo } = useStealthChains();
   const deps = useMemo<StealthSendDeps>(
     () => ({
       held: heldDeps(clientFor, heldPost),
@@ -104,16 +98,6 @@ export function StealthFundsSend({
     [clientFor, heldPost, getHeldKeys, preparePayout, confirmPayout, discardPayout, flags],
   );
 
-  const tokenInfo = useCallback(
-    (token: string, chainId: number): TokenInfo | undefined => {
-      if (token.toLowerCase() !== ERC5564_NATIVE_TOKEN) return getTokenInfoForChain(token, chainId);
-      const chain = config.chains.find((chain) => chain.id === chainId);
-      return (
-        chain && { symbol: chain.nativeCurrency.symbol, decimals: chain.nativeCurrency.decimals }
-      );
-    },
-    [config],
-  );
   const rows = stealthRows({
     held: claim.held,
     payments: claim.payments,
@@ -121,49 +105,28 @@ export function StealthFundsSend({
     arriving: claim.arriving,
     tokenInfo,
   }).flatMap((row) => {
-    if (!config.chains.some((chain) => chain.id === row.chainId)) return [];
-    const balance = row.kind === "held" ? balances.get(row.id) : undefined;
+    const balance = row.kind === "held" ? balances.get(row.held) : undefined;
     if (balance === undefined) return [row];
     return balance > 0n ? [{ ...row, amount: balance }] : [];
   });
 
-  const settle = useCallback(
-    async (row: SendableRow) => {
-      if (row.kind !== "held") return;
-      const record = sentRecord(row.id);
-      if (!record) return;
-      const result = await sentSettled(record, row.held, reads).catch(() => null);
-      if (!result?.settled) return;
-      clearSent(row.id);
-      if (result.balance > 0n && result.balance < row.held.amount) markDust(row.id);
-      setBalances((map) => new Map(map).set(row.id, result.balance));
-      setSentTick((n) => n + 1);
-    },
-    [reads],
-  );
-  const watched = rows.filter((row) => row.kind === "held" && isSent(row.id));
-  const watchKey = watched.map((row) => row.id).join(",");
-  const watchedRef = useRef(watched);
-  watchedRef.current = watched;
-  useEffect(() => {
-    if (!watchKey || screen.kind !== "list") return;
-    const check = () => {
-      for (const row of watchedRef.current) if (row.kind !== "arriving") void settle(row);
-    };
-    check();
-    const timer = setInterval(check, SETTLE_MS);
-    return () => clearInterval(timer);
-  }, [watchKey, screen.kind, settle, sentTick]);
+  useSettleSent(claim.held, screen.kind === "list", reads, setBalance);
 
-  const tooSmall = (row: StealthRow) => {
-    if (row.kind !== "held") return false;
-    const hint = feeHints.get(`${row.chainId}:${row.token.toLowerCase()}`);
-    return isDust(row.id) || (hint !== undefined && hint * 20n > row.amount);
-  };
+  const locked = !claim.keysReady || !claim.hasScanned;
 
   useLayoutEffect(() => {
     setScreenState({ kind: "list" });
+    setPicked(false);
   }, [authority, address]);
+
+  useLayoutEffect(() => {
+    if (!selected) return;
+    const row = rows.find((row) => row.id === heldId(selected));
+    const open = row?.kind === "held" && claim.keysReady && !sendStatus(row, marks, flags);
+    setPicked(open);
+    setScreen(open ? { kind: "form", row } : { kind: "list" });
+    onSelectedShown?.();
+  }, [selected]);
 
   // Refusals expire (a daily limit at 00:00 UTC): re-read them when the first one does.
   const nextExpiry = Math.min(...[...refusals.values()].map((mark) => mark.until));
@@ -183,6 +146,11 @@ export function StealthFundsSend({
       </button>
     );
 
+  const close = () => {
+    if (picked && onReturn) onReturn();
+    else setScreen({ kind: "list" });
+  };
+
   const send = async (row: SendableRow, quote: ReadyQuote, to: SentTo, typed: Typed) => {
     if (busy.current || isSent(row.id)) return;
     busy.current = true;
@@ -193,7 +161,6 @@ export function StealthFundsSend({
         ? sentRecordFor(quote.held.prepared, quote.held.expectation.balance)
         : {},
     );
-    setSentTick((n) => n + 1);
     setScreen({ kind: "sending", row, ...money, offline: false });
     const outcome = await sendQuote(row, quote, deps).catch(() => ({ status: "offline" as const }));
     busy.current = false;
@@ -205,7 +172,7 @@ export function StealthFundsSend({
         else clearSent(row.id);
         void reads
           .balance(row.held)
-          .then((balance) => setBalances((map) => new Map(map).set(row.id, balance)))
+          .then((balance) => setBalance(row.held, balance))
           .catch(() => undefined);
       }
       setScreen({
@@ -241,16 +208,10 @@ export function StealthFundsSend({
         deps={deps}
         focus={navigated.current}
         {...(screen.typed && { typed: screen.typed })}
-        onBack={() => setScreen({ kind: "list" })}
-        onRefusal={(refusal) =>
-          setRefusals((map) => new Map(map).set(screen.row.id, markRefusal(refusal)))
-        }
+        onBack={close}
+        onRefusal={(refusal) => marks.refuse(screen.row.id, refusal)}
         onQuote={(quote) => {
-          if (quote.kind !== "held" || quote.fee === 0n) return;
-          const key = `${screen.row.chainId}:${screen.row.token.toLowerCase()}`;
-          setFeeHints((map) =>
-            map.get(key) === quote.fee ? map : new Map(map).set(key, quote.fee),
-          );
+          if (quote.kind === "held" && quote.fee > 0n) marks.hintFee(screen.row, quote.fee);
         }}
         onSend={(quote, to, typed) => void send(screen.row, quote, to, typed)}
       />
@@ -261,7 +222,7 @@ export function StealthFundsSend({
         key={screen.kind}
         screen={screen}
         focus={navigated.current}
-        onBack={() => setScreen({ kind: "list" })}
+        onBack={close}
         onRetry={() =>
           setScreen({
             kind: "form",
@@ -274,13 +235,9 @@ export function StealthFundsSend({
   return (
     <StealthList
       rows={rows}
-      locked={!claim.keysReady || !claim.hasScanned}
+      locked={locked}
       scanning={scanning}
-      sent={(row) => isSent(row.id)}
-      tooSmall={tooSmall}
-      blocked={(row) => row.kind === "held" && !flags.heldMove}
-      refusals={refusals}
-      now={now}
+      status={(row) => sendStatus(row, marks, flags, now)}
       focus={navigated.current}
       error={claim.scanError}
       onUnlock={scan}

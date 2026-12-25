@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- "Send" on each "Held privately" row in the claims list opens that payment in Transfer > Stealth funds, ready to send; Back returns to the claims list. A payment that can't be sent right now shows its status ("Sending", "Too small", "Try later.", "Try tomorrow") instead, and one in a token the widget doesn't know shows neither.
+
+### Changed
+
+- "Held privately" rows look like the Stealth funds list: token and network logos, the amount, and the one-time address on one line (tap for all of it) in place of "Payment details". "No stealth payments found" no longer shows above them.
+- The Stealth Send screen's title is the logos and amount ("Send" is read, not shown), and "My wallet" is a quiet text button below Send.
+- At double text size, claim rows wrap instead of squeezing the amount, and "Name or address", amounts' numbers, shortened addresses and network names stay whole.
+
+### Removed
+
+- The "How to move them" guide link under "Held privately" in the claims list.
+
+### Fixed
+
+- Buy with Peer: the chosen app and its quote stay past 30 seconds while you're at the page. The offers are read again before they lapse and the quote is replaced in place; after 3 minutes without a touch it shows "Offers expired", as before.
+- "Report a bug" opened the moment a failure appears lists that failure with its support code, not an earlier one.
+
 ## [0.20.2] - 2026-12-25
 
 ### Fixed

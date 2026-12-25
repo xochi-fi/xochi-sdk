@@ -14,7 +14,7 @@
  * or one short line when the service will not sweep it.
  */
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { CHAIN_NAMES, getTokenInfoForChain } from "@xochi/client";
 import { announcedPayout, ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
@@ -42,14 +42,10 @@ import type {
   HeldPayment,
 } from "../hooks/useStealthScanner.js";
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
+import { heldId, type TokenInfo } from "../pages/send/stealth/rows.js";
+import { ShortAddress } from "../pages/send/stealth/ShortAddress.js";
+import { StealthRowItem } from "../pages/send/stealth/StealthRowItem.js";
 import { STEALTH_SIGN_WARNING } from "../pages/trade/settlementCopy.js";
-
-/**
- * Where held `P''` funds are moved from in stage 0: the self-claim guide. Riddler
- * sponsors claims of its own payouts only, so the widget cannot move them.
- */
-export const HELD_FUNDS_GUIDE =
-  "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md#held-privately-in-the-xochi-app";
 
 /** Item 416 strings: short on purpose. Listed in the PR for the owner. */
 import { hasStealthSponsorPath } from "../hooks/useStealthScanner.js";
@@ -72,7 +68,6 @@ export const CLAIM_COPY = {
   left: (n: number | string) => `${n} left`,
   stop: "Stop",
   held: "Held privately",
-  heldHowTo: "How to move them",
   arriving: (n: number) => (n === 1 ? "Payment arriving" : `${n} payments arriving`),
   alreadyClaimed: "Already claimed",
   belowAnnounced:
@@ -250,6 +245,11 @@ interface StealthClaimsProps {
   ) => Promise<{ claimed: number; failed: number; pending: number }>;
   /** Funds at the user's own restealth addresses. */
   held?: readonly HeldPayment[];
+  /** Whether a held row can be sent (its status when not now); null offers nothing. */
+  heldSendable?: (row: HeldPayment) => { status: string | null } | null;
+  onSendHeld?: (row: HeldPayment) => void;
+  /** The title: takes focus when the user comes back here. */
+  titleRef?: Ref<HTMLHeadingElement>;
   /** Payments announced and not final yet. */
   arriving?: readonly ArrivingPayment[];
   claimAllProgress?: ClaimAllProgress | null;
@@ -267,22 +267,20 @@ interface StealthClaimsProps {
   sweepBlock?: (payment: ChainStealthPayment) => SweepBlock | null;
 }
 
-function tokenAmount(amount: bigint, token: string, chainId: number): string | null {
+function tokenInfo(token: string, chainId: number): TokenInfo | undefined {
   const lower = token.toLowerCase();
-  const info =
-    lower === ERC5564_NATIVE_TOKEN
-      ? { symbol: "ETH", decimals: 18 }
-      : getTokenInfoForChain(lower, chainId);
+  return lower === ERC5564_NATIVE_TOKEN
+    ? { symbol: "ETH", decimals: 18 }
+    : getTokenInfoForChain(lower, chainId);
+}
+
+function tokenAmount(amount: bigint, token: string, chainId: number): string | null {
+  const info = tokenInfo(token, chainId);
   return info ? `${formatTokenAmount(amount, info.decimals, info.decimals)} ${info.symbol}` : null;
 }
 
 function networkName(chainId: number): string {
   return CHAIN_NAMES[chainId as ChainId] ?? `Network ${chainId}`;
-}
-
-function amountLine(amount: bigint, token: string, chainId: number) {
-  const formatted = tokenAmount(amount, token, chainId);
-  return formatted ? `${formatted} · ${networkName(chainId)}` : networkName(chainId);
 }
 
 /** "Already claimed · 0.01 USDC left · Base" (the amount is dropped when unknown). */
@@ -390,6 +388,9 @@ export function StealthClaims({
   onClaim,
   onClaimAll,
   held = [],
+  heldSendable,
+  onSendHeld,
+  titleRef,
   arriving = [],
   claimAllProgress = null,
   requiresClaimCli,
@@ -506,7 +507,9 @@ export function StealthClaims({
         ? payments.length === 0
           ? arriving.length > 0
             ? CLAIM_COPY.arriving(arriving.length)
-            : "No stealth payments found"
+            : held.length > 0
+              ? null
+              : "No stealth payments found"
           : "Scan complete for supported Stealth networks."
         : (copy.idle ?? "Stealth funds have not been scanned in this session.");
 
@@ -516,7 +519,7 @@ export function StealthClaims({
       className={`stealth-claims${hasWaiting ? " stealth-claims--waiting" : ""}`}
     >
       <div className="section-header">
-        <h2 className="section-title">
+        <h2 className="section-title" ref={titleRef}>
           Stealth funds
           {hasWaiting && (
             <span className="stealth-claims-badge" aria-label={`${waitingCount} waiting to claim`}>
@@ -873,17 +876,25 @@ export function StealthClaims({
       {held.length > 0 && (
         <section className="stealth-claim-group" aria-label={CLAIM_COPY.held}>
           <h3 className="assets-strip__sym stealth-claim-group-heading">{CLAIM_COPY.held}</h3>
-          {held.map((row) => (
-            <div key={`${row.chainId}:${row.address}:${row.token}`} className="stealth-claim-item">
-              <span className="assets-strip__amt stealth-claim-amount">
-                {amountLine(row.amount, row.token, row.chainId)}
-              </span>
-              <PaymentAddress address={row.address} />
-            </div>
-          ))}
-          <a href={HELD_FUNDS_GUIDE} target="_blank" rel="noopener noreferrer">
-            {CLAIM_COPY.heldHowTo}
-          </a>
+          <div className="stealth-send">
+            <ul className="stealth-send__rows">
+              {held.map((row) => {
+                const sendable = heldSendable?.(row);
+                return (
+                  <StealthRowItem
+                    key={heldId(row)}
+                    chainId={row.chainId}
+                    amount={row.amount}
+                    info={tokenInfo(row.token, row.chainId)}
+                    status={sendable?.status}
+                    onSend={sendable && onSendHeld ? () => onSendHeld(row) : undefined}
+                  >
+                    <ShortAddress value={row.address} />
+                  </StealthRowItem>
+                );
+              })}
+            </ul>
+          </div>
         </section>
       )}
     </section>

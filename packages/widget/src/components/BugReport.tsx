@@ -9,9 +9,9 @@
  * Activity row) it hangs under the row.
  */
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { TIMEOUTS, WIDGET_LOOK } from "../config.js";
-import { recordFailure, useRecentFailures } from "../lib/recentFailures.js";
+import { recentFailures, recordFailure } from "../lib/recentFailures.js";
 import {
   NOTE_MAX,
   orderReport,
@@ -74,13 +74,12 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
   const locked = useRef(false);
   /** The composed report, kept so a retry resends the same submission. */
   const composed = useRef<Report | undefined>(undefined);
-  const recent = useRecentFailures();
   // Fixed while the form is open: a failure that arrives then neither moves the
   // options under a finger nor drops the chosen one.
-  const [listed, setListed] = useState(recent);
+  const [listed, setListed] = useState(recentFailures);
 
-  // A failure screen adds itself to the page's list.
-  useEffect(() => {
+  // A failure screen adds itself to the page's list before it can be clicked.
+  useLayoutEffect(() => {
     if (isFailure(screen)) recordFailure(code === undefined ? { screen } : { screen, code });
   }, [screen, code]);
 
@@ -193,7 +192,7 @@ export function BugReport({ screen, code, order, trigger = "link" }: BugReportPr
     onClick: () => {
       // An unsent report keeps its option and its text for "Send again".
       if (!open && state !== "error") {
-        setListed(recent);
+        setListed(recentFailures());
         setPicked(undefined);
       }
       setOpen(!open);

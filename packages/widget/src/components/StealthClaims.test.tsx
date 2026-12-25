@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
-import { CLAIM_COPY, HELD_FUNDS_GUIDE, StealthClaims } from "./StealthClaims.js";
+import { CLAIM_COPY, StealthClaims } from "./StealthClaims.js";
 import { SWEEP_TRY_AGAIN } from "../hooks/useStealthClaim.js";
 
 const wallet = "0x0000000000000000000000000000000000000001";
@@ -618,10 +618,55 @@ describe("Stealth funds", () => {
       />,
     );
     const held = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
-    expect(held.getByText("3 USDC · Base")).toBeTruthy();
+    expect(held.getByText("3 USDC")).toBeTruthy();
+    expect(held.getByText("Base")).toBeTruthy();
+    expect(held.getByRole("button", { name: oneTimeAddress })).toBeTruthy();
+    expect(screen.queryByText("No stealth payments found")).toBeNull();
     expect(held.queryByRole("button", { name: "Claim" })).toBeNull();
-    const howTo = held.getByRole("link", { name: CLAIM_COPY.heldHowTo });
-    expect(howTo.getAttribute("href")).toBe(HELD_FUNDS_GUIDE);
-    expect(howTo.getAttribute("rel")).toContain("noopener");
+    expect(held.queryByRole("link")).toBeNull();
+    expect(held.queryByRole("button", { name: /^Send/ })).toBeNull();
+  });
+
+  it("offers Send, or why not, on each held row", () => {
+    const row = (amount: bigint, address: string) => ({
+      chainId: 8453,
+      address,
+      source: oneTimeAddress,
+      token: baseUsdc,
+      amount,
+    });
+    const unknown = { ...row(7n, `0x${"3".repeat(40)}`), token: `0x${"4".repeat(40)}` };
+    const sending = row(8_000_000n, `0x${"5".repeat(40)}`);
+    const held = [row(3_000_000n, oneTimeAddress), row(5_000_000n, wallet), sending, unknown];
+    const onSendHeld = vi.fn();
+    render(
+      <StealthClaims
+        payments={[]}
+        isClaiming={false}
+        action="scan"
+        busy={null}
+        onAction={vi.fn()}
+        walletAddress={wallet}
+        error={null}
+        scanError={null}
+        authority={{}}
+        hasScanned
+        waiting={[]}
+        onClaim={vi.fn()}
+        onClaimAll={vi.fn()}
+        held={held}
+        heldSendable={(row) =>
+          row === unknown ? null : { status: row === sending ? "Sending" : null }
+        }
+        onSendHeld={onSendHeld}
+      />,
+    );
+    const region = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
+    expect(
+      region.getAllByRole("button", { name: /^Send/ }).map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Send 3 USDC, Base", "Send 5 USDC, Base"]);
+    expect(region.getByText("Sending")).toBeTruthy();
+    fireEvent.click(region.getByRole("button", { name: "Send 5 USDC, Base" }));
+    expect(onSendHeld).toHaveBeenCalledExactlyOnceWith(held[1]);
   });
 });

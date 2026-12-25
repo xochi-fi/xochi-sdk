@@ -129,12 +129,11 @@ export function BuyOnramp({
   const quoteRead = useRef<AbortController | undefined>(undefined);
   const selectionExpiry =
     offer.availability.state === "available" ? Date.parse(offer.availability.valid_until) : NaN;
-  const bound = JSON.stringify([
-    intent,
-    offer.offer_id,
-    offer.capability_revision,
-    selectionExpiry,
-  ]);
+  // The rails renew the offer under this view: same terms, a later expiry, so
+  // timers and reads under way must see the latest one.
+  const offerUntil = useRef(selectionExpiry);
+  offerUntil.current = selectionExpiry;
+  const bound = JSON.stringify([intent, offer.offer_id, offer.capability_revision]);
   const submitted = snapshot !== undefined && !["quoted", "failed"].includes(snapshot.peer.state);
   // The host lent its extension: setup reads as on the host's own page.
   const missingInFrame = setup === "peer_extension_install" && isPeerEmbedded() && !bridged;
@@ -221,7 +220,7 @@ export function BuyOnramp({
         // to refresh (a new offer remounts this view with a fresh quote).
         // Only while someone is here: a forgotten tab waits for "Try again".
         if (!userPresent()) setNote("Quote expired. Nothing sent.");
-        else if (selectionExpiry > Date.now())
+        else if (offerUntil.current > Date.now())
           void run("quote", (isCurrent) => requote(isCurrent, true));
         else if (onStale) onStale();
         else setNote("Quote expired. Nothing sent.");
@@ -257,7 +256,7 @@ export function BuyOnramp({
           error instanceof Error &&
           error.message === "quote_expired" &&
           stage === "quote" &&
-          !(selectionExpiry > Date.now()) &&
+          !(offerUntil.current > Date.now()) &&
           onStale
         )
           // The offer itself lapsed: the rails read a fresh one, silently.
@@ -325,7 +324,7 @@ export function BuyOnramp({
       markRampOperationLive(previous.operation_id, false);
       summary.current = undefined;
     }
-    if (!(selectionExpiry > Date.now())) throw new Error("quote_expired");
+    if (!(offerUntil.current > Date.now())) throw new Error("quote_expired");
     const quote = await client.preview(
       intent,
       offer.offer_id,
@@ -335,7 +334,7 @@ export function BuyOnramp({
     if (!isCurrent()) return;
     const next = await client.get(quote.operation_id);
     if (!isCurrent()) return;
-    if (Math.min(selectionExpiry, Date.parse(quote.expires_at)) <= Date.now())
+    if (Math.min(offerUntil.current, Date.parse(quote.expires_at)) <= Date.now())
       throw new Error("quote_expired");
     const now = new Date().toISOString();
     markRampOperationLive(quote.operation_id);
