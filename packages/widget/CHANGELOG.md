@@ -21,6 +21,7 @@
 - Buy with Peer: the chosen app and its quote stay past 30 seconds while you're at the page. The offers are read again before they lapse and the quote is replaced in place; after 3 minutes without a touch it shows "Offers expired", as before.
 - Buy with Peer: Check status settles purchases from smart-account wallets (ERC-4337, or any relayer) after a reload. The purchase is matched by the orchestrator's event (owner, deposit, amount), not by the transaction's sender and target.
 - Two identical Peer buys within two minutes are told apart by signal time; if that can't tell, the purchase stays unconfirmed.
+- "Report a bug" opened the moment a failure appears lists that failure with its support code, not an earlier one.
 
 ## [0.20.1] - 2026-12-24
 
