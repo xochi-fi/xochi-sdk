@@ -131,11 +131,12 @@ export interface PeerBuyerDriver {
   fulfill(intentHash: string, proof: PeerBuyerPaymentProof): Promise<void>;
   /**
    * `closed`: the intent was pruned (expired or cancelled) outside this page;
-   * nothing was paid out.
+   * nothing was paid out. `settling`: closed on-chain, how not known yet (most
+   * likely fulfilled in Peer's own app).
    */
   status(
     intentHash: string,
-  ): Promise<"pending" | "held" | "paid" | "released" | "closed" | "unknown">;
+  ): Promise<"pending" | "held" | "paid" | "released" | "closed" | "settling" | "unknown">;
   /**
    * Re-find an intent this wallet already signaled, after the transient runtime was
    * lost (reload). Read-only: must never sign, signal or submit. `undefined` means
@@ -231,6 +232,8 @@ interface Operation {
   captureAttempted?: boolean;
   /** Rebuilt after a reload: an earlier page may have shown the payee. */
   resumed?: boolean;
+  /** Seen closed on-chain (zero owner) before Peer said how. */
+  closedOnChain?: boolean;
   failure?: PeerPresubmitCode;
   /** Public facts to re-find a lost runtime's intent; never a provider handle. */
   resumeBinding?: PeerResumeBinding;
@@ -965,6 +968,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         if (state === "released") op.payout = "released";
         op.proof = undefined;
         op.stopCapture?.();
+      } else if (state === "settling") {
+        // Closed on-chain, most likely fulfilled elsewhere: never paid here again,
+        // read until Peer says how, and never dismissed meanwhile.
+        op.closedOnChain = true;
+        if (!op.capture) {
+          op.state = "in_doubt";
+          op.phase = "processing";
+        }
       } else if (
         state === "closed" ||
         (state === "pending" &&
@@ -972,15 +983,30 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
           op.expiresAt <= now() &&
           !op.proof &&
           !op.capture &&
-          !op.fulfillAttempted)
+          !op.fulfillAttempted &&
+          !op.captureAttempted &&
+          !op.resumed)
       ) {
-        // Over: pruned in Peer, or past its expiry with nothing left to prove here.
+        // Over: pruned in Peer, or past its expiry with no capture ever opened.
         // Ends as a resume that finds it pruned does ("Cancelled or expired").
         op.stopCapture?.();
         op.choices = undefined;
         op.state = "failed";
         op.failure = "quote_expired";
         op.intentExpired = true;
+      } else if (
+        state === "pending" &&
+        op.expiresAt !== undefined &&
+        op.expiresAt <= now() &&
+        !op.proof &&
+        !op.capture &&
+        !op.fulfillAttempted
+      ) {
+        // Past expiry, still open, and the buyer may have paid (a capture was
+        // opened, or an earlier page showed the payee): Peer may still fulfill it
+        // until it is pruned. Unconfirmed, read on, never back to paying.
+        op.state = "in_doubt";
+        op.phase = "processing";
       } else if (
         state === "pending" &&
         op.phase !== "choose" &&
@@ -1178,6 +1204,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return (
         !op ||
         (op.state === "in_doubt" &&
+          // Closed on-chain, outcome not known yet: likely paid, maybe held.
+          !op.closedOnChain &&
           !op.capture &&
           !op.fulfillAttempted &&
           !op.cancelSent &&

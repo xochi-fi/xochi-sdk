@@ -185,6 +185,8 @@ type PeerChainBuyerIntent = Parameters<typeof termsDigest>[0] & {
 };
 
 const PRECISE_UNIT = 10n ** 18n;
+/** How long one status read waits for a fulfillment sent from outside this page. */
+const OUTSIDE_RECEIPT_WAIT_MS = 20_000;
 /** Pauses between indexer checks for a fresh intent before its payee read is signed. */
 const PAYEE_INDEX_WAIT_MS = [1_500, 3_000, 6_000];
 /** The wallet prompt for the payee read, after which "Check status" takes over. */
@@ -501,9 +503,12 @@ export function createPeerBuyerDriver(
    * closed by another page (fulfilled in Peer's own app) or pruned (expired or
    * cancelled there). A closed intent reads with a zero owner; Peer's indexer
    * says how it closed, and a fulfillment is then held to the same receipt
-   * checks as the widget's own. A failed or lagging read stays undecided.
+   * checks as the widget's own. A failed read stays undecided (`unknown`); a
+   * closed intent the indexer has not labelled yet is `settling`.
    */
-  async function closedElsewhere(hash: string): Promise<"open" | "pruned" | "unknown" | Hex> {
+  async function closedElsewhere(
+    hash: string,
+  ): Promise<"open" | "pruned" | "settling" | "unknown" | Hex> {
     let owner: string | undefined;
     try {
       owner = (await orchestratorIntent(hash as Hex)).owner;
@@ -513,7 +518,7 @@ export function createPeerBuyerDriver(
           kind: error instanceof Error ? error.name : "unknown",
         })}`,
       );
-      return "open";
+      return "unknown";
     }
     if (owner && !/^0x0{40}$/i.test(owner)) return "open";
     const rows = await (
@@ -534,7 +539,8 @@ export function createPeerBuyerDriver(
       hex32.safeParse(row.fulfillTxHash).success
     )
       return row.fulfillTxHash as Hex;
-    return "unknown";
+    // Closed on-chain; how is not known yet (the indexer lags).
+    return "settling";
   }
   async function readPayee(hash: string): Promise<string | undefined> {
     const lookup = resumePayees.get(hash);
@@ -1019,10 +1025,11 @@ export function createPeerBuyerDriver(
         }
       : undefined;
   }
-  async function confirmed(hash: Hex) {
+  async function confirmed(hash: Hex, timeout?: number) {
     const receipt = await options.publicClient.waitForTransactionReceipt({
       hash,
       confirmations: 2,
+      ...(timeout === undefined ? {} : { timeout }),
     });
     if (receipt.status !== "success") throw new Error("provider_declined");
     return receipt;
@@ -1521,7 +1528,26 @@ export function createPeerBuyerDriver(
         const closed = await closedElsewhere(hash);
         if (closed === "open") return "pending";
         if (closed === "pruned") return "closed";
-        if (closed === "unknown") return "unknown";
+        if (closed === "unknown" || closed === "settling") return closed;
+        // Adopted only once its receipt holds this intent's fulfillment: a wrong,
+        // reverted or unmined hash is asked about again at the next read.
+        let outside: Awaited<ReturnType<typeof confirmed>>;
+        try {
+          outside = await confirmed(closed, OUTSIDE_RECEIPT_WAIT_MS);
+        } catch (error) {
+          console.warn(
+            `[xochi-widget] Peer outside fulfillment unreadable ${JSON.stringify({
+              kind: error instanceof Error ? error.name : "unknown",
+            })}`,
+          );
+          return "settling";
+        }
+        const ours = parseEventLogs({
+          abi: buyerEvents,
+          eventName: "IntentFulfilled",
+          logs: outside.logs,
+        }).some((log) => same(log.address, config.orchestrator) && same(log.args.intentHash, hash));
+        if (!ours) return "settling";
         binding.fulfillHash = closed;
       }
       const receipt = await confirmed(binding.fulfillHash);

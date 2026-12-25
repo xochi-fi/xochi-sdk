@@ -142,6 +142,20 @@ describe("Peer buyer provider", () => {
     });
     expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
   });
+  it("waits on an order closed on-chain before Peer says how, and never lets it be dismissed", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    h.setPayout("settling");
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    // Likely paid in Peer's app, maybe held: hiding it would lose the order.
+    h.clock.now += 24 * 3_600_000;
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    expect(h.runtime.dismissible(id)).toBe(false);
+    h.setPayout("paid");
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("completed");
+  });
   it("accepts the quote rounded up to whole cents, the amount the buyer is told to send", async () => {
     const h = await buyerHarness();
     await h.runtime.provider.preview(h.intent, h.offer);

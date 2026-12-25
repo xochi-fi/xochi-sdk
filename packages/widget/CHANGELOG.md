@@ -4,9 +4,13 @@
 
 ### Fixed
 
-- A Peer purchase finished or closed outside this page (in Peer's own app, or pruned after expiry) now settles on its own instead of sitting on its payment step. A status read that finds the intent closed on-chain asks Peer's indexer how. A fulfillment is held to the widget's own receipt checks and shows as bought, held or released; a pruned one ends as "Cancelled or expired". An intent still open past its expiry ends the same way, never back to paying.
-- In-page Buy keeps a purchase that failed after it was signaled on screen with its steps, rather than dropping back to a fresh quote.
-- Dismiss is offered for an unconfirmed purchase past its expiry, even after a capture was opened: nothing can be proved for it any more.
+- A Peer purchase finished or closed outside this page (in Peer's own app, or pruned) now settles on its own instead of sitting on its payment step. The payment step is read every 30 s like the later steps, and each read checks the intent on-chain. Once it is closed there, Peer's indexer says how:
+  - A fulfillment is adopted only after its receipt holds this intent's fulfillment, and then passes the widget's own checks: bought, held or released.
+  - A pruned order ends as "Cancelled or expired".
+  - Closed but not yet labelled, it stays unconfirmed and cannot be dismissed (likely paid, maybe held).
+- Past its expiry and still open, an order with no capture ever opened ends as "Cancelled or expired". One the buyer may have paid stays "Payment unconfirmed" and is read on, since Peer can still fulfill it until it is pruned. Neither goes back to paying.
+- In-page Buy keeps a purchase that failed after it was signaled on screen with its steps, rather than dropping back to a fresh quote and "Hold to buy".
+- Dismiss is offered for an unconfirmed purchase past its expiry, even after a capture was opened, unless the intent was seen closed on-chain.
 
 ## [0.20.3] - 2026-12-25
 

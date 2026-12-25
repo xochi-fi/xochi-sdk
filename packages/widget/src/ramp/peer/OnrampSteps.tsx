@@ -258,8 +258,12 @@ export function OnrampSteps({
       mounted.current = false;
     };
   }, []);
+  // Read on while others act: Peer, Base, or the buyer in Peer's own app (an
+  // order finished there settles here without a press).
   const waitsOnOthers =
-    (peer.state === "processing" || peer.state === "in_doubt") &&
+    (peer.state === "processing" ||
+      peer.state === "in_doubt" ||
+      (peer.state === "action_required" && phase === "payment")) &&
     snapshot.allowed_actions.includes("check_status");
   useEffect(() => {
     if (!waitsOnOthers || busy || otherWallet) return;

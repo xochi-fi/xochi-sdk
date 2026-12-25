@@ -130,7 +130,14 @@ function resumeFixture(
   );
   const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
   /** What Peer holds now: an order can close in Peer's own app after the resume. */
-  const world = { status, live };
+  const world: {
+    status: IndexerIntent["status"];
+    live: typeof live;
+    fulfillTx: Hex;
+    intentError?: Error;
+  } = { status, live, fulfillTx: txHash };
+  /** Receipts by hash; any other hash reads as the signal receipt. */
+  const receipts = new Map<string, unknown>();
   const readPayee = vi.fn(async (_intentHash: string) => ({
     success: true,
     responseObject: { offchainId: "synthetic-handle" },
@@ -213,8 +220,10 @@ function resumeFixture(
       async readContract() {
         return 3600n;
       },
-      async waitForTransactionReceipt() {
-        return receipt;
+      async waitForTransactionReceipt({ hash }: { hash: string }) {
+        const found = receipts.get(hash);
+        if (found instanceof Error) throw found;
+        return found ?? receipt;
       },
     } as unknown as PublicClient,
     resumeStorage: {
@@ -232,6 +241,7 @@ function resumeFixture(
     },
     resumeReads: {
       async intent() {
+        if (world.intentError) throw world.intentError;
         return {
           ...world.live,
           referralFees: [],
@@ -258,7 +268,7 @@ function resumeFixture(
           isExpired: world.status === "PRUNED",
           status: world.status,
           signalTxHash: txHash,
-          fulfillTxHash: txHash,
+          fulfillTxHash: world.fulfillTx,
         };
         return [
           ...repeats.map((timestamp) => ({
@@ -283,6 +293,7 @@ function resumeFixture(
     receipt,
     repeats,
     world,
+    receipts,
   };
 }
 
@@ -478,15 +489,66 @@ describe("an order finished or closed in Peer's own app", () => {
     expect(await fixture.status(signalHash)).toBe("closed");
   });
 
-  it("stays undecided while Peer's indexer has not seen it close", async () => {
+  it("reads one closed that Peer's indexer has not labelled yet as settling", async () => {
+    const fixture = await resumed();
+    expect(await fixture.status(signalHash)).toBe("settling");
+  });
+
+  it("stays undecided when the intent cannot be read", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const fixture = await resumed();
+      fixture.world.intentError = new Error("rpc down");
       expect(await fixture.status(signalHash)).toBe("unknown");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Peer intent read failed"));
     } finally {
       warn.mockRestore();
     }
   });
+
+  it("settles from a separate fulfillment transaction, as Peer's app sends one", async () => {
+    const fixture = await resumed({ amount: 100000000n });
+    const outside = `0x${"6".repeat(64)}` as Hex;
+    // The fulfillment's own receipt: the signal receipt's fulfillment logs only.
+    fixture.receipts.set(outside, {
+      ...fixture.receipt,
+      logs: fixture.receipt.logs.slice(1),
+    });
+    fixture.world.status = "FULFILLED";
+    fixture.world.fulfillTx = outside;
+    expect(await fixture.status(signalHash)).toBe("paid");
+  });
+
+  it.each([
+    ["holds no fulfillment of this intent", "foreign"],
+    ["reverted", "reverted"],
+    ["cannot be read", "unreadable"],
+  ] as const)(
+    "keeps settling, and asks again, while the named fulfillment %s",
+    async (_name, kind) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const fixture = await resumed({ amount: 100000000n });
+        const outside = `0x${"6".repeat(64)}` as Hex;
+        if (kind === "foreign")
+          fixture.receipts.set(outside, {
+            ...fixture.receipt,
+            logs: fixture.receipt.logs.slice(0, 1),
+          });
+        else if (kind === "reverted")
+          fixture.receipts.set(outside, { ...fixture.receipt, status: "reverted" });
+        else fixture.receipts.set(outside, new Error("timeout"));
+        fixture.world.status = "FULFILLED";
+        fixture.world.fulfillTx = outside;
+        expect(await fixture.status(signalHash)).toBe("settling");
+        // Not adopted: once the indexer names the right one, it settles.
+        fixture.world.fulfillTx = txHash;
+        expect(await fixture.status(signalHash)).toBe("paid");
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
 });
 
 describe("two identical buys in one submission window", () => {
