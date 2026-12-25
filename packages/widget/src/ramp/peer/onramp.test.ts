@@ -100,6 +100,11 @@ describe("Peer buyer provider", () => {
     venmo.platform = "venmo";
     h.extension.deliver(venmo);
     expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
+    // A lapsed result is an earlier capture's, not this one's answer: ignored.
+    const lapsed = h.goodCapture();
+    lapsed.expiresAt = h.clock.now - 1;
+    h.extension.deliver(lapsed);
+    expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
     // PeerAuth answers a capture once: an unreadable amount or currency ends it,
     // fulfilling nothing, with "Capture again".
     for (const field of ["amount", "currency"]) {

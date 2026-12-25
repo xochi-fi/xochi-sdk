@@ -1272,12 +1272,18 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
             op.choices = [];
             return stop("choose");
           }
+          const earlierMiss = op.captureMiss;
           const found = paymentMatches(message, op);
           // PeerAuth answers a capture once: a result for this rail with no
           // proof will not be followed by another, so end with its reason and
           // "Capture again" instead of waiting out the window.
           if (!found) {
             if (message.platform !== op.rail) return;
+            // A replayed or lapsed result is an earlier capture's: not this one's answer.
+            if (op.captureMiss === "request_id" || op.captureMiss === "capture_expired") {
+              op.captureMiss = earlierMiss;
+              return;
+            }
             op.choices ??= [];
             return stop("choose");
           }
