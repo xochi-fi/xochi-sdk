@@ -1,6 +1,6 @@
 /**
  * What a buyer must do to pay a Peer seller so the payment verifies: one short
- * line for the payment step, the full list behind its info button, and a
+ * line for the payment step (`USD only.`), the full list behind its info button, and a
  * payment link where the rail has a documented one.
  *
  * Peer's SDK ships send rules only for Zelle banks, so these are written here
@@ -24,8 +24,6 @@ export interface PeerPaymentGuide {
   amount: string;
   /** ISO 4217 code of the quote currency, e.g. "USD". */
   currency: string;
-  /** One line for the payment step. */
-  summary: string;
   /** Everything, for the info button. */
   rules: PeerPaymentRule[];
   /** A link that opens the payee in the rail's app, when the rail has one. */
@@ -35,18 +33,10 @@ export interface PeerPaymentGuide {
 /** Rail-specific exclusions, on top of the rules every rail shares. */
 const RAIL_RULES: Record<string, PeerPaymentRule[]> = {
   revolut: [
-    { kind: "do", text: "Pay from your Revolut balance in the Revolut app." },
-    {
-      kind: "dont",
-      text: "Don't pay by card on the Revolut link: Peer can't verify card payments.",
-    },
-    {
-      kind: "dont",
-      text: "Don't convert currency: a payment in another currency is penalized 3%.",
-    },
-    { kind: "dont", text: "Don't pay from a Revolut Business account." },
-    { kind: "dont", text: "Don't pay from a Revolut Kids & Teens account." },
-    { kind: "dont", text: "Don't pay from a joint or shared Revolut account." },
+    { kind: "do", text: "Pay from your Revolut balance, in the app." },
+    { kind: "dont", text: "No card on the link: Peer can't verify it." },
+    { kind: "dont", text: "No currency conversion: Peer deducts 3%." },
+    { kind: "dont", text: "No Business, Kids & Teens, joint or shared account." },
   ],
 };
 
@@ -114,14 +104,11 @@ export function peerPaymentGuide(
   const { currency } = payable;
   const send = `${payable.amount} ${currency}`;
   const rules: PeerPaymentRule[] = [
-    { kind: "do", text: `Use an individual ${app} account that you control.` },
-    { kind: "do", text: `Pay from that account before the purchase expires.` },
-    { kind: "do", text: `Send exactly ${send} in a single payment, in ${currency}.` },
-    {
-      kind: "do",
-      text: `Any fees are yours: the seller must receive exactly ${send}.`,
-    },
-    { kind: "dont", text: "Don't pay late: a late or unverifiable payment is not refunded." },
+    { kind: "do", text: `Your own individual ${app} account.` },
+    { kind: "do", text: "Pay before the order expires." },
+    { kind: "do", text: `Exactly ${send}, in one payment, in ${currency}.` },
+    { kind: "do", text: `Fees are yours: the seller gets exactly ${send}.` },
+    { kind: "dont", text: "Late or unverifiable: no refund." },
     ...(RAIL_RULES[rail] ?? []),
   ];
   const link = RAIL_LINKS[rail]?.(handle, payable);
@@ -129,7 +116,6 @@ export function peerPaymentGuide(
     app,
     amount: payable.amount,
     currency,
-    summary: `From your ${app} account, in ${currency} only.`,
     rules,
     ...(link ? { link } : {}),
   };

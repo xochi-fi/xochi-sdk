@@ -369,7 +369,7 @@ When fulfillment fails before anything reaches Base (Peer's attestation refuses 
 proof, reported as `attestation_refused`, or the wallet check refuses the
 transaction, `fulfill_not_sent`), the order stays open in `choose` with that reason,
 so the buyer can capture again. A wallet "no" keeps the proof: "Confirm payment".
-A capture with no message in its window stays in doubt with its reason. Each reason comes with "Email Peer support": a
+PeerAuth answers a capture once, so a result that proves nothing (no match and nothing to pick, an extension error) ends the capture at once in `choose` with its reason and "Capture again". A capture with no message in its window stays in doubt with its reason. Each reason comes with "Email Peer support": a
 `mailto:support@peer.xyz` with the order link
 (`https://app.peer.xyz/explorer/buy/<intent hash>`, public on Base) and the issue,
 as Peer's app writes it. A cancel from the widget is the buyer's choice: the host
@@ -398,17 +398,31 @@ accepted by this integration.
 
 The payment step shows "Pay exactly {amount} to {payee}", then the rules and the cancel:
 
-- **Rules:** `paymentGuide.ts` gives one short line and the full list behind its info
-  button: an individual account you control, before expiry, exactly the amount in one
-  payment and the rail's currency, any fees on the buyer, no refund if late, plus each
-  rail's own rules (Revolut: pay from the balance in the app, no card on the link, no
-  currency conversion (penalized 3%), no Business, Kids & Teens, or joint accounts).
-  The pay-by line keeps "or no refund" visible. Peer's SDK ships send rules only for
-  Zelle banks, so these come from Peer's own payment screen. Add to a rail's list;
-  never drop from it.
+- **Rules:** one warning line ("USD only. No card. Late: no refund.", "No card" where the rail has a payment link) and the full list from
+  `paymentGuide.ts` behind its info button: your own individual account, before expiry,
+  exactly the amount in one payment and the rail's currency, any fees on the buyer, no
+  refund if late, plus each rail's own rules (Revolut: pay from the balance in the app,
+  no card on the link, no currency conversion (Peer deducts 3%), no Business, Kids & Teens,
+  or joint accounts). The list opens upward over the rows above it, full width, and
+  never covers Capture. Peer's SDK ships send rules only for Zelle banks, so these come
+  from Peer's own payment screen. Add to a rail's list; never drop from it.
 - **Consent:** paying is the consent. There is no checkbox, so no extra click.
-- **Payment link:** a link and its QR code (behind an info button) appear only where
-  the link format is confirmed. Today that is Revolut, `https://revolut.me/{handle}`.
+- **Payment link:** a link and a QR code button beside it appear only where the link
+  format is confirmed. Today that is Revolut, `https://revolut.me/{handle}`.
+- **Readiness:** Capture opens the extension only after a readiness check under
+  `READINESS_FRESH_MS` (30 s) old. While the step shows, the check runs at once, every
+  20 s and on coming back to the tab, so a missing, disconnected or outdated extension
+  is named before the buyer pays (`setupCopy.ts`, with "Connect Peer extension" or
+  "Check again"), and a check that went stale is redone from the press
+  (`captureBlocker`). While Peer is open the step says "Sign in to {app} in the tab
+  Peer opened."
+- **Capture from the extension:** PeerAuth (0.7.15) accepts a buyer-TEE capture from
+  any site the buyer connected, with the production attestation service (staging
+  attestation only from Peer's own pages). It opens the rail's website (Revolut:
+  `app.revolut.com`), where the buyer signs in, and answers with the last 20
+  transactions within its 15-minute deadline, which `PEER_CAPTURE_WINDOW_MS` matches.
+  Revolut hides a row missing a field (card payments, top-ups) and proves a payment by
+  `originalIndex`, its place in the whole list, which the frame bridge carries. A row without it is refused, never guessed. An extension error ends the capture at once (phase `choose`, "Capture again").
 - **Cancel:** "Cancel order" cancels the intent on Base with one wallet transaction
   (`cancelIntent`), after checking the live intent belongs to this wallet. A cancel
   forfeits any payment already made, so the safety rules are strict:

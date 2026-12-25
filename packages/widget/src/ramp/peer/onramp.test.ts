@@ -95,14 +95,27 @@ describe("Peer buyer provider", () => {
     expect(h.extension.opens).toBe(0);
     expect(h.runtime.openFromGesture(h.preview.operation_id)).toBe(true);
     let pending = h.runtime.provider.interact(h.preview.operation_id, context());
-    // Not a payment at all (another app, an unreadable amount or currency): ignored.
-    for (const field of ["platform", "amount", "currency"]) {
+    // Another app's result is not this capture's: ignored.
+    const venmo = h.goodCapture();
+    venmo.platform = "venmo";
+    h.extension.deliver(venmo);
+    expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
+    // A lapsed result is an earlier capture's, not this one's answer: ignored.
+    const lapsed = h.goodCapture();
+    lapsed.expiresAt = h.clock.now - 1;
+    h.extension.deliver(lapsed);
+    expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
+    // PeerAuth answers a capture once: an unreadable amount or currency ends it,
+    // fulfilling nothing, with "Capture again".
+    for (const field of ["amount", "currency"]) {
       const bad = h.goodCapture();
-      if (field === "platform") bad.platform = "venmo";
-      else bad.metadata[0][field] = "mismatch";
+      bad.metadata[0][field] = "mismatch";
       h.extension.deliver(bad);
-      expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
+      await pending;
+      expect(h.runtime.phase(h.preview.operation_id)).toBe("choose");
       expect(h.counts().fulfills).toBe(0);
+      expect(h.runtime.openFromGesture(h.preview.operation_id)).toBe(true);
+      pending = h.runtime.provider.interact(h.preview.operation_id, context());
     }
     // A payment to someone else is no match: the buyer may pick it, or capture again.
     const other = h.goodCapture();
@@ -149,8 +162,6 @@ describe("Peer buyer provider", () => {
     await h.runtime.provider.approve(h.preview, context());
     const id = h.preview.operation_id;
     expect(h.runtime.rail(id)).toBe("revolut");
-    expect(h.runtime.openFromGesture(id)).toBe(true);
-    const pending = h.runtime.provider.interact(id, context());
     const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
     const row = (amount: string, extra: Record<string, unknown> = {}) => {
       const message = h.goodCapture();
@@ -164,13 +175,18 @@ describe("Peer buyer provider", () => {
       });
       return message;
     };
+    // One capture per result (PeerAuth answers a capture once).
+    const capture = async (message: ReturnType<typeof row>) => {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      h.extension.deliver(message);
+      await pending;
+      return h.runtime.phase(id);
+    };
     // A received payment (positive) and an unfinished one are never this payment.
-    h.extension.deliver(row(payable.minor.toString()));
-    h.extension.deliver(row(`-${payable.minor}`, { state: "PENDING" }));
-    expect(h.runtime.phase(id)).toBe("capture");
-    h.extension.deliver(row(`-${payable.minor}`));
-    await pending;
-    expect(h.runtime.phase(id)).toBe("finalize");
+    expect(await capture(row(payable.minor.toString()))).toBe("choose");
+    expect(await capture(row(`-${payable.minor}`, { state: "PENDING" }))).toBe("choose");
+    expect(await capture(row(`-${payable.minor}`))).toBe("finalize");
     await h.runtime.provider.interact(id, context());
     expect(h.proofs()).toEqual([{ ...h.goodCapture().metadata[0].params, index: 7 }]);
   });

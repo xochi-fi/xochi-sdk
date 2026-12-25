@@ -46,6 +46,9 @@ export function recordFlowStates(fixture: string, pick: (name: string) => boolea
     const copy = document.body.cloneNode(true) as HTMLElement;
     for (const hidden of Array.from(copy.querySelectorAll("[hidden]"))) hidden.remove();
     for (const image of Array.from(copy.querySelectorAll("img"))) image.removeAttribute("src");
+    // A payment QR encodes the run's random payee: its modules, not its size, vary.
+    for (const path of Array.from(copy.querySelectorAll(".onramp-guide__qr path")))
+      path.setAttribute("d", "M0 0h1v1H0z");
     for (const time of Array.from(copy.querySelectorAll("time"))) {
       time.setAttribute("datetime", "2026-06-01T12:00:00.000Z");
       if (/\d:\d\d/.test(time.textContent ?? "")) time.textContent = "Jun 1, 12:00 PM";

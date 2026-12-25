@@ -529,35 +529,54 @@ button.address-value__text:focus-visible {
   opacity: 0.6;
 }
 
-/* The payment rules: one short line and its (i). */
-.onramp-guide__line--warn {
-  flex-wrap: nowrap;
-  min-height: 44px;
+/* The payment step: the warning in one line, then one row of tools (the
+   app link, its QR code, the rules' (i) at the end). */
+.onramp-guide__how {
+  display: grid;
+  gap: 0.25rem;
 }
 
-/* How to pay and the warning read as one sentence run, the app link and the
-   rules' (i) at its end. */
-.onramp-guide__line--warn:has(> span) {
+.onramp-guide__warn {
+  margin: 0;
+}
+
+.onramp-guide__tools {
   position: relative;
-  display: block;
-  min-height: 0;
-  padding-right: 44px;
-  line-height: 1.5;
+  min-height: 44px;
+  column-gap: 0.25rem;
 }
 
-.onramp-guide__line--warn:has(> span) > :is(span, p) {
-  display: inline;
+.onramp-guide__tools > .onramp-guide__rules-info {
+  position: static;
+  margin-inline-start: auto;
 }
 
-.onramp-guide__line--warn:has(> span) > p::before {
-  content: " ";
+/* Both panels open upward from the tools row, so they cover neither their own
+   buttons nor Capture below; the rules take the row's full width. */
+.onramp-guide__tools .info-popover__panel {
+  top: auto;
+  bottom: calc(100% + 2px);
 }
 
-.onramp-guide__line--warn:has(> span) > .onramp-guide__rules-info {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
+.onramp-guide__rules-info .info-popover__panel {
+  inset-inline: 0;
+  width: auto;
+  max-width: none;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 0.4rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.onramp-guide__rules-info .onramp-guide__rules {
+  gap: 0.1rem;
+}
+
+/* No setup needed: the setup line keeps its live region, out of the layout. */
+.ramp-setup.ramp-setup--idle {
+  display: contents;
 }
 
 /* --- Funding a cash out --- */

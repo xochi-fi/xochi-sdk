@@ -16,7 +16,7 @@ import { userPresent } from "../../lib/userPresence.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { StepProgress } from "../../components/StepProgress.js";
 import { AddressValue } from "../../components/AddressValue.js";
-import { isPeerEmbedded, isPeerMobileWeb } from "./environment.js";
+import { isPeerEmbedded } from "./environment.js";
 import { peerBuyHandoffUrl } from "./buyHandoff.js";
 import { formatRampTime, railName } from "../availability/model.js";
 import type { PeerCheckoutStage, PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
@@ -29,6 +29,7 @@ import { browserRampStore, usePeerOnrampRuntime, useRampClient } from "./runtime
 import { persistRampOperation } from "../recovery/deferredStore.js";
 import { rampRate } from "../quoteFigures.js";
 import { peerPayable } from "./paymentGuide.js";
+import { EXTENSION_SETUP, setupMessage } from "./setupCopy.js";
 import {
   abandonRampSummary,
   getRampSummary,
@@ -44,15 +45,6 @@ const FEE_LABELS: Readonly<Record<string, string>> = {
   maker_fee: "Seller fee",
 };
 
-export const setupCopy: Record<PeerSetupCode, string> = {
-  peer_desktop_extension_or_app: "Buy on desktop",
-  peer_extension_install: "Peer extension not found. Install or enable it.",
-  peer_extension_unavailable: "Peer extension did not respond",
-  peer_extension_connection: "Extension not connected",
-  peer_extension_update: "Update the Peer extension",
-  peer_identity_enrollment: "Verify your account in Peer",
-  peer_contract_wallet: "Peer doesn't support smart wallets",
-};
 export interface BuyOnrampProps {
   intent: RampIntent;
   offer: RampOffer;
@@ -73,12 +65,6 @@ export interface BuyOnrampProps {
 /** Flow steps, shown above consent. */
 const STEPS = "Approve, pay in your app, capture, confirm.";
 const short = (address: string) => truncateAddress(address);
-/** Mobile web has no extension; a desktop browser without one needs Chrome or Brave. */
-export function setupMessage(code: PeerSetupCode): string {
-  return code === "peer_desktop_extension_or_app" && !isPeerMobileWeb()
-    ? "Use Chrome or Brave"
-    : setupCopy[code];
-}
 const unit = (value: RampPreview["pay"]) =>
   value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol;
 const money = (value: RampPreview["pay"]) =>
@@ -656,10 +642,7 @@ export function BuyOnramp({
                   Verify in Peer
                 </button>
               )}
-              {(setup === "peer_extension_install" ||
-                setup === "peer_extension_unavailable" ||
-                setup === "peer_extension_update" ||
-                setup === "peer_extension_connection") && (
+              {EXTENSION_SETUP.has(setup) && (
                 <button
                   type="button"
                   className="send-secondary"
