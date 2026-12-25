@@ -34,6 +34,9 @@ export function paymentMissText(miss: PaymentMiss, send: string, app: string): s
       return `No ${send} payment found in ${app}.`;
     case "ambiguous_rows":
       return `More than one ${send} payment found.`;
+    case "no_index":
+      // The host page's Peer bridge predates originalIndex (widget-lib < 0.18.2).
+      return `This page can’t verify ${app} payments yet.`;
     case "refused":
       return "Peer didn’t accept that payment.";
     case "not_sent":

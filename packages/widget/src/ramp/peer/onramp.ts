@@ -619,9 +619,16 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       op.captureMiss =
         rows.length > 1
           ? "ambiguous_rows"
-          : ((["currency", "amount", "recipient", "not_completed", "date_window"] as const).find(
-              (reason) => reasons[reason],
-            ) ?? "no_row");
+          : ((
+              [
+                "no_index",
+                "currency",
+                "amount",
+                "recipient",
+                "not_completed",
+                "date_window",
+              ] as const
+            ).find((reason) => reasons[reason]) ?? "no_row");
       return op.choices.length > 0 ? "choose" : undefined;
     }
     const { row } = rows[0];
@@ -1266,7 +1273,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
             return stop("choose");
           }
           const found = paymentMatches(message, op);
-          if (!found) return;
+          // PeerAuth answers a capture once: a result for this rail with no
+          // proof will not be followed by another, so end with its reason and
+          // "Capture again" instead of waiting out the window.
+          if (!found) {
+            if (message.platform !== op.rail) return;
+            op.choices ??= [];
+            return stop("choose");
+          }
           if (found === "choose") return stop("choose");
           op.proof = found;
           stop("proof");

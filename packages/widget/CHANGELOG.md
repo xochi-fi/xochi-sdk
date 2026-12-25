@@ -9,7 +9,7 @@
   - What the extension needs is named before the buyer pays, with its fix: "Peer extension not found. Install or enable it in your browser.", "Peer extension not connected. Connect it." (**Connect Peer extension**), "Peer extension out of date. Update it in your browser.", "Peer extension didn't answer. Open it once in your browser." (**Check again**). Checkout uses the same words.
   - While Peer is open: "Sign in to {app} in the tab Peer opened."
   - Embedded on a host, a Revolut payment is proved by its place in Revolut's whole list (`originalIndex`, carried by widget-lib's bridge), not among the visible rows; a card payment or top-up above it no longer makes Peer check a different transaction. A row without it (a host on widget-lib 0.18.1 or older) is never guessed: hosts need widget-lib 0.18.2.
-  - The capture waits the extension's 15 minutes, not 2: signing in to Revolut's website often took longer. An extension error (another Peer request open, the tab closed, the host refused) ends it at once with "Peer couldn't read Revolut." and **Capture again**; identity enrollment ends the same way.
+  - The capture waits the extension's 15 minutes, not 2: signing in to Revolut's website often took longer. An extension error (another Peer request open, the tab closed, the host refused) ends it at once with "Peer couldn't read Revolut." and **Capture again**, and so does any result that proves nothing (PeerAuth answers a capture once); identity enrollment ends the same way on an error. On an older host the step says "This page can't verify Revolut payments yet.", never "no payment found".
 
 ### Changed
 

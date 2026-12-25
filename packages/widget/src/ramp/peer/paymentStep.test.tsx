@@ -211,6 +211,10 @@ describe("Buy's payment step", () => {
         ),
       );
       expect(h.counts().fulfills).toBe(0);
+      // Said at once, with the way to try again: never "no payment found".
+      expect(await screen.findByText("This page can’t verify Revolut payments yet.")).toBeTruthy();
+      expect(screen.queryByText(/No .* payment found/)).toBeNull();
+      expect(screen.getByRole("button", { name: "Capture again" })).toBeTruthy();
     } finally {
       warn.mockRestore();
     }
