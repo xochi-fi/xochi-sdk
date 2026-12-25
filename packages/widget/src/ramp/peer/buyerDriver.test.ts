@@ -195,6 +195,8 @@ function resumeFixture(
       }),
     ],
   ]);
+  /** Signal times of identical repeat buys the indexer lists too. */
+  const repeats: bigint[] = [];
   const driver = createPeerBuyerDriver({
     environment,
     wallet: {
@@ -221,6 +223,10 @@ function resumeFixture(
       removeItem: (key) => {
         checkpoints.delete(key);
       },
+      get length() {
+        return checkpoints.size;
+      },
+      key: (index) => [...checkpoints.keys()][index] ?? null,
     },
     resumeReads: {
       async intent() {
@@ -234,25 +240,32 @@ function resumeFixture(
       },
       ...(signedPayee ? {} : { payee: readPayee }),
       async ownerIntents() {
+        const row = {
+          id: signalHash,
+          owner: indexed.owner,
+          toAddress: indexed.to,
+          orchestratorAddress: config.orchestrator,
+          verifier: other,
+          paymentMethodHash: indexed.paymentMethod,
+          fiatCurrency: indexed.fiatCurrency,
+          signalTimestamp: indexed.timestamp.toString(),
+          amount: indexed.amount.toString(),
+          conversionRate: indexed.conversionRate.toString(),
+          depositId: indexed.depositId.toString(),
+          intentHash: signalHash,
+          isExpired: status === "PRUNED",
+          status,
+          signalTxHash: txHash,
+          fulfillTxHash: txHash,
+        };
         return [
-          {
-            id: signalHash,
-            owner: indexed.owner,
-            toAddress: indexed.to,
-            orchestratorAddress: config.orchestrator,
-            verifier: other,
-            paymentMethodHash: indexed.paymentMethod,
-            fiatCurrency: indexed.fiatCurrency,
-            signalTimestamp: indexed.timestamp.toString(),
-            amount: indexed.amount.toString(),
-            conversionRate: indexed.conversionRate.toString(),
-            depositId: indexed.depositId.toString(),
-            intentHash: signalHash,
-            isExpired: status === "PRUNED",
-            status,
-            signalTxHash: txHash,
-            fulfillTxHash: txHash,
-          },
+          ...repeats.map((timestamp) => ({
+            ...row,
+            intentHash: `0x${"8".repeat(64)}`,
+            signalTxHash: `0x${"7".repeat(64)}`,
+            signalTimestamp: timestamp.toString(),
+          })),
+          row,
         ];
       },
     },
@@ -265,6 +278,8 @@ function resumeFixture(
     readPayee,
     signMessage,
     checkpoints,
+    receipt,
+    repeats,
   };
 }
 
@@ -385,6 +400,80 @@ it.each([
   // Asked again: the same handle, never a second read.
   expect(await revealPayee(signalHash)).toBe(handle);
   expect(readPayee).toHaveBeenCalledOnce();
+});
+
+describe("a smart account's purchase, sent by a bundler through the EntryPoint", () => {
+  const userOp = { from: other, to: "0x0000000071727De22E5E9d8BAf0edAc6f37da032" as Address };
+  const closed = { ...exact, owner: "0x0000000000000000000000000000000000000000" as Address };
+
+  it.each(["checkpoint", "signal transaction"] as const)("settles from its %s", async (source) => {
+    const fixture = resumeFixture("FULFILLED", exact, exact, closed, undefined, false, {
+      amount: 100000000n,
+    });
+    Object.assign(fixture.receipt, userOp);
+    if (source === "signal transaction") fixture.checkpoints.clear();
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toEqual({
+      kind: "fulfilled",
+      intentHash: signalHash,
+    });
+    expect(await fixture.status(signalHash)).toBe("paid");
+  });
+
+  it.each([
+    ["owner", { owner: other as Address }],
+    ["deposit", { depositId: 2n }],
+    ["amount", { amount: 99999999n }],
+  ] as const)("rejects an event with another %s", async (_name, change) => {
+    const fixture = resumeFixture("FULFILLED", exact, { ...exact, ...change }, closed);
+    Object.assign(fixture.receipt, userOp);
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+
+  it.each([
+    ["owner", { owner: other as Address }],
+    ["amount", { amount: 99999999n }],
+  ] as const)("rejects another %s without a checkpoint too", async (_name, change) => {
+    const fixture = resumeFixture("FULFILLED", exact, { ...exact, ...change }, closed);
+    Object.assign(fixture.receipt, userOp);
+    fixture.checkpoints.clear();
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+
+  it("rejects an event another contract emitted", async () => {
+    const fixture = resumeFixture("FULFILLED", exact, exact, closed);
+    Object.assign(fixture.receipt, userOp);
+    fixture.receipt.logs[0]!.address = other;
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+});
+
+describe("two identical buys in one submission window", () => {
+  const repeatAt = exact.timestamp + 30n;
+  function repeatFixture(repeatAfter?: number) {
+    const fixture = resumeFixture("SIGNALED");
+    fixture.repeats.push(repeatAt);
+    if (repeatAfter !== undefined) {
+      const key = `xochi:peer-buyer-binding:v1:${operationId}`;
+      const own = JSON.parse(fixture.checkpoints.get(key)!);
+      fixture.checkpoints.set(
+        "xochi:peer-buyer-binding:v1:repeat",
+        JSON.stringify({ ...own, after: repeatAfter, before: repeatAfter + 120_000 }),
+      );
+    }
+    return fixture;
+  }
+
+  it("finds the one signaled before the repeat's own window opened", async () => {
+    const { resume } = repeatFixture(approvedAfter + 20_000);
+    expect(await resume(lookup)).toMatchObject({ kind: "active", intentHash: signalHash });
+  });
+
+  it.each([
+    ["both windows cover both signals", approvedAfter + 1],
+    ["no other checkpoint explains the second signal", undefined],
+  ] as const)("stays in doubt when %s", async (_name, repeatAfter) => {
+    expect(await repeatFixture(repeatAfter).resume(lookup)).toBeUndefined();
+  });
 });
 
 describe("the payout check after a fulfillment", () => {
