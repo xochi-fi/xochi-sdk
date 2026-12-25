@@ -33,6 +33,8 @@
   "files": [
     "SPEC.md",
     "SOLVER-RFC.md",
+    "SOLVER-RFC-FIRM-LIQUIDITY.md",
+    "SOLVER-RFC-NOTES.md",
     "ESCROW-RFC.md",
     "PASSKEY-RECIPIENT.md",
     "conformance",

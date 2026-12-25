@@ -4,6 +4,10 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- `SOLVER-RFC.md`: cleanup. Section 13 and Appendix C moved to `SOLVER-RFC-FIRM-LIQUIDITY.md` with section numbers unchanged; reserve measurements moved to `SOLVER-RFC-NOTES.md`. Proposed rules added for bid confidentiality, warm-up, leaving, griefing, scoring without the venue and approval before P3. No signed byte or vector moves.
+
 ## [0.20.0] - 2026-12-21
 
 ### Added
