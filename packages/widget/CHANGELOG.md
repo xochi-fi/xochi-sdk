@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.20.4] - 2026-12-25
+
 ### Fixed
 
 - A Peer purchase finished or closed outside this page (in Peer's own app, or pruned) now settles on its own instead of sitting on its payment step. The payment step is read every 30 s like the later steps, and each read checks the intent on-chain. Once it is closed there, Peer's indexer says how:
