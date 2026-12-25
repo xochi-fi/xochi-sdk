@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Buy with Peer: Check status settles purchases from smart-account wallets (ERC-4337, or any relayer) after a reload. The purchase is matched by the orchestrator's event (owner, deposit, amount), not by the transaction's sender and target.
+- Two identical Peer buys within two minutes are told apart by signal time; if that can't tell, the purchase stays unconfirmed.
+
 ## [0.20.1] - 2026-12-24
 
 ### Changed
