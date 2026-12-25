@@ -65,6 +65,7 @@ export function recordFlowStates(fixture: string, pick: (name: string) => boolea
           /M$/.test(time) ? "0:20 PM" : "0:20",
         )
         .replace(/\b\d+ ?s\b(?=[^a-z"=-])/g, "20 s")
+        // Counted in days from the run.
         .replace(/Est\. release [A-Z][a-z]{2} \d{1,2}\b/g, "Est. release Jan 7")
     );
   }

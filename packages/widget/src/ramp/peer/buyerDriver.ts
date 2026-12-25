@@ -100,7 +100,11 @@ const resumeCheckpoint = z.object({
   before: z.number().int().nonnegative().safe(),
 });
 const submissionWindowMs = 120_000;
-const resumeKey = (id: string) => `xochi:peer-buyer-binding:v1:${id}`;
+const resumeKeyPrefix = "xochi:peer-buyer-binding:v1:";
+const resumeKey = (id: string) => `${resumeKeyPrefix}${id}`;
+const inWindow = (timestamp: string, window: { after: number; before: number }) =>
+  Number(timestamp) >= Math.floor(window.after / 1000) &&
+  Number(timestamp) <= Math.floor(window.before / 1000);
 /**
  * A cancel this browser started for an intent, written before the wallet can
  * broadcast it. Keyed by a digest, not the intent hash. While it exists, no page
@@ -408,7 +412,8 @@ export function createPeerBuyerDriver(
     wallet: WalletClient;
     publicClient: PublicClient;
     /** Protected correlation storage; never part of public summaries or events. */
-    resumeStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+    resumeStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> &
+      Partial<Pick<Storage, "length" | "key">>;
     /** Trusted read ports for deterministic recovery tests. */
     /** Pauses between indexer checks before the payee read is signed. */
     payeeIndexWaitMs?: readonly number[];
@@ -610,6 +615,25 @@ export function createPeerBuyerDriver(
       clearTimeout(timer);
     }
   }
+  function readCheckpoint(key: string): z.infer<typeof resumeCheckpoint> {
+    return resumeCheckpoint.parse(JSON.parse(storage().getItem(key) ?? "null"));
+  }
+  /**
+   * Submission windows of this browser's other purchases with the same terms.
+   * `undefined` when the storage cannot be listed; throws on an unreadable one.
+   */
+  function repeatWindows(operationId: string, terms: string) {
+    const store = storage();
+    if (store.length === undefined || !store.key) return undefined;
+    const windows: z.infer<typeof resumeCheckpoint>[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (!key?.startsWith(resumeKeyPrefix) || key === resumeKey(operationId)) continue;
+      const other = readCheckpoint(key);
+      if (other.terms === terms) windows.push(other);
+    }
+    return windows;
+  }
   /**
    * Re-find a signaled intent from the local resume checkpoint: indexer and chain
    * reads by the public owner address. The intent hash is re-derived here and
@@ -621,9 +645,7 @@ export function createPeerBuyerDriver(
     if (!lookup.operationId) return undefined;
     let checkpoint: z.infer<typeof resumeCheckpoint>;
     try {
-      checkpoint = resumeCheckpoint.parse(
-        JSON.parse(storage().getItem(resumeKey(lookup.operationId)) ?? "null"),
-      );
+      checkpoint = readCheckpoint(resumeKey(lookup.operationId));
     } catch {
       return undefined;
     }
@@ -639,7 +661,7 @@ export function createPeerBuyerDriver(
     const rail = config.rails[lookup.rail];
     if (!rail) return undefined;
     const currency = resolveFiatCurrencyBytes32(lookup.currency);
-    const rows = (
+    let rows = (
       await (options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address))
     ).filter(
       (row) =>
@@ -650,8 +672,7 @@ export function createPeerBuyerDriver(
         same(row.paymentMethodHash, rail.paymentMethodHash) &&
         same(row.fiatCurrency, currency) &&
         uint.safeParse(row.signalTimestamp).success &&
-        Number(row.signalTimestamp) >= Math.floor(checkpoint.after / 1000) &&
-        Number(row.signalTimestamp) <= Math.floor(checkpoint.before / 1000) &&
+        inWindow(row.signalTimestamp, checkpoint) &&
         uint.safeParse(row.amount).success &&
         uint.safeParse(row.conversionRate).success &&
         uint.safeParse(row.depositId).success &&
@@ -666,21 +687,23 @@ export function createPeerBuyerDriver(
           fiatCurrency: row.fiatCurrency,
         }) === checkpoint.terms,
     );
+    // An identical repeat buy can signal inside this window too. A row is this
+    // purchase's only when no other same-terms checkpoint's window covers it.
     // Ambiguity is never resolved by guessing: two candidates stay in doubt.
+    if (rows.length > 1) {
+      const repeats = repeatWindows(lookup.operationId, checkpoint.terms);
+      if (!repeats) return undefined;
+      rows = rows.filter((row) => !repeats.some((other) => inWindow(row.signalTimestamp, other)));
+    }
     if (rows.length !== 1) return undefined;
     const row = rows[0];
     const hash = row.intentHash as Hex;
     if (!hex32.safeParse(hash).success || !hex32.safeParse(row.signalTxHash).success)
       return undefined;
     // Terminal indexer statuses are subject to the same receipt identity and
-    // original economic binding as active intents.
+    // original economic binding as active intents. The orchestrator's event is the
+    // proof, not the transaction's from/to: a smart account's go through a relayer.
     const receipt = await confirmed(row.signalTxHash as Hex);
-    if (
-      !same(receipt.from, account!.address) ||
-      !receipt.to ||
-      !same(receipt.to, config.orchestrator)
-    )
-      return undefined;
     const event = parseEventLogs({
       abi: buyerEvents,
       eventName: "IntentSignaled",
@@ -773,7 +796,8 @@ export function createPeerBuyerDriver(
   /**
    * Re-find the intent from the public signal transaction the summary kept, when
    * the local checkpoint cannot. The receipt must hold exactly one `IntentSignaled`
-   * of this wallet's on this orchestrator, escrow, rail and currency.
+   * of this wallet's on this orchestrator, escrow, rail and currency, for at least
+   * the reviewed USDC and, when a checkpoint is readable, with its exact `terms`.
    *
    * Over only on a positive close: the orchestrator no longer holds the intent AND
    * Peer's indexer says how (`PRUNED`: cancelled or expired; `FULFILLED`: paid
@@ -785,17 +809,12 @@ export function createPeerBuyerDriver(
   async function resumeFromSignal(
     lookup: PeerResumeBinding,
     allowActive: boolean,
+    terms?: string,
   ): Promise<PeerResumeResult | undefined> {
     try {
       const rail = config.rails[lookup.rail];
       if (!rail || !hex32.safeParse(lookup.signalTx).success) return undefined;
       const receipt = await confirmed(lookup.signalTx as Hex);
-      if (
-        !same(receipt.from, account!.address) ||
-        !receipt.to ||
-        !same(receipt.to, config.orchestrator)
-      )
-        return undefined;
       const events = parseEventLogs({
         abi: buyerEvents,
         eventName: "IntentSignaled",
@@ -807,7 +826,9 @@ export function createPeerBuyerDriver(
           same(log.args.to, lookup.wallet) &&
           same(log.args.escrow, config.escrow) &&
           same(log.args.paymentMethod, rail.paymentMethodHash) &&
-          same(log.args.fiatCurrency, resolveFiatCurrencyBytes32(lookup.currency)),
+          same(log.args.fiatCurrency, resolveFiatCurrencyBytes32(lookup.currency)) &&
+          log.args.amount >= BigInt(lookup.receiveAtomic) &&
+          (!terms || termsDigest(log.args) === terms),
       );
       if (events.length !== 1) return undefined;
       const event = events[0]!;
@@ -1352,9 +1373,11 @@ export function createPeerBuyerDriver(
       // A checkpoint that exists was read and rejected: the fallback may then only
       // find the intent closed, never reopen it for payment.
       let hasCheckpoint = false;
+      let terms: string | undefined;
       try {
         hasCheckpoint =
           !!lookup.operationId && storage().getItem(resumeKey(lookup.operationId)) !== null;
+        if (hasCheckpoint) terms = readCheckpoint(resumeKey(lookup.operationId!)).terms;
       } catch (error) {
         console.warn(
           `[xochi-widget] Peer resume checkpoint unreadable ${JSON.stringify({
@@ -1363,7 +1386,7 @@ export function createPeerBuyerDriver(
         );
         hasCheckpoint = true;
       }
-      return resumeFromSignal(lookup, !hasCheckpoint);
+      return resumeFromSignal(lookup, !hasCheckpoint, terms);
     },
     revealPayee,
     async cancel(hash, onSending) {
