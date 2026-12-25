@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-12-25
+
 ### Added
 
 - "Send" on each "Held privately" row in the claims list opens that payment in Transfer > Stealth funds, ready to send; Back returns to the claims list. A payment that can't be sent right now shows its status ("Sending", "Too small", "Try later.", "Try tomorrow") instead, and one in a token the widget doesn't know shows neither.
