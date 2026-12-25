@@ -598,6 +598,9 @@ it falls back to the summary's public signal transaction (`signal_tx`):
   That rules out a payee waiting for a read, a capture ever opened, a held proof, a
   fulfillment or cancel under way, and any action running in the steps view. It marks the summary `abandoned`
   (Activity: "Unconfirmed", "Dismissed. Don’t pay again.") and changes nothing on-chain.
+- **Reopen:** until such a purchase is final, "Open purchase" on its Activity row clears
+  `abandoned` (`undismissRampSummary`). Buy then resumes it with a status check and offers
+  no new purchase meanwhile; one already under way in Buy finishes first.
 
 `ramp/recovery/summaries.ts` keeps one sanitized summary per operation under
 `xochi_local_ramps`: widget-minted `operation_id`, public bound wallet, rail id and

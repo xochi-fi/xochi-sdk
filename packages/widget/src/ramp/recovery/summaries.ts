@@ -193,6 +193,11 @@ export function summaryBlocksNewPurchase(summary: RampOperationSummary): boolean
   return summary.submitted && !summaryResolved(summary);
 }
 
+/** Dismissed here, but submitted and not final: its status can still be checked. */
+export function summaryReopenable(summary: RampOperationSummary): boolean {
+  return summary.abandoned === true && summary.submitted && !summary.terminal;
+}
+
 type Listener = () => void;
 const listeners = new Set<Listener>();
 /** Operation ids owned by a live in-page runtime; a reload empties this. */
@@ -419,6 +424,19 @@ export function dismissRampSummary(operationId: string): boolean {
   const row = readEntries()?.find((e) => e.row?.operation_id === operationId)?.row;
   if (!row?.submitted) return false;
   upsertRampSummary({ ...row, abandoned: true, updated_at: new Date().toISOString() });
+  return true;
+}
+
+/**
+ * Undo `dismissRampSummary` for a purchase that has not finished, so Buy resumes
+ * and checks it. It holds a new purchase back again. Returns false when there is
+ * no such row.
+ */
+export function undismissRampSummary(operationId: string): boolean {
+  const row = getRampSummary(operationId);
+  if (!row || !summaryReopenable(row)) return false;
+  const { abandoned: _dismissed, ...rest } = row;
+  upsertRampSummary({ ...rest, updated_at: new Date().toISOString() });
   return true;
 }
 

@@ -66,6 +66,8 @@ import { CASH_OUT_STEPS, cashOutProgress, formatMixedCashOut } from "../ramp/off
 import {
   heldReleaseEstimate,
   summaryBlocksNewPurchase,
+  summaryReopenable,
+  undismissRampSummary,
   type RampOperationSummary,
 } from "../ramp/recovery/summaries.js";
 
@@ -532,7 +534,8 @@ function PurchaseRow({
 }: LocalRowProps & { purchase: RampOperationSummary; onOpen?: () => void }) {
   const { status, result } = purchaseRow(purchase);
   const { asset, atomic } = purchase.receive;
-  const open = summaryBlocksNewPurchase(purchase) || status === "Held";
+  const reopenable = summaryReopenable(purchase);
+  const open = summaryBlocksNewPurchase(purchase) || status === "Held" || reopenable;
   return (
     <ActivityRow
       {...row}
@@ -549,7 +552,14 @@ function PurchaseRow({
       main={
         open &&
         onOpen && (
-          <button type="button" className="activity-main-btn" onClick={onOpen}>
+          <button
+            type="button"
+            className="activity-main-btn"
+            onClick={() => {
+              if (reopenable) undismissRampSummary(purchase.operation_id);
+              onOpen();
+            }}
+          >
             Open purchase
           </button>
         )
