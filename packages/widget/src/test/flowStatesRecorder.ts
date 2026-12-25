@@ -3,7 +3,7 @@
  * fixture. `candidateDSweep.browser.test.tsx` audits the same markup in
  * Chromium: text size, contrast, 44 px targets, no sideways scroll.
  *
- * Clock times, countdowns and generated ids are fixed first. Update with
+ * Clock times, countdowns, release days and generated ids are fixed first. Update with
  * `UPDATE_FIXTURES=1`.
  */
 
@@ -65,6 +65,7 @@ export function recordFlowStates(fixture: string, pick: (name: string) => boolea
           /M$/.test(time) ? "0:20 PM" : "0:20",
         )
         .replace(/\b\d+ ?s\b(?=[^a-z"=-])/g, "20 s")
+        .replace(/Est\. release [A-Z][a-z]{2} \d{1,2}\b/g, "Est. release Jan 7")
     );
   }
 
