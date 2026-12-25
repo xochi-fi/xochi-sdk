@@ -4,6 +4,8 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-25
+
 ### Fixed
 
 - The Peer bridge keeps each captured row's `originalIndex` (its place in the payment app's history, hidden rows included) and `state`. Without them a Revolut payment below a hidden row (a card payment, a top-up) was proved by the wrong index, and Peer's attestation refused it.
