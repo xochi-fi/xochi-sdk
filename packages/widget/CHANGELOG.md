@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A Peer purchase finished or closed outside this page (in Peer's own app, or pruned after expiry) now settles on its own instead of sitting on its payment step. A status read that finds the intent closed on-chain asks Peer's indexer how. A fulfillment is held to the widget's own receipt checks and shows as bought, held or released; a pruned one ends as "Cancelled or expired". An intent still open past its expiry ends the same way, never back to paying.
+- In-page Buy keeps a purchase that failed after it was signaled on screen with its steps, rather than dropping back to a fresh quote.
+- Dismiss is offered for an unconfirmed purchase past its expiry, even after a capture was opened: nothing can be proved for it any more.
+
 ## [0.20.3] - 2026-12-25
 
 ### Added

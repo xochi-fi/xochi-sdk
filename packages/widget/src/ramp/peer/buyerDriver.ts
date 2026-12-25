@@ -496,6 +496,46 @@ export function createPeerBuyerDriver(
       return true;
     }
   }
+  /**
+   * How an intent this page never fulfilled stands on-chain: still open, or
+   * closed by another page (fulfilled in Peer's own app) or pruned (expired or
+   * cancelled there). A closed intent reads with a zero owner; Peer's indexer
+   * says how it closed, and a fulfillment is then held to the same receipt
+   * checks as the widget's own. A failed or lagging read stays undecided.
+   */
+  async function closedElsewhere(hash: string): Promise<"open" | "pruned" | "unknown" | Hex> {
+    let owner: string | undefined;
+    try {
+      owner = (await orchestratorIntent(hash as Hex)).owner;
+    } catch (error) {
+      console.warn(
+        `[xochi-widget] Peer intent read failed ${JSON.stringify({
+          kind: error instanceof Error ? error.name : "unknown",
+        })}`,
+      );
+      return "open";
+    }
+    if (owner && !/^0x0{40}$/i.test(owner)) return "open";
+    const rows = await (
+      options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address)
+    ).catch((error: unknown) => {
+      console.warn(
+        `[xochi-widget] Peer indexer read failed ${JSON.stringify({
+          kind: error instanceof Error ? error.name : "unknown",
+        })}`,
+      );
+      return undefined;
+    });
+    const row = rows?.find((r) => same(r.intentHash, hash));
+    if (row?.status === "PRUNED") return "pruned";
+    if (
+      row?.status === "FULFILLED" &&
+      row.fulfillTxHash &&
+      hex32.safeParse(row.fulfillTxHash).success
+    )
+      return row.fulfillTxHash as Hex;
+    return "unknown";
+  }
   async function readPayee(hash: string): Promise<string | undefined> {
     const lookup = resumePayees.get(hash);
     if (!lookup) return undefined;
@@ -1476,7 +1516,14 @@ export function createPeerBuyerDriver(
       if (!binding) return "unknown";
       // A cancel this browser may have sent (another tab included): never "pending",
       // which would put the intent back at its payment step.
-      if (!binding.fulfillHash) return cancelStarted(hash) ? "unknown" : "pending";
+      if (!binding.fulfillHash) {
+        if (cancelStarted(hash)) return "unknown";
+        const closed = await closedElsewhere(hash);
+        if (closed === "open") return "pending";
+        if (closed === "pruned") return "closed";
+        if (closed === "unknown") return "unknown";
+        binding.fulfillHash = closed;
+      }
       const receipt = await confirmed(binding.fulfillHash);
       const fulfilled = parseEventLogs({
         abi: buyerEvents,

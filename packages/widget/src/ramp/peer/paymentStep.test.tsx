@@ -219,6 +219,29 @@ describe("Buy's payment step", () => {
     }
   });
 
+  it.each([
+    ["finished in Peer's app", "paid", "25 USDC bought"],
+    ["closed in Peer's app", "closed", "Cancelled or expired"],
+  ] as const)(
+    "settles an order %s on Check status, without the buyer paying here",
+    async (_name, outcome, label) => {
+      const h = await atPaymentStep("revolut");
+      h.setPayout(outcome);
+      fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
+      expect(h.counts().fulfills).toBe(0);
+    },
+  );
+
+  it("ends an order still open past its expiry, never back to paying", async () => {
+    const h = await atPaymentStep("revolut");
+    h.clock.now += 24 * 3_600_000;
+    fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+    expect((await screen.findAllByText("Cancelled or expired")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
+  });
+
   it("disarms an armed cancel when the buyer comes back from the payment app", async () => {
     await atPaymentStep();
     fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));

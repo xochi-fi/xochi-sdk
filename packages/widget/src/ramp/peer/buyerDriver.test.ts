@@ -129,6 +129,8 @@ function resumeFixture(
     "event IntentFulfilled(bytes32 indexed intentHash, address indexed fundsTransferredTo, uint256 amount, address releasedBy)",
   );
   const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
+  /** What Peer holds now: an order can close in Peer's own app after the resume. */
+  const world = { status, live };
   const readPayee = vi.fn(async (_intentHash: string) => ({
     success: true,
     responseObject: { offchainId: "synthetic-handle" },
@@ -231,7 +233,7 @@ function resumeFixture(
     resumeReads: {
       async intent() {
         return {
-          ...live,
+          ...world.live,
           referralFees: [],
           payerCommitment: "0x",
           takerWhitelisted: false,
@@ -253,8 +255,8 @@ function resumeFixture(
           conversionRate: indexed.conversionRate.toString(),
           depositId: indexed.depositId.toString(),
           intentHash: signalHash,
-          isExpired: status === "PRUNED",
-          status,
+          isExpired: world.status === "PRUNED",
+          status: world.status,
           signalTxHash: txHash,
           fulfillTxHash: txHash,
         };
@@ -280,6 +282,7 @@ function resumeFixture(
     checkpoints,
     receipt,
     repeats,
+    world,
   };
 }
 
@@ -444,6 +447,45 @@ describe("a smart account's purchase, sent by a bundler through the EntryPoint",
     Object.assign(fixture.receipt, userOp);
     fixture.receipt.logs[0]!.address = other;
     expect(await fixture.resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+});
+
+describe("an order finished or closed in Peer's own app", () => {
+  const closed = { ...exact, owner: "0x0000000000000000000000000000000000000000" as Address };
+  const resumed = async (fulfilled?: { amount: bigint }) => {
+    const fixture = resumeFixture("SIGNALED", exact, exact, exact, undefined, false, fulfilled);
+    expect(await fixture.resume(lookup)).toMatchObject({ kind: "active" });
+    expect(await fixture.status(signalHash)).toBe("pending");
+    fixture.world.live = closed;
+    return fixture;
+  };
+
+  it("reads a fulfillment sent from Peer's app as paid, with the widget's own checks", async () => {
+    const fixture = await resumed({ amount: 100000000n });
+    fixture.world.status = "FULFILLED";
+    expect(await fixture.status(signalHash)).toBe("paid");
+  });
+
+  it("does not read a fulfillment for less than the reviewed USDC as paid", async () => {
+    const fixture = await resumed({ amount: 99999999n });
+    fixture.world.status = "FULFILLED";
+    expect(await fixture.status(signalHash)).toBe("unknown");
+  });
+
+  it("reads one pruned in Peer (expired or cancelled there) as closed", async () => {
+    const fixture = await resumed();
+    fixture.world.status = "PRUNED";
+    expect(await fixture.status(signalHash)).toBe("closed");
+  });
+
+  it("stays undecided while Peer's indexer has not seen it close", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const fixture = await resumed();
+      expect(await fixture.status(signalHash)).toBe("unknown");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

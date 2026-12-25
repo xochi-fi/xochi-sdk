@@ -129,7 +129,13 @@ export interface PeerBuyerDriver {
   }>;
   /** Must verify on-chain intent identity/amount/recipient before requesting attestation. */
   fulfill(intentHash: string, proof: PeerBuyerPaymentProof): Promise<void>;
-  status(intentHash: string): Promise<"pending" | "held" | "paid" | "released" | "unknown">;
+  /**
+   * `closed`: the intent was pruned (expired or cancelled) outside this page;
+   * nothing was paid out.
+   */
+  status(
+    intentHash: string,
+  ): Promise<"pending" | "held" | "paid" | "released" | "closed" | "unknown">;
   /**
    * Re-find an intent this wallet already signaled, after the transient runtime was
    * lost (reload). Read-only: must never sign, signal or submit. `undefined` means
@@ -960,6 +966,22 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         op.proof = undefined;
         op.stopCapture?.();
       } else if (
+        state === "closed" ||
+        (state === "pending" &&
+          op.expiresAt !== undefined &&
+          op.expiresAt <= now() &&
+          !op.proof &&
+          !op.capture &&
+          !op.fulfillAttempted)
+      ) {
+        // Over: pruned in Peer, or past its expiry with nothing left to prove here.
+        // Ends as a resume that finds it pruned does ("Cancelled or expired").
+        op.stopCapture?.();
+        op.choices = undefined;
+        op.state = "failed";
+        op.failure = "quote_expired";
+        op.intentExpired = true;
+      } else if (
         state === "pending" &&
         op.phase !== "choose" &&
         op.paymentRecipient &&
@@ -1156,14 +1178,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       return (
         !op ||
         (op.state === "in_doubt" &&
-          // Never an open intent the buyer may still pay or prove: its payee waits
-          // for a read, a capture was ever opened, or a proof is held.
-          !op.payeePending &&
-          !op.captureAttempted &&
-          !op.proof &&
           !op.capture &&
           !op.fulfillAttempted &&
-          !op.cancelSent)
+          !op.cancelSent &&
+          // Never an open intent the buyer may still pay or prove (its payee waits
+          // for a read, a capture was ever opened, or a proof is held), unless it
+          // is past its expiry: nothing can be proved for it any more.
+          ((op.expiresAt !== undefined && op.expiresAt <= now()) ||
+            (!op.payeePending && !op.captureAttempted && !op.proof)))
       );
     },
     /** A cancel was sent but not confirmed: the buyer must not pay. */

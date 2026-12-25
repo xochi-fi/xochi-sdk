@@ -369,7 +369,7 @@ When fulfillment fails before anything reaches Base (Peer's attestation refuses 
 proof, reported as `attestation_refused`, or the wallet check refuses the
 transaction, `fulfill_not_sent`), the order stays open in `choose` with that reason,
 so the buyer can capture again. A wallet "no" keeps the proof: "Confirm payment".
-PeerAuth answers a capture once, so a result that proves nothing (no match and nothing to pick, an extension error) ends the capture at once in `choose` with its reason and "Capture again". A capture with no message in its window stays in doubt with its reason. Each reason comes with "Email Peer support": a
+PeerAuth answers a capture once, so a result that proves nothing (no match and nothing to pick, an extension error) ends the capture at once in `choose` with its reason and "Capture again". A capture with no message in its window stays in doubt with its reason. A purchase finished or closed in Peer's own app settles from any status read: a closed intent (zero owner on-chain) is looked up in Peer's indexer, a fulfillment passes the widget's own receipt checks (bought, held or released), and a pruned one, or one still open past its expiry, ends as expired. Each reason comes with "Email Peer support": a
 `mailto:support@peer.xyz` with the order link
 (`https://app.peer.xyz/explorer/buy/<intent hash>`, public on Base) and the issue,
 as Peer's app writes it. A cancel from the widget is the buyer's choice: the host
