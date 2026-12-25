@@ -11,8 +11,9 @@
  *   - an offer past `valid_until` stops being selectable without a reload;
  *   - an amount change refetches, and a stale response never repaints;
  *   - nothing reads Peer while hidden or without a wallet and an amount;
- *   - expiring results re-read in the background while visible and no rail is
- *     selected: one read in flight, spaced reads, no loop after a failure.
+ *   - expiring results re-read in the background while visible (and, with a
+ *     rail selected, while someone is here): one read in flight, spaced reads,
+ *     no loop after a failure.
  */
 
 import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker.js";
@@ -20,6 +21,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { RampRails } from "./RampRails.js";
+import { userPresent } from "../../lib/userPresence.js";
+import { BuyOnramp } from "../peer/BuyOnramp.js";
+import { buyerHarness } from "../../test/buyerPort.js";
 import { readPeerBuyHandoff } from "../peer/buyHandoff.js";
 import {
   AUTO_REFRESH_MIN_INTERVAL_MS,
@@ -31,11 +35,14 @@ import { peerConfiguration } from "../peer/index.js";
 import { RECORDED_AT, recordedPort, recordedReads, type Clock } from "../../test/rampPort.js";
 import recorded from "../peer/fixtures/usd-best-by-platform.json";
 
+vi.mock("../../lib/userPresence.js", { spy: true });
+
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.mocked(userPresent).mockReset();
   window.history.replaceState(null, "", "/");
 });
 
@@ -240,6 +247,7 @@ describe("Buy rails", () => {
   });
 
   it("stops offering a rail once its offer passes valid_until, without a reload", async () => {
+    vi.mocked(userPresent).mockReturnValue(false);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const clock: Clock = { t: RECORDED_AT };
     const port = recordedPort({ account: ACCOUNT, clock });
@@ -348,7 +356,8 @@ describe("Buy rails", () => {
     expect(screen.getByText(/^Quote via /)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
 
-    // The chosen offer lapses with nothing locked: no choice left, so it is back.
+    // The chosen offer lapses with no one here: no choice left, so it is back.
+    vi.mocked(userPresent).mockReturnValue(false);
     clock.t += 21_000;
     await act(() => vi.advanceTimersByTimeAsync(21_000));
     expect(screen.queryByText(/^Quote via /)).toBeNull();
@@ -803,7 +812,7 @@ describe("Buy rails auto-refresh", () => {
     expect(expiredNote()).toBeNull();
   });
 
-  it("leaves a selected rail and its review alone", async () => {
+  it("renews the offer under a selected app while someone is here, then lets it expire", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const clock: Clock = { t: RECORDED_AT };
     const port = livePort(clock);
@@ -818,8 +827,64 @@ describe("Buy rails auto-refresh", () => {
     fireEvent.click(screen.getByRole("button", { name: "Wise" }));
     const offer = review.mock.calls.at(-1)![1].offer_id;
     await elapse(clock, 60_000);
-    expect(port.calls).toHaveLength(1);
+    expect(port.calls).toHaveLength(3);
     expect(new Set(review.mock.calls.map(([, o]) => o.offer_id))).toEqual(new Set([offer]));
+
+    vi.mocked(userPresent).mockReturnValue(false);
+    await elapse(clock, 60_000);
+    expect(port.calls).toHaveLength(3);
+    expect(screen.getByRole("status").textContent).toBe("Offers expired");
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+  });
+
+  it("renews the quote in place past 30 s with the app still selected", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(RECORDED_AT);
+    const clock: Clock = {
+      get t() {
+        return Date.now();
+      },
+    };
+    const port = livePort(clock);
+    const h = await buyerHarness(RECORDED_AT, ACCOUNT, 3_600_000);
+    renderRails(
+      port,
+      <RampRails
+        direction="onramp"
+        account={ACCOUNT}
+        active
+        renderSelected={(intent, offer, lock, renew) => (
+          <BuyOnramp
+            key={offer.capability_revision}
+            intent={intent}
+            offer={offer}
+            runtime={h.runtime}
+            onSubmit={() => lock()}
+            onStale={renew}
+          />
+        )}
+      />,
+    );
+    typeAmount("25");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const purchase = screen.getByRole("region", { name: "Peer purchase" });
+    const app = screen.getByRole("button", { name: /^Payment app/ }).textContent;
+    expect(h.quotes()).toBe(1);
+    for (let second = 0; second < 95; second++) {
+      h.clock.now += 1_000;
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      // Never remounted, never without its quote.
+      expect(screen.getByRole("region", { name: "Peer purchase" })).toBe(purchase);
+      expect(screen.getByText("You pay")).toBeTruthy();
+      expect(expiredNote()).toBeNull();
+    }
+    expect(h.quotes()).toBeGreaterThan(3);
+    expect(screen.getByRole("button", { name: /^Payment app/ }).textContent).toBe(app);
+    expect(screen.getByRole("button", { name: "Hold to buy" }).getAttribute("aria-disabled")).toBe(
+      "false",
+    );
+    expect(h.counts().signals).toBe(0);
+    h.runtime.dispose();
   });
 });
 

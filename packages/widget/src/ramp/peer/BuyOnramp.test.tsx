@@ -714,6 +714,20 @@ it("replaces a lapsed quote in place while its offer is valid and someone is her
   expect(h.counts().signals).toBe(0);
 });
 
+it("keeps the shown quote when the rails renew the same offer", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const view = render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await screen.findByRole("button", { name: "Hold to buy" });
+  const offer = structuredClone(h.offer);
+  if (offer.availability.state !== "available") throw new Error("offer not available");
+  offer.availability.valid_until = new Date(Date.now() + 30_000).toISOString();
+  view.rerender(<BuyOnramp intent={h.intent} offer={offer} runtime={h.runtime} />);
+  expect(screen.getByText("You pay")).toBeTruthy();
+  expect(screen.queryByText("Getting Peer quote…")).toBeNull();
+  expect(h.quotes()).toBe(1);
+});
+
 it("expires a reviewed quote in place: the hold goes inert and one Try again follows", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-16T12:00:00.000Z"));
