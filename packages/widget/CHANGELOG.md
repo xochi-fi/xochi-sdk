@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- The "How to move them" guide link under "Held privately" in the claims list.
+
 ## [0.20.1] - 2026-12-24
 
 ### Changed

@@ -44,13 +44,6 @@ import type {
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
 import { STEALTH_SIGN_WARNING } from "../pages/trade/settlementCopy.js";
 
-/**
- * Where held `P''` funds are moved from in stage 0: the self-claim guide. Riddler
- * sponsors claims of its own payouts only, so the widget cannot move them.
- */
-export const HELD_FUNDS_GUIDE =
-  "https://github.com/xochi-fi/xochi-sdk/blob/main/docs/guides/claim-without-xochi.md#held-privately-in-the-xochi-app";
-
 /** Item 416 strings: short on purpose. Listed in the PR for the owner. */
 import { hasStealthSponsorPath } from "../hooks/useStealthScanner.js";
 import { STEALTH_IDENTITY_ACTION_COPY } from "../lib/stealthIdentityCopy.js";
@@ -72,7 +65,6 @@ export const CLAIM_COPY = {
   left: (n: number | string) => `${n} left`,
   stop: "Stop",
   held: "Held privately",
-  heldHowTo: "How to move them",
   arriving: (n: number) => (n === 1 ? "Payment arriving" : `${n} payments arriving`),
   alreadyClaimed: "Already claimed",
   belowAnnounced:
@@ -881,9 +873,6 @@ export function StealthClaims({
               <PaymentAddress address={row.address} />
             </div>
           ))}
-          <a href={HELD_FUNDS_GUIDE} target="_blank" rel="noopener noreferrer">
-            {CLAIM_COPY.heldHowTo}
-          </a>
         </section>
       )}
     </section>
