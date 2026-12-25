@@ -41,7 +41,8 @@
 
 /* Headings take focus when their screen opens; the focus is not a control's. */
 .stealth-send__title:focus,
-.stealth-send .sr-only:focus {
+.stealth-send .sr-only:focus,
+.stealth-claims .section-title:focus {
   outline: none;
 }
 
@@ -198,6 +199,24 @@
   padding: 0.5rem 1rem;
 }
 
+/* A row's address (Claims) takes the line under it. */
+.stealth-send__row > .stealth-addr {
+  flex: 1 0 100%;
+}
+
+.stealth-send__quiet {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
 .stealth-send .stealth-send__cta {
   width: 100%;
   min-height: 48px;
@@ -276,6 +295,32 @@
 
   .stealth-addr__tight {
     display: inline;
+  }
+
+  .stealth-addr {
+    font-size: min(0.85rem, 100cqi / 7.4);
+  }
+
+  .stealth-send__input > .send-field__control {
+    padding-inline: 0.25rem;
+  }
+
+  /* The hint shrinks to stay whole beside Paste; what is typed keeps its size. */
+  .stealth-send__input > .send-field__control::placeholder {
+    font-size: min(1em, (100cqi - 44px - 0.75rem) / 9.2);
+  }
+
+  /* A row's amount breaks at its token, not inside the number, and the network stays whole. */
+  .stealth-send__value {
+    font-size: min(1em, (100cqi - 28px - 0.6rem) / 4.4);
+  }
+
+  .stealth-send__chain {
+    font-size: min(0.8rem, (100cqi - 42px - 0.9rem) / 5.4);
+  }
+
+  .stealth-send__quiet {
+    padding-inline: 0;
   }
 }
 

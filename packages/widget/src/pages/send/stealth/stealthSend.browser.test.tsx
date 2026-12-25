@@ -18,7 +18,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StealthRecipient } from "../stealthRecipient.js";
-import { markRefusal, type RefusalMark } from "./copy.js";
+import { STEALTH_SEND_COPY as COPY } from "./copy.js";
 import type { ReadyQuote } from "./quote.js";
 import type { SendableRow, StealthRow } from "./rows.js";
 import { StealthList } from "./StealthList.js";
@@ -59,7 +59,12 @@ const rows: StealthRow[] = [
   row("g", 8453, 1_234_567_890_123_456_789n, ETH),
   { ...row("f", 8453, 12_000_000n), kind: "arriving" } as StealthRow,
 ];
-const refusals = new Map<string, RefusalMark>([["d", markRefusal("daily_budget_exhausted")]]);
+const STATUS: Record<string, string> = {
+  c: COPY.sending,
+  d: COPY.tryTomorrow,
+  e: COPY.tooSmall,
+  f: COPY.arriving,
+};
 
 const FRIEND = "0x52c1A7d000000000000000000000000061d29A0e";
 const WALLET = "0x7bE4c09F000000000000000000000000D35a21c8";
@@ -125,9 +130,7 @@ const list = (props: Partial<Parameters<typeof StealthList>[0]> = {}) => (
     rows={rows}
     locked={false}
     scanning={false}
-    sent={(r) => r.id === "c"}
-    tooSmall={(r) => r.id === "e"}
-    refusals={refusals}
+    status={(r) => STATUS[r.id] ?? null}
     onUnlock={noop}
     onShare={noop}
     onSend={noop}
@@ -313,6 +316,23 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
         longAddresses: [...card.querySelectorAll(".stealth-addr__long")].map(
           (el) => getComputedStyle(el).display !== "none",
         ),
+        placeholders: [...card.querySelectorAll<HTMLInputElement>("input")].map((el) => {
+          const style = getComputedStyle(el);
+          const hint = getComputedStyle(el, "::placeholder");
+          const text = document.createElement("span");
+          text.textContent = el.placeholder;
+          text.style.cssText = `position:absolute;white-space:pre;font:${hint.fontWeight} ${hint.fontSize} ${hint.fontFamily};letter-spacing:${hint.letterSpacing}`;
+          document.body.append(text);
+          const width = text.getBoundingClientRect().width;
+          text.remove();
+          const edges = [
+            style.paddingLeft,
+            style.paddingRight,
+            style.borderLeftWidth,
+            style.borderRightWidth,
+          ];
+          return edges.reduce((room, edge) => room - parseFloat(edge), el.offsetWidth) - width;
+        }),
         rowSends: [...card.querySelectorAll(".stealth-send__row-send")].map((el) => {
           const row = el.closest(".stealth-send__row")!.getBoundingClientRect();
           return row.right - el.getBoundingClientRect().right;
@@ -327,6 +347,7 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
             ...style(".stealth-send__chain", "color"),
             ...style(".stealth-send__status", "color"),
             ...style(".stealth-addr", "color"),
+            ...style(".stealth-send__quiet", "color"),
           ],
         },
       };
@@ -349,6 +370,7 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
     for (const count of layout.addresses) expect(count).toBe(1);
     // 10 + 8 characters at normal text on a phone; 6 + 4 only at large text.
     for (const long of layout.longAddresses) expect(long, "10 + 8 address").toBe(scale === 1);
+    for (const room of layout.placeholders) expect(room, "placeholder").toBeGreaterThanOrEqual(0);
     // Row Send sits at the row's right edge, wrapped or not.
     for (const gap of layout.rowSends) expect(gap, "row Send right edge").toBeLessThan(1);
 

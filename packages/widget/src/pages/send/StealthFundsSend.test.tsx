@@ -181,6 +181,7 @@ describe("list", () => {
 describe("a held payment picked in Claims", () => {
   const pick = (claim = claimOf(), flags = ON) => {
     const shown = vi.fn();
+    const onReturn = vi.fn();
     render(
       <StealthFundsSend
         claim={claim}
@@ -190,9 +191,11 @@ describe("a held payment picked in Claims", () => {
         heldPost={heldMoveStub({ balance: held.amount }).post}
         selected={held}
         onSelectedShown={shown}
+        onReturn={onReturn}
       />,
     );
     expect(shown).toHaveBeenCalledOnce();
+    return { onReturn };
   };
 
   it("opens its Send screen", () => {
@@ -202,9 +205,21 @@ describe("a held payment picked in Claims", () => {
     );
   });
 
-  it("stays on the list while it is being sent", () => {
+  it("goes back to Claims, but a payment opened from the list goes back to the list", () => {
+    const { onReturn } = pick();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(onReturn).toHaveBeenCalledOnce();
+    cleanup();
+    mount();
+    openSend();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("button", { name: "Send 20 USDC, Base" })).toBeTruthy();
+  });
+
+  it("stays on the list, with focus on its title, while it is being sent", () => {
     markSent(heldId(held), {});
     pick();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Stealth" }));
     expect(screen.getByText("Sending")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
   });

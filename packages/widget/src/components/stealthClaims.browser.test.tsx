@@ -8,7 +8,8 @@
  * - a spaced claim-all in progress ("Claiming privately…", "N left", Stop);
  * - an empty scan with a payment arriving, and funds held privately.
  *
- * A held row's Send stays on one line beside its amount, in both looks.
+ * Held rows keep Send beside a one-line amount, in both looks; at double text Send may
+ * drop below it, and the amount takes two lines at most.
  *
  * Each must fit the column: no horizontal overflow, every control inside the section,
  * each warning on at most two lines, and the destination and opt-in choices at least
@@ -241,10 +242,12 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
   );
 
   it.each(
-    (["classic", "candidate-d"] as const).flatMap((look) =>
-      [344, 390, 1366].map((width) => ({ look, width })),
-    ),
-  )("a held row's Send sits beside its amount ($look, $width px)", async ({ look, width }) => {
+    (["classic", "candidate-d"] as const).flatMap((look) => [
+      // Classic nests the claims in Receive's card: 344 px leaves them this much.
+      { look, width: 260, scale: 2 },
+      ...[344, 390, 1366].flatMap((width) => [1, 2].map((scale) => ({ look, width, scale }))),
+    ]),
+  )("held rows fit ($look, $width px, text x$scale)", async ({ look, width, scale }) => {
     const context = await browser.newContext({
       viewport: { width, height: 640 },
       hasTouch: width < 1000,
@@ -259,41 +262,60 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
       source: WALLET,
     }));
     await tab.setContent(
-      `<!doctype html><html${look === "candidate-d" ? ` data-look="candidate-d"` : ""}><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
-        `<body style="margin:0"><main class="launch-screen launch-screen--full"><div class="widget-panel" role="tabpanel" id="t-panel-claims">` +
-        `${renderToStaticMarkup(<StealthClaims {...base} payments={[]} held={held} onSendHeld={() => {}} />)}</div></main></body></html>`,
+      `<!doctype html><html${look === "candidate-d" ? ` data-look="candidate-d"` : ""} style="font-size:${16 * scale}px"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
+        `<body style="margin:0"><main class="launch-screen launch-screen--full"><div class="widget-panel" role="tabpanel" id="t-panel-claims"><section class="launch-stealth">` +
+        `${renderToStaticMarkup(<StealthClaims {...base} payments={[]} held={held} heldSendable={() => ({ status: null })} onSendHeld={() => {}} />)}</section></div></main></body></html>`,
     );
     const rows = await tab.evaluate(() => {
       const lines = (el: Element) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        const tops = new Set<number>();
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (text.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(text.currentNode);
+          for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+        }
+        return tops.size;
       };
-      return [...document.querySelectorAll(".stealth-claim-item")].map((item) => {
+      return [...document.querySelectorAll(".stealth-send__row")].map((item) => {
         const row = item.getBoundingClientRect();
-        const amount = item.querySelector(".stealth-claim-amount")!;
-        const button = item.querySelector(".stealth-claim-action button")!;
-        const a = amount.getBoundingClientRect();
+        const lead = item.querySelector(".stealth-send__lead")!;
+        const button = item.querySelector(".stealth-send__row-send")!;
+        const a = lead.getBoundingClientRect();
         const b = button.getBoundingClientRect();
         return {
           label: button.textContent,
-          amountLines: lines(amount),
           lines: lines(button),
+          value: lines(item.querySelector(".stealth-send__value")!),
+          network: lines(item.querySelector(".stealth-send__chain")!),
+          address: lines(item.querySelector(".stealth-addr")!),
+          addressWhole:
+            item.querySelector(".stealth-addr")!.scrollWidth <=
+            item.querySelector(".stealth-addr")!.clientWidth,
           beside: b.left >= a.right && b.top < a.bottom && a.top < b.bottom,
-          inside: b.right <= row.right && b.bottom <= row.bottom,
+          inside: b.left >= row.left && b.right <= row.right + 0.5 && b.bottom <= row.bottom,
           height: b.height,
         };
       });
     });
     const shots = process.env.STEALTH_CLAIMS_SHOTS;
     if (shots)
-      await tab.screenshot({ path: resolve(shots, `claims-held-send-${look}-${width}.png`) });
+      await tab.screenshot({
+        path: resolve(shots, `claims-held-send-${look}-${width}-x${scale}.png`),
+      });
     expect(rows).toHaveLength(2);
-    expect(rows[0]!.amountLines).toBe(1);
-    expect(rows[1]!.amountLines).toBeLessThanOrEqual(2);
     for (const row of rows) {
-      expect(row).toMatchObject({ label: "Send", lines: 1, beside: true, inside: true });
-      if (width < 1000) expect(row.height).toBeGreaterThanOrEqual(44);
+      expect(row).toMatchObject({
+        label: "Send",
+        lines: 1,
+        network: 1,
+        address: 1,
+        addressWhole: true,
+        inside: true,
+      });
+      expect(row.height).toBeGreaterThanOrEqual(44);
+      if (scale === 1) expect(row).toMatchObject({ value: 1, beside: true });
+      else expect(row.value).toBeLessThanOrEqual(2);
     }
     await context.close();
   });

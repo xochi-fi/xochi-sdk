@@ -4,7 +4,13 @@
 
 ### Added
 
-- "Send" on each "Held privately" row in the claims list opens that payment in Transfer > Stealth funds, ready to send. A payment that can't be sent right now opens on the list, with its status.
+- "Send" on each "Held privately" row in the claims list opens that payment in Transfer > Stealth funds, ready to send; Back returns to the claims list. A payment that can't be sent right now shows its status ("Sending", "Too small", "Try later.", "Try tomorrow") instead, and one in a token the widget doesn't know shows neither.
+
+### Changed
+
+- "Held privately" rows look like the Stealth funds list: token and network logos, the amount, and the one-time address on one line (tap for all of it) in place of "Payment details". "No stealth payments found" no longer shows above them.
+- The Stealth Send screen's title is the logos and amount ("Send" is read, not shown), and "My wallet" is a quiet text button below Send.
+- At double text size, claim rows wrap instead of squeezing the amount, and "Name or address", shortened addresses and network names stay whole.
 
 ### Removed
 

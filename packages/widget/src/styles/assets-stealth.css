@@ -289,8 +289,8 @@
 }
 
 .stealth-claim-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: start;
   gap: 0.35rem 0.5rem;
   padding: 0.4rem 0.5rem;
@@ -299,7 +299,8 @@
 }
 
 .stealth-claim-address {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  min-width: 0;
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
@@ -321,6 +322,8 @@
 }
 
 .stealth-claim-amount {
+  flex: 1 1 9rem;
+  min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
   font-size: 0.65rem;
@@ -333,6 +336,7 @@
   flex-direction: column;
   align-items: end;
   max-width: 10rem;
+  margin-left: auto;
   gap: 0.3rem;
 }
 

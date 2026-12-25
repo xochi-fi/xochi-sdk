@@ -618,13 +618,16 @@ describe("Stealth funds", () => {
       />,
     );
     const held = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
-    expect(held.getByText("3 USDC · Base")).toBeTruthy();
+    expect(held.getByText("3 USDC")).toBeTruthy();
+    expect(held.getByText("Base")).toBeTruthy();
+    expect(held.getByRole("button", { name: oneTimeAddress })).toBeTruthy();
+    expect(screen.queryByText("No stealth payments found")).toBeNull();
     expect(held.queryByRole("button", { name: "Claim" })).toBeNull();
     expect(held.queryByRole("link")).toBeNull();
-    expect(held.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(held.queryByRole("button", { name: /^Send/ })).toBeNull();
   });
 
-  it("sends the held row its button is on", () => {
+  it("offers Send, or why not, on each held row", () => {
     const row = (amount: bigint, address: string) => ({
       chainId: 8453,
       address,
@@ -632,7 +635,9 @@ describe("Stealth funds", () => {
       token: baseUsdc,
       amount,
     });
-    const held = [row(3_000_000n, oneTimeAddress), row(5_000_000n, wallet)];
+    const unknown = { ...row(7n, `0x${"3".repeat(40)}`), token: `0x${"4".repeat(40)}` };
+    const sending = row(8_000_000n, `0x${"5".repeat(40)}`);
+    const held = [row(3_000_000n, oneTimeAddress), row(5_000_000n, wallet), sending, unknown];
     const onSendHeld = vi.fn();
     render(
       <StealthClaims
@@ -650,14 +655,18 @@ describe("Stealth funds", () => {
         onClaim={vi.fn()}
         onClaimAll={vi.fn()}
         held={held}
+        heldSendable={(row) =>
+          row === unknown ? null : { status: row === sending ? "Sending" : null }
+        }
         onSendHeld={onSendHeld}
       />,
     );
-    const buttons = within(screen.getByRole("region", { name: CLAIM_COPY.held })).getAllByRole(
-      "button",
-      { name: "Send" },
-    );
-    fireEvent.click(buttons[1]!);
+    const region = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
+    expect(
+      region.getAllByRole("button", { name: /^Send/ }).map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Send 3 USDC, Base", "Send 5 USDC, Base"]);
+    expect(region.getByText("Sending")).toBeTruthy();
+    fireEvent.click(region.getByRole("button", { name: "Send 5 USDC, Base" }));
     expect(onSendHeld).toHaveBeenCalledExactlyOnceWith(held[1]);
   });
 });

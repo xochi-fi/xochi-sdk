@@ -66,7 +66,8 @@ export function StealthSendView({
       <div className="stealth-send__head">
         <BackButton onClick={onBack} />
         <h2 id={`${id}-title`} className="stealth-send__title" tabIndex={-1} ref={heading}>
-          {COPY.send} <AssetMark symbol={row.info.symbol} chainId={row.chainId} />
+          <span className="sr-only">{COPY.send}</span>{" "}
+          <AssetMark symbol={row.info.symbol} chainId={row.chainId} />
           <Amount amount={row.amount} info={row.info} />
           <span className="sr-only">, {chainName(row.chainId)}</span>
         </h2>
@@ -125,18 +126,6 @@ export function StealthSendView({
         <p id={`${id}-problem`} className="stealth-send__error" role="alert">
           {problem}
         </p>
-      )}
-      {!mine && !input.trim() && (
-        <button
-          type="button"
-          className="send-secondary stealth-send__cta"
-          onClick={() => {
-            onMine();
-            field.current?.focus();
-          }}
-        >
-          {COPY.myWallet}
-        </button>
       )}
       {ready && (
         <dl className="stealth-send__facts">
@@ -198,6 +187,18 @@ export function StealthSendView({
           onClick={onSend}
         >
           {COPY.send}
+        </button>
+      )}
+      {!mine && !input.trim() && (
+        <button
+          type="button"
+          className="stealth-send__quiet"
+          onClick={() => {
+            onMine();
+            field.current?.focus();
+          }}
+        >
+          {COPY.myWallet}
         </button>
       )}
     </section>
