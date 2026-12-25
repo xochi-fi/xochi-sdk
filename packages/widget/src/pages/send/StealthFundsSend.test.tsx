@@ -205,6 +205,12 @@ describe("a held payment picked in Claims", () => {
     );
   });
 
+  it("opens its Send screen after an incomplete or older-payments scan", () => {
+    pick(claimOf({ hasScanned: false }));
+    expect(screen.getByRole("heading", { name: "Send 20 USDC, Base" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Unlock" })).toBeNull();
+  });
+
   it("goes back to Claims, but a payment opened from the list goes back to the list", () => {
     const { onReturn } = pick();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));

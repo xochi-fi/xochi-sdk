@@ -388,4 +388,45 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
 
     await context.close();
   });
+
+  // Classic nests the claims in Receive's card: phones leave them 160 to 210 px.
+  it("keeps numbers whole in narrow cards at double text", async () => {
+    const tab = await browser.newPage();
+    const amounts = [20_000_000n, 1_234_567_891n];
+    const quoted = amounts.map((amount) =>
+      form(plain(FRIEND, false, false, [12_000n, amount - 12_000n]), "alice.eth", false, {
+        ...(rows[0] as SendableRow),
+        amount,
+      }),
+    );
+    const markup = renderToStaticMarkup(
+      <>
+        {list({ rows: amounts.map((amount, i) => row(String(i), 42161, amount)) })}
+        {quoted}
+      </>,
+    );
+    await tab.setContent(
+      `<!doctype html><html style="font-size:32px"><head><style>${css}</style></head>` +
+        `<body><main>${markup}</main></body></html>`,
+    );
+    const broken = await tab.evaluate(() => {
+      const found: string[] = [];
+      for (let width = 160; width <= 380; width += 2) {
+        document.querySelector("main")!.style.width = `${width}px`;
+        for (const el of document.querySelectorAll(
+          ".stealth-send__value, .stealth-send__facts dd",
+        )) {
+          const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text;
+          const number = document.createRange();
+          number.setStart(text, 0);
+          number.setEnd(text, text.data.indexOf(" "));
+          const lines = new Set([...number.getClientRects()].map((r) => Math.round(r.top)));
+          if (lines.size > 1) found.push(`${text.data} at ${width} px`);
+        }
+      }
+      return found;
+    });
+    expect(broken).toEqual([]);
+    await tab.close();
+  });
 });

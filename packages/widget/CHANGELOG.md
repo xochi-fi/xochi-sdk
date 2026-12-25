@@ -10,7 +10,7 @@
 
 - "Held privately" rows look like the Stealth funds list: token and network logos, the amount, and the one-time address on one line (tap for all of it) in place of "Payment details". "No stealth payments found" no longer shows above them.
 - The Stealth Send screen's title is the logos and amount ("Send" is read, not shown), and "My wallet" is a quiet text button below Send.
-- At double text size, claim rows wrap instead of squeezing the amount, and "Name or address", shortened addresses and network names stay whole.
+- At double text size, claim rows wrap instead of squeezing the amount, and "Name or address", amounts' numbers, shortened addresses and network names stay whole.
 
 ### Removed
 

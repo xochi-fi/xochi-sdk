@@ -122,7 +122,7 @@ export function StealthFundsSend({
   useLayoutEffect(() => {
     if (!selected) return;
     const row = rows.find((row) => row.id === heldId(selected));
-    const open = row?.kind === "held" && !locked && !sendStatus(row, marks, flags);
+    const open = row?.kind === "held" && claim.keysReady && !sendStatus(row, marks, flags);
     setPicked(open);
     setScreen(open ? { kind: "form", row } : { kind: "list" });
     onSelectedShown?.();
