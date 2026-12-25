@@ -357,7 +357,11 @@ export function BuyOnramp({
     setClock(Date.now());
   }
   // Under way, the progress view says what is bought: the quote steps aside.
-  const ended = summary.current?.submitted === true && !!snapshot?.terminal;
+  // Signaled, then failed (expired or closed in Peer): not terminal, since fiat may
+  // be in flight, so its steps stay up with what the buyer can still do.
+  const ended =
+    summary.current?.submitted === true &&
+    (!!snapshot?.terminal || snapshot?.peer.state === "failed");
   const underWay = checkoutStarted || submitted || ended;
   const routing =
     snapshot?.peer.state === "completed" && snapshot.peer.payout_state !== "held" && !!preview;

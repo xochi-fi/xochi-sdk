@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserRampOperationStore, createRampClient, parseRamp } from "@xochi/client";
 import { createRampEmitter } from "../../lib/rampLifecycle.js";
 import {
+  CLOSED_SETTLE_MS,
   createPeerOnrampProvider,
   peerIdentityAction,
   PeerIdentityRequired,
@@ -141,6 +142,25 @@ describe("Peer buyer provider", () => {
       payout_state: "released",
     });
     expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
+  });
+  it("waits on an order closed on-chain before Peer says how, and lets it be dismissed only after an hour", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    // Past its expiry, then seen closed on-chain before Peer's record says how.
+    h.clock.now += 24 * 3_600_000;
+    h.setPayout("settling");
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    // Likely paid in Peer's app, maybe held: hiding it would lose the order.
+    h.clock.now += CLOSED_SETTLE_MS - 1;
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    expect(h.runtime.dismissible(id)).toBe(false);
+    // Peer's record never says (a manual release): the buyer may hide it after an hour.
+    h.clock.now += 1;
+    expect(h.runtime.dismissible(id)).toBe(true);
+    h.setPayout("paid");
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("completed");
   });
   it("accepts the quote rounded up to whole cents, the amount the buyer is told to send", async () => {
     const h = await buyerHarness();
