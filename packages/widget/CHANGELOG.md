@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-25
+
 ### Fixed
 
 - Buy's capture works from the payment step again (live 0.20.1 retest: "Peer not ready", then the owner had to finish on peer.xyz):
