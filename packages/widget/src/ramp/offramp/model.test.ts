@@ -49,6 +49,14 @@ describe("payee", () => {
     expect(payeeError("a\u0000b")).toBeDefined();
     expect(payeeError("@me")).toBeUndefined();
   });
+  it("words an entry that is no Wisetag, for Wise only", () => {
+    for (const typed of ["alex@example.com", "ab cd", "@@", "wise.com/pay/me/alex"]) {
+      expect(payeeError(typed, "wise")).toBe("Use your Wisetag");
+      expect(payeeError(typed, "venmo")).toBeUndefined();
+    }
+    for (const typed of ["@AlexS12", " AlexS12 "])
+      expect(payeeError(typed, "wise")).toBeUndefined();
+  });
 });
 
 describe("amounts and estimates", () => {

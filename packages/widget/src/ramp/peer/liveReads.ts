@@ -468,6 +468,15 @@ export function createDefaultMakerReads(options: {
     if (found.length !== 1) broken();
     return found[0];
   }
+  /** The one currency this widget's `createDeposit` lists; undefined for any other shape. */
+  function createdCurrency(params: unknown): string | undefined {
+    const listed = z
+      .object({ currencies: z.tuple([z.tuple([z.object({ code: hex32 })])]) })
+      .safeParse(params);
+    return listed.success
+      ? getCurrencyCodeFromHash(listed.data.currencies[0][0].code.toLowerCase())
+      : undefined;
+  }
   async function sellerReadiness(rail: string): Promise<MakerReadiness> {
     const payeeHash = options.registered(rail);
     const identity = IDENTITY_RAILS.includes(rail);
@@ -783,11 +792,12 @@ export function createDefaultMakerReads(options: {
         const { tx, result } = await receipt(mapping.creationTxHash, options.wallet);
         if (!tx.to || !same(tx.to, escrow) || tx.value !== 0n || result.status !== "success")
           return { state: "pending" as const };
-        if (decodeFunctionData({ abi: escrowAbi, data: tx.input }).functionName !== "createDeposit")
-          broken();
+        const call = decodeFunctionData({ abi: escrowAbi, data: tx.input });
+        if (call.functionName !== "createDeposit") broken();
         const creation = creationId(result.logs, options.wallet);
         if (mapping.depositId !== null && mapping.depositId !== creation.depositId) broken();
-        return { state: "confirmed" as const, ...creation };
+        const currency = createdCurrency(call.args?.[0]);
+        return { state: "confirmed" as const, ...creation, ...(currency ? { currency } : {}) };
       } catch {
         checkPeerAbort(options.signal);
         return { state: "pending" as const };

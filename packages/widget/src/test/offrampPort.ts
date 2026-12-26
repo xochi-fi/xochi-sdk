@@ -96,6 +96,8 @@ export class MemoryMaker implements PeerMakerIO {
   deposits = 0;
   /** The amount the last prepared deposit plan holds. */
   preparedAmount = "0";
+  /** The currency that plan lists, as `rebuild` decodes it. */
+  preparedCurrency = "USD";
   facts: { -readonly [K in keyof MakerDepositFacts]: MakerDepositFacts[K] } = {
     remaining: "0",
     unmatched: "0",
@@ -131,7 +133,12 @@ export class MemoryMaker implements PeerMakerIO {
       return { state: "pending" as const };
     const total =
       BigInt(this.facts.remaining) + BigInt(this.facts.filled) + BigInt(this.facts.withdrawn);
-    return { state: "confirmed" as const, depositId: SYNTHETIC_DEPOSIT_ID, amount: String(total) };
+    return {
+      state: "confirmed" as const,
+      depositId: SYNTHETIC_DEPOSIT_ID,
+      amount: String(total),
+      currency: this.preparedCurrency,
+    };
   }
   async readiness() {
     return { ...this.ready };
@@ -159,9 +166,10 @@ export class MemoryMaker implements PeerMakerIO {
   async prepareApproval() {
     return tx("0x095ea7b3");
   }
-  async prepareDeposit(input: { amount: string }) {
+  async prepareDeposit(input: { intent: RampIntent; amount: string }) {
     this.depositPlans++;
     this.preparedAmount = input.amount;
+    this.preparedCurrency = input.intent.fiat.currency;
     return tx("0x0c0ffee0");
   }
   async reconcile(hash: string) {

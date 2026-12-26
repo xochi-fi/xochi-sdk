@@ -52,17 +52,19 @@ is represented as `setup_required`.
 ## Payout currencies
 
 `payouts.ts` decides what Cash out pays: `paysOut(rails, rail, currency)` needs the
-currency in the app's entry of Peer's catalog (`getPaymentMethodsCatalog`) and the
-pair in `VERIFIED_PAYOUTS`. Another app or currency is a row there once its
-encoding is checked the same way.
+currency in the app's catalog entry (`getPaymentMethodsCatalog`: data bundled in the
+pinned SDK, not a live read) and the pair in `PAYOUTS`. EUR and GBP name their apps;
+another one is a row there once its encoding is checked as below. USD is deliberately
+open to every catalog app that lists it, as it was before other currencies, so an SDK
+bump can add a USD app nobody checked here.
 
-| Currency | Apps                                  | Bytes32 (keccak256 of the ISO code) |
-| -------- | ------------------------------------- | ----------------------------------- |
-| USD      | every app whose catalog entry has USD | `0xc4ae21aa…d16a29e`                |
-| EUR      | Revolut, Wise                         | `0xfff16d60…2ca6b907`               |
-| GBP      | Revolut, Wise                         | `0x90832e2d…a5e42e67`               |
+| Currency | Bytes32 (keccak256 of the ISO code) |
+| -------- | ----------------------------------- |
+| USD      | `0xc4ae21aa…d16a29e`                |
+| EUR      | `0xfff16d60…2ca6b907`               |
+| GBP      | `0x90832e2d…a5e42e67`               |
 
-Checked read-only against Peer production on 2026-12-26:
+Checked read-only against Peer production on 2026-12-26, for Revolut and Wise only:
 
 - Rates are fiat per USDC with 18 decimals in every currency, and curator quotes
   carry fiat in six decimals. `PaymentVerified` amounts are in minor units. Of the
@@ -169,8 +171,8 @@ creation reuses its private payee hash. The handle is sent as Peer hashes it
 (`peerPayeeId`). Revolut and X Money: without a leading `@`, lowercased (Peer
 answers a Revolut `@name` with `revolut_profile_not_found_for_name`, 404, and
 `/v2/makers/validate` refuses `NAME`; X Money's connect step hashes the bare
-lowercase username). Wise: the personal Wisetag without a leading `@`, case kept;
-Peer needs no attestation for it, but refuses a tag Wise cannot find ("Find me by
+lowercase username). Wise: the personal Wisetag without a leading `@`, case kept,
+and never sent with whitespace, `/` or another `@` in it; Peer needs no attestation for it, but refuses a tag Wise cannot find ("Find me by
 Wisetag" off) and an email. PayPal: the email lowercased, as its seller credential
 hashes it. Other rails: as typed, trimmed. Approval encodes an exact Base USDC
 ERC-20 allowance for the environment's escrow. Partial withdrawal uses

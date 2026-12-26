@@ -146,6 +146,21 @@
     font-size: 14px;
   }
 
+  /* Cash out: the form's own parts closer, so its longest review still fits. */
+  :root[data-look="candidate-d"]
+    .ramp-rails:has(.ramp-payout-row)
+    :is(.send-review, .ramp-account-setup) {
+    gap: 6px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-rails:has(.ramp-payout-row) .send-field {
+    gap: 3px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-rails:has(.ramp-payout-row) .send-field__error {
+    line-height: 1.3;
+  }
+
   /* Cash out funding: tighter tiles. */
   :root[data-look="candidate-d"] .fund {
     gap: 8px;

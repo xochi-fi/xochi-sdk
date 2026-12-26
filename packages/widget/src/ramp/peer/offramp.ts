@@ -91,7 +91,11 @@ export interface PeerMakerIO {
     mapping: ProtectedMakerMapping,
     pendingWithdrawalHash?: string,
     signal?: AbortSignal,
-  ): Promise<{ state: "pending" } | { state: "confirmed"; depositId: string; amount: string }>;
+  ): Promise<
+    | { state: "pending" }
+    /** `currency`: the one the creation calldata lists; absent when it does not name one. */
+    | { state: "confirmed"; depositId: string; amount: string; currency?: string }
+  >;
 
   readiness(intent: RampIntent, rail: string, signal?: AbortSignal): Promise<MakerReadiness>;
   /** POST /v2/makers/create, via SDK registerPayeeDetails. Own account only. */
@@ -226,13 +230,18 @@ const BARE_HANDLE_RAILS = new Set(["revolut", "xmoney"]);
  * and `/v2/makers/validate` refuses `NAME`, while the Revolut app shows the tag
  * as `@name`. X Money: Peer's connect step hashes the username without `@` and
  * lowercased, so any other form registers a hash it never matches. Wise: the
- * Wisetag without `@`, case kept, as Peer's SDK sends it. PayPal: its
- * seller credential hashes the lowercased email. Other rails pass through trimmed.
+ * Wisetag without `@`, as Peer's offramp docs say, case kept; empty (so never
+ * sent) when what is left has whitespace, `/` or another `@`: an email, a link or
+ * a name. PayPal: its seller credential hashes the lowercased email. Other rails
+ * pass through trimmed.
  */
 export function peerPayeeId(rail: string, account: string): string {
   const trimmed = account.trim();
   if (BARE_HANDLE_RAILS.has(rail)) return trimmed.replace(/^@/, "").toLowerCase();
-  if (rail === "wise") return trimmed.replace(/^@+/, "");
+  if (rail === "wise") {
+    const tag = trimmed.replace(/^@+/, "").trim();
+    return /[\s/@]/.test(tag) ? "" : tag;
+  }
   return rail === "paypal" ? trimmed.toLowerCase() : trimmed;
 }
 function factsValid(facts: MakerDepositFacts, total: string): boolean {
@@ -408,7 +417,8 @@ export function createPeerOfframpProvider(options: {
       kind: "intent",
       direction: "offramp",
       exact: { side: "crypto", money: { asset: config.settlement, atomic: amount } },
-      fiat: { kind: "fiat", currency: "USD", decimals: 6 },
+      // Without a currency the order still recovers; only a non-USD paid amount is not shown.
+      fiat: { kind: "fiat", currency: rebuilt.currency ?? "USD", decimals: 6 },
       crypto: config.settlement,
       recipient: options.discovery.user!,
     };

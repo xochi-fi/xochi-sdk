@@ -4,14 +4,20 @@
 
 ### Added
 
-- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the amount and lists only what the chosen payout app pays. Buy stays in USD.
-- Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, and needs no identity check.
+- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout app and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
+- Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
 
 ### Changed
 
-- `OfframpPort.payoutCurrencies(rail?)` replaces `usdOnly` and the `payoutCurrencies` list.
+- Changing the payout currency keeps the payout app and its review in place while the new estimate is read.
+- The USDC amount field of Cash out shows the USDC on Base mark.
+- A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
 - Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
 - Cash-out limits and rate are read from active Peer deposits only, never a closed one.
+
+### Removed
+
+- `PeerConfiguration.currencyHash` (returned by `peerConfiguration()`), which was always USD's. Use `resolveFiatCurrencyBytes32(code)` from `@zkp2p/sdk`.
 
 ## [0.20.5] - 2026-12-26
 

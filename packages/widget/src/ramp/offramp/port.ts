@@ -44,15 +44,13 @@ import {
 } from "wagmi/actions";
 import {
   createLivePeerOfframpProvider,
-  PAYOUT_CURRENCIES,
-  paysOut,
   peerConfiguration,
   type MakerPublicClient,
   type MakerUnsignedPlan,
-  type PayoutCurrency,
   type PeerOfframpProvider,
   type UnsignedMakerSDK,
 } from "../peer/index.js";
+import { PAYOUT_CURRENCIES, paysOut, type PayoutCurrency } from "../peer/payouts.js";
 
 export const BASE_CHAIN_ID = 8453;
 

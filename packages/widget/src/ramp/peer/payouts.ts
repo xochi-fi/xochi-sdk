@@ -3,24 +3,25 @@ import { resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import type { PeerConfiguration } from "./types.js";
 
 /**
- * Currencies whose wire encoding is verified against Peer (README "Payout
- * currencies"), with the apps each was verified on. This only narrows Peer's
- * catalog: `paysOut` still requires the app to list the currency there.
+ * Payout currencies with the apps each is offered on. EUR and GBP list only the
+ * apps checked against Peer (README "Payout currencies"). USD is deliberately
+ * open: every app in the catalog that lists it, checked or not. This only
+ * narrows the catalog bundled in the pinned SDK (`paysOut`).
  */
-const VERIFIED_PAYOUTS = {
+const PAYOUTS = {
   USD: "all",
   EUR: ["revolut", "wise"],
   GBP: ["revolut", "wise"],
 } as const satisfies Record<string, "all" | readonly string[]>;
 
-export type PayoutCurrency = keyof typeof VERIFIED_PAYOUTS;
+export type PayoutCurrency = keyof typeof PAYOUTS;
 
 export const isPayoutCurrency = (code: string): code is PayoutCurrency =>
-  Object.hasOwn(VERIFIED_PAYOUTS, code);
+  Object.hasOwn(PAYOUTS, code);
 
-/** Verified payout currencies, in default order. */
+/** Payout currencies, in default order. */
 export const PAYOUT_CURRENCIES: readonly PayoutCurrency[] =
-  Object.keys(VERIFIED_PAYOUTS).filter(isPayoutCurrency);
+  Object.keys(PAYOUTS).filter(isPayoutCurrency);
 
 export function paysOut(
   rails: PeerConfiguration["rails"],
@@ -28,7 +29,7 @@ export function paysOut(
   currency: string,
 ): currency is PayoutCurrency {
   if (!isPayoutCurrency(currency) || !Object.hasOwn(rails, rail)) return false;
-  const apps: "all" | readonly string[] = VERIFIED_PAYOUTS[currency];
+  const apps: "all" | readonly string[] = PAYOUTS[currency];
   const hash = resolveFiatCurrencyBytes32(currency).toLowerCase();
   return (
     (apps === "all" || apps.includes(rail)) &&

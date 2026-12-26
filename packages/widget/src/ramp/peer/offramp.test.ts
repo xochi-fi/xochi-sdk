@@ -832,11 +832,18 @@ describe("own-account handle as Peer registers it", () => {
     const { io, provider } = setup();
     await provider.setupOwnAccount("wise", " @AlexS12 ", "own_account");
     await provider.setupOwnAccount("wise", "AlexS12", "own_account");
-    expect(io.registered).toEqual([
-      ["wise", "AlexS12"],
-      ["wise", "AlexS12"],
-    ]);
+    await provider.setupOwnAccount("wise", "@ AlexS12", "own_account");
+    expect(io.registered).toEqual(Array(3).fill(["wise", "AlexS12"]));
   });
+
+  it.each(["@@", "ab cd", "alex@example.com", "@ @alex", "wise.com/pay/me/alex"])(
+    "never sends %j as a Wisetag",
+    async (typed) => {
+      const { io, provider } = setup();
+      await expect(provider.setupOwnAccount("wise", typed, "own_account")).rejects.toThrow();
+      expect(io.registered).toEqual([]);
+    },
+  );
 
   it("leaves other rails' handles as typed, trimmed", () => {
     expect(peerPayeeId("venmo", " @Name ")).toBe("@Name");

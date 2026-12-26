@@ -37,7 +37,9 @@ const intent: RampIntent = {
   recipient: wallet,
 };
 const range = { min: 1000000n, max: 100000000n };
-function creation() {
+function creation(
+  currencies: { code: string; minConversionRate: bigint; oracleRateConfig: object }[][] = [],
+) {
   const data = encodeFunctionData({
     abi: escrowAbi,
     functionName: "createDeposit",
@@ -48,7 +50,7 @@ function creation() {
         intentAmountRange: range,
         paymentMethods: [],
         paymentMethodData: [],
-        currencies: [],
+        currencies,
         delegate: zero,
         intentGuardian: zero,
         retainOnEmpty: false,
@@ -549,6 +551,12 @@ describe("default public maker reads", () => {
       depositId: "123",
       amount: "25000000",
     });
+    const listing = {
+      minConversionRate: 1n,
+      oracleRateConfig: { adapter: zero, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
+    };
+    chain.tx.input = creation([[{ ...listing, code: resolveFiatCurrencyBytes32("EUR") }]]).data;
+    expect(await defaults.rebuild(mapping)).toMatchObject({ depositId: "123", currency: "EUR" });
     expect(await defaults.rebuild({ ...mapping, depositId: "456" })).toEqual({ state: "pending" });
     expect(await defaults.rebuild({ ...mapping, legRevision: "3" })).toEqual({ state: "pending" });
   });
