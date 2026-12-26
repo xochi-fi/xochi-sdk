@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import type { Config } from "wagmi";
 import { createLiveMakerSDK, createLiveOfframpPort, payoutCurrencies } from "../offramp/port.js";
-import { decodeFunctionData } from "viem";
+import { decodeFunctionData, getAddress, zeroAddress } from "viem";
 import { getContracts } from "@zkp2p/sdk";
 import { peerConfiguration } from "./discovery.js";
 import { normalizePeerMakerEvidence } from "./maker.js";
+import { minimumPayout } from "./marketRate.js";
 import { paysOut } from "./payouts.js";
 import { createSDKMakerIO } from "./sdkMaker.js";
 
@@ -24,8 +25,16 @@ const cashOut = (currency: string, usdc = "25000000"): RampIntent => ({
   recipient: maker,
 });
 
-/** Read from Peer's escrow on Base, 2026-12-26: getDepositCurrencyListed is true for each pair. */
+/**
+ * Read on Base, 2026-12-26: Peer's escrow lists each pair (getDepositCurrencyListed), its rate
+ * adapter, and Chainlink's EUR / USD and GBP / USD feeds (`description()`).
+ */
 const LIVE = {
+  adapter: "0xfC81D1b5841E697973AF3072fC8E03aF76cb39ef",
+  feeds: {
+    EUR: "0xc91D87E81faB8f93699ECf7Ee9B44D11e1D53F0F",
+    GBP: "0xCceA6576904C118037695eB71195a5425E69Fa15",
+  } as Partial<Record<string, string>>,
   methods: {
     revolut: "0x617f88ab82b5c1b014c539f7e75121427f0bb50a4c58b187a238531e7d58605d",
     wise: "0x554a007c2217df766b977723b276671aee5ebb4adaea0edb6433c88b3e61dac5",
@@ -121,11 +130,36 @@ describe("deposit encoding", () => {
       capabilityRevision: "reviewed",
     });
     const { args } = decodeFunctionData({ abi: escrowAbi, data: prepared.data });
+    const feed = LIVE.feeds[currency];
+    const floor = feed ? (rate * 99n + 99n) / 100n : rate;
     expect(args?.[0]).toMatchObject({
       amount: usdc,
+      intentAmountRange: { min: 1000000n, max: usdc },
       paymentMethods: [LIVE.methods[rail]],
-      currencies: [[{ code: LIVE.currencies[currency], minConversionRate: rate }]],
+      paymentMethodData: [{ payeeDetails: `0x${"ab".repeat(32)}`, data: "0x" }],
+      currencies: [
+        [
+          {
+            code: LIVE.currencies[currency],
+            minConversionRate: floor,
+            oracleRateConfig: feed
+              ? {
+                  adapter: getAddress(LIVE.adapter.toLowerCase()),
+                  // The feed's address, and that it quotes USD per unit of fiat.
+                  adapterConfig: `0x${feed.slice(2).toLowerCase().padStart(64, "0")}${"1".padStart(64, "0")}`,
+                  spreadBps: 0,
+                  maxStaleness: 86400,
+                }
+              : { adapter: zeroAddress, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
+          },
+        ],
+      ],
     });
+    // The review's `Minimum` never promises more than that floor pays.
+    const estimate = (usdc * rate) / 10n ** 18n;
+    const minimum = minimumPayout(currency, estimate.toString());
+    expect(minimum).toBe(feed ? ((estimate * 99n) / 100n).toString() : undefined);
+    if (minimum) expect(BigInt(minimum)).toBeLessThanOrEqual((usdc * floor) / 10n ** 18n);
     // 18-decimal fiat per USDC; the buyer pays it rounded up to the minor unit.
     const scale = 10n ** 22n;
     expect((usdc * rate + scale - 1n) / scale).toBe(paid);

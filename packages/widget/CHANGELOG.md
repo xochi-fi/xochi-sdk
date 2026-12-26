@@ -13,7 +13,8 @@
 - The USDC amount field of Cash out shows the USDC on Base mark.
 - A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
 - Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
-- Cash-out limits and rate are read from active Peer deposits only, never a closed one.
+- Cash out sells at the market rate with no premium, the same on every app: USD at 1, EUR and GBP from the Chainlink feed Peer's contract reads. It used to copy the rate and the limits of another seller's deposit, which held Revolut to 1 USDC. One buyer can now take from 1 USDC up to the whole order.
+- EUR and GBP cash-outs follow the market until a buyer starts, never more than 1% below the rate shown; the review shows that floor as "Minimum". A feed over 24 hours old, or more than 3% away from its reading a day earlier, is refused before signing.
 
 ### Removed
 

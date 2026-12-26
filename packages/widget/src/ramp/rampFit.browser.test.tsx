@@ -83,6 +83,7 @@ describe.skipIf(!available)("Ramp fits its frame", () => {
         "buyCheckout",
         "buyPay",
         "cashoutReview",
+        "cashoutReviewMinimum",
         "cashoutSetup",
         "cashoutSetupWise",
         "cashoutConnect",

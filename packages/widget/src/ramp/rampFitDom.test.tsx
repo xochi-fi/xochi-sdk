@@ -35,6 +35,7 @@ vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 12 }) });
 
 type State =
   | "cashoutReview"
+  | "cashoutReviewMinimum"
   | "cashoutSetup"
   | "cashoutSetupWise"
   | "cashoutConnect"
@@ -128,6 +129,16 @@ it("captures Cash out's review with its hold", async () => {
   await cashOut(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }));
   await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
   check("cashoutReview");
+});
+
+it("captures Cash out's longest review: a Wisetag hint and a minimum", async () => {
+  await cashOut(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }));
+  fireEvent.change(await screen.findByLabelText("Receive in", {}, WAIT), {
+    target: { value: "GBP" },
+  });
+  await screen.findByText("Minimum", {}, WAIT);
+  await screen.findByText(/^≈ .* GBP$/, {}, WAIT);
+  check("cashoutReviewMinimum");
 });
 
 it("captures Cash out's account setup and its Seller Autopilot step", async () => {

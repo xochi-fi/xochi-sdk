@@ -1,6 +1,11 @@
 import { atomic, type RampIntent } from "@xochi/client";
-import { APIError, NetworkError } from "@zkp2p/sdk";
-import { encodeFunctionData, erc20Abi, type Address } from "viem";
+import {
+  APIError,
+  getGatingServiceAddress,
+  NetworkError,
+  resolveFiatCurrencyBytes32,
+} from "@zkp2p/sdk";
+import { encodeFunctionData, erc20Abi, type Address, type Hex } from "viem";
 import {
   boundedPeerRead,
   checkPeerAbort,
@@ -14,8 +19,10 @@ import {
   type MakerReadiness,
   type MakerPreparedTransaction,
 } from "./offramp.js";
-import { IDENTITY_RAILS } from "./payouts.js";
+import { followingRate } from "./marketRate.js";
+import { IDENTITY_RAILS, isPayoutCurrency } from "./payouts.js";
 import type { PeerDiscoveryOptions } from "./types.js";
+import { PEER_ENVIRONMENT } from "../../config.js";
 
 /** Only unsigned SDK methods are admitted; no wallet client, key, send or signature method. */
 export interface UnsignedMakerSDK {
@@ -31,6 +38,10 @@ export interface UnsignedMakerSDK {
     processorNames: string[];
     payeeDetailsHashes: string[];
     conversionRates: { currency: string; conversionRate: string }[][];
+    /** The three together replace the payee hashes and conversion rates above. */
+    paymentMethodsOverride?: Hex[];
+    paymentMethodDataOverride?: { intentGatingService: Address; payeeDetails: string; data: Hex }[];
+    currenciesOverride?: ({ code: Hex } & NonNullable<ReturnType<typeof followingRate>>)[][];
     retainOnEmpty: boolean;
     referralCode?: string;
   }): Promise<{ prepared: MakerPreparedTransaction }>;
@@ -49,7 +60,7 @@ export interface UnsignedMakerSDK {
   };
 }
 export interface MakerExecutionTerms {
-  /** Current provider/protocol bounds and price, independently of buyer quotes. */
+  /** What one buyer may take, and the market rate, independently of buyer quotes. */
   minimum: string;
   maximum: string;
   conversionRate: string;
@@ -185,6 +196,9 @@ export function createSDKMakerIO(options: {
           !Number.isFinite(Date.parse(terms.validUntil))
         )
           throw new Error("capability_unavailable");
+        const { currency } = input.intent.fiat;
+        if (!isPayoutCurrency(currency)) throw new Error("capability_unavailable");
+        const following = followingRate(currency, rate);
         const result = await options.sdk.prepareCreateDeposit({
           token,
           escrowAddress: escrow,
@@ -192,10 +206,23 @@ export function createSDKMakerIO(options: {
           intentAmountRange: { min, max: max < amount ? max : amount },
           processorNames: [input.rail],
           payeeDetailsHashes: [input.payeeHash],
-          // The SDK manual-rate path encodes this as the floor with a zero adapter.
-          conversionRates: [
-            [{ currency: input.intent.fiat.currency, conversionRate: terms.conversionRate }],
-          ],
+          // USD: the SDK's manual-rate path encodes a fixed rate with no oracle.
+          conversionRates: [following ? [] : [{ currency, conversionRate: terms.conversionRate }]],
+          // EUR and GBP: that path takes no oracle, so the encoded parts are given whole.
+          ...(following && {
+            paymentMethodsOverride: [config.rails[input.rail].paymentMethodHash as Hex],
+            paymentMethodDataOverride: [
+              {
+                intentGatingService: getGatingServiceAddress(
+                  8453,
+                  options.discovery?.environment ?? PEER_ENVIRONMENT,
+                ),
+                payeeDetails: input.payeeHash,
+                data: "0x" as const,
+              },
+            ],
+            currenciesOverride: [[{ code: resolveFiatCurrencyBytes32(currency), ...following }]],
+          }),
           retainOnEmpty: false,
         });
         checkPeerAbort(signal);

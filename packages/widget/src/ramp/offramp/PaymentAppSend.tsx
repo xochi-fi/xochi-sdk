@@ -61,6 +61,7 @@ import {
   canWithdraw,
   estimateSecondsLeft,
   formatEstimate,
+  formatFiat,
   formatUsdc,
   CASH_OUT_SLOW_MS,
   CASH_OUT_STEPS,
@@ -74,6 +75,7 @@ import { Chevron } from "../../components/Chevron.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
 import { useOfframpRails } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
+import { minimumPayout } from "../peer/marketRate.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
 
 type Flow = ReturnType<typeof useOfframp>;
@@ -1170,6 +1172,9 @@ function ReviewStep({
           { atomic: preview.pay.atomic, decimals: preview.pay.asset.decimals },
         )
       : undefined;
+  // EUR and GBP follow the market: the floor the deposit is encoded with.
+  const least =
+    fiat.kind === "fiat" ? minimumPayout(fiat.currency, preview.receive.atomic) : undefined;
   const error = payee === "" ? undefined : payeeError(payee, quote.offer.rail.id);
   const ready =
     (confirmedMask !== undefined || (payee !== "" && error === undefined)) &&
@@ -1226,6 +1231,18 @@ function ReviewStep({
               <div>
                 <dt>Rate</dt>
                 <dd>{repricing ? <span className="skeleton ramp-quote__pending" /> : rate}</dd>
+              </div>
+            )}
+            {fiat.kind === "fiat" && least !== undefined && (
+              <div>
+                <dt>Minimum</dt>
+                <dd>
+                  {repricing ? (
+                    <span className="skeleton ramp-quote__pending" />
+                  ) : (
+                    formatFiat(least, fiat.currency, fiat.decimals)
+                  )}
+                </dd>
               </div>
             )}
             {fees.length > 0 && (

@@ -157,8 +157,23 @@
     gap: 3px;
   }
 
-  :root[data-look="candidate-d"] .ramp-rails:has(.ramp-payout-row) .send-field__error {
+  :root[data-look="candidate-d"]
+    .ramp-rails:has(.ramp-payout-row)
+    :is(.ramp-payee__head .send-field__label, .send-field__error) {
     line-height: 1.3;
+  }
+
+  :root[data-look="candidate-d"] .ramp-rails:has(.ramp-payout-row) .ramp-quote {
+    gap: 6px;
+    padding-block: 6px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-rails:has(.ramp-payout-row) .ramp-quote__meta-row {
+    padding-top: 6px;
+  }
+
+  :root[data-look="candidate-d"] .ramp-rails:has(.ramp-payout-row) .ramp-quote__meta {
+    row-gap: 2px;
   }
 
   /* Cash out funding: tighter tiles. */

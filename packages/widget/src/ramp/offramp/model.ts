@@ -36,7 +36,12 @@ export function usdcDecimal(atomic: string): string {
 
 /** An approximate fiat amount, always marked so it never reads as exact. */
 export function formatEstimate(atomic: string, currency: string, decimals: number): string {
-  return `≈ ${formatTokenAmount(BigInt(atomic), decimals, 2)} ${currency}`;
+  return `≈ ${formatFiat(atomic, currency, decimals)}`;
+}
+
+/** Rounded down to cents. */
+export function formatFiat(atomic: string, currency: string, decimals: number): string {
+  return `${formatTokenAmount(BigInt(atomic), decimals, 2)} ${currency}`;
 }
 
 /** Why an amount is over the deployment's per-cash-out canary cap, if it is. */

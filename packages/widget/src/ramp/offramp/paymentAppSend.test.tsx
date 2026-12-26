@@ -361,6 +361,8 @@ describe("estimate and review", () => {
     expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
       new RegExp(`You get≈ 24\\.75 ${currency}$`),
     );
+    // 1% under the estimate: 24.5025, never rounded up.
+    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe(`24.5 ${currency}`);
     await confirmReview();
     const order = screen.getByRole("region", { name: "Cash-out order" });
     expect(order.textContent).toContain(`≈ 24.75 ${currency}`);
@@ -373,6 +375,8 @@ describe("estimate and review", () => {
     enterPayee();
     const review = screen.getByRole("region", { name: "Review cash-out" });
     const hold = within(review).getByRole("button", { name: "Hold to cash out" });
+    // USD's rate is fixed: there is no lower amount to show.
+    expect(within(review).queryByText("Minimum")).toBeNull();
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
     // The USD estimate is gone at once and cannot be confirmed; its card is not.
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);

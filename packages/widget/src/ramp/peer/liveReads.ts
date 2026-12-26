@@ -1,5 +1,5 @@
 import { atomic, parseRamp, type RampIntent, type RampMoney } from "@xochi/client";
-import { getContracts, getCurrencyCodeFromHash, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
+import { getContracts, getCurrencyCodeFromHash } from "@zkp2p/sdk";
 import {
   createPublicClient,
   http,
@@ -23,6 +23,7 @@ import type {
   MakerReconciliation,
   PeerMakerIO,
 } from "./offramp.js";
+import { readMarketRate } from "./marketRate.js";
 import { IDENTITY_RAILS, paysOut } from "./payouts.js";
 import type { MakerExecutionTerms } from "./sdkMaker.js";
 import type { ProtectedMakerMapping } from "./protectedMapping.js";
@@ -111,27 +112,12 @@ const zero = "0x0000000000000000000000000000000000000000";
 function broken(): never {
   throw new Error("capability_unavailable");
 }
+/** The least one buyer may take, in USDC atomic units: 1 USDC. */
+const SMALLEST_PURCHASE = 1_000_000n;
 const DEPOSIT_QUERY = `query MakerDeposit($id: String!) {
  Deposit_by_pk(id: $id) { depositId chainId escrowAddress depositor token remainingDeposits outstandingIntentAmount totalAmountTaken totalWithdrawn blockNumber status }
  Intent(where: {depositId: {_eq: $id}}, limit: 1001) { intentHash amount status releasedAmount orchestratorAddress paymentAmount paymentCurrency }
  DepositFundActivity(where: {depositId: {_eq: $id}}, limit: 1001) { activityType amount blockNumber }
-}`;
-const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, $currency: String!) {
- Deposit(where: {
-   chainId: {_eq: 8453}
-   escrowAddress: {_ilike: $escrow}
-   status: {_eq: "ACTIVE"}
-   paymentMethods: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}
-   currencies: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}
- }, order_by: {depositId: asc}, limit: 32) {
-   id depositId chainId escrowAddress
-   paymentMethods(where: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}, limit: 1) {
-     depositId depositIdOnContract paymentMethodHash active
-   }
-   currencies(where: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}, limit: 1) {
-     depositId depositIdOnContract paymentMethodHash currencyCode
-   }
- }
 }`;
 /**
  * Rails whose maker deposits Peer refuses until Seller Autopilot is connected
@@ -312,13 +298,14 @@ export function createDefaultMakerReads(options: {
   const escrowRead = (name: string, args: readonly unknown[], height: bigint) =>
     read(escrow, escrowAbi, name, args, height);
   async function terms(intent: RampIntent, rail: string): Promise<MakerExecutionTerms> {
+    const { currency } = intent.fiat;
     try {
       if (
         intent.direction !== "offramp" ||
         intent.route ||
         intent.region !== undefined ||
         !same(intent.recipient, options.wallet) ||
-        !paysOut(config.rails, rail, intent.fiat.currency)
+        !paysOut(config.rails, rail, currency)
       )
         broken();
       const height = await block();
@@ -340,71 +327,14 @@ export function createDefaultMakerReads(options: {
         balance <= 0n
       )
         broken();
-      const method = config.rails[rail].paymentMethodHash;
-      const currency = resolveFiatCurrencyBytes32(intent.fiat.currency);
-      const relation = z.object({
-        depositId: z.string(),
-        depositIdOnContract: uint,
-        paymentMethodHash: hex32,
-      });
-      const data = z
-        .object({
-          Deposit: z
-            .array(
-              indexedDeposit.pick({ depositId: true, chainId: true, escrowAddress: true }).extend({
-                id: z.string(),
-                paymentMethods: z.array(relation.extend({ active: z.literal(true) })).max(1),
-                currencies: z.array(relation.extend({ currencyCode: hex32 })).max(1),
-              }),
-            )
-            .max(32),
-        })
-        .parse(
-          await query(TEMPLATE_QUERY, {
-            escrow: escrow.toLowerCase(),
-            method: method.toLowerCase(),
-            currency: currency.toLowerCase(),
-          }),
-        );
-      const candidates = data.Deposit.filter((deposit) => {
-        const matches = (row: z.infer<typeof relation>) =>
-          row.depositId === deposit.id &&
-          row.depositIdOnContract === deposit.depositId &&
-          same(row.paymentMethodHash, method);
-        return (
-          same(deposit.escrowAddress, escrow) &&
-          deposit.id === indexerDepositId(escrow, deposit.depositId) &&
-          deposit.paymentMethods.some(matches) &&
-          deposit.currencies.some((row) => matches(row) && same(row.currencyCode, currency))
-        );
-      });
-      // Use the earliest matching protocol ID for bounds and a spot rate observation.
-      const ids = candidates.map((candidate) => BigInt(candidate.depositId));
-      if (!ids.length) broken();
-      const id = ids.reduce((earliest, current) => (current < earliest ? current : earliest));
-      const [raw, active, listed, rate] = await Promise.all([
-        escrowRead("getDeposit", [id], height),
-        escrowRead("getDepositPaymentMethodActive", [id, method], height),
-        escrowRead("getDepositCurrencyListed", [id, method, currency], height),
-        escrowRead("getEffectiveRate", [id, method, currency], height),
-      ]);
-      const source = tupleDeposit.parse(raw);
-      if (
-        !same(source.token, config.settlement.asset_id) ||
-        active !== true ||
-        listed !== true ||
-        typeof rate !== "bigint" ||
-        rate <= 0n
-      )
-        broken();
-      // Live template intent ranges deliberately narrow our new order policy, not a claim
-      // about platform-wide bounds. The actual prepared deposit is simulated before handoff.
-      const maximum =
-        source.intentAmountRange.max < balance ? source.intentAmountRange.max : balance;
-      if (source.intentAmountRange.min <= 0n || maximum < source.intentAmountRange.min) broken();
+      const rate = await readMarketRate(client, currency, height, now());
+      const exact = BigInt(intent.exact.money.atomic);
+      const amount =
+        intent.exact.side === "crypto" ? exact : (exact * 10n ** 18n + rate - 1n) / rate;
+      if (amount <= 0n || amount > balance) broken();
       return {
-        minimum: atomic(source.intentAmountRange.min),
-        maximum: atomic(maximum),
+        minimum: atomic(amount < SMALLEST_PURCHASE ? amount : SMALLEST_PURCHASE),
+        maximum: atomic(amount),
         conversionRate: atomic(rate),
         validUntil: new Date(now() + 20_000).toISOString(),
       };

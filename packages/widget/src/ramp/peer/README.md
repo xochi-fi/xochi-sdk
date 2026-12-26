@@ -94,9 +94,8 @@ It must **perform new provider/protocol reads on each invocation** and return on
   `decimals: 6`, and the exact `region` constraint (or omit when unconstrained).
 - An exact positive net fiat-atomic/USDC-atomic `rate: {numerator, denominator}`,
   including all fee effects, from a current oracle/provider observation.
-- `bounds: {minimum, maximum}` in USDC atomic units, from live protocol/API
-  deposit limits. Caller-chosen deposit/intent ranges and packaged constants do
-  not establish protocol bounds.
+- `bounds: {minimum, maximum}` in USDC atomic units: what one buyer may take of this
+  order, never over the wallet's balance.
 - An explicit `fees` array of `{code, atomic}` in USDC units, including an empty
   array only when a live read establishes no fees.
 - Optional `pricing_revision`, a bounded digest of public oracle configuration, for
@@ -177,26 +176,39 @@ Wisetag" off) and an email. PayPal: the email lowercased, as its seller credenti
 hashes it. Other rails: as typed, trimmed. Approval encodes an exact Base USDC
 ERC-20 allowance for the environment's escrow. Partial withdrawal uses
 `removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
-terms (live intent bounds and the SDK's 18-decimal conversion rate) must come from
-the trusted provider/oracle read layer, with an explicit expiry. No catalog limit or
-buyer rate authorizes a maker transaction. Current effective rates can include ARM
-oracle pricing; a stale feed pauses execution. This port never configures a guessed
-ARM policy or Autopilot workaround.
+terms (purchase limits and an 18-decimal market rate) must come from the trusted
+read layer, with an explicit expiry. No catalog limit or buyer rate authorizes a
+maker transaction. USD is encoded as a fixed rate; EUR and GBP as the oracle config
+the pinned SDK holds for them, with a floor ("Market rate" below).
 
 `createLivePeerOfframpProvider({publicClient, sdk, wallet, environment})` supplies
 production read implementations using the existing runtime's Base 8453 viem
 PublicClient and the unauthenticated public indexer (staging selects its indexer).
 No approved-key maker API is used. S2's public quotes discover candidate rails;
 the default maker reader independently checks the chain, escrow/orchestrator pause,
-wallet USDC balance, active rail/currency and effective rate. A live indexed deposit
-is only a corridor template: its on-chain intent range deliberately narrows the new
-order policy, not a claim about platform-wide bounds. The template is the earliest
-active deposit for the app and currency, so its owner's range and rate decide which
-amounts are offered. Missing templates or an
-unproven region constraint remain unavailable. The exact newly prepared deposit
-is simulated from the actual maker before wallet handoff. ARM templates preserve
-the live oracle config, spread, staleness threshold and floor; an unusable effective
-rate blocks execution, and a changed pricing config changes the capability revision.
+wallet USDC balance and the market rate. An unproven region constraint remains
+unavailable. The exact newly prepared deposit is simulated from the actual maker
+before wallet handoff.
+
+### Market rate
+
+`marketRate.ts` owns the rate, its floor and its refusals. Every app and currency
+sells at the market rate, with no premium:
+
+- EUR and GBP follow the Chainlink feed on Base that Peer's escrow reads. The escrow
+  recomputes the rate when a buyer starts, then locks it for that buyer. The deposit's
+  floor is 1% below the rate shown, and the review shows it as `Minimum`.
+- USD is 1 USDC = 1 USD, fixed. No feed is read.
+- A feed older than 24 hours (Peer's own limit), or more than 3% from its reading a
+  day earlier, is refused before signing. GBP posts about once a day, so it can be
+  briefly unavailable just before a late post. After signing, a feed that stops
+  pauses new buyers; the floor does not take over. Withdrawing needs no rate.
+- One buyer takes at least 1 USDC (the whole order if smaller) and at most the whole
+  order. Peer's escrow sets no other bounds.
+
+Checked read-only on 2026-12-26 by simulating this code's own calldata on Base for
+all six app and currency pairs: created, the escrow's rate equal to ours, the floor as
+encoded, and EUR and GBP paused 25 hours later.
 
 Call `setupOwnAccount(rail, account, "own_account")` as an explicit trusted setup
 interaction before the first executable preview. It registers with the curator and
