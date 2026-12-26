@@ -6,10 +6,11 @@ import {
   quoteCashout,
   sellable,
   sendCashout,
+  withdrawFeeMax,
   type CashoutQuote,
   type CashoutQuoteResult,
 } from "../../../../lib/heldMove/cashout.js";
-import type { CashoutTerms } from "../../../../lib/heldMove/capabilities.js";
+import type { CashoutTerms, HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
 import type { HeldDeps, SendOutcome } from "../../../../lib/heldMove/flow.js";
 import { sentRecordFor } from "../../../../lib/heldMove/pending.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
@@ -34,6 +35,8 @@ export interface CashoutFlowDeps {
   canWithdraw: boolean;
   /** What a sale may be; null while the server opens none. */
   terms: CashoutTerms | null;
+  /** Both, asked of the server now: its limits can change at any time. */
+  readFlags: () => Promise<HeldMoveFlags>;
 }
 
 interface FlowProps {
@@ -91,7 +94,7 @@ export function OpenSale({
   const [status, setStatus] = useState<CashoutScreen | null>(null);
   const attempt = useRef(0);
   const busy = useRef(false);
-  const { held, heldKeys, sales, setBalance, terms: offered } = deps;
+  const { held, heldKeys, sales, setBalance, readFlags } = deps;
 
   const edit = () => {
     attempt.current++;
@@ -111,13 +114,17 @@ export function OpenSale({
     const keys = heldKeys(row.held);
     const problem = payeeError(name);
     if (problem) return settle({ status: "refused", words: problem, retry: false });
-    if (!offered) return settle(refusedState("cashout_not_enabled"));
     if (!sales.peer || !keys || app === null) return settle(refusedState("unknown"));
     setQuote(null);
     setState({ status: "working" });
     try {
-      const balance = await held.balance(row.held);
-      const amount = sellable(balance, offered.reserve);
+      const [balance, { cashoutTerms: offered }] = await Promise.all([
+        held.balance(row.held),
+        readFlags(),
+      ]);
+      if (!saleApps(offered).includes(app) || !offered)
+        return settle(refusedState("cashout_not_enabled"));
+      const amount = sellable(balance, offered);
       if (amount > offered.maxAmount) return settle(refusedState("amount_over_cap"));
       if (amount < offered.minAmount) return settle(refusedState("amount_below_minimum"));
       const capped = canaryCapError(amount.toString(), OFFRAMP_CANARY_CAP_ATOMIC);
@@ -221,7 +228,7 @@ export function OpenSale({
   return (
     <CashoutView
       row={row}
-      apps={saleApps(offered)}
+      apps={saleApps(deps.terms)}
       app={app}
       name={name}
       state={state}
@@ -250,7 +257,7 @@ export function ManageSale({
   focus,
   onBack,
 }: FlowProps & { sale: Pick<StealthSale, "row" | "depositId"> & Partial<StealthSale> }) {
-  const { held, heldKeys, sales, setBalance, canWithdraw } = deps;
+  const { held, heldKeys, sales, setBalance, canWithdraw, readFlags } = deps;
   const { row, depositId } = sale;
   const facts =
     sales.sales.find((open) => open.depositId === depositId)?.facts ?? sale.facts ?? null;
@@ -269,16 +276,18 @@ export function ManageSale({
     const keys = heldKeys(row);
     if (!sales.peer || !keys) return setWithdraw(refusedState("unknown"));
     setWithdraw({ status: "working" });
-    const fresh = await sales.read(sale);
-    if (!fresh) return setWithdraw(refusedState(thrown()));
+    const [fresh, flags] = await Promise.all([sales.read(sale), readFlags().catch(() => null)]);
+    if (!fresh || !flags) return setWithdraw(refusedState(thrown()));
     if (BigInt(fresh.remaining) === 0n) return reset();
+    if (!flags.withdrawTerms) return setWithdraw(refusedState("cashout_not_enabled"));
     const returnable = BigInt(fresh.unmatched);
-    const answer = await quoteCashout(
-      row,
-      { kind: "withdraw", escrow: sales.peer.escrow, depositId: BigInt(depositId) },
-      keys,
-      held,
-    );
+    const wanted = {
+      kind: "withdraw",
+      escrow: sales.peer.escrow,
+      depositId: BigInt(depositId),
+      feeMax: withdrawFeeMax(returnable, flags.withdrawTerms),
+    } as const;
+    const answer = await quoteCashout(row, wanted, keys, held);
     if (!answer.ok) return setWithdraw(refusedState(refusalOf(answer)));
     const fee = answer.quote.prepared.feeCap;
     setQuote(answer.quote);

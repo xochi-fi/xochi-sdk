@@ -73,7 +73,10 @@ const ON: HeldMoveFlags = {
     maxParts: 20,
     maxBelowReferenceBps: 200,
     maxAboveReferenceBps: 2000,
+    maxFeeBps: 500,
+    openMaxFee: 250_000n,
   },
+  withdrawTerms: { maxFeeBps: 500, feeFloor: 50_000n, reserve: 100_000n, maxFee: 250_000n },
 };
 
 /** Base and Peer, with at most one sale: 123, the held address's. */
@@ -266,8 +269,9 @@ const getHeldKeys = () => keys;
 function Page({
   claim,
   flags,
+  readFlags,
   heldPost,
-}: Pick<StealthFundsSendProps, "claim" | "flags" | "heldPost">) {
+}: Pick<StealthFundsSendProps, "claim" | "flags" | "readFlags" | "heldPost">) {
   const marks = useSendMarks();
   const sales = useStealthSales({
     authority: claim.authority,
@@ -282,6 +286,7 @@ function Page({
       scan={() => undefined}
       scanning={false}
       flags={flags}
+      {...(readFlags && { readFlags })}
       heldPost={heldPost}
       sales={sales}
       marks={marks}
@@ -293,10 +298,12 @@ function mount({
   stub = {},
   rows = { held: [held], moved: [] as HeldPayment[] },
   flags = ON,
+  readFlags,
 }: {
   stub?: Partial<StubOptions>;
   rows?: { held: HeldPayment[]; moved: HeldPayment[] };
   flags?: HeldMoveFlags;
+  readFlags?: () => Promise<HeldMoveFlags>;
 } = {}) {
   const riddler = heldMoveStub({
     balance: held.amount,
@@ -325,7 +332,9 @@ function mount({
     confirmPayout: vi.fn(),
     discardPayout: vi.fn(),
   } as unknown as StealthFundsSendProps["claim"];
-  const view = render(<Page claim={claim} flags={flags} heldPost={riddler.post} />);
+  const view = render(
+    <Page claim={claim} flags={flags} {...(readFlags && { readFlags })} heldPost={riddler.post} />,
+  );
   return { riddler, view };
 }
 
@@ -441,7 +450,7 @@ describe("cash out", () => {
     world.open();
     mount({
       rows: { held: [], moved: [{ ...held, amount: 0n }] },
-      flags: { ...ON, heldCashoutWithdraw: false },
+      flags: { ...ON, heldCashoutWithdraw: false, withdrawTerms: null },
     });
     fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
     expect(screen.getByText("Try later.")).toBeTruthy();
@@ -592,6 +601,43 @@ describe("cash out", () => {
     view.unmount();
     mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, ...wider } } });
     await review();
+  });
+
+  it("quotes a sale by the limits of now, not those the page loaded with", async () => {
+    const now = { ...ON.cashoutTerms!, openMaxFee: 750_000n, maxFeeBps: 1_000 };
+    let served: HeldMoveFlags | null = { ...ON, cashoutTerms: now };
+    const readFlags = async () => served ?? Promise.reject(new Error("down"));
+    const { riddler } = mount({ readFlags });
+    await review();
+    expect(riddler.requests.cashout).toMatchObject([{ sale: { amount: "19150000" } }]);
+    for (const next of [{ ...ON, heldCashout: false, cashoutTerms: null }, null]) {
+      served = next;
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: `bob${next === null}` } });
+      press(/Continue|Try again/);
+      expect(await screen.findByText("Try later.")).toBeTruthy();
+    }
+    expect(riddler.requests.cashout).toHaveLength(1);
+  });
+
+  it("bounds a Withdraw's fee by the limits of now", async () => {
+    world.open();
+    const withdrawTerms = { ...ON.withdrawTerms!, maxFee: 100_000n };
+    let served: HeldMoveFlags = { ...ON, withdrawTerms };
+    const { riddler } = mount({
+      rows: { held: [], moved: [{ ...held, amount: 0n }] },
+      stub: { feeCap: 200_000n },
+      readFlags: async () => served,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
+    press("Withdraw");
+    expect(await screen.findByText("Fees are high. Try later.")).toBeTruthy();
+    served = { ...ON, heldCashoutWithdraw: false, withdrawTerms: null };
+    press("Try again");
+    expect(await screen.findByText("Try later.")).toBeTruthy();
+    expect(riddler.requests.cashout).toHaveLength(1);
+    served = ON;
+    press("Try again");
+    expect(await screen.findByText("0.2 USDC")).toBeTruthy();
   });
 
   it("lists what a partial Withdraw brought back while the sale is still open", async () => {

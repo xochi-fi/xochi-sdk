@@ -258,8 +258,15 @@ export function Trade({
   // Effective score: 0 while trust economics is off, so the panel shows Standard.
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
-  const { features, capabilities, state: capabilityState, credentialUnlocks } = useCapabilities();
+  const {
+    features,
+    capabilities,
+    state: capabilityState,
+    credentialUnlocks,
+    readNow,
+  } = useCapabilities();
   const heldFlags = useMemo(() => heldMoveFlags(capabilities.raw), [capabilities]);
+  const readHeldFlags = useCallback(async () => heldMoveFlags((await readNow()).raw), [readNow]);
 
   const {
     orders,
@@ -1280,6 +1287,7 @@ export function Trade({
                             scanning: claimsBusy !== null,
                             onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
                             flags: heldFlags,
+                            readFlags: readHeldFlags,
                             selected: selectedHeld?.row,
                             selectedFor: selectedHeld?.for,
                             sales: stealthSales,

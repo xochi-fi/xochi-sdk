@@ -61,6 +61,8 @@ export interface StealthFundsSendProps {
   marks?: SendMarks;
   /** Riddler's held-move flags from `/capabilities` (all off until set). */
   flags?: HeldMoveFlags;
+  /** The same flags, asked of the server now; `flags` as they are when left out. */
+  readFlags?: () => Promise<HeldMoveFlags>;
   /** Test seam: the held-move transport (defaults to the Worker). */
   heldPost?: HeldPost;
 }
@@ -85,6 +87,7 @@ export function StealthFundsSend({
   onReturn,
   marks: sharedMarks,
   flags = HELD_MOVE_OFF,
+  readFlags,
   heldPost,
 }: StealthFundsSendProps) {
   const { isConnected, address } = useAccount();
@@ -123,8 +126,9 @@ export function StealthFundsSend({
       setBalance,
       canWithdraw: flags.heldCashoutWithdraw,
       terms: flags.cashoutTerms,
+      readFlags: readFlags ?? (async () => flags),
     }),
-    [deps, getHeldKeys, sales, setBalance, flags],
+    [deps, getHeldKeys, sales, setBalance, flags, readFlags],
   );
 
   const rows = stealthRows({

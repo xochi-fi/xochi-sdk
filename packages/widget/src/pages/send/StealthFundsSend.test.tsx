@@ -118,6 +118,7 @@ const ON: HeldMoveFlags = {
   heldCashout: false,
   heldCashoutWithdraw: false,
   cashoutTerms: null,
+  withdrawTerms: null,
 };
 
 function mount(stub: Partial<StubOptions> = {}, claim = claimOf(), flags = ON) {

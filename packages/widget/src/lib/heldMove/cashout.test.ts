@@ -30,6 +30,7 @@ import {
   sellable,
   sendCashout,
   verifyCashout,
+  withdrawFeeMax,
   type SaleTerms,
 } from "./cashout.js";
 import { createHeldMoveClient } from "./client.js";
@@ -78,6 +79,7 @@ const withdraw = {
   kind: "withdraw" as const,
   escrow: terms.escrow,
   depositId: 123n,
+  feeMax: 250_000n,
 };
 
 const ACCOUNT_ABI = parseAbi([
@@ -172,6 +174,7 @@ describe("Riddler's vectors", () => {
       kind: "withdraw",
       escrow: sale.escrow as Hex,
       depositId: BigInt(riddler.withdraw.depositId),
+      feeMax: BigInt(riddler.executeBatch.feeCap),
     },
   } as const;
 
@@ -375,9 +378,13 @@ describe("held cash-out", () => {
   });
 
   it("leaves room for the fee and the reserve, and keeps buyers' parts to the served limits", () => {
-    expect(sellable(20_000_000n, 100_000n)).toBe(19_650_000n);
-    expect(sellable(2_000_000n, 100_000n)).toBe(1_800_000n);
-    expect(sellable(100_000n, 100_000n)).toBe(0n);
+    const fee = { maxFeeBps: 500, openMaxFee: 250_000n, reserve: 100_000n };
+    expect(sellable(20_000_000n, fee)).toBe(19_650_000n);
+    expect(sellable(2_000_000n, fee)).toBe(1_800_000n);
+    expect(sellable(100_000n, fee)).toBe(0n);
+    const dearer = { maxFeeBps: 1_000, openMaxFee: 700_000n, reserve: 0n };
+    expect(sellable(20_000_000n, dearer)).toBe(19_300_000n);
+    expect(sellable(2_000_000n, dearer)).toBe(1_800_000n);
     const limits = { minAmount: 1_000_000n, maxParts: 20 };
     expect(intentRange(19_650_000n, { min: 100_000n, max: 5_000_000n }, limits)).toEqual({
       intentMin: 1_000_000n,
@@ -443,6 +450,27 @@ describe("held cash-out", () => {
     expect(await sendCashout(quoted.quote, keys, deps)).toEqual({ status: "failed" });
     expect(stub.requests.submit).toHaveLength(1);
     expect(deps.sleep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    // Riddler's defaults: a share of what comes back, between the reserve and the ceiling.
+    [0n, {}, 100_000n],
+    [3_000_000n, {}, 150_000n],
+    [15_000_000n, {}, 250_000n],
+    [0n, { reserve: 0n }, 50_000n],
+    [15_000_000n, { maxFee: 600_000n }, 600_000n],
+    [3_000_000n, { maxFeeBps: 700 }, 210_000n],
+  ])("lets a Withdraw of %i with %o cost %i at most", async (returnable, change, most) => {
+    const served = { maxFeeBps: 500, feeFloor: 50_000n, reserve: 100_000n, maxFee: 250_000n };
+    const feeMax = withdrawFeeMax(returnable, { ...served, ...change });
+    expect(feeMax).toBe(most);
+    const at = (feeCap: bigint) =>
+      quoteCashout(row, { ...withdraw, feeMax }, keys, setup({ feeCap }).deps);
+    const quoted = await at(most);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await at(most + 1n)).toMatchObject({ ok: false, refusal: "fee_too_high" });
+    const lower = { ...quoted.quote, action: { ...withdraw, feeMax: most - 1n } };
+    expect(verifyCashout(lower, setup().deps).ok).toBe(false);
   });
 
   it("withdraws one named sale, and nothing else", async () => {

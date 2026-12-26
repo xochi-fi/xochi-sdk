@@ -41,6 +41,7 @@ const MATRIX = {
 const FALLBACK_WIRE = { ...MATRIX, stealth_chains: undefined };
 
 let serve: () => Promise<Response>;
+let inits: (RequestInit | undefined)[] = [];
 
 const envelope =
   (source: "live" | "stale" | "fallback", capabilities: unknown): (() => Promise<Response>) =>
@@ -57,7 +58,8 @@ function render() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    inits.push(init);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!url.includes("/api/capabilities")) {
       return Promise.reject(new Error(`unexpected fetch ${url}`));
@@ -106,5 +108,23 @@ describe("useCapabilities: a fallback envelope never replaces solver data", () =
     expect(result.current.source).toBe("fallback");
     expect(result.current.capabilities).toBe(FALLBACK_CAPABILITIES);
     expect(stealthDestinationChains(result.current.capabilities)).toEqual([]);
+  });
+});
+
+describe("useCapabilities: readNow", () => {
+  it("reads past the HTTP cache, gives every reader the answer, and rejects without a matrix", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    inits = [];
+    serve = envelope("live", MATRIX);
+    const { result } = render();
+    await waitFor(() => expect(result.current.isLive).toBe(true));
+    serve = envelope("live", { ...MATRIX, heldCashout: true });
+    const now = await act(async () => result.current.readNow());
+    expect(now.raw.heldCashout).toBe(true);
+    await waitFor(() => expect(result.current.capabilities.raw.heldCashout).toBe(true));
+    expect(inits).toEqual([undefined, { cache: "no-cache" }]);
+    serve = envelope("fallback", FALLBACK_WIRE);
+    await expect(result.current.readNow()).rejects.toThrow();
+    expect(result.current.capabilities.raw.heldCashout).toBe(true);
   });
 });

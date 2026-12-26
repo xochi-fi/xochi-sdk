@@ -6,17 +6,27 @@
  * so opening can be switched off while open sales can still be withdrawn. Top-level
  * camelCase booleans, beside the snake_case fields.
  *
- * `heldCashoutTerms` says what a sale may be, and is null while opening is off. Riddler can
- * change every limit in it at any time, so none is copied here. Cash out stays off when it
- * can't be read.
+ * `heldCashoutTerms` says what a sale may be, and is null while opening is off.
+ * `heldCashoutWithdrawTerms` says what a withdraw may cost, also while opening is off.
+ * Riddler can change every limit in them at any time, so none is copied here, and they are
+ * read again before a sale or a withdraw is quoted. An action whose terms can't be read is
+ * off, and so is opening a sale that could not be withdrawn.
  */
 
+import { parseUnits } from "viem";
 import { z } from "zod";
 
 const units = z
   .string()
   .regex(/^\d{1,78}$/u)
   .transform((value) => BigInt(value));
+
+/** Dollars as USDC base units, one for one. Riddler uses its own price, a hair off that. */
+const dollars = z
+  .string()
+  .regex(/^\d{1,12}(\.\d{1,6})?$/u)
+  .transform((value) => parseUnits(value, 6));
+const share = z.number().int().min(0).max(9_999);
 
 const termsSchema = z
   .object({
@@ -25,12 +35,23 @@ const termsSchema = z
     maxAmount: units,
     reserve: units,
     maxParts: z.number().int().positive(),
-    maxBelowReferenceBps: z.number().int().min(0).max(9_999),
+    maxBelowReferenceBps: share,
     maxAboveReferenceBps: z.number().int().nonnegative(),
+    openMaxFeeUsd: dollars,
+    maxFeeBps: share,
   })
-  .transform(({ apps, ...limits }) => ({
+  .transform(({ apps, openMaxFeeUsd, ...limits }) => ({
     ...limits,
+    openMaxFee: openMaxFeeUsd,
     apps: Object.keys(apps).filter((app) => apps[app]!.includes("USD")),
+  }));
+
+const withdrawTermsSchema = z
+  .object({ maxFeeUsd: dollars, feeFloorUsd: dollars, maxFeeBps: share, reserve: units })
+  .transform(({ maxFeeUsd: maxFee, feeFloorUsd: feeFloor, ...rest }) => ({
+    ...rest,
+    maxFee,
+    feeFloor,
   }));
 
 export interface CashoutTerms {
@@ -47,6 +68,20 @@ export interface CashoutTerms {
   /** How far under and over the reference rate a sale may ask, in basis points. */
   maxBelowReferenceBps: number;
   maxAboveReferenceBps: number;
+  /** What opening may cost: this share of the balance, in basis points, at most `openMaxFee`. */
+  maxFeeBps: number;
+  openMaxFee: bigint;
+}
+
+/**
+ * What a withdraw may cost: a share of what comes back, but no less than `feeFloor` or
+ * `reserve`, whichever is more, and never over `maxFee`. Amounts in USDC base units.
+ */
+export interface WithdrawTerms {
+  maxFeeBps: number;
+  feeFloor: bigint;
+  reserve: bigint;
+  maxFee: bigint;
 }
 
 export interface HeldMoveFlags {
@@ -56,6 +91,7 @@ export interface HeldMoveFlags {
   heldCashout: boolean;
   heldCashoutWithdraw: boolean;
   cashoutTerms: CashoutTerms | null;
+  withdrawTerms: WithdrawTerms | null;
 }
 
 export const HELD_MOVE_OFF: HeldMoveFlags = {
@@ -65,18 +101,23 @@ export const HELD_MOVE_OFF: HeldMoveFlags = {
   heldCashout: false,
   heldCashoutWithdraw: false,
   cashoutTerms: null,
+  withdrawTerms: null,
 };
 
 export function heldMoveFlags(raw: Record<string, unknown> | null | undefined): HeldMoveFlags {
   if (!raw) return HELD_MOVE_OFF;
-  const parsed = termsSchema.safeParse(raw.heldCashoutTerms);
-  const cashoutTerms = raw.heldCashout === true && parsed.success ? parsed.data : null;
+  const withdraw = withdrawTermsSchema.safeParse(raw.heldCashoutWithdrawTerms);
+  const withdrawTerms = raw.heldCashoutWithdraw === true && withdraw.success ? withdraw.data : null;
+  const open = termsSchema.safeParse(raw.heldCashoutTerms);
+  const cashoutTerms =
+    raw.heldCashout === true && withdrawTerms !== null && open.success ? open.data : null;
   return {
     heldMove: raw.heldMove === true,
     heldMoveAnnouncement: raw.heldMoveAnnouncement === true,
     claimAnnouncement: raw.claimAnnouncement === true,
     heldCashout: cashoutTerms !== null,
-    heldCashoutWithdraw: raw.heldCashoutWithdraw === true,
+    heldCashoutWithdraw: withdrawTerms !== null,
     cashoutTerms,
+    withdrawTerms,
   };
 }

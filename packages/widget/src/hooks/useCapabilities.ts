@@ -28,7 +28,7 @@ import { expandedTradeRoutes } from "../config.js";
  */
 
 import { useCallback, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   attestationSignerConsistency,
   depositAttestationVersionSkew,
@@ -85,13 +85,17 @@ export function parseWidgetCapabilities(raw: unknown): SolverCapabilities | null
     : null;
 }
 
-async function fetchCapabilities(expanded: boolean): Promise<{
+async function fetchCapabilities(
+  expanded: boolean,
+  init?: RequestInit,
+): Promise<{
   caps: SolverCapabilities;
   source: "live" | "stale";
   features: TrustFeatureFlags;
   credentialUnlocks: readonly string[] | null;
 }> {
-  const res = await fetch(`${API_URL}/api/capabilities${expanded ? "?spec_version=0.15" : ""}`);
+  const url = `${API_URL}/api/capabilities${expanded ? "?spec_version=0.15" : ""}`;
+  const res = await (init ? fetch(url, init) : fetch(url));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body: CapabilitiesResponse = await res.json();
   if (body.source !== "live" && body.source !== "stale") {
@@ -164,6 +168,11 @@ export interface UseCapabilitiesReturn {
   isFetching: boolean;
   /** Fetch the matrix again now, rather than on the 5-minute schedule. */
   retry: () => void;
+  /**
+   * The solver's matrix as it is now, past any HTTP cache, for limits that must not be
+   * minutes old. Every reader gets it too. Rejects when there is no solver matrix.
+   */
+  readNow: () => Promise<SolverCapabilities>;
   /** Server-owned trust launch flags; all off until the server says otherwise. */
   features: TrustFeatureFlags;
   /**
@@ -175,8 +184,13 @@ export interface UseCapabilitiesReturn {
 
 export function useCapabilities(): UseCapabilitiesReturn {
   const negotiate = Object.values(expandedTradeRoutes).some(Boolean);
+  const queryClient = useQueryClient();
+  const queryKey = useMemo(
+    () => (negotiate ? ["expanded-capabilities", API_URL, "0.15"] : ["capabilities"]),
+    [negotiate],
+  );
   const { data, error, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: negotiate ? ["expanded-capabilities", API_URL, "0.15"] : ["capabilities"],
+    queryKey,
     queryFn: () => fetchCapabilities(negotiate),
     staleTime: 300_000,
     refetchInterval: 300_000,
@@ -210,6 +224,11 @@ export function useCapabilities(): UseCapabilitiesReturn {
   const retry = useCallback((): void => {
     void refetch();
   }, [refetch]);
+  const readNow = useCallback(async () => {
+    const read = await fetchCapabilities(negotiate, { cache: "no-cache" });
+    queryClient.setQueryData(queryKey, read);
+    return read.caps;
+  }, [negotiate, queryClient, queryKey]);
 
   // Memoize the derived arrays. `capabilities` is a stable reference across renders
   // (react-query returns the same object until it refetches; the fallback is a
@@ -237,6 +256,7 @@ export function useCapabilities(): UseCapabilitiesReturn {
       isError,
       isFetching,
       retry,
+      readNow,
       features,
       credentialUnlocks,
     }),
@@ -249,6 +269,7 @@ export function useCapabilities(): UseCapabilitiesReturn {
       isError,
       isFetching,
       retry,
+      readNow,
       features,
       credentialUnlocks,
     ],

@@ -21,7 +21,7 @@ import {
 } from "viem";
 import type { Eip7702AuthorizationRequest, StealthKeys } from "@xochi/signer";
 import type { HeldPayment } from "../restealth.js";
-import type { CashoutTerms } from "./capabilities.js";
+import type { CashoutTerms, WithdrawTerms } from "./capabilities.js";
 import type { HeldAnswer } from "./client.js";
 import { submitSigned, type HeldDeps, type SendOutcome } from "./flow.js";
 import { heldPrivateKey } from "./keys.js";
@@ -40,20 +40,22 @@ export const isBaseUsdc = ({ chainId, token }: Pick<HeldPayment, "chainId" | "to
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 
-/**
- * What an open keeps back for its fee: a sale's amount is named before the fee is known, and
- * Riddler serves no fee ceiling to read. This is our choice, not a copy of its ceilings: an
- * op that needs more is refused as `fee_too_high`, whatever Riddler would allow.
- */
-const feeRoom = (balance: bigint) => min(balance / 20n, 250_000n);
+const shareOf = (amount: bigint, bps: number) => (amount * BigInt(bps)) / 10_000n;
 
 /**
- * What a cash-out of a whole payment sells. The fee's room and the reserve stay behind; Send
- * still moves what is left. The reserve (`heldCashoutTerms`) pays for a Withdraw when buyers
- * hold the whole sale and it returns nothing.
+ * What a cash-out of a whole payment sells. The amount is named before the fee is known, so
+ * the most opening may cost and the reserve stay behind; Send still moves what is left. The
+ * reserve pays for a Withdraw when buyers hold the whole sale and it returns nothing.
  */
-export const sellable = (balance: bigint, reserve: bigint): bigint =>
-  max(balance - feeRoom(balance) - reserve, 0n);
+export const sellable = (
+  balance: bigint,
+  terms: Pick<CashoutTerms, "maxFeeBps" | "openMaxFee" | "reserve">,
+): bigint =>
+  max(balance - min(shareOf(balance, terms.maxFeeBps), terms.openMaxFee) - terms.reserve, 0n);
+
+/** The most a Withdraw returning `returnable` may cost. */
+export const withdrawFeeMax = (returnable: bigint, terms: WithdrawTerms): bigint =>
+  min(max(shareOf(returnable, terms.maxFeeBps), max(terms.feeFloor, terms.reserve)), terms.maxFee);
 
 /**
  * One buyer's smallest and largest part. Riddler takes no smaller part than `minAmount`, nor
@@ -100,7 +102,8 @@ export type CashoutAction =
    * sale can only open after it.
    */
   | { kind: "open"; terms: SaleTerms; reserve: bigint; balance: bigint; block: bigint }
-  | { kind: "withdraw"; escrow: Address; depositId: bigint };
+  /** `feeMax`: `withdrawFeeMax` of what the chain says no buyer holds. */
+  | { kind: "withdraw"; escrow: Address; depositId: bigint; feeMax: bigint };
 
 export interface CashoutQuote {
   row: HeldPayment;
@@ -202,9 +205,9 @@ function amountsHold(
   { mode, amountOut, feeCap, validUntil }: HeldPrepared,
 ): boolean {
   if (mode !== "self_pay" || feeCap <= 0n) return false;
-  // `withdrawDeposit` names no amount, and a buyer can take a part while it is quoted. Its fee
-  // is on screen before Withdraw, as a move's is; Riddler's ceiling on it is not served.
-  if (action.kind === "withdraw") return true;
+  // `withdrawDeposit` names no amount, and a buyer can take a part while it is quoted: only
+  // its fee is held to what was read here.
+  if (action.kind === "withdraw") return feeCap <= action.feeMax;
   const { amount, intentMin } = action.terms;
   return (
     // Without an end, nothing could ever prove that an unanswered open will not land.
@@ -353,10 +356,12 @@ export async function quoteCashout(
   }
   if (!answer.ok) {
     if (answer.refusal === null) return failed(answer.offline);
-    // The amount left room for the reserve and a usual fee, so it is the fee that does not fit.
+    // The amount left room for the reserve and the served fee limit: it is the fee that grew.
     const fee = answer.refusal === "sale_invalid" && answer.field === "amount";
     return { ok: false, refusal: fee ? "fee_too_high" : answer.refusal, offline: false };
   }
+  if (action.kind === "withdraw" && answer.data.feeCap > action.feeMax)
+    return { ok: false, refusal: "fee_too_high", offline: false };
   const quote = { row, action, prepared: answer.data };
   return verifyCashout(quote, deps).ok ? { ok: true, quote } : failed();
 }
