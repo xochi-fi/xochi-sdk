@@ -29,6 +29,7 @@ export interface HeldQuoteInput {
 export interface HeldDeps {
   client: HeldMoveClient;
   balance: (row: HeldPayment) => Promise<bigint>;
+  blockNumber: (chainId: number) => Promise<bigint>;
   trustedDelegates: (chainId: number) => readonly string[];
   paymasters: (chainId: number) => readonly string[];
   now: () => number;

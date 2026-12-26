@@ -30,6 +30,11 @@ it("forgets a sent mark after 7 days at the outside", () => {
   expect(isSent(ROW, 7 * DAY)).toBe(false);
 });
 
+it("keeps a cash-out's mark past 7 days: time alone proves nothing", () => {
+  markSent(ROW, { sale: 5, until: 9 }, 0);
+  expect(isSent(ROW, 30 * DAY)).toBe(true);
+});
+
 it("marks dust apart from sending, for a year", () => {
   markSent(ROW, { until: 1 }, 0);
   markDust(ROW, 0);

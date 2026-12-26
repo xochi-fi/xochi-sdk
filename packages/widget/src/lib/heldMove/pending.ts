@@ -5,8 +5,7 @@
  * a paymaster signing 0 sets no end) never settles by time.
  *
  * All of it is read at one block, so a node that lags cannot pair a new nonce with an old
- * balance. An open Peer sale (`sale`) needs proof before another may be opened: a changed
- * balance is none, since anyone can send to the address.
+ * balance. A cash-out (`sale`) has its own rule, `saleSettled`.
  */
 
 import type { SentRecord } from "../stealthSent.js";
@@ -14,12 +13,15 @@ import type { HeldPayment } from "../restealth.js";
 
 export interface PendingReads {
   block: (chainId: number) => Promise<{ number: bigint; time: number }>;
+  /** A finalized block later than `after` (unix seconds), or null while there is none. */
+  finalBlock: (chainId: number, after: number) => Promise<{ number: bigint } | null>;
+  /** The Peer sales `row`'s address opened in these blocks, both ends included. */
+  opened: (row: HeldPayment, fromBlock: bigint, toBlock: bigint) => Promise<string[]>;
   nonce: (chainId: number, sender: string, blockNumber?: bigint) => Promise<bigint>;
   balance: (row: HeldPayment, blockNumber?: bigint) => Promise<bigint>;
 }
 
-/** `landed`: an op was mined, whatever it did; false when none can be any more. */
-export type Settled = { settled: false } | { settled: true; balance: bigint; landed: boolean };
+export type Settled = { settled: false } | { settled: true; balance: bigint };
 
 export async function sentSettled(
   record: SentRecord,
@@ -31,16 +33,42 @@ export async function sentSettled(
   const { number, time } = await reads.block(row.chainId);
   const over = record.until !== undefined && time > record.until;
   if (!known)
-    return over
-      ? { settled: true, balance: await reads.balance(row, number), landed: false }
-      : { settled: false };
+    return over ? { settled: true, balance: await reads.balance(row, number) } : { settled: false };
   const [nonce, balance] = await Promise.all([
     reads.nonce(row.chainId, row.address, number),
     reads.balance(row, number),
   ]);
-  const landed = nonce !== BigInt(record.nonce!);
-  const changed = record.sale === undefined && balance !== BigInt(record.balance!);
-  return landed || over || changed ? { settled: true, balance, landed } : { settled: false };
+  return over || nonce !== BigInt(record.nonce!) || balance !== BigInt(record.balance!)
+    ? { settled: true, balance }
+    : { settled: false };
+}
+
+/**
+ * What became of a cash-out whose answer was lost, or null while unknown. Another open would
+ * be a second sale, so only `final` ends the wait: a finalized block is past `validUntil`, and
+ * the escrow's events from the prepare through that block say which sales opened. A moved nonce
+ * proves nothing, since a landed open moves it too; it only says when to look for the sale
+ * early, to show it.
+ */
+export async function saleSettled(
+  { sale, until, nonce }: SentRecord,
+  row: HeldPayment,
+  reads: PendingReads,
+): Promise<{ final: boolean; opened: string[]; balance: bigint } | null> {
+  if (sale === undefined || until === undefined) return null;
+  const from = BigInt(sale);
+  const decided = await reads.finalBlock(row.chainId, until);
+  const latest = await reads.block(row.chainId);
+  if (decided) {
+    if (latest.number < decided.number) return null;
+    const opened = await reads.opened(row, from, decided.number);
+    return { final: true, opened, balance: await reads.balance(row, latest.number) };
+  }
+  if (nonce === undefined) return null;
+  if ((await reads.nonce(row.chainId, row.address, latest.number)) === BigInt(nonce)) return null;
+  const opened = await reads.opened(row, from, latest.number);
+  if (opened.length === 0) return null;
+  return { final: false, opened, balance: await reads.balance(row, latest.number) };
 }
 
 /** What a held move must remember to settle later, from its verified quote. */

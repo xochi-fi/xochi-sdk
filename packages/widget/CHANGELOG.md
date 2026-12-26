@@ -10,7 +10,7 @@
 - Cash out on a Stealth payment held as USDC on Base: pick Revolut, Zelle or Chime, type the payout name, hold to cash out. The private address itself sells on Peer; the connected wallet signs nothing and is never sent to Peer. The fee comes out of the USDC, and a little stays at the address to pay for a withdrawal.
   - Before the private key signs, the whole operation is checked against the terms on screen: Peer's escrow, amount, payout hash, app, currency, minimum rate, fee, and no change of delegate (`src/lib/heldMove/cashout.ts`).
   - An open sale shows in Stealth funds and the claims list as "Selling", found from Peer and the chain, so it is there after a reload or on another device. Withdraw (or "Stop selling" while a buyer pays) returns the unsold USDC to the same address, where Send still works.
-  - No second cash-out is offered while an unanswered first one can still land: its nonce on Base settles it, and the sale it opened is found from the escrow's events when Peer's index lags.
+  - No second cash-out is offered while an unanswered first one can still land: a finalized Base block past its end, and no sale in the escrow's events up to it, settle that. The sale it opened is found from the same events when Peer's index lags.
   - Off until the solver's `/capabilities` sets `heldCashout` with `heldCashoutTerms` (its apps, largest sale and the amount left behind); `heldCashoutWithdraw` keeps withdrawals on when new sales are off.
 
 ### Changed

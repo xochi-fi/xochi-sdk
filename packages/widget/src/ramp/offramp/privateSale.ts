@@ -58,11 +58,6 @@ export interface PrivatePeer {
   terms(address: Address, app: string, name: string, amount: bigint): Promise<SaleTerms>;
   /** The deposit a landed op opened for `address`. */
   opened(address: Address, txHash: Hex): Promise<string>;
-  /**
-   * The deposits `address` opened around a cash-out signed at `sale` that could land until
-   * `until` (unix seconds), from the escrow's events. Rejects when they can't be read.
-   */
-  openedBetween(address: Address, op: { sale?: number; until?: number }): Promise<string[]>;
   facts(sale: OpenSale): Promise<SaleFacts>;
   /** Which of `addresses` have an open sale. Rejects when Peer's list could not be read whole. */
   openSales(addresses: readonly string[]): Promise<OpenSale[]>;
@@ -87,14 +82,37 @@ const openQuery = (offset: number) => `query OpenSales($escrow: String!) {
  Deposit(where: {chainId: {_eq: 8453}, escrowAddress: {_ilike: $escrow}, status: {_eq: "ACTIVE"}, _or: [{remainingDeposits: {_gt: "0"}}, {outstandingIntentAmount: {_gt: "0"}}]}, order_by: {depositId: desc}, limit: ${PAGE}, offset: ${offset}) { depositId depositor }
 }`;
 
-/** Base makes a block every 2 seconds. */
-const BLOCK_SECONDS = 2;
-/** Device clocks are off by less, and an op is signed within minutes of its prepare. */
-const CLOCK_SLACK = 1_800;
 /** Under the range every public Base RPC takes for one `eth_getLogs`. */
 const LOG_BLOCKS = 2_000n;
-/** About 11 hours: an op with no end that landed later is in Peer's index by now. */
-const LOG_PAGES = 10;
+
+/** The deposits `address` opened in these blocks, both included, from the escrow's own events. */
+export async function openedDeposits(
+  client: Pick<PublicClient, "getLogs">,
+  address: Address,
+  fromBlock: bigint,
+  toBlock: bigint,
+): Promise<string[]> {
+  const event = getContracts(8453, PEER_ENVIRONMENT).abis.escrowV2?.find(
+    (entry) => entry.type === "event" && entry.name === "DepositReceived",
+  ) as AbiEvent | undefined;
+  if (!event || fromBlock > toBlock) throw new Error("peer_in_doubt");
+  const escrow = peerConfiguration({ environment: PEER_ENVIRONMENT }).escrow as Address;
+  const ids = new Set<string>();
+  for (let from = fromBlock; from <= toBlock; from += LOG_BLOCKS) {
+    const last = from + LOG_BLOCKS - 1n;
+    const logs = await client.getLogs({
+      address: escrow,
+      event,
+      args: { depositor: address },
+      fromBlock: from,
+      toBlock: last < toBlock ? last : toBlock,
+      strict: true,
+    });
+    for (const { args } of logs as unknown as { args: { depositId: bigint } }[])
+      ids.add(args.depositId.toString());
+  }
+  return [...ids];
+}
 
 /**
  * No guardian: a buyer then holds a reserved part for an hour at most, where Peer's own
@@ -110,8 +128,7 @@ const ONE = 10n ** 18n;
 const saneUsdRate = (rate: bigint) => rate * 100n >= ONE * 98n && rate * 100n <= ONE * 120n;
 
 export function createPrivatePeer(options: {
-  publicClient: MakerPublicClient &
-    Pick<PublicClient, "getBlock" | "getLogs"> & { request: (...args: never[]) => unknown };
+  publicClient: MakerPublicClient & { request: (...args: never[]) => unknown };
   environment?: typeof PEER_ENVIRONMENT;
   fetch?: typeof fetch;
 }): PrivatePeer {
@@ -123,9 +140,6 @@ export function createPrivatePeer(options: {
     environment,
     ...(options.fetch && { fetch: options.fetch }),
   });
-  const received = getContracts(8453, environment).abis.escrowV2?.find(
-    (entry) => entry.type === "event" && entry.name === "DepositReceived",
-  ) as AbiEvent | undefined;
   const reads = (
     wallet: string,
     registered: (app: string) => string | undefined = () => undefined,
@@ -186,33 +200,6 @@ export function createPrivatePeer(options: {
       };
     },
     opened: (address, txHash) => reads(address).createdDeposit(txHash),
-    async openedBetween(address, { sale, until }) {
-      if (!received || sale === undefined) throw new Error("peer_in_doubt");
-      const { number, timestamp } = await options.publicClient.getBlock();
-      const blockAt = (time: number) => {
-        const block = number - BigInt(Math.ceil((Number(timestamp) - time) / BLOCK_SECONDS));
-        return block > number ? number : block > 0n ? block : 0n;
-      };
-      const start = blockAt(Math.min(sale, until ?? sale) - CLOCK_SLACK);
-      const end = until === undefined ? number : blockAt(until + CLOCK_SLACK);
-      const ids = new Set<string>();
-      for (let page = 0n; page < LOG_PAGES; page++) {
-        const fromBlock = start + page * LOG_BLOCKS;
-        if (fromBlock > end) break;
-        const last = fromBlock + LOG_BLOCKS - 1n;
-        const logs = await options.publicClient.getLogs({
-          address: escrow,
-          event: received,
-          args: { depositor: address },
-          fromBlock,
-          toBlock: last < end ? last : end,
-          strict: true,
-        });
-        for (const { args } of logs as unknown as { args: { depositId: bigint } }[])
-          ids.add(args.depositId.toString());
-      }
-      return [...ids];
-    },
     facts: ({ address, depositId }) => reads(address).reads.deposit(depositId, address),
     async openSales(addresses) {
       const own = new Set(addresses.map((address) => address.toLowerCase()));

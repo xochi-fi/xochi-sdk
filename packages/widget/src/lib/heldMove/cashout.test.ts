@@ -65,6 +65,7 @@ function setup(options: Partial<StubOptions> = {}) {
   const deps = {
     client: createHeldMoveClient(stub.post),
     balance: async () => row.amount,
+    blockNumber: async () => 50n,
     trustedDelegates: (chainId: number) => HELD_MOVE_7702_DELEGATES[chainId] ?? [],
     paymasters: (chainId: number) => TRUSTED_ERC20_PAYMASTERS[chainId] ?? [],
     now: () => 1_766_000_000_000,
@@ -153,6 +154,7 @@ describe("Riddler's vectors", () => {
     open: {
       kind: "open",
       balance: held.amount,
+      block: 50n,
       terms: {
         escrow: sale.escrow as Hex,
         paymentMethod: sale.paymentMethod as Hex,
@@ -279,6 +281,13 @@ describe("held cash-out", () => {
     expect(await at({ feeCap: 10_000n }, { amount: 19_990_001n })).toBe(false);
   });
 
+  it.each([null, undefined])("refuses an open whose validUntil is %s", async (validUntil) => {
+    const { stub, deps } = setup({ serve: (body) => ({ ...body, validUntil }) });
+    expect((await quoteCashout(row, open, keys, deps)).ok).toBe(false);
+    expect((await quoteCashout(row, withdraw, keys, deps)).ok).toBe(true);
+    expect(stub.requests.submit).toEqual([]);
+  });
+
   it("leaves the largest fee and the reserve behind, and keeps buyers' parts to a 20th", () => {
     expect(sellable(20_000_000n, 100_000n)).toBe(19_650_000n);
     // Under $5 the fee ceiling is 5% of the balance.
@@ -300,7 +309,12 @@ describe("held cash-out", () => {
     if (!quoted.ok) throw new Error("refused");
     const changed = {
       ...quoted.quote,
-      action: { ...open, balance: row.amount, terms: { ...terms, minConversionRate: 2n } },
+      action: {
+        ...open,
+        balance: row.amount,
+        block: 50n,
+        terms: { ...terms, minConversionRate: 2n },
+      },
     };
     expect(await sendCashout(changed, keys, deps)).toEqual({ status: "failed" });
     expect(stub.requests.submit).toEqual([]);

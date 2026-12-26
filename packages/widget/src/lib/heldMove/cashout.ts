@@ -96,7 +96,8 @@ export interface SaleTerms {
 }
 
 export type CashoutAction =
-  | { kind: "open"; terms: SaleTerms; balance: bigint }
+  /** `block`: Base's height before the prepare; the sale can only open after it. */
+  | { kind: "open"; terms: SaleTerms; balance: bigint; block: bigint }
   /** `returnable`: the unsold USDC no buyer holds, read from the chain; it bounds the fee. */
   | { kind: "withdraw"; escrow: Address; depositId: bigint; returnable: bigint };
 
@@ -112,7 +113,7 @@ export type CashoutQuoteResult =
 
 type CashoutDeps = Pick<
   HeldDeps,
-  "client" | "balance" | "trustedDelegates" | "paymasters" | "now" | "sleep"
+  "client" | "balance" | "blockNumber" | "trustedDelegates" | "paymasters" | "now" | "sleep"
 >;
 
 const call = (target: string, data: Hex): HeldCall => ({ target, value: 0n, data });
@@ -195,13 +196,18 @@ export function cashoutCalls(
   ];
 }
 
-function amountsHold(action: CashoutAction, { mode, amountOut, feeCap }: HeldPrepared): boolean {
+function amountsHold(
+  action: CashoutAction,
+  { mode, amountOut, feeCap, validUntil }: HeldPrepared,
+): boolean {
   if (mode !== "self_pay" || feeCap <= 0n) return false;
   // `withdrawDeposit` names no amount, and a buyer can take a part while it is quoted: only
   // its fee is held to what was read here.
   if (action.kind === "withdraw") return feeCap <= withdrawFeeMax(action.returnable);
   const { amount, intentMin } = action.terms;
   return (
+    // Without an end, nothing could ever prove that an unanswered open will not land.
+    typeof validUntil === "number" &&
     amountOut === amount &&
     amount >= intentMin &&
     amount + feeCap <= action.balance &&
@@ -308,7 +314,13 @@ export async function quoteCashout(
   let action: CashoutAction;
   try {
     const key = heldPrivateKey(keys, row);
-    action = wanted.kind === "open" ? { ...wanted, balance: await deps.balance(row) } : wanted;
+    if (wanted.kind === "open") {
+      const [balance, block] = await Promise.all([
+        deps.balance(row),
+        deps.blockNumber(CASHOUT_CHAIN),
+      ]);
+      action = { ...wanted, balance, block };
+    } else action = wanted;
     const proofIssuedAt = Math.floor(deps.now() / 1000);
     const request: HeldCashoutRequest = {
       chainId: CASHOUT_CHAIN,
@@ -334,7 +346,7 @@ export async function quoteCashout(
  * Checks the whole op again, then signs exactly it with the held key and sends it.
  *
  * A 410 says nothing about whether the op was sent. A second open would be a second sale, so
- * an open stays pending until the chain settles it (`pending.ts`). A second Withdraw is
+ * an open stays pending until the chain settles it (`saleSettled`). A second Withdraw is
  * harmless, so a Withdraw is given up at once and can be prepared again.
  */
 export async function sendCashout(

@@ -27,7 +27,7 @@ export function useHeldSends({
   watching: boolean;
 }) {
   const { reads, tokenInfo } = useStealthChains();
-  useSettleSent({ held, moved }, watching, reads, marks.setBalance, sales.look);
+  useSettleSent({ held, moved }, watching, reads, marks.setBalance, sales.track);
   // Withdrawn here, elsewhere, or by an op whose answer was lost: the USDC is back.
   const { setBalance } = marks;
   const { sales: open, drop } = sales;

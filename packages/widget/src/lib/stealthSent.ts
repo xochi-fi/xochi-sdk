@@ -6,7 +6,7 @@
  * EntryPoint nonce and the held balance it was sent from. No address or hash.
  * Without storage the marks last as long as the page.
  * Marks go when the chain settles them (`lib/heldMove/pending.ts`), when the outcome is
- * known, or after 7 days at the outside; dust marks after a year.
+ * known, or after 7 days at the outside; dust and cash-out marks after a year.
  */
 
 import { sha256, toHex } from "viem";
@@ -22,7 +22,7 @@ export interface SentRecord {
   until?: number;
   nonce?: string;
   balance?: string;
-  /** Unix seconds when a cash-out was signed: another needs proof of what became of it. */
+  /** A cash-out: Base's height before its prepare. Kept until `saleSettled` ends it. */
   sale?: number;
 }
 
@@ -48,7 +48,11 @@ function storage(): Storage | undefined {
 function entry(value: unknown, now: number): Entry | null {
   if (typeof value !== "object" || value === null) return null;
   const { at, until, nonce, balance, sale, dust } = value as Record<string, unknown>;
-  if (typeof at !== "number" || at <= now - (dust === true ? DUST_MS : SENT_MS)) return null;
+  if (
+    typeof at !== "number" ||
+    at <= now - (dust === true || sale !== undefined ? DUST_MS : SENT_MS)
+  )
+    return null;
   return {
     at,
     ...(typeof until === "number" && Number.isSafeInteger(until) && { until }),

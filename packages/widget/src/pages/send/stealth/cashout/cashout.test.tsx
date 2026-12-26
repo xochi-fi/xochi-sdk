@@ -80,7 +80,10 @@ class World {
   /** Peer's list of open sales does not have ours yet. */
   indexLags = false;
   nonce = 0n;
-  time = 0;
+  /** Finality trails the latest block. */
+  finalTime = 0;
+  /** The block our sale opened in. */
+  openedAt = 100_010n;
   logQueries: { args: unknown; fromBlock: bigint; toBlock: bigint }[] = [];
   requests: { url: string; headers: string; body: string }[] = [];
 
@@ -99,11 +102,15 @@ class World {
       throw new Error("unexpected rpc");
     },
     getChainId: async () => 8453,
-    getBlockNumber: async () => 100n,
-    getBlock: async () => ({ number: 100_000n, timestamp: BigInt(this.time) }),
+    getBlockNumber: async () => 100_000n,
+    getBlock: async ({ blockTag }: { blockTag?: string } = {}) =>
+      blockTag === "finalized"
+        ? { number: 100_400n, timestamp: BigInt(this.finalTime) }
+        : { number: 101_000n, timestamp: 2n ** 40n },
     getLogs: async (query: (typeof this.logQueries)[number]) => {
       this.logQueries.push(query);
-      return this.sale && query.toBlock === 100_000n ? [{ args: { depositId: 123n } }] : [];
+      const inside = query.fromBlock <= this.openedAt && this.openedAt <= query.toBlock;
+      return this.sale && inside ? [{ args: { depositId: 123n } }] : [];
     },
     getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
       const event = contracts.abis.escrowV2!.find(
@@ -475,7 +482,7 @@ describe("cash out", () => {
   const gone = { status: 410, body: { error_category: "prepare_expired" } };
   const signedThenGone = async () => {
     const until = Math.floor(Date.now() / 1000) + 300;
-    world.time = until - 300;
+    world.finalTime = until - 300;
     const { riddler } = mount({ stub: { validUntil: until, serveSubmit: () => gone } });
     await review();
     await confirm("Hold to cash out", "Cash out");
@@ -484,38 +491,39 @@ describe("cash out", () => {
   };
   const cashOutButton = () => screen.queryByRole("button", { name: /^Cash out/ });
 
-  it("offers no second cash-out after a 410 while the first can still land", async () => {
+  const ranges = () => world.logQueries.map(({ fromBlock, toBlock }) => [fromBlock, toBlock]);
+
+  it("offers no second cash-out after a 410 on a moved nonce or balance", async () => {
     const { riddler } = await signedThenGone();
-    // Anyone can send to the address: a changed balance proves nothing.
+    world.nonce = 1n;
     world.balance += 5n;
     press("Back");
+    // Looked for the sale, found none, and still waits.
+    await waitFor(() => expect(ranges()).toEqual([[100_000n, 101_000n]]));
     await act(async () => undefined);
     expect(screen.getByText("Sending")).toBeTruthy();
     expect(cashOutButton()).toBeNull();
     expect(riddler.requests.cashout).toHaveLength(1);
   });
 
-  it("offers it again after a 410 once the first can't land any more", async () => {
+  it("offers it again once a final block is past its end and no sale opened by then", async () => {
     const { until } = await signedThenGone();
-    world.time = until + 1;
+    world.finalTime = until + 1;
     press("Back");
     await waitFor(() => expect(cashOutButton()).toBeTruthy());
-    expect(world.logQueries).toEqual([]);
+    expect(ranges()).toEqual([[100_000n, 100_400n]]);
   });
 
-  it("finds the sale a 410 hid from the chain when Peer's index lags", async () => {
-    await signedThenGone();
+  it.each(["early", "final"])("finds the sale a 410 hid, index lagging (%s)", async (when) => {
+    const { until } = await signedThenGone();
     world.indexLags = true;
     world.open();
-    world.nonce = 1n;
+    if (when === "early") world.nonce = 1n;
+    else world.finalTime = until + 1;
     press("Back");
     expect(await screen.findByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
     expect(cashOutButton()).toBeNull();
-    expect(world.logQueries.length).toBeGreaterThan(0);
-    for (const { args, fromBlock, toBlock } of world.logQueries) {
-      expect(args).toEqual({ depositor: held.address });
-      expect(toBlock - fromBlock).toBeLessThan(2_000n);
-    }
+    for (const { args } of world.logQueries) expect(args).toEqual({ depositor: held.address });
   });
 
   it("takes a Withdraw again after a 410, sent before or not", async () => {

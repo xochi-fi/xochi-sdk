@@ -13,7 +13,7 @@ import type { CashoutTerms } from "../../../../lib/heldMove/capabilities.js";
 import type { HeldDeps, SendOutcome } from "../../../../lib/heldMove/flow.js";
 import { sentRecordFor } from "../../../../lib/heldMove/pending.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
-import { clearSent, isSent, markSent } from "../../../../lib/stealthSent.js";
+import { clearSent, isSent, markSent, sentRecord } from "../../../../lib/stealthSent.js";
 import { canaryCapError, formatEstimate, payeeError } from "../../../../ramp/offramp/model.js";
 import { PayoutNameRefused, saleSold, SaleTooSmall } from "../../../../ramp/offramp/privateSale.js";
 import { passing, refusalWords, STEALTH_SEND_COPY as COPY, type QuoteRefusal } from "../copy.js";
@@ -168,7 +168,7 @@ export function OpenSale({
     const left = action.balance - amount - prepared.feeCap;
     const record = {
       ...sentRecordFor(prepared, action.balance),
-      sale: Math.floor(Date.now() / 1000),
+      sale: Number(action.block),
     };
     markSent(row.id, record);
     busy.current = true;
@@ -181,13 +181,14 @@ export function OpenSale({
     busy.current = false;
     if (outcome.status === "landed") {
       const depositId = outcome.depositId ?? (await openedId(outcome.txHash));
-      clearSent(row.id);
       // What the review left behind: a balance read now can lag the op and show it all.
       setBalance(row.held, left);
       if (depositId === null) {
-        sales.look(row.held, record, amount);
+        // Its mark stays: the list finds the sale from the escrow's events.
+        sales.refresh();
         return onBack();
       }
+      clearSent(row.id);
       sales.track(row.held, depositId);
       onOpened({ row: row.held, depositId });
     } else if (outcome.status === "reverted" || outcome.status === "failed") {
@@ -299,7 +300,8 @@ export function ManageSale({
         return setStatus(null);
       }
       const balance = await held.balance(row).catch(() => null);
-      clearSent(heldId(row));
+      // The mark of a cash-out waits for its own proof.
+      if (sentRecord(heldId(row))?.sale === undefined) clearSent(heldId(row));
       // At least what the review promised, when the read lags or fails.
       setBalance(row, balance !== null && balance > withdraw.returns ? balance : withdraw.returns);
       // A buyer's reserved part stays for sale; Peer's index says so within seconds.

@@ -139,7 +139,7 @@ export function StealthFundsSend({
     return balance > 0n ? [{ ...row, amount: balance }] : [];
   });
 
-  useSettleSent(claim, screen.kind === "list", reads, setBalance, sales.look);
+  useSettleSent(claim, screen.kind === "list", reads, setBalance, sales.track);
 
   const locked = !claim.keysReady || !claim.hasScanned;
 

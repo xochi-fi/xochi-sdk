@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HeldPayment } from "../restealth.js";
-import { sentRecordFor, sentSettled, type PendingReads } from "./pending.js";
+import { pendingReads } from "./deps.js";
+import { saleSettled, sentRecordFor, sentSettled, type PendingReads } from "./pending.js";
 
 const row: HeldPayment = {
   chainId: 8453,
@@ -12,6 +13,8 @@ const row: HeldPayment = {
 
 const reads = (time: number, nonce: bigint, balance: bigint): PendingReads => ({
   block: vi.fn(async () => ({ number: 77n, time })),
+  finalBlock: vi.fn(async () => null),
+  opened: vi.fn(async () => []),
   nonce: vi.fn(async () => nonce),
   balance: vi.fn(async () => balance),
 });
@@ -44,7 +47,6 @@ describe("sent held moves", () => {
     expect(await sentSettled(record, row, reads(10, 3n, 1_000_000n))).toEqual({ settled: false });
     expect(await sentSettled(record, row, reads(10, 4n, 4_000n))).toEqual({
       settled: true,
-      landed: true,
       balance: 4_000n,
     });
   });
@@ -55,7 +57,6 @@ describe("sent held moves", () => {
     expect(early.balance).not.toHaveBeenCalled();
     expect(await sentSettled({ until: 900 }, row, reads(901, 0n, 4_000n))).toEqual({
       settled: true,
-      landed: false,
       balance: 4_000n,
     });
   });
@@ -65,29 +66,79 @@ describe("sent held moves", () => {
     expect(await sentSettled(record, row, reads(0, 3n, 1_000_000n))).toEqual({ settled: false });
     expect(await sentSettled(record, row, reads(0, 4n, 1_000_000n))).toEqual({
       settled: true,
-      landed: true,
       balance: 1_000_000n,
     });
     expect(await sentSettled(record, row, reads(0, 3n, 0n))).toEqual({
       settled: true,
-      landed: false,
       balance: 0n,
-    });
-  });
-
-  it("settles a cash-out by its nonce or its end, never by a changed balance", async () => {
-    const record = { until: 900, nonce: "3", balance: "1000000", sale: 600 };
-    const at = (...args: Parameters<typeof reads>) => sentSettled(record, row, reads(...args));
-    expect(await at(900, 3n, 1_000_001n)).toEqual({ settled: false });
-    expect(await at(900, 4n, 9n)).toEqual({ settled: true, landed: true, balance: 9n });
-    expect(await at(901, 3n, 1_000_001n)).toEqual({
-      settled: true,
-      landed: false,
-      balance: 1_000_001n,
     });
   });
 
   it("leaves a mark with nothing to check to the outer bound", async () => {
     expect(await sentSettled({}, row, reads(10 ** 12, 9n, 0n))).toEqual({ settled: false });
+  });
+});
+
+describe("cash-outs whose answer was lost", () => {
+  const record = { until: 900, nonce: "3", balance: "1000000", sale: 40 };
+  const chain = (change: Partial<PendingReads>) => ({ ...reads(950, 4n, 9n), ...change });
+
+  it("a moved nonce alone settles nothing", async () => {
+    const moved = chain({});
+    expect(await saleSettled(record, row, moved)).toBeNull();
+    expect(moved.opened).toHaveBeenCalledWith(row, 40n, 77n);
+  });
+
+  it("shows a sale found early, but not as final", async () => {
+    const found = chain({ opened: async () => ["123"] });
+    expect(await saleSettled(record, row, found)).toEqual({
+      final: false,
+      opened: ["123"],
+      balance: 9n,
+    });
+  });
+
+  it.each([[[]], [["123"]]])(
+    "is decided by the events from the prepare through the final block: %j",
+    async (ids: string[]) => {
+      const opened = vi.fn(async () => ids);
+      const decided = chain({ finalBlock: async () => ({ number: 60n }), opened });
+      expect(await saleSettled(record, row, decided)).toEqual({
+        final: true,
+        opened: ids,
+        balance: 9n,
+      });
+      expect(opened.mock.calls).toEqual([[row, 40n, 60n]]);
+    },
+  );
+
+  it("stays unknown when the events can't be read, or without an end", async () => {
+    const down = chain({
+      finalBlock: async () => ({ number: 60n }),
+      opened: async () => Promise.reject(new Error("down")),
+    });
+    await expect(saleSettled(record, row, down)).rejects.toThrow();
+    const { until: _until, ...endless } = record;
+    expect(await saleSettled(endless, row, chain({}))).toBeNull();
+  });
+
+  it("decides on a finalized block past the end, never the latest", async () => {
+    // Block n is at 2n seconds.
+    const finalized = { number: 450n };
+    const getBlock = vi.fn(async (at: { blockTag?: string; blockNumber?: bigint } = {}) => {
+      const number = at.blockNumber ?? (at.blockTag === "finalized" ? finalized.number : 9_000n);
+      return { number, timestamp: number * 2n };
+    });
+    const { finalBlock } = pendingReads(
+      () => ({ getBlock }) as never,
+      async () => [],
+    );
+    expect(await finalBlock(8453, 900)).toBeNull();
+    finalized.number = 451n;
+    expect(await finalBlock(8453, 900)).toEqual({ number: 451n });
+    finalized.number = 8_000n;
+    expect(await finalBlock(8453, 900)).toEqual({ number: 480n });
+    for (const [at] of getBlock.mock.calls)
+      expect(at?.blockTag === "finalized" || at!.blockNumber! <= 8_000n).toBe(true);
   });
 });
