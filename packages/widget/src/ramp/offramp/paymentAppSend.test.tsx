@@ -497,7 +497,9 @@ describe("estimate and review", () => {
     expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
     await land();
     // The next review is Wise's, and asks for a Wise account.
-    await screen.findByLabelText("Your own Wise account", {}, WAIT);
+    const wise = await screen.findByLabelText("Your own Wise account", {}, WAIT);
+    // What was typed for Revolut never becomes a Wise account.
+    expect(wise).toHaveProperty("value", "");
     within(payoutApp()).getByRole("img", { name: "Wise" });
   });
 
@@ -530,6 +532,8 @@ describe("estimate and review", () => {
     await mount(port);
     await chooseRail();
     expect(screen.getByText("Fees").nextElementSibling?.textContent).toBe("0.1 USDC (Peer fee)");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    expect(screen.getByText("Fees").nextElementSibling?.textContent).toBe("");
   });
 
   it("renews the figures for Max, within the cap", async () => {
@@ -544,18 +548,78 @@ describe("estimate and review", () => {
     await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
   });
 
-  it("picks another app when the chosen one does not take the new amount", async () => {
-    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+  /** Revolut takes up to 30 USDC; Wise takes any amount here. */
+  function revolutUpTo30(port: TestOfframpPort) {
     const evidence = port.maker.evidence.bind(port.maker);
     vi.spyOn(port.maker, "evidence").mockImplementation((intent, rail, wallet) => ({
       ...evidence(intent, rail, wallet),
       ...(rail === "revolut" ? { bounds: { minimum: "1000000", maximum: "30000000" } } : {}),
     }));
+  }
+
+  it("leaves the app to the user when the chosen one does not take the new amount", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    revolutUpTo30(port);
     await mount(port);
     await chooseRail("25", /Revolut/);
-    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "50" } });
+    await screen.findByText("Choose a payout app.", {}, WAIT);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    expect(within(payoutApp()).queryByRole("img")).toBeNull();
+    // Nor does a later amount pick one.
+    fireEvent.change(amount, { target: { value: "60" } });
+    await screen.findByText("Checking…", {}, WAIT);
+    await screen.findByText("Choose a payout app.", {}, WAIT);
+    expect(within(payoutApp()).queryByRole("img")).toBeNull();
+    // A currency change still does.
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
     await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
-    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+  });
+
+  it("keeps the app through an amount no app takes", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["revolut"] });
+    revolutUpTo30(port);
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "50" } });
+    await waitFor(
+      () => expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull(),
+      WAIT,
+    );
+    fireEvent.change(amount, { target: { value: "20" } });
+    await waitFor(() => expect(payout()).toBe("You get ≈ 19.8"), WAIT);
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+  });
+
+  it("closes the review when its app needs setup on the new read", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    port.maker.ready.sellerSetup = "required";
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+    await waitFor(() => expect(screen.queryByText("Getting estimate…")).toBeNull(), WAIT);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+  });
+
+  it("closes the review when the balance drops below the amount being read", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    let spendable = 100_000_000n;
+    port.spendable = async () => spendable;
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    vi.spyOn(runtime.provider, "capabilities").mockReturnValue(new Promise<never>(() => {}));
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    screen.getByText("Getting estimate…");
+    spendable = 30_000_000n;
+    await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
+    await screen.findByText("Need 20 more", {}, WAIT);
+    expect(screen.queryByText("Getting estimate…")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
   });
 
   it("offers a new estimate when the changed currency's one fails", async () => {
@@ -750,6 +814,8 @@ describe("a lapsed estimate", () => {
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     expect(preview.mock.calls.length).toBe(renewed);
     screen.getByText("Expired");
+    // Its offer lapsed with it: the logo is the estimate's.
+    within(payoutApp()).getByRole("img", { name: "Wise" });
     const renew = screen.getByRole("button", { name: "New estimate" });
     const review = screen.getByRole("region", { name: "Review cash-out" });
     // The same review, the same input and its text: nothing was unmounted.

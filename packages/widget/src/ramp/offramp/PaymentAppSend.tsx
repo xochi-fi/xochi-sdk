@@ -299,12 +299,16 @@ function EstimateFacts({ quote, repricing }: { quote: OfframpQuote; repricing: b
         <div>
           <dt>Fees</dt>
           <dd>
-            {fees
-              .map(
-                (f) =>
-                  `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
-              )
-              .join(", ")}
+            {repricing ? (
+              <Pending />
+            ) : (
+              fees
+                .map(
+                  (f) =>
+                    `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
+                )
+                .join(", ")
+            )}
           </dd>
         </div>
       )}
@@ -421,9 +425,12 @@ function EditStep({
   const settingUp = flow.busy === "setup";
   /** The hold is confirming the shown estimate: its amount and app cannot change under it. */
   const frozen = settingUp || flow.busy === "confirming";
+  /** A changed amount dropped the user's app: none is preselected in its place. */
+  const userPicks = useRef(false);
   function selectApp(rail?: string) {
     // The same app again keeps its estimate.
     if (rail !== undefined && rail === selected) return;
+    userPicks.current = false;
     setSelected(rail);
     flow.clearSetupNotice();
     // A changed app replaces the shown estimate.
@@ -511,12 +518,19 @@ function EditStep({
   const setupChoice =
     setupFound ?? (kept && !kept.card.selectable && state.status !== "idle" ? kept : undefined);
   useEffect(() => {
+    // No new estimate is coming for the old review: it must not stay.
+    if (repricing && (balanceNote || (checked && !chosen))) flow.edit();
     if (!checked || chosen || setupFound) return;
-    // The app takes no such amount: another is picked, as for a first amount.
-    if (selected !== undefined && lastChoice.current && lastChoice.current.amount !== amount)
+    // The chosen app does not take the changed amount, others do: the user picks.
+    if (
+      selected !== undefined &&
+      lastChoice.current &&
+      lastChoice.current.amount !== amount &&
+      selectable.length + setup.length > 0
+    ) {
       selectApp();
-    // It has no estimate in the new currency: its old review must not stay.
-    else if (repricing) flow.edit();
+      userPicks.current = true;
+    }
   });
   const currentEstimate = useRef<RampOffer | undefined>(undefined);
   useLayoutEffect(() => {
@@ -541,7 +555,7 @@ function EditStep({
   }, [active, sellerStep]);
   // Nothing chosen yet: preselect the app used last, else the best estimate.
   useEffect(() => {
-    if (selected !== undefined || !checked || state.status !== "done") return;
+    if (selected !== undefined || userPicks.current || !checked || state.status !== "done") return;
     const pick = preferredRail({
       direction: "offramp",
       choices: [...selectable, ...setup].map(({ card, offer }) => ({
@@ -553,7 +567,6 @@ function EditStep({
     });
     if (pick) setSelected(pick);
   });
-  /** The offer an estimate was last asked for: one automatic try per offer. */
   /**
    * The offer an estimate was last asked for, as read (a fresh read is a new
    * object even when its id, a digest of amount and app, is the same): one
