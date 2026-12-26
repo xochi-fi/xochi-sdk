@@ -519,6 +519,7 @@ export function RailChoice({
   status,
   selected,
   disabled,
+  compact,
   onSelect,
 }: {
   card: RailCard;
@@ -527,12 +528,15 @@ export function RailChoice({
   status?: string;
   selected: boolean;
   disabled?: boolean;
+  /** In the compact sheet: a wordmark takes the width its letters need (flow.css). */
+  compact?: boolean;
   onSelect: () => void;
 }) {
   return (
     <button
       type="button"
       className="ramp-tile"
+      data-rail={compact ? card.id : undefined}
       style={{ "--rail-brand": railLogo(card.id)?.brandColor } as CSSProperties}
       aria-label={name}
       aria-description={(status ?? card.status) || undefined}

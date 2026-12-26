@@ -106,7 +106,7 @@
     align-self: center;
   }
 
-  :root[data-look="candidate-d"] .ramp-consent > .ramp-actions {
+  :root[data-look="candidate-d"] .ramp-consent > :is(.ramp-actions, .submit-btn) {
     grid-area: actions;
   }
 
@@ -121,11 +121,17 @@
     position: relative;
   }
 
-  :root[data-look="candidate-d"] .cash-meta ~ .send-review .ramp-consent__terms {
+  :root[data-look="candidate-d"]
+    .cash-meta
+    ~ :is(.send-review, .ramp-account-setup)
+    .ramp-consent__terms {
     position: static;
   }
 
-  :root[data-look="candidate-d"] .cash-meta ~ .send-review .info-popover__panel {
+  :root[data-look="candidate-d"]
+    .cash-meta
+    ~ :is(.send-review, .ramp-account-setup)
+    .info-popover__panel {
     top: 0;
     right: 48px;
     bottom: auto;

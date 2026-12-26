@@ -27,6 +27,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type FormEvent,
 } from "react";
 import { useAccount, useConfig } from "wagmi";
@@ -164,7 +165,10 @@ function WalletPaymentAppSend({
     currencies.find((code) => code === editCurrency) ??
     currencies.find((code) => code === fiatCurrency) ??
     currencies[0];
-  const repricing = shownQuote !== undefined && shownQuote.intent.fiat.currency !== currency;
+  const repricing =
+    shownQuote !== undefined &&
+    (shownQuote.intent.fiat.currency !== currency ||
+      shownQuote.intent.exact.money.atomic !== parseRampAmount(editAmount));
 
   return (
     <section className="ramp-rails" aria-label="Cash out">
@@ -249,7 +253,7 @@ function payout(
   return format(atomic, asset.currency, asset.decimals).replace(` ${asset.currency}`, "");
 }
 
-/** A figure being read again in another currency. */
+/** A figure being read again for another amount or currency. */
 function Pending() {
   return <span className="skeleton cash-pending" />;
 }
@@ -337,7 +341,7 @@ function EditStep({
   active: boolean;
   /** The estimate under review: its figures show here, its account and hold below. */
   quote?: OfframpQuote;
-  /** That review is still in the currency just changed from. */
+  /** That review is still for the amount or currency just changed from. */
   repricing: boolean;
   /** Bumped when a shown estimate lapsed: read the rails again and re-estimate. */
   lapses: number;
@@ -412,7 +416,7 @@ function EditStep({
     if (rail !== undefined && rail === selected) return;
     setSelected(rail);
     flow.clearSetupNotice();
-    // A changed amount or app replaces the shown estimate.
+    // A changed app replaces the shown estimate.
     if (reviewing) flow.edit();
   }
   const amount = parseRampAmount(amountText);
@@ -430,6 +434,21 @@ function EditStep({
       ? BigInt(amount) - balance
       : undefined;
   const canCheck = !overCap && !balanceNote && !checkingBalance;
+  function changeAmount(text: string) {
+    setAmountText(text);
+    const next = parseRampAmount(text);
+    // "25", "25." and "25.00" are one amount: nothing to read again.
+    if (next === amount) return;
+    flow.clearSetupNotice();
+    // The review stays while a new amount is priced; one that cannot be drops it.
+    if (
+      reviewing &&
+      (next === undefined ||
+        canaryCapError(next, cap) !== undefined ||
+        (balance !== null && BigInt(next) > balance))
+    )
+      flow.edit();
+  }
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAfterBalanceRetry = useRef(false);
   useLayoutEffect(() => {
@@ -469,24 +488,25 @@ function EditStep({
   );
   const chosen = selectable.find((c) => c.card.id === selected);
   const setupFound = setup.find(({ card }) => card.id === selected);
-  // A currency change keeps the app: its card stays put until the new read lands.
-  const lastChoice = useRef<{ currency: string; choice: (typeof cards)[number] }>(undefined);
+  // The app stays put, and its card with it, until a new read lands.
+  const lastChoice = useRef<{ amount?: string; choice: (typeof cards)[number] }>(undefined);
   useLayoutEffect(() => {
     const choice = chosen ?? setupFound;
-    if (choice) lastChoice.current = { currency, choice };
+    if (choice) lastChoice.current = { amount, choice };
   });
   const kept =
-    !checked &&
-    state.status !== "idle" &&
-    lastChoice.current !== undefined &&
-    lastChoice.current.currency !== currency &&
-    lastChoice.current.choice.card.id === selected
-      ? lastChoice.current.choice
+    !checked && lastChoice.current?.choice.card.id === selected
+      ? lastChoice.current?.choice
       : undefined;
-  const setupChoice = setupFound ?? (kept && !kept.card.selectable ? kept : undefined);
-  // The app has no estimate in the new currency: its old review must not stay.
+  const setupChoice =
+    setupFound ?? (kept && !kept.card.selectable && state.status !== "idle" ? kept : undefined);
   useEffect(() => {
-    if (repricing && checked && !chosen) flow.edit();
+    if (!checked || chosen || setupFound) return;
+    // The app takes no such amount: another is picked, as for a first amount.
+    if (selected !== undefined && lastChoice.current && lastChoice.current.amount !== amount)
+      selectApp();
+    // It has no estimate in the new currency: its old review must not stay.
+    else if (repricing) flow.edit();
   });
   const currentEstimate = useRef<RampOffer | undefined>(undefined);
   useLayoutEffect(() => {
@@ -608,6 +628,7 @@ function EditStep({
         key={card.id}
         card={card}
         name={card.name}
+        compact
         selected={selected === card.id}
         disabled={frozen}
         status={card.selectable ? "" : "Setup required"}
@@ -646,8 +667,7 @@ function EditStep({
                   : undefined
             }
             onChange={(e) => {
-              setAmountText(e.target.value);
-              selectApp();
+              changeAmount(e.target.value);
             }}
           />
         </span>
@@ -772,9 +792,7 @@ function EditStep({
             className="cash-meta__max"
             disabled={!max || frozen}
             onClick={() => {
-              if (!max) return;
-              setAmountText(usdcDecimal(max.toString()));
-              selectApp();
+              if (max) changeAmount(usdcDecimal(max.toString()));
             }}
           >
             Max
@@ -981,6 +999,36 @@ function PayeeField({
   );
 }
 
+/** The (i) beside a step's action: every fact, and where the USDC goes. */
+function CashOutTerms(
+  props: Pick<ComponentProps<typeof RampTerms>, "id" | "acceptsId" | "accepts" | "children">,
+) {
+  const escrow = useOfframpPort().escrow();
+  return (
+    <RampTerms
+      direction="offramp"
+      {...props}
+      details={
+        <>
+          <p>Deposit to Peer escrow</p>
+          {escrow && (
+            <dl className="ramp-quote__escrow">
+              <dt>Escrow address</dt>
+              <dd>
+                <AddressValue
+                  value={escrow}
+                  label="Escrow address"
+                  copyLabel="Copy escrow address"
+                />
+              </dd>
+            </dl>
+          )}
+        </>
+      }
+    />
+  );
+}
+
 function AccountSetup({
   flow,
   rail,
@@ -1019,14 +1067,16 @@ function AccountSetup({
           {flow.setupNotice}
         </p>
       )}
-      <button
-        type="submit"
-        className="submit-btn send-cta"
-        disabled={payeeError(value, rail) !== undefined}
-        aria-disabled={flow.busy !== false}
-      >
-        {flow.busy === "setup" ? "Registering…" : "Register with Peer"}
-      </button>
+      <CashOutTerms>
+        <button
+          type="submit"
+          className="submit-btn send-cta"
+          disabled={payeeError(value, rail) !== undefined}
+          aria-disabled={flow.busy !== false}
+        >
+          {flow.busy === "setup" ? "Registering…" : "Register with Peer"}
+        </button>
+      </CashOutTerms>
     </form>
   );
 }
@@ -1160,7 +1210,7 @@ function ReviewStep({
 }: {
   flow: Flow;
   quote: OfframpQuote;
-  /** The payout currency changed: this estimate is replaced in place, never confirmed. */
+  /** The amount or currency changed: this estimate is replaced in place, never confirmed. */
   repricing: boolean;
   draft: ReviewDraft;
   setDraft: (draft: ReviewDraft) => void;
@@ -1174,12 +1224,10 @@ function ReviewStep({
 }) {
   const termsId = useId();
   const acceptsId = useId();
-  const port = useOfframpPort();
   const stale = useLapsed(quote.preview);
   const { payee } = draft;
   const setPayee = (value: string) => setDraft({ ...draft, payee: value });
   const confirmedMask = quote.registeredPayee;
-  const escrow = port.escrow();
 
   // A lapsed estimate is read again on its own (back through the rails, which
   // re-estimate the same app); nothing the user typed is lost.
@@ -1209,28 +1257,10 @@ function ReviewStep({
 
       {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
 
-      <RampTerms
-        direction="offramp"
+      <CashOutTerms
         id={termsId}
         acceptsId={acceptsId}
         accepts="Holding deposits to Peer and accepts the terms."
-        details={
-          <>
-            <p>Deposit to Peer escrow</p>
-            {escrow && (
-              <dl className="ramp-quote__escrow">
-                <dt>Escrow address</dt>
-                <dd>
-                  <AddressValue
-                    value={escrow}
-                    label="Escrow address"
-                    copyLabel="Copy escrow address"
-                  />
-                </dd>
-              </dl>
-            )}
-          </>
-        }
       >
         <div className="send-review__actions ramp-actions">
           {(repricing ? flow.notice !== undefined : stale) ? (
@@ -1257,7 +1287,7 @@ function ReviewStep({
             />
           )}
         </div>
-      </RampTerms>
+      </CashOutTerms>
     </section>
   );
 }

@@ -135,7 +135,7 @@
 }
 
 /* A wordmark needs the width its letters do. */
-.rail-mark:is([data-rail="venmo"], [data-rail="chime"]) > .ramp-tile__logo {
+:is(.rail-mark, .ramp-tile):is([data-rail="venmo"], [data-rail="chime"]) > .ramp-tile__logo {
   width: 52px;
   mask-size: 52px;
 }

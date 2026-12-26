@@ -682,6 +682,18 @@ button.ramp-tile {
   gap: inherit;
 }
 
+/* No line to show before a hold: the (i) sits beside the action at every width. */
+.ramp-consent--beside {
+  flex-flow: row-reverse;
+  align-items: center;
+  gap: 4px;
+}
+
+.ramp-consent--beside > .submit-btn {
+  flex: 1;
+  min-width: 0;
+}
+
 .ramp-consent__row {
   display: flex;
   align-items: center;
@@ -787,7 +799,7 @@ button.ramp-tile {
   margin: 0;
 }
 
-.info-popover__panel p + .ramp-facts__list {
+.info-popover__panel :is(p + .ramp-facts__list, .ramp-facts__list + p) {
   margin-top: 0.5rem;
 }
 

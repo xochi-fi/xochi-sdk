@@ -391,6 +391,66 @@ describe("estimate and review", () => {
     expect(hold.getAttribute("aria-disabled")).toBe("false");
   });
 
+  it("keeps the estimate while cents that change nothing are typed", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const reads = vi.spyOn(runtime.provider, "capabilities");
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    const before = reads.mock.calls.length;
+    const hold = screen.getByRole("button", { name: "Hold to cash out" });
+    for (const value of ["25.", "25.0", "25.00"]) {
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value } });
+      expect(payout()).toBe("You get ≈ 24.75");
+      expect(hold.getAttribute("aria-disabled")).toBe("false");
+    }
+    expect(reads.mock.calls.length).toBe(before);
+  });
+
+  it("keeps the app and the review through an amount change, holding nothing old", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    const amount = screen.getByLabelText("USDC to cash out");
+    const review = screen.getByRole("region", { name: "Review cash-out" });
+    const hold = within(review).getByRole("button", { name: "Hold to cash out" });
+    fireEvent.change(amount, { target: { value: "50" } });
+    expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+    expect(section().textContent).not.toContain("24.75");
+    expect(hold.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(hold);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+    expect(port.maker.registeredAccounts).toEqual([]);
+    expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
+    expect(hold.getAttribute("aria-disabled")).toBe("false");
+    // Nothing to price: the review goes, the app and what was typed do not.
+    fireEvent.change(amount, { target: { value: "" } });
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+    fireEvent.change(amount, { target: { value: "50" } });
+    expect(await screen.findByLabelText("Your own Revolut account", {}, WAIT)).toHaveProperty(
+      "value",
+      PAYEE,
+    );
+  });
+
+  it("picks another app when the chosen one does not take the new amount", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const evidence = port.maker.evidence.bind(port.maker);
+    vi.spyOn(port.maker, "evidence").mockImplementation((intent, rail, wallet) => ({
+      ...evidence(intent, rail, wallet),
+      ...(rail === "revolut" ? { bounds: { minimum: "1000000", maximum: "30000000" } } : {}),
+    }));
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+  });
+
   it("offers a new estimate when the changed currency's one fails", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     const runtime = await port.runtime(TEST_ACCOUNT);
@@ -429,6 +489,11 @@ describe("estimate and review", () => {
     const field = setup.getByRole("textbox", { name: "Wisetag" });
     expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toContain(
       "Turn on “Find me by Wisetag”",
+    );
+    // The disclosures open before anything is registered.
+    fireEvent.click(setup.getByRole("button", { name: "Terms" }));
+    expect(setup.getByRole("dialog", { name: "Terms" }).textContent).toMatch(
+      /Your name is tied to this wallet.*Deposit to Peer escrow/,
     );
     // An email is no Wisetag: it cannot be registered.
     fireEvent.change(field, { target: { value: "alex@example.com" } });
