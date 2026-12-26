@@ -6,14 +6,12 @@
  * so opening can be switched off while open sales can still be withdrawn. Top-level
  * camelCase booleans, beside the snake_case fields.
  *
- * `heldCashoutTerms` says what a sale may be, and is null while opening is off. Cash out
- * stays off when it can't be read.
+ * `heldCashoutTerms` says what a sale may be, and is null while opening is off. Riddler can
+ * change every limit in it at any time, so none is copied here. Cash out stays off when it
+ * can't be read.
  */
 
 import { z } from "zod";
-
-/** The most an open may be told to leave behind: a Withdraw's highest fee. */
-export const RESERVE_MAX = 250_000n;
 
 const units = z
   .string()
@@ -23,21 +21,32 @@ const units = z
 const termsSchema = z
   .object({
     apps: z.record(z.string(), z.array(z.string())),
+    minAmount: units,
     maxAmount: units,
-    reserve: units.refine((value) => value <= RESERVE_MAX),
+    reserve: units,
+    maxParts: z.number().int().positive(),
+    maxBelowReferenceBps: z.number().int().min(0).max(9_999),
+    maxAboveReferenceBps: z.number().int().nonnegative(),
   })
-  .transform(({ apps, ...amounts }) => ({
-    ...amounts,
+  .transform(({ apps, ...limits }) => ({
+    ...limits,
     apps: Object.keys(apps).filter((app) => apps[app]!.includes("USD")),
   }));
 
 export interface CashoutTerms {
   /** The apps it takes sales to in USD, the one currency offered here. */
   apps: readonly string[];
+  /** The least a sale, or one buyer's part of it, may be, in USDC base units. */
+  minAmount: bigint;
   /** The most one sale may be, in USDC base units. */
   maxAmount: bigint;
   /** What an open leaves at the address beside the fee, in USDC base units. */
   reserve: bigint;
+  /** How many buyers may share a sale: the smallest part times this covers the amount. */
+  maxParts: number;
+  /** How far under and over the reference rate a sale may ask, in basis points. */
+  maxBelowReferenceBps: number;
+  maxAboveReferenceBps: number;
 }
 
 export interface HeldMoveFlags {

@@ -62,7 +62,9 @@ const POLL_MS = 6_000;
  * How a held submit answer reads (Riddler 6c33671c2, every answer within 11 s):
  * - 200 `landed` / `reverted` settle it; 200 `pending` means the op may be out: poll the
  *   same op, then wait for the nonce.
- * - 422 (a bundler refusal included) and 500 `internal_error` are final: never sent.
+ * - 422 (a bundler refusal, or a sale refused by the limits of now) and 500 `internal_error`
+ *   are final: never sent. So is a 503 in `UNSENT`, a sale's own refusal: it asks for a new
+ *   prepare later, not for the same op again.
  * - 503 and 429 wait `retryAfter` and submit the same op again. Only a 503
  *   `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), the
  *   Xochi API's `claim_service_unavailable` (Riddler timed out or was unreachable, maybe
@@ -71,11 +73,12 @@ const POLL_MS = 6_000;
  *   What a 410 means for a cash-out is `sendCashout`'s rule.
  * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
  *
- * "Not sent" needs proof: a final answer (422, 500 `internal_error`), or a stop or running
+ * "Not sent" needs proof: a final answer, or a stop or running
  * out of polls when every earlier answer was a 503 `temporarily_unavailable`. Otherwise the
  * send stays pending and settles by the nonce or balance.
  */
 const STOPS: ReadonlySet<number> = new Set([400, 401, 403, 410]);
+const UNSENT: ReadonlySet<HeldCode> = new Set(["sale_paused", "active_intent_blocks_withdrawal"]);
 const POLLS = 20;
 const failed = (): QuoteResult => ({ ok: false, refusal: null, offline: false });
 
@@ -202,6 +205,8 @@ export async function submitSigned(
       const status = "status" in answer ? answer.status : undefined;
       if (status === 422) return { status: "failed" };
       if (status === 500 && answer.refusal === "internal_error") return { status: "failed" };
+      if (status === 503 && answer.refusal && UNSENT.has(answer.refusal))
+        return { status: "failed" };
       if (status === 410 && onExpired) return onExpired(maybeSent);
       if (status !== undefined && STOPS.has(status))
         return maybeSent ? { status: "pending" } : { status: "failed" };

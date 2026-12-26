@@ -18,6 +18,7 @@ import { zeroAddress, type AbiEvent, type Address, type Hex, type PublicClient }
 import { APIError, getContracts, getGatingServiceAddress, NetworkError } from "@zkp2p/sdk";
 import { z } from "zod";
 import { PEER_ENVIRONMENT } from "../../config.js";
+import type { CashoutTerms } from "../../lib/heldMove/capabilities.js";
 import { intentRange, type SaleTerms } from "../../lib/heldMove/cashout.js";
 import { peerConfiguration } from "../peer/discovery.js";
 import {
@@ -55,7 +56,13 @@ const passes = (error: unknown) =>
 
 export interface PrivatePeer {
   readonly escrow: Address;
-  terms(address: Address, app: string, name: string, amount: bigint): Promise<SaleTerms>;
+  terms(
+    address: Address,
+    app: string,
+    name: string,
+    amount: bigint,
+    limits: CashoutTerms,
+  ): Promise<SaleTerms>;
   /** The deposit a landed op opened for `address`. */
   opened(address: Address, txHash: Hex): Promise<string>;
   facts(sale: OpenSale): Promise<SaleFacts>;
@@ -122,10 +129,12 @@ const NO_GUARDIAN = zeroAddress;
 
 const ONE = 10n ** 18n;
 /**
- * The rate is read from another seller's live deposit, which anyone can post: 2% under the
- * dollar to 20% over, Riddler's own band.
+ * The rate is read from another seller's live deposit, which anyone can post, so it must lie
+ * in Riddler's band around a dollar per USDC, its reference for USD.
  */
-const saneUsdRate = (rate: bigint) => rate * 100n >= ONE * 98n && rate * 100n <= ONE * 120n;
+const saneUsdRate = (rate: bigint, limits: CashoutTerms) =>
+  rate * 10_000n >= ONE * BigInt(10_000 - limits.maxBelowReferenceBps) &&
+  rate * 10_000n <= ONE * BigInt(10_000 + limits.maxAboveReferenceBps);
 
 export function createPrivatePeer(options: {
   publicClient: MakerPublicClient & { request: (...args: never[]) => unknown };
@@ -154,7 +163,7 @@ export function createPrivatePeer(options: {
 
   return {
     escrow,
-    async terms(address, app, name, amount) {
+    async terms(address, app, name, amount, limits) {
       const method = config.rails[app]?.paymentMethodHash;
       if (!Object.hasOwn(PRIVATE_SALE_APPS, app) || !method)
         throw new Error("capability_unavailable");
@@ -169,11 +178,12 @@ export function createPrivatePeer(options: {
         app,
       );
       const minConversionRate = BigInt(evidence.rate.numerator);
-      if (!saneUsdRate(minConversionRate)) throw new Error("capability_unavailable");
-      const range = intentRange(amount, {
-        min: BigInt(evidence.bounds.minimum),
-        max: BigInt(evidence.bounds.maximum),
-      });
+      if (!saneUsdRate(minConversionRate, limits)) throw new Error("capability_unavailable");
+      const range = intentRange(
+        amount,
+        { min: BigInt(evidence.bounds.minimum), max: BigInt(evidence.bounds.maximum) },
+        limits,
+      );
       if (amount < range.intentMin) throw new SaleTooSmall();
       const sdk = createLiveMakerSDK(address, options.publicClient, environment);
       const { hashedOnchainIds } = await sdk

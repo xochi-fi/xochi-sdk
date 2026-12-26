@@ -20,10 +20,12 @@ import { deriveStealthKeys } from "@xochi/signer";
 import type { HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
 import { privateDestination } from "../../../../lib/restealth.js";
+import { isDust } from "../../../../lib/stealthSent.js";
 import { peerConfiguration } from "../../../../ramp/peer/discovery.js";
 import { heldMoveStub, type StubOptions } from "../../../../test/heldMoveStub.js";
 import { StealthFundsSend, type StealthFundsSendProps } from "../../StealthFundsSend.js";
 import { CONFIRM_GUARD_MS } from "../HoldToSend.js";
+import { heldId } from "../rows.js";
 import { useSendMarks } from "../sendMarks.js";
 import { useHeldSends } from "../useHeldSends.js";
 import { useStealthSales } from "./useStealthSales.js";
@@ -65,8 +67,12 @@ const ON: HeldMoveFlags = {
   heldCashoutWithdraw: true,
   cashoutTerms: {
     apps: ["venmo", "revolut", "zelle"],
+    minAmount: 1_000_000n,
     maxAmount: 500_000_000n,
     reserve: 100_000n,
+    maxParts: 20,
+    maxBelowReferenceBps: 200,
+    maxAboveReferenceBps: 2000,
   },
 };
 
@@ -525,6 +531,9 @@ describe("cash out", () => {
     expect(await screen.findByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
     expect(cashOutButton()).toBeNull();
     for (const { args } of world.logQueries) expect(args).toEqual({ depositor: held.address });
+    // Once final, what the open left behind is marked as that, and no more than that.
+    const dust = (amount: bigint) => isDust(heldId(held), undefined, amount);
+    expect([dust(world.balance), dust(held.amount)]).toEqual([when === "final", false]);
   });
 
   it("takes a Withdraw again after a 410, sent before or not", async () => {
@@ -555,17 +564,44 @@ describe("cash out", () => {
     expect(riddler.requests.cashout).toHaveLength(3);
   });
 
-  it("offers only the server's apps, and refuses a payment over its cap before Peer", async () => {
-    mount({
-      flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, maxAmount: 19_000_000n } },
-    });
+  it.each([
+    ["Amount too high.", { maxAmount: 19_000_000n }],
+    ["Too small", { minAmount: 19_650_001n }],
+  ])("offers only the server's apps, and says %s before Peer", async (words, limit) => {
+    mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, ...limit } } });
     press("Cash out 20 USDC, Base");
     expect(screen.queryByRole("button", { name: "Chime" })).toBeNull();
     press("Zelle");
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "a@b.co" } });
     press("Continue");
-    expect(await screen.findByText("Amount too high.")).toBeTruthy();
+    expect(await screen.findByText(words)).toBeTruthy();
     expect(world.requests.filter(({ url }) => url.endsWith("/v2/makers/create"))).toEqual([]);
+  });
+
+  it.each([
+    [9_700n, { maxBelowReferenceBps: 300 }],
+    [12_500n, { maxAboveReferenceBps: 2500 }],
+  ])("takes a rate of %i bps only in the server's band", async (bps, wider) => {
+    world.rate = bps * 10n ** 14n;
+    const { view } = mount();
+    press("Cash out 20 USDC, Base");
+    press("Revolut");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
+    press("Continue");
+    expect(await screen.findByText("Try later.")).toBeTruthy();
+    view.unmount();
+    mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, ...wider } } });
+    await review();
+  });
+
+  it("lists what a partial Withdraw brought back while the sale is still open", async () => {
+    world.open();
+    world.sale = { remaining: 0n, outstanding: 15_000_000n, withdrawn: 4_650_000n };
+    world.balance = 4_990_000n;
+    const row = { ...held, amount: world.balance };
+    mount({ rows: { held: [row], moved: [row] } });
+    expect(await screen.findByRole("button", { name: "View 15 USDC, Base" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Send 4.99 USDC, Base" })).toBeTruthy();
   });
 
   it("asks Peer nothing and shows no button until the server takes cash-outs", async () => {

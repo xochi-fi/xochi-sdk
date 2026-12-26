@@ -119,11 +119,13 @@ export function OpenSale({
       const balance = await held.balance(row.held);
       const amount = sellable(balance, offered.reserve);
       if (amount > offered.maxAmount) return settle(refusedState("amount_over_cap"));
+      if (amount < offered.minAmount) return settle(refusedState("amount_below_minimum"));
       const capped = canaryCapError(amount.toString(), OFFRAMP_CANARY_CAP_ATOMIC);
       if (capped) return settle({ status: "refused", words: capped, retry: false });
-      const terms = await sales.peer.terms(row.held.address as Hex, app, name, amount);
+      const terms = await sales.peer.terms(row.held.address as Hex, app, name, amount, offered);
       if (attempt.current !== mine) return;
-      const answer = await quoteCashout(row.held, { kind: "open", terms }, keys, held);
+      const wanted = { kind: "open", terms, reserve: offered.reserve } as const;
+      const answer = await quoteCashout(row.held, wanted, keys, held);
       if (!answer.ok) return settle(refusedState(refusalOf(answer)));
       const { feeCap } = answer.quote.prepared;
       const gets = (amount * terms.minConversionRate) / 10n ** 18n;
@@ -169,6 +171,7 @@ export function OpenSale({
     const record = {
       ...sentRecordFor(prepared, action.balance),
       sale: Number(action.block),
+      left: (action.balance - amount).toString(),
     };
     markSent(row.id, record);
     busy.current = true;
@@ -272,7 +275,7 @@ export function ManageSale({
     const returnable = BigInt(fresh.unmatched);
     const answer = await quoteCashout(
       row,
-      { kind: "withdraw", escrow: sales.peer.escrow, depositId: BigInt(depositId), returnable },
+      { kind: "withdraw", escrow: sales.peer.escrow, depositId: BigInt(depositId) },
       keys,
       held,
     );

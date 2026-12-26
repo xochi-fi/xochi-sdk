@@ -24,6 +24,8 @@ export interface SentRecord {
   balance?: string;
   /** A cash-out: Base's height before its prepare. Kept until `saleSettled` ends it. */
   sale?: number;
+  /** A cash-out: the most its open leaves at the address. */
+  left?: string;
 }
 
 interface Entry extends SentRecord {
@@ -47,7 +49,7 @@ function storage(): Storage | undefined {
 
 function entry(value: unknown, now: number): Entry | null {
   if (typeof value !== "object" || value === null) return null;
-  const { at, until, nonce, balance, sale, dust } = value as Record<string, unknown>;
+  const { at, until, nonce, balance, sale, left, dust } = value as Record<string, unknown>;
   if (
     typeof at !== "number" ||
     at <= now - (dust === true || sale !== undefined ? DUST_MS : SENT_MS)
@@ -59,6 +61,7 @@ function entry(value: unknown, now: number): Entry | null {
     ...(typeof nonce === "string" && DIGITS.test(nonce) && { nonce }),
     ...(typeof balance === "string" && DIGITS.test(balance) && { balance }),
     ...(typeof sale === "number" && Number.isSafeInteger(sale) && { sale }),
+    ...(typeof left === "string" && DIGITS.test(left) && { left }),
     ...(dust === true && { dust: true as const }),
   };
 }

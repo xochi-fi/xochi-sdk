@@ -49,7 +49,7 @@ const SUBMIT_CODES = [
   "internal_error",
 ] as const;
 
-/** Refusals only a cash-out prepare gives (item 719). */
+/** Refusals only a cash-out gives (item 719), from prepare and, for most, submit. */
 const CASHOUT_CODES = [
   "sale_invalid",
   "amount_below_minimum",

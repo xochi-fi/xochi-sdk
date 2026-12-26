@@ -73,12 +73,11 @@ function setup(options: Partial<StubOptions> = {}) {
   };
   return { stub, deps };
 }
-const open = { kind: "open" as const, terms };
+const open = { kind: "open" as const, terms, reserve: 100_000n };
 const withdraw = {
   kind: "withdraw" as const,
   escrow: terms.escrow,
   depositId: 123n,
-  returnable: 15_000_000n,
 };
 
 const ACCOUNT_ABI = parseAbi([
@@ -153,6 +152,7 @@ describe("Riddler's vectors", () => {
   const action = {
     open: {
       kind: "open",
+      reserve: 100_000n,
       balance: held.amount,
       block: 50n,
       terms: {
@@ -172,7 +172,6 @@ describe("Riddler's vectors", () => {
       kind: "withdraw",
       escrow: sale.escrow as Hex,
       depositId: BigInt(riddler.withdraw.depositId),
-      returnable: 0n,
     },
   } as const;
 
@@ -195,6 +194,49 @@ describe("Riddler's vectors", () => {
       [sale.escrow, 0n, calldata.createDeposit],
     ]);
     expect(calls("withdraw")).toEqual([[sale.escrow, 0n, calldata.withdrawDeposit]]);
+  });
+
+  it.each(["open", "withdraw"] as const)("accepts exactly its whole %s op", (kind) => {
+    const { paymaster, feeCap } = riddler.executeBatch;
+    const checked = (callData: string) => {
+      const userOperation = {
+        sender: riddler.heldAddress,
+        nonce: "0x0",
+        callData,
+        callGasLimit: "0x1",
+        verificationGasLimit: "0x1",
+        preVerificationGas: "0x1",
+        maxFeePerGas: "0x1",
+        maxPriorityFeePerGas: "0x1",
+        signature: "0x",
+        paymaster,
+        paymasterVerificationGasLimit: "0x1",
+        paymasterPostOpGasLimit: "0x1",
+        paymasterData: "0x",
+      } as UserOperationV08;
+      const prepared = {
+        userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 8453),
+        chainId: 8453,
+        entryPoint: ENTRYPOINT_V08_ADDRESS,
+        userOperation: { ...userOperation },
+        mode: "self_pay" as const,
+        amountOut: BigInt(sale.amount),
+        feeCap: BigInt(feeCap),
+        validUntil: riddler.issuedAt + 600,
+      };
+      return verifyCashout({ row: held, action: action[kind], prepared }, setup().deps);
+    };
+    const { args } = decodeFunctionData({
+      abi: ACCOUNT_ABI,
+      data: riddler.executeBatch[kind] as Hex,
+    });
+    expect(checked(riddler.executeBatch[kind])).toEqual({ ok: true, authorization: null });
+    const more = encodeFunctionData({
+      abi: ACCOUNT_ABI,
+      functionName: "executeBatch",
+      args: [[...args[0], args[0][0]!]],
+    });
+    expect(checked(more)).toEqual({ ok: false, reason: "op does something else" });
   });
 });
 
@@ -265,7 +307,7 @@ describe("held cash-out", () => {
     expect(stub.requests.submit).toEqual([]);
   });
 
-  it("refuses a fee over its ceiling, or an amount the terms or the balance can't hold", async () => {
+  it("refuses a fee that eats the reserve, or an amount the terms or the balance can't hold", async () => {
     const at = async (options: Partial<StubOptions>, change: Partial<SaleTerms> = {}) =>
       (
         await quoteCashout(
@@ -278,7 +320,51 @@ describe("held cash-out", () => {
     expect(await at({ feeCap: 250_000n })).toBe(true);
     expect(await at({ feeCap: 250_001n })).toBe(false);
     expect(await at({}, { intentMin: 19_650_001n })).toBe(false);
-    expect(await at({ feeCap: 10_000n }, { amount: 19_990_001n })).toBe(false);
+    expect(await at({ feeCap: 10_000n }, { amount: 19_890_000n })).toBe(true);
+    expect(await at({ feeCap: 10_000n }, { amount: 19_890_001n })).toBe(false);
+  });
+
+  const refuse = (status: number, code: string, details: Record<string, unknown> = {}) => ({
+    status,
+    body: { success: false, error: "refused", error_category: code, details, ...details },
+  });
+  /** The stub, with its first prepares answered by `served` instead. */
+  const refusing = (...served: ReturnType<typeof refuse>[]) => {
+    const { stub, deps } = setup();
+    const prepares: unknown[] = [];
+    const client = createHeldMoveClient(async (path, body) => {
+      prepares.push(body);
+      return served[prepares.length - 1] ?? stub.post(path, body);
+    });
+    return { prepares, deps: { ...deps, client } };
+  };
+  const UNSEEN = refuse(503, "temporarily_unavailable", { retryAfter: 5 });
+
+  it("asks again, with the same proof, for a Withdraw of a sale not visible yet", async () => {
+    const { prepares, deps } = refusing(UNSEEN, UNSEEN);
+    expect((await quoteCashout(row, withdraw, keys, deps)).ok).toBe(true);
+    expect(prepares).toHaveLength(3);
+    expect(new Set(prepares.map((body) => JSON.stringify(body))).size).toBe(1);
+    expect(deps.sleep.mock.calls).toEqual([[5_000], [5_000]]);
+  });
+
+  it.each([
+    ["a sale still not visible", withdraw, [UNSEEN, UNSEEN, UNSEEN, UNSEEN], 3],
+    ["a long wait", withdraw, [refuse(503, "temporarily_unavailable", { retryAfter: 60 })], 1],
+    ["an open", open, [UNSEEN], 1],
+  ] as const)("gives up on %s", async (_name, action, served, asked) => {
+    const { prepares, deps } = refusing(...served);
+    expect(await quoteCashout(row, action, keys, deps)).toMatchObject({
+      refusal: "temporarily_unavailable",
+    });
+    expect(prepares).toHaveLength(asked);
+  });
+
+  it("reads a sale whose fee does not fit as a high fee", async () => {
+    const at = async (field: string) =>
+      quoteCashout(row, open, keys, refusing(refuse(422, "sale_invalid", { field })).deps);
+    expect(await at("amount")).toMatchObject({ refusal: "fee_too_high" });
+    expect(await at("intentMin")).toMatchObject({ refusal: "sale_invalid" });
   });
 
   it.each([null, undefined])("refuses an open whose validUntil is %s", async (validUntil) => {
@@ -288,19 +374,22 @@ describe("held cash-out", () => {
     expect(stub.requests.submit).toEqual([]);
   });
 
-  it("leaves the largest fee and the reserve behind, and keeps buyers' parts to a 20th", () => {
+  it("leaves room for the fee and the reserve, and keeps buyers' parts to the served limits", () => {
     expect(sellable(20_000_000n, 100_000n)).toBe(19_650_000n);
-    // Under $5 the fee ceiling is 5% of the balance.
     expect(sellable(2_000_000n, 100_000n)).toBe(1_800_000n);
     expect(sellable(100_000n, 100_000n)).toBe(0n);
-    expect(intentRange(19_650_000n, { min: 100_000n, max: 5_000_000n })).toEqual({
+    const limits = { minAmount: 1_000_000n, maxParts: 20 };
+    expect(intentRange(19_650_000n, { min: 100_000n, max: 5_000_000n }, limits)).toEqual({
       intentMin: 1_000_000n,
       intentMax: 5_000_000n,
     });
-    expect(intentRange(200_000_001n, { min: 1n, max: 5_000_000n })).toEqual({
+    expect(intentRange(200_000_001n, { min: 1n, max: 5_000_000n }, limits)).toEqual({
       intentMin: 10_000_001n,
       intentMax: 10_000_001n,
     });
+    const other = { minAmount: 3_000_000n, maxParts: 4 };
+    expect(intentRange(8_000_000n, { min: 1n, max: 5_000_000n }, other).intentMin).toBe(3_000_000n);
+    expect(intentRange(40_000_001n, { min: 1n, max: 1n }, other).intentMin).toBe(10_000_001n);
   });
 
   it("does not sign a quote changed after it was checked", async () => {
@@ -339,6 +428,23 @@ describe("held cash-out", () => {
     expect(await sendCashout(quoted.quote, keys, deps)).toEqual({ status });
   });
 
+  // Riddler checks an open again before it sends it, and says so only when nothing went out.
+  it.each([
+    [422, "cashout_not_enabled", open],
+    [422, "amount_below_minimum", open],
+    [422, "amount_over_cap", open],
+    [422, "rate_out_of_band", open],
+    [503, "sale_paused", open],
+    [503, "active_intent_blocks_withdrawal", withdraw],
+  ] as const)("reads a submit's %i %s as never sent, and stops", async (status, code, action) => {
+    const { stub, deps } = setup(answers([status, code]));
+    const quoted = await quoteCashout(row, action, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendCashout(quoted.quote, keys, deps)).toEqual({ status: "failed" });
+    expect(stub.requests.submit).toHaveLength(1);
+    expect(deps.sleep).not.toHaveBeenCalled();
+  });
+
   it("withdraws one named sale, and nothing else", async () => {
     const { stub, deps } = setup();
     const quoted = await quoteCashout(row, withdraw, keys, deps);
@@ -351,12 +457,5 @@ describe("held cash-out", () => {
     expect(
       verifyCashout({ ...quoted.quote, action: { ...withdraw, depositId: 124n } }, deps).ok,
     ).toBe(false);
-    const at = async (feeCap: bigint, returnable: bigint) =>
-      (await quoteCashout(row, { ...withdraw, returnable }, keys, setup({ feeCap }).deps)).ok;
-    expect(await at(250_000n, 15_000_000n)).toBe(true);
-    expect(await at(250_001n, 15_000_000n)).toBe(false);
-    // Nothing returnable yet: closing the sale to new buyers still costs a small fee.
-    expect(await at(50_000n, 0n)).toBe(true);
-    expect(await at(50_001n, 0n)).toBe(false);
   });
 });

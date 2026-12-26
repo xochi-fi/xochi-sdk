@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { SALE_LEFTOVER } from "../../../lib/heldMove/cashout.js";
 import { saleSettled, sentSettled, type PendingReads } from "../../../lib/heldMove/pending.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
 import { clearSent, isSent, markDust, sentRecord } from "../../../lib/stealthSent.js";
@@ -43,7 +42,7 @@ export function useSettleSent(
         shown.current.add(early);
         if (result.final) {
           clearSent(id);
-          if (result.balance > 0n && result.balance <= SALE_LEFTOVER)
+          if (result.balance > 0n && result.balance <= BigInt(record.left ?? 0))
             markDust(id, undefined, result.balance);
         }
         for (const depositId of result.opened) saleRef.current?.(row, depositId);

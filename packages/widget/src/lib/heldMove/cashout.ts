@@ -21,7 +21,7 @@ import {
 } from "viem";
 import type { Eip7702AuthorizationRequest, StealthKeys } from "@xochi/signer";
 import type { HeldPayment } from "../restealth.js";
-import { RESERVE_MAX } from "./capabilities.js";
+import type { CashoutTerms } from "./capabilities.js";
 import type { HeldAnswer } from "./client.js";
 import { submitSigned, type HeldDeps, type SendOutcome } from "./flow.js";
 import { heldPrivateKey } from "./keys.js";
@@ -37,36 +37,35 @@ const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 export const isBaseUsdc = ({ chainId, token }: Pick<HeldPayment, "chainId" | "token">) =>
   chainId === CASHOUT_CHAIN && token.toLowerCase() === USDC;
 
-/**
- * Riddler's fee ceilings (its item 720 plan), held here too: 5% and at most $0.25, but a
- * Withdraw may always cost $0.05, so a small rest never gets stuck.
- */
-const FEE_MAX = 250_000n;
-const WITHDRAW_FEE_FLOOR = 50_000n;
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
-const openFeeMax = (balance: bigint) => min(balance / 20n, FEE_MAX);
-const withdrawFeeMax = (returnable: bigint) =>
-  min(max(returnable / 20n, WITHDRAW_FEE_FLOOR), FEE_MAX);
-
-/** The most a held address can hold after opening a sale: its reserve and an unused fee. */
-export const SALE_LEFTOVER = FEE_MAX + RESERVE_MAX;
 
 /**
- * What a cash-out of a whole payment sells. The amount is named before the fee is known, so
- * the largest fee and the reserve stay behind; Send still moves what is left. The reserve
- * (`heldCashoutTerms`) pays for a Withdraw when buyers hold the whole sale and it returns nothing.
+ * What an open keeps back for its fee: a sale's amount is named before the fee is known, and
+ * Riddler serves no fee ceiling to read. This is our choice, not a copy of its ceilings: an
+ * op that needs more is refused as `fee_too_high`, whatever Riddler would allow.
+ */
+const feeRoom = (balance: bigint) => min(balance / 20n, 250_000n);
+
+/**
+ * What a cash-out of a whole payment sells. The fee's room and the reserve stay behind; Send
+ * still moves what is left. The reserve (`heldCashoutTerms`) pays for a Withdraw when buyers
+ * hold the whole sale and it returns nothing.
  */
 export const sellable = (balance: bigint, reserve: bigint): bigint =>
-  max(balance - openFeeMax(balance) - reserve, 0n);
+  max(balance - feeRoom(balance) - reserve, 0n);
 
-const PEER_MIN = 1_000_000n;
 /**
- * One buyer's smallest and largest part. Riddler takes no minimum under 1 USDC or a 20th of
- * the sale, so few buyers can hold parts of it at once.
+ * One buyer's smallest and largest part. Riddler takes no smaller part than `minAmount`, nor
+ * one that lets more than `maxParts` buyers hold parts of the sale at once.
  */
-export function intentRange(amount: bigint, live: { min: bigint; max: bigint }) {
-  const least = max(max(live.min, PEER_MIN), (amount + 19n) / 20n);
+export function intentRange(
+  amount: bigint,
+  live: { min: bigint; max: bigint },
+  { minAmount, maxParts }: Pick<CashoutTerms, "minAmount" | "maxParts">,
+) {
+  const parts = BigInt(maxParts);
+  const least = max(max(live.min, minAmount), (amount + parts - 1n) / parts);
   return { intentMin: least, intentMax: max(live.max, least) };
 }
 
@@ -96,10 +95,12 @@ export interface SaleTerms {
 }
 
 export type CashoutAction =
-  /** `block`: Base's height before the prepare; the sale can only open after it. */
-  | { kind: "open"; terms: SaleTerms; balance: bigint; block: bigint }
-  /** `returnable`: the unsold USDC no buyer holds, read from the chain; it bounds the fee. */
-  | { kind: "withdraw"; escrow: Address; depositId: bigint; returnable: bigint };
+  /**
+   * `reserve`: what must stay beside the fee. `block`: Base's height before the prepare; the
+   * sale can only open after it.
+   */
+  | { kind: "open"; terms: SaleTerms; reserve: bigint; balance: bigint; block: bigint }
+  | { kind: "withdraw"; escrow: Address; depositId: bigint };
 
 export interface CashoutQuote {
   row: HeldPayment;
@@ -201,17 +202,16 @@ function amountsHold(
   { mode, amountOut, feeCap, validUntil }: HeldPrepared,
 ): boolean {
   if (mode !== "self_pay" || feeCap <= 0n) return false;
-  // `withdrawDeposit` names no amount, and a buyer can take a part while it is quoted: only
-  // its fee is held to what was read here.
-  if (action.kind === "withdraw") return feeCap <= withdrawFeeMax(action.returnable);
+  // `withdrawDeposit` names no amount, and a buyer can take a part while it is quoted. Its fee
+  // is on screen before Withdraw, as a move's is; Riddler's ceiling on it is not served.
+  if (action.kind === "withdraw") return true;
   const { amount, intentMin } = action.terms;
   return (
     // Without an end, nothing could ever prove that an unanswered open will not land.
     typeof validUntil === "number" &&
     amountOut === amount &&
     amount >= intentMin &&
-    amount + feeCap <= action.balance &&
-    feeCap <= openFeeMax(action.balance)
+    amount + feeCap + action.reserve <= action.balance
   );
 }
 
@@ -301,11 +301,21 @@ function requestBody(action: CashoutAction) {
   };
 }
 
+/**
+ * A Withdraw soon after its open can reach a node that has not seen the sale yet: Riddler
+ * answers 503 `temporarily_unavailable` and takes the same proof again. Each try spends one
+ * of the caller's few requests, so there are not many.
+ */
+const WITHDRAW_TRIES = 3;
+const LONGEST_WAIT = 10;
+
 const failed = (offline = false): CashoutQuoteResult => ({ ok: false, refusal: null, offline });
 
 export async function quoteCashout(
   row: HeldPayment,
-  wanted: { kind: "open"; terms: SaleTerms } | Extract<CashoutAction, { kind: "withdraw" }>,
+  wanted:
+    | { kind: "open"; terms: SaleTerms; reserve: bigint }
+    | Extract<CashoutAction, { kind: "withdraw" }>,
   keys: StealthKeys,
   deps: CashoutDeps,
 ): Promise<CashoutQuoteResult> {
@@ -331,13 +341,22 @@ export async function quoteCashout(
       proofIssuedAt,
     };
     answer = await deps.client.prepareCashout(request);
+    for (let tries = 1; wanted.kind === "withdraw" && tries < WITHDRAW_TRIES; tries++) {
+      if (answer.ok || answer.refusal !== "temporarily_unavailable") break;
+      const wait = answer.retryAfter;
+      if (wait === undefined || wait > LONGEST_WAIT) break;
+      await deps.sleep(wait * 1000);
+      answer = await deps.client.prepareCashout(request);
+    }
   } catch {
     return failed();
   }
-  if (!answer.ok)
-    return answer.refusal === null
-      ? failed(answer.offline)
-      : { ok: false, refusal: answer.refusal, offline: false };
+  if (!answer.ok) {
+    if (answer.refusal === null) return failed(answer.offline);
+    // The amount left room for the reserve and a usual fee, so it is the fee that does not fit.
+    const fee = answer.refusal === "sale_invalid" && answer.field === "amount";
+    return { ok: false, refusal: fee ? "fee_too_high" : answer.refusal, offline: false };
+  }
   const quote = { row, action, prepared: answer.data };
   return verifyCashout(quote, deps).ok ? { ok: true, quote } : failed();
 }

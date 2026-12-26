@@ -20,7 +20,8 @@ export type HeldPost = (path: string, body: unknown) => Promise<{ status: number
 
 export type HeldAnswer<T> =
   | { ok: true; data: T }
-  | { ok: false; refusal: HeldCode; retryAfter?: number; status: number }
+  /** `field`: the sale field a `sale_invalid` names. */
+  | { ok: false; refusal: HeldCode; retryAfter?: number; status: number; field?: string }
   | { ok: false; refusal: null; offline: true }
   | { ok: false; refusal: null; offline: false; retryAfter?: number; status?: number };
 
@@ -63,8 +64,15 @@ function refusalOf(status: number, body: unknown): HeldAnswer<never> {
     .map((value) => retryAfterSchema.safeParse(value))
     .find((parsed) => parsed.success)?.data;
   const after = wait === undefined ? {} : { retryAfter: wait };
+  const named = field(field(body, "details"), "field") ?? field(field(error, "details"), "field");
   return code?.success
-    ? { ok: false, refusal: code.data, status, ...after }
+    ? {
+        ok: false,
+        refusal: code.data,
+        status,
+        ...after,
+        ...(typeof named === "string" && { field: named }),
+      }
     : { ok: false, refusal: null, offline: false, status, ...after };
 }
 

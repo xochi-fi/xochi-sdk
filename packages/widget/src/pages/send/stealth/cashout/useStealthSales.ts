@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
-import { isBaseUsdc, SALE_LEFTOVER } from "../../../../lib/heldMove/cashout.js";
+import { isBaseUsdc } from "../../../../lib/heldMove/cashout.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
 import {
   createPrivatePeer,
   salePhase,
+  saleSold,
   type PrivatePeer,
   type SaleFacts,
 } from "../../../../ramp/offramp/privateSale.js";
@@ -52,10 +53,17 @@ export const saleOver = (facts: SaleFacts | null): boolean => {
   return phase === "delivered" || phase === "returned";
 };
 
-/** The row holds only what opening its sale left behind; it is listed again once that is over. */
+/**
+ * The row holds only what opening its sale left behind: less than was put up, with nothing
+ * withdrawn to it yet. It is listed again once the sale is over.
+ */
 export const isSaleDust = (row: HeldPayment, sales: readonly StealthSale[]): boolean =>
-  row.amount <= SALE_LEFTOVER &&
-  sales.some((sale) => heldId(sale.row) === heldId(row) && !saleOver(sale.facts));
+  sales.some(
+    ({ row: seller, facts }) =>
+      heldId(seller) === heldId(row) &&
+      !saleOver(facts) &&
+      (!facts || (BigInt(facts.withdrawn) === 0n && row.amount < saleSold(facts))),
+  );
 
 /**
  * Held rows as the lists show them: at their last read balance, with a row a Withdraw
