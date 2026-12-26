@@ -13,8 +13,11 @@ import type { HeldPayment } from "../restealth.js";
 
 export interface PendingReads {
   block: (chainId: number) => Promise<{ number: bigint; time: number }>;
-  /** A finalized block later than `after` (unix seconds), or null while there is none. */
-  finalBlock: (chainId: number, after: number) => Promise<{ number: bigint } | null>;
+  /**
+   * A finalized block later than `after` (unix seconds), or null while there is none. `from`
+   * is a block before `after`.
+   */
+  finalBlock: (chainId: number, after: number, from: bigint) => Promise<{ number: bigint } | null>;
   /** The Peer sales `row`'s address opened in these blocks, both ends included. */
   opened: (row: HeldPayment, fromBlock: bigint, toBlock: bigint) => Promise<string[]>;
   nonce: (chainId: number, sender: string, blockNumber?: bigint) => Promise<bigint>;
@@ -57,7 +60,7 @@ export async function saleSettled(
 ): Promise<{ final: boolean; opened: string[]; balance: bigint } | null> {
   if (sale === undefined || until === undefined) return null;
   const from = BigInt(sale);
-  const decided = await reads.finalBlock(row.chainId, until);
+  const decided = await reads.finalBlock(row.chainId, until, from);
   const latest = await reads.block(row.chainId);
   if (decided) {
     if (latest.number < decided.number) return null;

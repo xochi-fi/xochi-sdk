@@ -12,8 +12,8 @@ const ENTRYPOINT_ABI = parseAbi([
   "function getNonce(address sender, uint192 key) view returns (uint256)",
 ]);
 
-/** Base's block time; only a hint, since the block it leads to is checked. */
-const BLOCK_SECONDS = 2;
+/** Seconds past an op's end within which one final block is as good as another. */
+const SOON = 1_800;
 
 export const workerPost: HeldPost = async (path, body) => {
   const response = await authFetch(`${API_URL}${path}`, {
@@ -66,15 +66,18 @@ export function pendingReads(
       const { number, timestamp } = await client(chainId).getBlock();
       return { number, time: Number(timestamp) };
     },
-    finalBlock: async (chainId, after) => {
+    finalBlock: async (chainId, after, from) => {
       const rpc = client(chainId);
-      const { number, timestamp } = await rpc.getBlock({ blockTag: "finalized" });
+      let { number, timestamp } = await rpc.getBlock({ blockTag: "finalized" });
       if (Number(timestamp) <= after) return null;
       // Days later, a block soon after `after` does as well and leaves less to search.
-      const spare = Math.floor((Number(timestamp) - after) / BLOCK_SECONDS) - 30;
-      if (spare <= 0) return { number };
-      const earlier = await rpc.getBlock({ blockNumber: number - BigInt(spare) });
-      return { number: Number(earlier.timestamp) > after ? earlier.number : number };
+      let low = from;
+      while (Number(timestamp) > after + SOON && number - low > 1n) {
+        const middle = await rpc.getBlock({ blockNumber: (low + number) / 2n });
+        if (Number(middle.timestamp) > after) ({ number, timestamp } = middle);
+        else low = middle.number;
+      }
+      return { number };
     },
     opened: (row, fromBlock, toBlock) =>
       openedDeposits(client(row.chainId), row.address as Address, fromBlock, toBlock),

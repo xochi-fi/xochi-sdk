@@ -126,19 +126,23 @@ describe("cash-outs whose answer was lost", () => {
     // Block n is at 2n seconds.
     const finalized = { number: 450n };
     const getBlock = vi.fn(async (at: { blockTag?: string; blockNumber?: bigint } = {}) => {
-      const number = at.blockNumber ?? (at.blockTag === "finalized" ? finalized.number : 9_000n);
+      const number =
+        at.blockNumber ?? (at.blockTag === "finalized" ? finalized.number : 2_000_000n);
       return { number, timestamp: number * 2n };
     });
     const { finalBlock } = pendingReads(
       () => ({ getBlock }) as never,
       async () => [],
     );
-    expect(await finalBlock(8453, 900)).toBeNull();
+    expect(await finalBlock(8453, 900, 40n)).toBeNull();
     finalized.number = 451n;
-    expect(await finalBlock(8453, 900)).toEqual({ number: 451n });
-    finalized.number = 8_000n;
-    expect(await finalBlock(8453, 900)).toEqual({ number: 480n });
+    expect(await finalBlock(8453, 900, 40n)).toEqual({ number: 451n });
+    // Days later: still past the end, and close to it.
+    finalized.number = 1_000_000n;
+    const { number } = (await finalBlock(8453, 900, 40n))!;
+    expect(number * 2n).toBeGreaterThan(900n);
+    expect(number * 2n).toBeLessThanOrEqual(2_700n);
     for (const [at] of getBlock.mock.calls)
-      expect(at?.blockTag === "finalized" || at!.blockNumber! <= 8_000n).toBe(true);
+      expect(at?.blockTag === "finalized" || at!.blockNumber! < 1_000_000n).toBe(true);
   });
 });
