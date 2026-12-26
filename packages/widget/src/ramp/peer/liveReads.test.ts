@@ -87,6 +87,7 @@ class MemoryPublicChain {
   chainId = 8453;
   height = 100n;
   paused = false;
+  clockFails = false;
   /** Feed answers, newest first: USD per unit of fiat (8 decimals) and hours old at `NOW`. */
   rounds: [answer: bigint, hoursAgo: number][] = [
     [107168500n, 1],
@@ -125,8 +126,12 @@ class MemoryPublicChain {
       functionName: string;
       address: string;
       args?: readonly unknown[];
+      blockNumber?: bigint;
     }) => {
       this.reads.push(args.functionName);
+      const feedRead = ["getCurrentBlockTimestamp", "latestRoundData", "aggregate3"];
+      if (feedRead.includes(args.functionName) && args.blockNumber !== this.height)
+        throw new Error("[synthetic-wrong-block]");
       switch (args.functionName) {
         case "paused":
           return this.paused;
@@ -155,6 +160,7 @@ class MemoryPublicChain {
             intentAmountRange: range,
           };
         case "getCurrentBlockTimestamp":
+          if (this.clockFails) throw new Error("[synthetic-clock-read]");
           return BigInt(NOW / 1000);
         case "latestRoundData":
           return this.round(0);
@@ -432,6 +438,14 @@ describe("default public maker reads", () => {
       [106900000n, 49],
     ];
     advance(-2 * 86_400_000);
+    await expect(defaults.executionTerms(inCurrency("EUR"), "revolut")).rejects.toThrow(
+      "capability_unavailable",
+    );
+  });
+
+  it("refuses the rate when the block's clock cannot be read", async () => {
+    const { chain, defaults } = setup();
+    chain.clockFails = true;
     await expect(defaults.executionTerms(inCurrency("EUR"), "revolut")).rejects.toThrow(
       "capability_unavailable",
     );

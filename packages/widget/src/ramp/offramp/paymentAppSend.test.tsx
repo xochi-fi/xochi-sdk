@@ -912,6 +912,11 @@ describe("withdrawal", () => {
   it.each([
     ["sold whole", { filled: "25000000" }, "Paid"],
     ["whose leftover Peer kept", { filled: "24900000", swept: "100000" }, "24.9 of 25 paid"],
+    [
+      "part withdrawn, whose leftover Peer kept",
+      { filled: "14950000", withdrawn: "10000000", swept: "50000" },
+      "14.95 of 25 paid",
+    ],
   ])("ends an order %s without a return", async (_, facts, label) => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await deposited(port);
@@ -921,6 +926,12 @@ describe("withdrawal", () => {
     const order = screen.getByRole("region", { name: "Cash-out order" });
     expect(order.textContent).not.toContain("returned");
     expect(screen.getByRole("button", { name: "New cash-out" })).toBeTruthy();
+    expect(listLocalOfframps(TEST_ACCOUNT)[0].status).toBe("delivered");
+    cleanup();
+    port.reload();
+    await mount(port);
+    // Saved as finished: a reload opens a new cash-out, not this order.
+    await screen.findByLabelText("USDC to cash out", {}, WAIT);
   });
 
   it("withdraws only unmatched USDC through a separate wallet approval", async () => {

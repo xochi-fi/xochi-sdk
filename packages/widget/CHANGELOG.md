@@ -6,7 +6,7 @@
 
 - Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout app and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
 - Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
-- Chime is a payout app for USD. Its ChimeSign can be typed with or without the `$`.
+- Chime is a payout app for USD. Its ChimeSign can be typed with or without the `$`. An email, a phone number with spaces or a name is refused as "Invalid characters".
 
 ### Changed
 
@@ -17,13 +17,12 @@
 - Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
 - Cash out sells at the market rate with no premium, the same on every app: USD at 1, EUR and GBP from the Chainlink feed Peer's contract reads. It used to copy the rate and the limits of another seller's deposit, which held Revolut to 1 USDC. One buyer can now take from 1 USDC up to the whole order.
 - EUR and GBP cash-outs follow the market until a buyer starts, never more than 1% below the rate shown; the review shows that floor as "Minimum". A feed over 24 hours old, or more than 3% away from its reading a day earlier, is refused before signing.
-
 - USD payout apps are named one by one: Revolut, Venmo, Cash App, Zelle, X Money, Wise and Chime. An app added by an update of `@zkp2p/sdk` no longer opens by itself, and one not named (PayPal) is left out of the picker.
 - What a buyer leaves of a cash-out, 0.1 USDC or less included, stays the user's to withdraw. Peer used to keep it.
 
 ### Fixed
 
-- A cash-out whose last 0.1 USDC or less went to Peer no longer says the rest was returned; it says how much was paid.
+- A cash-out whose last 0.1 USDC or less went to Peer no longer says the rest was returned; it says how much was paid. It is also saved as finished, so a reload does not reopen it.
 
 ### Removed
 

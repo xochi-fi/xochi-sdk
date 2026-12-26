@@ -173,9 +173,10 @@ lowercase username). Wise: the personal Wisetag without a leading `@`, case kept
 and never sent with whitespace, `/` or another `@` in it; Peer needs no attestation for it, but refuses a tag Wise cannot find ("Find me by
 Wisetag" off) and an email. PayPal: the email lowercased, as its seller credential
 hashes it. Chime: the ChimeSign lowercased with its leading `$`, added when missing
-(`/v2/makers/validate` refuses it bare or with capitals). Other rails: as typed,
-trimmed. Approval encodes an exact Base USDC ERC-20 allowance for the environment's escrow. Partial withdrawal uses
-`removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
+(`/v2/makers/validate` refuses it bare or with capitals). Peer takes nearly anything
+after the `$`, so `payeeError` refuses spaces, `@` and anything but printable ASCII.
+Other rails: as typed, trimmed. Approval encodes an exact Base USDC ERC-20 allowance
+for the environment's escrow. Partial withdrawal uses `removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
 terms (purchase limits and an 18-decimal market rate) must come from the trusted
 read layer, with an explicit expiry. No catalog limit or buyer rate authorizes a
 maker transaction. USD is encoded as a fixed rate; EUR and GBP as the oracle config

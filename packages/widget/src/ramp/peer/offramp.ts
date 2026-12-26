@@ -528,7 +528,9 @@ export function createPeerOfframpProvider(options: {
         ...(state === "completed" &&
         e.amounts &&
         BigInt(e.amounts.filled) > 0n &&
-        BigInt(e.amounts.withdrawn) > 0n
+        BigInt(e.amounts.withdrawn) > 0n &&
+        // Less when Peer kept the leftover (`swept`): the rest was not all returned.
+        BigInt(e.amounts.filled) + BigInt(e.amounts.withdrawn) === BigInt(e.amounts.deposited)
           ? {
               partial_result: {
                 settlement: "base_usdc" as const,

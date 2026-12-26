@@ -58,6 +58,24 @@ describe("payee", () => {
     for (const typed of ["@AlexS12", " AlexS12 "])
       expect(payeeError(typed, "wise")).toBeUndefined();
   });
+  it.each([
+    "me@example.com",
+    "John Smith",
+    "(555) 123-0000",
+    "@john",
+    "$ $john",
+    "\u212Aate", // Kelvin sign: lowercases to a plain k.
+    "\u0430lex", // Cyrillic a.
+    "al\u200Bex", // Zero-width space.
+  ])("refuses %j as a ChimeSign, for Chime only", (typed) => {
+    expect(payeeError(typed, "chime")).toBe("Invalid characters");
+    expect(payeeError(typed, "venmo")).toBeUndefined();
+  });
+  // Chime's own examples (chime.com/blog/7-tips-for-creating-an-epic-chimesign).
+  it.each(["$TaylorS13", "$77Steven77", " taylors13 ", "$taylor-s_13"])(
+    "takes %j as a ChimeSign",
+    (typed) => expect(payeeError(typed, "chime")).toBeUndefined(),
+  );
 });
 
 describe("amounts and estimates", () => {

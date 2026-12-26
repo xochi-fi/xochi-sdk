@@ -62,6 +62,8 @@ export function payeeError(value: string, rail?: string): string | undefined {
   if (/[\u0000-\u001f\u007f]/.test(v)) return "Invalid characters";
   // An email, a link or a name is no Wisetag; its own @ comes first.
   if (rail === "wise" && /[\s/]|.@/.test(v)) return "Use your Wisetag";
+  // Peer takes nearly anything after the `$` (an email, a name), so stop those here.
+  if (rail === "chime" && /[^!-~]|@/.test(v)) return "Invalid characters";
   return undefined;
 }
 
