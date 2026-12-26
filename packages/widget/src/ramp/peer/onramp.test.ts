@@ -248,6 +248,11 @@ describe("Peer buyer provider", () => {
       h.extension.deliver(message);
       await pending;
       expect(h.runtime.paymentMiss(id)?.reason).toBe("date_window");
+      // The way back to paying exists while the order is open, and not after.
+      expect(h.runtime.canBackToPayment(id)).toBe(true);
+      h.clock.now += 24 * 3_600_000;
+      expect(h.runtime.canBackToPayment(id)).toBe(false);
+      expect(h.runtime.backToPayment(id)).toBe(false);
       expect(warn).toHaveBeenCalledWith(
         "[xochi-widget] Peer capture: no matching payment",
         expect.stringContaining('"reasons":{"date_window":3}'),

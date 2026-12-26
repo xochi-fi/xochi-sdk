@@ -724,7 +724,6 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       .sort((a, b) => b.at - a.at)
       .slice(0, 5);
   }
-  /** Why a history row is not this operation's payment; `undefined` when it is. */
   /**
    * The intent's payee hash, for a rail whose history lists the hashed handle
    * itself: Revolut's `recipient.username` (template `transfer_revolut`).
@@ -742,6 +741,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       op.expiresAt > now()
     );
   }
+  /** Why a history row is not this operation's payment; `undefined` when it is. */
   function rowRefusal(
     row: PeerBuyerMetadata["metadata"][number],
     op: Operation,
@@ -1275,16 +1275,16 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     setupAvailability: () =>
       setup ? { state: "setup_required" as const, requirement_codes: [setup] } : undefined,
     phase: (id: string) => operations.get(id)?.phase,
-    /**
-     * From "Pick your payment" back to the payment step (amount, account, link,
-     * Capture), while the order is open: the buyer may not have paid yet, or paid
-     * the wrong account. Nothing is sent.
-     */
     /** Whether "Payment details" can take the buyer back to the payment step. */
     canBackToPayment(id: string): boolean {
       const op = operations.get(id);
       return !!op && canReturnToPayment(op);
     },
+    /**
+     * From "Pick your payment" back to the payment step (amount, account, link,
+     * Capture), while the order is open: the buyer may not have paid yet, or paid
+     * the wrong account. Nothing is sent.
+     */
     backToPayment(id: string): boolean {
       const op = operations.get(id);
       if (!op || !canReturnToPayment(op)) return false;
