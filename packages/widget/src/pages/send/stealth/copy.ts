@@ -62,7 +62,8 @@ export const STEALTH_SEND_COPY = {
   /** The buyer pays that name, so they can tie it to this payment. */
   buyerSees: "Buyer sees your name, tied to this payment.",
   /** Peer publishes one fingerprint per payout account. */
-  linksPayout: "Used with a public wallet? That links them.",
+  linksPayout: "All sales to this account are publicly linked.",
+  privateAccountTip: "Tip: use a payout account only for private sales.",
   holdCashOut: "Hold to cash out",
   cashingOut: "Cashing out",
   dontCashOutAgain: "Don't cash out again.",

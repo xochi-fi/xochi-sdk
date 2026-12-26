@@ -365,7 +365,8 @@ describe("cash out", () => {
     expect(screen.getByText("0.34 USDC")).toBeTruthy();
     expect(screen.getByText("≈ 19.65 USD")).toBeTruthy();
     expect(screen.getByText("Buyer sees your name, tied to this payment.")).toBeTruthy();
-    expect(screen.getByText("Used with a public wallet? That links them.")).toBeTruthy();
+    expect(screen.getByText("All sales to this account are publicly linked.")).toBeTruthy();
+    expect(screen.getByText("Tip: use a payout account only for private sales.")).toBeTruthy();
     expect(riddler.requests.submit).toEqual([]);
     await confirm("Hold to cash out", "Cash out");
     expect(await screen.findByText("Finding a buyer")).toBeTruthy();

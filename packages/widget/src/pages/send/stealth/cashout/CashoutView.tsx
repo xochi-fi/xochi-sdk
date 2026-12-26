@@ -137,6 +137,7 @@ export function CashoutView({
           <div className="stealth-send__warnings">
             <p>{COPY.buyerSees}</p>
             <p>{COPY.linksPayout}</p>
+            <p>{COPY.privateAccountTip}</p>
           </div>
         </div>
       )}
