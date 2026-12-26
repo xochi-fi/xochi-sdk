@@ -12,9 +12,14 @@ export interface PaymentMiss {
 
 /**
  * `send` is what the buyer was asked for ("3.10 USD"); `app` the payment app
- * ("Revolut").
+ * ("Revolut"); `payee` the account this order pays, when known.
  */
-export function paymentMissText(miss: PaymentMiss, send: string, app: string): string {
+export function paymentMissText(
+  miss: PaymentMiss,
+  send: string,
+  app: string,
+  payee?: string,
+): string {
   const expected = send.split(" ").at(-1) ?? "";
   const seen = miss.currencies.filter((code) => code !== expected);
   switch (miss.reason) {
@@ -25,11 +30,12 @@ export function paymentMissText(miss: PaymentMiss, send: string, app: string): s
     case "amount":
       return `No payment of exactly ${send}.`;
     case "recipient":
-      return "Paid to another account.";
+      return payee ? `Paid to another account, not ${payee}.` : "Paid to another account.";
     case "not_completed":
       return `Payment still pending in ${app}.`;
     case "date_window":
-      return "No payment since this order.";
+      // Revolut lists a transfer still pending without its completion date.
+      return `No payment since this order. Pending in ${app}? Capture again once it’s done.`;
     case "no_row":
       return `No ${send} payment found in ${app}.`;
     case "ambiguous_rows":

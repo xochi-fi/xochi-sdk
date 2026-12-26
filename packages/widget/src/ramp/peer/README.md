@@ -350,13 +350,13 @@ matched to its platform, lifetime, amount, currency and maker recipient. The amo
 the quote's exact fiat or the same rounded up to the currency's minor unit, which is what
 the payment step asks for (no payment app sends 3.09119 USD; it asks for 3.10). Revolut
 lists a sent payment as negative minor units ("-310"), only `COMPLETED` rows count, its
-handles compare without `@` and case, and its proof carries the row's history `index`
+payee is matched by hash (`payeeHash.ts`: `keccak256` of the listed `recipient.username` against the intent's on-chain payee, as Peer's attestation proves it; handles compare as text only when no hash is known), and its proof carries the row's history `index`
 (Peer's `includeMetadataIndex`). A message that yields no proof logs a bounded reason
 code with per-reason counts and the currency codes seen, never amounts or payees.
 
 A captured history with no single match ends the capture at once in phase
 `choose` (snapshot `action_required`): the step names the reason in words
-(`paymentMissText`: "Paid in SGD, not USD.", "Paid to another account.") and lists
+(`paymentMissText`: "Paid in SGD, not USD.", "Paid to another account, not {payee}.") and lists
 up to five payments sent since the order, newest first, in any amount or currency,
 as Peer's own app lists them. The buyer's pick becomes the proof (`choosePayment`)
 and fulfillment follows in the wallet without another click; Peer's attestation

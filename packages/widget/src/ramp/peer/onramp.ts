@@ -13,6 +13,7 @@ import {
   peerIdentityAction,
 } from "@xochi/widget-lib";
 import { formatUnits, parseUnits } from "viem";
+import { recipientIsPayee } from "./payeeHash.js";
 import { currencyDigits, peerPayable } from "./paymentGuide.js";
 import {
   boundedPeerRead,
@@ -148,6 +149,8 @@ export interface PeerBuyerDriver {
    * only on the buyer's own action, never on load. `undefined` when unavailable.
    */
   revealPayee?(intentHash: string): Promise<string | undefined>;
+  /** The intent's on-chain payee hash (`keccak256` of the handle), when known. */
+  payeeHash?(intentHash: string): string | undefined;
   /**
    * Cancel an intent this wallet owns and has not paid (`cancelIntent`, one wallet
    * transaction), resolving once Base confirms it. Absent: the buyer cancels in Peer.
@@ -400,6 +403,9 @@ type PeerPresubmitCode =
  */
 export const READINESS_FRESH_MS = 30_000;
 
+/** Rails whose history rows list the handle Peer hashes as the payee. */
+const HASHED_RECIPIENT_RAILS = new Set(["revolut"]);
+
 /** How long an order closed on-chain waits for Peer's record before it may be hidden. */
 export const CLOSED_SETTLE_MS = 3_600_000;
 
@@ -625,6 +631,8 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         reasons,
         currencies: op.missCurrencies,
         expected: op.intent.fiat.currency,
+        // Which payee check ran: the intent's on-chain hash, or Peer's text.
+        payee: payeeHashFor(op) ? "hash" : "text",
         choices: op.choices.length,
       });
       // The reason shown is the most telling one: a wrong currency over a wrong amount.
@@ -716,6 +724,23 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       .sort((a, b) => b.at - a.at)
       .slice(0, 5);
   }
+  /**
+   * The intent's payee hash, for a rail whose history lists the hashed handle
+   * itself: Revolut's `recipient.username` (template `transfer_revolut`).
+   */
+  function payeeHashFor(op: Operation): string | undefined {
+    if (!HASHED_RECIPIENT_RAILS.has(op.rail) || !op.intentHash) return undefined;
+    return options.driver.payeeHash?.(op.intentHash);
+  }
+  function canReturnToPayment(op: Operation): boolean {
+    return (
+      op.phase === "choose" &&
+      !op.capture &&
+      !!op.paymentRecipient &&
+      op.expiresAt !== undefined &&
+      op.expiresAt > now()
+    );
+  }
   /** Why a history row is not this operation's payment; `undefined` when it is. */
   function rowRefusal(
     row: PeerBuyerMetadata["metadata"][number],
@@ -728,14 +753,25 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     // without it (an older host's bridge dropped it) is never guessed.
     if (METADATA_INDEX_RAILS.has(op.rail) && !Number.isSafeInteger(row.originalIndex))
       return "no_index";
-    if (row.currency !== op.intent.fiat.currency) return "currency";
-    if (op.rail === "revolut" && row.state !== undefined && row.state !== "COMPLETED")
-      return "not_completed";
-    if (normalizePayee(op.rail, row.recipient) !== normalizePayee(op.rail, op.paymentRecipient))
-      return "recipient";
+    // Only a payment made since the order can pay it: an older row is no
+    // evidence about this order, whoever it paid (checked first, so the reason
+    // the buyer sees is about their new payment, not their history).
     const date = paymentTime(row.date);
     if (date === undefined) return "date_format";
     if (date < (op.signaledAt ?? now()) || date > now() + 120_000) return "date_window";
+    if (row.currency !== op.intent.fiat.currency) return "currency";
+    if (op.rail === "revolut" && row.state !== undefined && row.state !== "COMPLETED")
+      return "not_completed";
+    // Peer proves the payee by hash: a recipient pays the order when it hashes to
+    // the intent's payee, however Peer's handle for it is written. Without a
+    // known hash, the handles compare as written.
+    const payeeHash = payeeHashFor(op);
+    if (
+      payeeHash
+        ? !recipientIsPayee(row.recipient, payeeHash)
+        : normalizePayee(op.rail, row.recipient) !== normalizePayee(op.rail, op.paymentRecipient)
+    )
+      return "recipient";
     const amount = paymentAtomic(
       op.rail,
       row.amount,
@@ -1239,6 +1275,25 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     setupAvailability: () =>
       setup ? { state: "setup_required" as const, requirement_codes: [setup] } : undefined,
     phase: (id: string) => operations.get(id)?.phase,
+    /** Whether "Payment details" can take the buyer back to the payment step. */
+    canBackToPayment(id: string): boolean {
+      const op = operations.get(id);
+      return !!op && canReturnToPayment(op);
+    },
+    /**
+     * From "Pick your payment" back to the payment step (amount, account, link,
+     * Capture), while the order is open: the buyer may not have paid yet, or paid
+     * the wrong account. Nothing is sent.
+     */
+    backToPayment(id: string): boolean {
+      const op = operations.get(id);
+      if (!op || !canReturnToPayment(op)) return false;
+      op.phase = "payment";
+      op.choices = undefined;
+      op.captureMiss = undefined;
+      op.missCurrencies = undefined;
+      return true;
+    },
     rail: (id: string) => operations.get(id)?.rail,
     /** Private rendered provider instructions, never a bridge/snapshot payload. */
     paymentRecipient: (id: string) => operation(id).paymentRecipient,
