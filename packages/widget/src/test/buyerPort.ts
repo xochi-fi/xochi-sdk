@@ -1,4 +1,5 @@
 import type { WidgetSettings } from "../config.js";
+import { peerPayeeHash } from "../ramp/peer/payeeHash.js";
 import type { RampPreview } from "@xochi/client";
 import type { PeerExtensionSdk, PeerMetadataMessage } from "@zkp2p/sdk";
 import { buildRampIntent } from "../ramp/availability/model.js";
@@ -107,6 +108,8 @@ export async function buyerHarness(
   let resumes = 0;
   const lookups: PeerResumeBinding[] = [];
   const privateRecipient = crypto.randomUUID();
+  /** The intent's on-chain payee hash, as the live driver reads it (`setPayeeHash`). */
+  let payeeHash: string | undefined = peerPayeeHash(privateRecipient);
   const privateMaterial = crypto.randomUUID();
   // An intent hash as Base writes it (Peer support's order link), fixed so
   // recorded screens stay stable.
@@ -212,6 +215,7 @@ export async function buyerHarness(
       reveals++;
       return chain.signedPayee && hash === privateHash ? privateRecipient : undefined;
     },
+    payeeHash: (hash) => (hash === privateHash ? payeeHash : undefined),
   };
   /**
    * A fresh provider runtime over the same chain: what a page reload produces.
@@ -269,6 +273,10 @@ export async function buyerHarness(
     offer,
     preview,
     privateRecipient,
+    /** Replaces the intent's payee hash; `undefined`: unknown (handles compare as written). */
+    setPayeeHash: (value: string | undefined) => {
+      payeeHash = value;
+    },
     privateMaterial,
     privateHash,
     goodCapture,

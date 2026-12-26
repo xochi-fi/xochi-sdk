@@ -16,7 +16,7 @@
  */
 
 import { truncateAddress } from "../../utils/format.js";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { RampClient, RampSnapshot } from "@xochi/client";
 import { AddressValue } from "../../components/AddressValue.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
@@ -168,6 +168,8 @@ export function OnrampSteps({
   }, [busy, cancelling, onBusy]);
   const heading = useRef<HTMLParagraphElement>(null);
   const id = snapshot.operation_id;
+  // The runtime's own steps (choose -> payment) change without a new snapshot.
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
   const phase = runtime.phase(id);
   const rail = runtime.rail(id);
   const peer = snapshot.peer;
@@ -360,7 +362,10 @@ export function OnrampSteps({
   // Why no payment was found (or Peer refused the one picked), in words, with
   // a mail to Peer support that carries the order link.
   const miss = runtime.paymentMiss(id);
-  const missText = miss && send ? paymentMissText(miss, send, app) : undefined;
+  const missText =
+    miss && send
+      ? paymentMissText(miss, send, app, runtime.paymentRecipient(id) || undefined)
+      : undefined;
   const support = missText
     ? runtime.supportLink(id, `${missText} Expected ${send} to the seller in ${app}.`)
     : undefined;
@@ -645,6 +650,20 @@ export function OnrampSteps({
               onClick={capture}
             >
               Capture again
+            </button>
+            <button
+              type="button"
+              className="onramp-steps__cancel"
+              disabled={!canAct}
+              onClick={() => {
+                // Back to the amount and the account, to pay (or pay the right one).
+                if (runtime.backToPayment(id)) {
+                  setNote("");
+                  refresh();
+                }
+              }}
+            >
+              Payment details
             </button>
             {support && <SupportLink href={support} />}
           </div>

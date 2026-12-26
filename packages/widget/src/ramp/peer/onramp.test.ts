@@ -10,6 +10,7 @@ import {
   type PeerBuyerDriver,
 } from "./onramp.js";
 import { buyerHarness as buildHarness, SIGNAL_TX } from "../../test/buyerPort.js";
+import { peerPayeeHash } from "./payeeHash.js";
 import type { PeerMetadataMessage } from "@zkp2p/sdk";
 import { formatUnits } from "viem";
 import { peerPayable } from "./paymentGuide.js";
@@ -161,6 +162,74 @@ describe("Peer buyer provider", () => {
     expect(h.runtime.dismissible(id)).toBe(true);
     h.setPayout("paid");
     expect((await h.runtime.provider.status(id)).peer.state).toBe("completed");
+  });
+  it("matches the payee by its on-chain hash, as Peer proves it, not by how Peer wrote it", async () => {
+    const h = await buyerHarness(undefined, undefined, undefined, "revolut");
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
+    const paid = (recipient: string) => {
+      const message = h.goodCapture();
+      Object.assign(message.metadata[0], {
+        amount: `-${payable.minor}`,
+        recipient,
+        state: "COMPLETED",
+        originalIndex: 2,
+      });
+      return message;
+    };
+    const capture = async (message: PeerMetadataMessage) => {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      h.extension.deliver(message);
+      await pending;
+      return h.runtime.phase(id);
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // Revolut lists the handle Peer hashed ("maker7"); Peer's text for it differs.
+      h.setPayeeHash(peerPayeeHash("maker7"));
+      // Peer's own text for the payee, but not the account the intent pays: refused.
+      expect(await capture(paid(h.privateRecipient))).toBe("choose");
+      expect(h.runtime.paymentMiss(id)?.reason).toBe("recipient");
+      // The account the intent pays, as Revolut lists it: proved.
+      expect(await capture(paid("maker7"))).toBe("finalize");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  it("reads a history with only older payments as nothing paid yet, not another account", async () => {
+    // The owner's retest: Revolut listed 3 older transfers to other accounts;
+    // the new one was still pending, so Revolut hid it (no completion date).
+    const h = await buyerHarness(undefined, undefined, undefined, "revolut");
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      const message = h.goodCapture();
+      const before = new Date(h.clock.now - 86_400_000).toISOString();
+      message.metadata = [0, 1, 2].map((index) => ({
+        ...message.metadata[0],
+        recipient: "and7080",
+        amount: "-342",
+        state: "COMPLETED",
+        date: before,
+        originalIndex: index,
+      }));
+      h.extension.deliver(message);
+      await pending;
+      expect(h.runtime.paymentMiss(id)?.reason).toBe("date_window");
+      expect(warn).toHaveBeenCalledWith(
+        "[xochi-widget] Peer capture: no matching payment",
+        expect.stringContaining('"reasons":{"date_window":3}'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
   it("accepts the quote rounded up to whole cents, the amount the buyer is told to send", async () => {
     const h = await buyerHarness();
@@ -371,6 +440,7 @@ describe("Peer buyer provider", () => {
         reasons: { currency: 1 },
         currencies: ["SGD"],
         expected: "USD",
+        payee: "hash",
         choices: 1,
       });
       // No payee, amount, date or params reach the log.

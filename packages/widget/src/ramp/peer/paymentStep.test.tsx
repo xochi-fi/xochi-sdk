@@ -283,6 +283,35 @@ describe("Buy's payment step", () => {
     expect(screen.queryByRole("button", { name: "Capture payment in Peer" })).toBeNull();
   });
 
+  it("never leaves the buyer stuck on Pick your payment: back to the payment details", async () => {
+    const h = await atPaymentStep("revolut");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Capture payment in Peer" }));
+      // Only older payments listed (the new one still pending in Revolut).
+      const message = h.goodCapture();
+      Object.assign(message.metadata[0], {
+        recipient: "and7080",
+        amount: "-342",
+        state: "COMPLETED",
+        date: new Date(h.clock.now - 86_400_000).toISOString(),
+      });
+      act(() => h.extension.deliver(message));
+      expect(
+        await screen.findByText(
+          "No payment since this order. Pending in Revolut? Capture again once it’s done.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Paid to another account/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Payment details" }));
+      // The amount and account to pay, and Capture, are back.
+      expect(await screen.findByRole("button", { name: "Capture payment in Peer" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Copy account" })).toBeTruthy();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("disarms an armed cancel when the buyer comes back from the payment app", async () => {
     await atPaymentStep();
     fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));

@@ -25,6 +25,7 @@ import { peerAttestationOrigin } from "./environment.js";
 import { digest, normalizePeerQuotes } from "./normalization.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 import type { PeerBuyerDriver, PeerResumeBinding, PeerResumeResult } from "./onramp.js";
+import { handleForPayee } from "./payeeHash.js";
 import {
   PeerContractWallet,
   peerIdentityAction,
@@ -542,6 +543,17 @@ export function createPeerBuyerDriver(
     // Closed on-chain; how is not known yet (the indexer lags).
     return "settling";
   }
+  /**
+   * The handle to show for a payee: Peer's, in the form that hashes to the
+   * intent's on-chain payee (so the buyer pays the account Peer will check). One
+   * no form of which is that payee is shown as Peer gave it, and logged.
+   */
+  function payeeShown(handle: string, payeeHash: string): string {
+    const verified = handleForPayee(handle, payeeHash);
+    if (verified !== undefined) return verified;
+    console.warn("[xochi-widget] Peer payee handle does not hash to the intent's payee");
+    return handle;
+  }
   async function readPayee(hash: string): Promise<string | undefined> {
     const lookup = resumePayees.get(hash);
     if (!lookup) return undefined;
@@ -590,7 +602,7 @@ export function createPeerBuyerDriver(
     // A cancel may have started while this read awaited: show nothing.
     if (cancelStarted(hash)) return undefined;
     resumePayees.delete(hash);
-    return offchainId;
+    return payeeShown(offchainId, lookup.payeeId);
   }
   /**
    * The payee handle of an intent this wallet owns. One read per intent at a time:
@@ -1377,7 +1389,7 @@ export function createPeerBuyerDriver(
           if (live && !matches)
             console.warn("[xochi-widget] Peer intent payee differs from the quote");
           else if (matches && approval.paymentRecipient)
-            paymentRecipient = approval.paymentRecipient;
+            paymentRecipient = payeeShown(approval.paymentRecipient, q.intent.payeeDetails);
           else {
             resumePayees.set(signaled, {
               payeeId: q.intent.payeeDetails.toLowerCase(),
@@ -1436,6 +1448,11 @@ export function createPeerBuyerDriver(
       return resumeFromSignal(lookup, !hasCheckpoint, terms);
     },
     revealPayee,
+    /** The intent's on-chain payee hash, when this page bound it. */
+    payeeHash: (hash: string) => {
+      const payee = bindings.get(hash)?.payeeDetails;
+      return payee && hex32.safeParse(payee).success ? payee.toLowerCase() : undefined;
+    },
     async cancel(hash, onSending) {
       // Only an intent this wallet owns, on this deployment's orchestrator.
       const live = await liveIntent(hash as Hex);
