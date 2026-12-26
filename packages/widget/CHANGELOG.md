@@ -6,7 +6,7 @@
 
 - Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout app and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
 - Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
-- Chime is a payout app for USD. Its ChimeSign can be typed with or without the `$`. An email, a phone number with spaces or a name is refused as "Invalid characters".
+- Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a phone number with spaces or a name is refused as "Invalid characters".
 
 ### Changed
 

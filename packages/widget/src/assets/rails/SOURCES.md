@@ -20,8 +20,8 @@ rights remain with the respective owners.
 | X Money      | `x`               |
 | Zelle        | `zelle`           |
 
-Chime has no Simple Icons entry. `chime.svg` is the "C" of Chime's wordmark (`#1EC677`),
-its path unchanged, from
+Chime has no Simple Icons entry. `chime.svg` is Chime's wordmark (`#1EC677`) without
+its ® sign, the letters' paths unchanged, on a square canvas as Venmo's is, from
 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Chime_company_logo.svg)
 (source chime.com; public domain as a text logo, still a trademark), taken 2026-12-26.
 

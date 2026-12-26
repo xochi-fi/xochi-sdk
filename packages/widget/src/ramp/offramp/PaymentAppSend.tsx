@@ -834,6 +834,7 @@ function FundingChoices({
 /** What each app calls the account, by display name. */
 const PAYEE_FORMS: Readonly<Record<string, { label: string; hint?: string }>> = {
   Venmo: { label: "@username" },
+  Chime: { label: "$ChimeSign" },
   Wise: { label: "Wisetag", hint: "Turn on “Find me by Wisetag”" },
   Revolut: { label: "Revolut tag" },
 };

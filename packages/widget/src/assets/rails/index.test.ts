@@ -28,7 +28,7 @@ describe("railLogo", () => {
     expect(readFileSync(new URL(filename, import.meta.url), "utf8").trim()).toBe(icon.svg);
   });
 
-  it("draws Chime's C, which Simple Icons does not carry", () => {
+  it("draws Chime's wordmark, which Simple Icons does not carry", () => {
     const logo = railLogo("chime")!;
     expect(logo).toMatchObject({ width: 24, height: 24, brandColor: "#1EC677" });
     expect(basename(logo.light.split("?")[0])).toBe("chime.svg");

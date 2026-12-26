@@ -135,7 +135,7 @@
 }
 
 /* A wordmark needs the width its letters do. */
-.rail-mark[data-rail="venmo"] > .ramp-tile__logo {
+.rail-mark:is([data-rail="venmo"], [data-rail="chime"]) > .ramp-tile__logo {
   width: 52px;
   mask-size: 52px;
 }
@@ -880,7 +880,7 @@ button.activity-line:focus-visible {
   height: 13px;
 }
 
-.activity-line__flow .rail-mark[data-rail="venmo"] > .ramp-tile__logo {
+.activity-line__flow .rail-mark:is([data-rail="venmo"], [data-rail="chime"]) > .ramp-tile__logo {
   width: 40px;
   mask-size: 40px;
 }
