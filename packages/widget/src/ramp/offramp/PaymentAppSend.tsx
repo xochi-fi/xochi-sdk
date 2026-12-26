@@ -155,8 +155,11 @@ function WalletPaymentAppSend({
   useEffect(() => {
     autoRenewed.current = false;
   }, [shownQuote]);
+  const [app, setApp] = useState<string>();
   useEffect(() => {
-    if (flow.view.kind === "order") setReviewDraft(undefined);
+    if (flow.view.kind !== "order") return;
+    setReviewDraft(undefined);
+    setApp(undefined);
   }, [flow.view.kind]);
   const [editAmount, setEditAmount] = useState("");
   const currencies = port.payoutCurrencies();
@@ -165,9 +168,11 @@ function WalletPaymentAppSend({
     currencies.find((code) => code === editCurrency) ??
     currencies.find((code) => code === fiatCurrency) ??
     currencies[0];
+  // The line above the hold is all that says what it signs: any difference stops it.
   const repricing =
     shownQuote !== undefined &&
-    (shownQuote.intent.fiat.currency !== currency ||
+    (shownQuote.offer.rail.id !== app ||
+      shownQuote.intent.fiat.currency !== currency ||
       shownQuote.intent.exact.money.atomic !== parseRampAmount(editAmount));
 
   return (
@@ -187,6 +192,8 @@ function WalletPaymentAppSend({
           setAmountText={setEditAmount}
           currency={currency}
           setCurrency={setEditCurrency}
+          selected={app}
+          setSelected={setApp}
           onConnectRequest={onConnectRequest}
           swapToBaseUsdcHref={swapToBaseUsdcHref}
           onFund={onFund}
@@ -332,6 +339,8 @@ function EditStep({
   setAmountText,
   currency,
   setCurrency,
+  selected,
+  setSelected,
   quote,
   repricing,
   lapses,
@@ -341,7 +350,7 @@ function EditStep({
   active: boolean;
   /** The estimate under review: its figures show here, its account and hold below. */
   quote?: OfframpQuote;
-  /** That review is still for the amount or currency just changed from. */
+  /** That review is still for the amount, currency or app just changed from. */
   repricing: boolean;
   /** Bumped when a shown estimate lapsed: read the rails again and re-estimate. */
   lapses: number;
@@ -352,6 +361,8 @@ function EditStep({
   setAmountText: (value: string) => void;
   currency: string;
   setCurrency: (value: string) => void;
+  selected: string | undefined;
+  setSelected: (rail: string | undefined) => void;
 }) {
   const id = useId();
   const reviewing = quote !== undefined;
@@ -398,7 +409,6 @@ function EditStep({
   const cap = port.canaryCap();
   const max =
     balance !== null && cap !== undefined && balance > BigInt(cap) ? BigInt(cap) : balance;
-  const [selected, setSelected] = useState<string>();
   /**
    * Own-account registrations this view made, by rail: the typed account stays
    * here (never beyond the provider) so a Peer-app refusal can re-register on return.
@@ -852,34 +862,36 @@ function EditStep({
       )}
       {!reviewing && !setupChoice && !sellerStep && (
         <div className="ramp-bottom-action">
-          {!account && onConnectRequest ? (
-            <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
-              Connect wallet
-            </button>
-          ) : (
-            chosen &&
-            flow.busy !== "estimating" &&
-            // Only when the automatic estimate is not coming: after a failure,
-            // or once this read's estimate was asked for and never landed.
-            (flow.notice || estimatedFor.current === chosen.offer) && (
-              <button
-                type="button"
-                className="submit-btn send-cta"
-                disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
-                onClick={() => {
-                  if (state.status !== "done") return;
-                  estimatedFor.current = chosen.offer;
-                  void flow.estimate(
-                    chosen.offer,
-                    state.intent,
-                    () => currentEstimate.current === chosen.offer,
-                  );
-                }}
-              >
-                {flow.notice ? "Try again" : "Get estimate"}
+          <CashOutTerms>
+            {!account && onConnectRequest ? (
+              <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
+                Connect wallet
               </button>
-            )
-          )}
+            ) : (
+              chosen &&
+              flow.busy !== "estimating" &&
+              // Only when the automatic estimate is not coming: after a failure,
+              // or once this read's estimate was asked for and never landed.
+              (flow.notice || estimatedFor.current === chosen.offer) && (
+                <button
+                  type="button"
+                  className="submit-btn send-cta"
+                  disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
+                  onClick={() => {
+                    if (state.status !== "done") return;
+                    estimatedFor.current = chosen.offer;
+                    void flow.estimate(
+                      chosen.offer,
+                      state.intent,
+                      () => currentEstimate.current === chosen.offer,
+                    );
+                  }}
+                >
+                  {flow.notice ? "Try again" : "Get estimate"}
+                </button>
+              )
+            )}
+          </CashOutTerms>
         </div>
       )}
     </>
@@ -1151,37 +1163,39 @@ function SellerSetup({
           {flow.setupNotice}
         </p>
       )}
-      {step === "connect" ? (
-        <button
-          type="button"
-          className="submit-btn send-cta"
-          aria-disabled={busy}
-          onClick={() => {
-            if (busy) return;
-            // Opens Peer's page inside this click (again, if the first one got
-            // lost behind this window); rechecks however it ends.
-            setConnecting(true);
-            const account = accountKey;
-            void flow.connectSeller(rail).then(() => {
-              setConnecting(false);
-              // A page opened for an account the user has since replaced reads nothing.
-              if (currentAccount.current === account) recheck.current();
-            });
-          }}
-        >
-          {`Connect ${name}`}
-        </button>
-      ) : (
-        <a
-          className="submit-btn send-cta"
-          href={PEER_APP_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-disabled={busy}
-        >
-          Open Peer app
-        </a>
-      )}
+      <CashOutTerms>
+        {step === "connect" ? (
+          <button
+            type="button"
+            className="submit-btn send-cta"
+            aria-disabled={busy}
+            onClick={() => {
+              if (busy) return;
+              // Opens Peer's page inside this click (again, if the first one got
+              // lost behind this window); rechecks however it ends.
+              setConnecting(true);
+              const account = accountKey;
+              void flow.connectSeller(rail).then(() => {
+                setConnecting(false);
+                // A page opened for an account the user has since replaced reads nothing.
+                if (currentAccount.current === account) recheck.current();
+              });
+            }}
+          >
+            {`Connect ${name}`}
+          </button>
+        ) : (
+          <a
+            className="submit-btn send-cta"
+            href={PEER_APP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-disabled={busy}
+          >
+            Open Peer app
+          </a>
+        )}
+      </CashOutTerms>
       <button
         type="button"
         className="ramp-account-setup__change"

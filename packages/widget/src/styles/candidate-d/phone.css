@@ -121,16 +121,21 @@
     position: relative;
   }
 
+  /* No button to keep in view: the terms hang from the card here too. */
+  :root[data-look="candidate-d"] .cash-meta ~ .ramp-bottom-action:not(:has(.send-cta)) {
+    position: static;
+  }
+
   :root[data-look="candidate-d"]
     .cash-meta
-    ~ :is(.send-review, .ramp-account-setup)
+    ~ :is(.send-review, .ramp-account-setup, .ramp-bottom-action)
     .ramp-consent__terms {
     position: static;
   }
 
   :root[data-look="candidate-d"]
     .cash-meta
-    ~ :is(.send-review, .ramp-account-setup)
+    ~ :is(.send-review, .ramp-account-setup, .ramp-bottom-action)
     .info-popover__panel {
     top: 0;
     right: 48px;

@@ -28,11 +28,11 @@ export function RampFacts({
 
 export const RAMP_PRIVACY_SUMMARY = summaries;
 
-/** The facts before any choice, behind one (i): the summary line, then the list. */
+/** Buy's facts before any choice, behind one (i); Cash out's sit beside each step's action. */
 export function RampDisclosure({ direction }: { direction: RampDirection }) {
   return (
     <section className="ramp-facts" aria-label="Disclosures">
-      <InfoPopover label={direction === "onramp" ? "Buy disclosures" : "Cash out disclosures"}>
+      <InfoPopover label="Buy disclosures">
         <p>{summaries[direction]}</p>
         <RampFacts direction={direction} />
       </InfoPopover>

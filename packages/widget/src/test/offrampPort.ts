@@ -131,8 +131,8 @@ export class MemoryMaker implements PeerMakerIO {
       (BigInt(mapping.legRevision) % 2n === 1n && !pendingWithdrawalHash)
     )
       return { state: "pending" as const };
-    const total =
-      BigInt(this.facts.remaining) + BigInt(this.facts.filled) + BigInt(this.facts.withdrawn);
+    const { remaining, filled, withdrawn, swept = "0" } = this.facts;
+    const total = BigInt(remaining) + BigInt(filled) + BigInt(withdrawn) + BigInt(swept);
     return {
       state: "confirmed" as const,
       depositId: SYNTHETIC_DEPOSIT_ID,

@@ -13,7 +13,7 @@
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing.
 - Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. A fourth character in the amount moves the payout to a second line on a phone. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.
-- What Cash out's first info button showed, the Peer escrow address included, is behind the one beside the hold, and beside `Register with Peer`.
+- What Cash out's first info button showed, the Peer escrow address included, is behind one info button on every step, beside the step's action (the hold, `Register with Peer`, `Connect Venmo`).
 - A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
 - The payout app picker no longer repeats the estimate under each app.
 - Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
@@ -24,6 +24,7 @@
 
 ### Fixed
 
+- Changing the Cash out amount or app while an estimate is being read closes the old estimate. It could stay, and the hold then deposited the old amount while the line showed another.
 - A cash-out whose last 0.1 USDC or less went to Peer no longer says the rest was returned; it says how much was paid. It is also saved as finished, so a reload does not reopen it.
 
 ### Removed

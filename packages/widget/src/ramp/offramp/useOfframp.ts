@@ -487,7 +487,8 @@ export function useOfframp(
   );
 
   const edit = useCallback(() => {
-    if (busy) return;
+    // An estimate still being read is discarded when it lands (`isCurrent`).
+    if (busy && busy !== "estimating") return;
     setNotice(undefined);
     setFailureReport(undefined);
     setView({ kind: "edit" });
