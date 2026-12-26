@@ -20,9 +20,8 @@ match Base USDC identity/precision, requested fiat, exact amount, recipient,
 rail/payment method, deployment and expiry. Canonical USD money uses the
 provider's **six-decimal quote precision**, not the rounded formatted string
 (e.g. `25996971` USD atomic = USD 25.996971). The SDK's exact-fiat request takes
-an exact decimal string; exact-token requests take atomic strings. Other fiat
-currencies/precisions remain unsupported until their wire precision is verified.
-No money passes through a JS number.
+an exact decimal string; exact-token requests take atomic strings. Buy requests
+USD only. No money passes through a JS number.
 
 A quote establishes **only the exact requested amount**. Offers have singleton
 minimum/maximum bounds on the quoted side; the implementation never infers a
@@ -50,6 +49,34 @@ Extension/payment interaction remains required; a fresh available quote is not
 an assertion that a payment has been made or approved. Required dispute stake
 is represented as `setup_required`.
 
+## Payout currencies
+
+`payouts.ts` decides what Cash out pays: `paysOut(rails, rail, currency)` needs the
+currency in the app's entry of Peer's catalog (`getPaymentMethodsCatalog`) and the
+pair in `VERIFIED_PAYOUTS`. Another app or currency is a row there once its
+encoding is checked the same way.
+
+| Currency | Apps                                  | Bytes32 (keccak256 of the ISO code) |
+| -------- | ------------------------------------- | ----------------------------------- |
+| USD      | every app whose catalog entry has USD | `0xc4ae21aa…d16a29e`                |
+| EUR      | Revolut, Wise                         | `0xfff16d60…2ca6b907`               |
+| GBP      | Revolut, Wise                         | `0x90832e2d…a5e42e67`               |
+
+Checked read-only against Peer production on 2026-12-26:
+
+- Rates are fiat per USDC with 18 decimals in every currency, and curator quotes
+  carry fiat in six decimals. `PaymentVerified` amounts are in minor units. Of the
+  last 60 fills of each of the six app and currency pairs, 55 to 59 paid exactly
+  `released USDC * rate`, rounded up to the minor unit (`payouts.test.ts` pins one
+  per pair checked).
+- `getDepositCurrencyListed` is true on live deposits for all six app and currency
+  pairs, and an `eth_call` of `createDeposit` with the pinned SDK's calldata
+  succeeds for all six.
+- The Revtag and the Wisetag carry no currency: a deposit has one payee hash per
+  app, whatever currencies it lists.
+
+No real EUR, GBP or Wise cash-out has been made from this widget.
+
 ## Maker boundary
 
 The default reader discovers candidate platform names only from a fresh live
@@ -61,7 +88,7 @@ No live platform names means no maker offers.
 S5 can provide the trusted `reads.makerEvidence(intent, rail, user)` callback.
 It must **perform new provider/protocol reads on each invocation** and return only:
 
-- `observed_at`, `valid_until`, `rail`, `currency: "USD"`, `chain_id`, `asset_id`,
+- `observed_at`, `valid_until`, `rail`, the intent's `currency`, `chain_id`, `asset_id`,
   `decimals: 6`, and the exact `region` constraint (or omit when unconstrained).
 - An exact positive net fiat-atomic/USDC-atomic `rate: {numerator, denominator}`,
   including all fee effects, from a current oracle/provider observation.
@@ -130,7 +157,7 @@ is made without `--live`; CI never invokes the live probe.
 `createPeerOfframpProvider({io, discovery, store})` implements `RampProvider` for
 `offramp`. Use it with S4's `createRampClient`. The discovery reader must supply
 fresh maker evidence as described above; `io.readiness` independently checks the
-oracle/feed pause, identity attestation and seller setup. Wise, PayPal and Alipay
+oracle/feed pause, identity attestation and seller setup. PayPal and Alipay
 always require attestation. Unknown seller setup fails closed. An explicit Seller
 Autopilot/credential refusal becomes `setup_required` on subsequent discovery,
 with `capability_unavailable` in the bounded ramp snapshot and `setup_required`
@@ -142,7 +169,9 @@ creation reuses its private payee hash. The handle is sent as Peer hashes it
 (`peerPayeeId`). Revolut and X Money: without a leading `@`, lowercased (Peer
 answers a Revolut `@name` with `revolut_profile_not_found_for_name`, 404, and
 `/v2/makers/validate` refuses `NAME`; X Money's connect step hashes the bare
-lowercase username). PayPal: the email lowercased, as its seller credential
+lowercase username). Wise: the personal Wisetag without a leading `@`, case kept;
+Peer needs no attestation for it, but refuses a tag Wise cannot find ("Find me by
+Wisetag" off) and an email. PayPal: the email lowercased, as its seller credential
 hashes it. Other rails: as typed, trimmed. Approval encodes an exact Base USDC
 ERC-20 allowance for the environment's escrow. Partial withdrawal uses
 `removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
@@ -159,7 +188,9 @@ No approved-key maker API is used. S2's public quotes discover candidate rails;
 the default maker reader independently checks the chain, escrow/orchestrator pause,
 wallet USDC balance, active rail/currency and effective rate. A live indexed deposit
 is only a corridor template: its on-chain intent range deliberately narrows the new
-order policy, not a claim about platform-wide bounds. Missing templates or an
+order policy, not a claim about platform-wide bounds. The template is the earliest
+active deposit for the app and currency, so its owner's range and rate decide which
+amounts are offered. Missing templates or an
 unproven region constraint remain unavailable. The exact newly prepared deposit
 is simulated from the actual maker before wallet handoff. ARM templates preserve
 the live oracle config, spread, staleness threshold and floor; an unusable effective
@@ -174,7 +205,7 @@ public status for the registered payee hash (`GET
 /v2/makers/{rail}/{hash}/seller-credential/status`) and is ready only on `active`
 (`inactive`/`missing` stay `setup_required`; an unreadable answer is `unknown`, i.e.
 temporarily unavailable), so registration alone never enables those deposits.
-Identity-attestation rails (Wise, PayPal, Alipay) report `identitySetupAvailable:
+Identity-attestation rails (PayPal, Alipay) report `identitySetupAvailable:
 false` in the default transport and read as unavailable, not as setup. `sellerSetup(rail)` then names the step left: `connect` (Venmo and X
 Money on production: `connectSeller` opens Peer's hosted mailbox connect page from
 the user's click) or `peer_app` (finish in app.peer.xyz; the UI rechecks on

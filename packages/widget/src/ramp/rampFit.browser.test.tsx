@@ -84,6 +84,7 @@ describe.skipIf(!available)("Ramp fits its frame", () => {
         "buyPay",
         "cashoutReview",
         "cashoutSetup",
+        "cashoutSetupWise",
         "cashoutConnect",
         "cashoutOrder",
       ].sort(),

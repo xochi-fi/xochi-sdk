@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the amount and lists only what the chosen payout app pays. Buy stays in USD.
+- Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, and needs no identity check.
+
+### Changed
+
+- `OfframpPort.payoutCurrencies(rail?)` replaces `usdOnly` and the `payoutCurrencies` list.
+- Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
+- Cash-out limits and rate are read from active Peer deposits only, never a closed one.
+
 ## [0.20.5] - 2026-12-26
 
 ### Fixed

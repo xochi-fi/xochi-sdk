@@ -70,6 +70,5 @@ export interface PeerConfiguration {
   settlement: RampSettlement;
   orchestrator: string;
   escrow: string;
-  currencyHash: string;
-  rails: Readonly<Record<string, { paymentMethodHash: string }>>;
+  rails: Readonly<Record<string, { paymentMethodHash: string; currencies?: readonly string[] }>>;
 }

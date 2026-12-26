@@ -36,6 +36,8 @@ export type {
   MakerWalletAction,
   MakerEstimate,
 } from "./offramp.js";
+export { PAYOUT_CURRENCIES, paysOut } from "./payouts.js";
+export type { PayoutCurrency } from "./payouts.js";
 export { createSDKMakerIO } from "./sdkMaker.js";
 export type { MakerExecutionTerms, UnsignedMakerSDK } from "./sdkMaker.js";
 

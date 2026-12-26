@@ -1,5 +1,5 @@
 import { atomic, parseRamp, type RampIntent, type RampMoney } from "@xochi/client";
-import { getContracts, getCurrencyCodeFromHash } from "@zkp2p/sdk";
+import { getContracts, getCurrencyCodeFromHash, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import {
   createPublicClient,
   http,
@@ -23,6 +23,7 @@ import type {
   MakerReconciliation,
   PeerMakerIO,
 } from "./offramp.js";
+import { IDENTITY_RAILS, paysOut } from "./payouts.js";
 import type { MakerExecutionTerms } from "./sdkMaker.js";
 import type { ProtectedMakerMapping } from "./protectedMapping.js";
 import type { PeerDiscoveryOptions } from "./types.js";
@@ -119,6 +120,7 @@ const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, 
  Deposit(where: {
    chainId: {_eq: 8453}
    escrowAddress: {_ilike: $escrow}
+   status: {_eq: "ACTIVE"}
    paymentMethods: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}
    currencies: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}
  }, order_by: {depositId: asc}, limit: 32) {
@@ -137,8 +139,6 @@ const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, 
  * makes them ready.
  */
 export const SELLER_AUTOPILOT_RAILS: readonly string[] = ["venmo", "cashapp", "paypal", "xmoney"];
-/** Rails Peer gates on an identity attestation this transport cannot produce. */
-const IDENTITY_RAILS: readonly string[] = ["wise", "paypal", "alipay"];
 
 const sellerCredentialBody = z.object({
   responseObject: z.object({ status: z.enum(["active", "inactive", "missing"]) }),
@@ -317,9 +317,8 @@ export function createDefaultMakerReads(options: {
         intent.direction !== "offramp" ||
         intent.route ||
         intent.region !== undefined ||
-        intent.fiat.currency !== "USD" ||
         !same(intent.recipient, options.wallet) ||
-        !Object.hasOwn(config.rails, rail)
+        !paysOut(config.rails, rail, intent.fiat.currency)
       )
         broken();
       const height = await block();
@@ -342,7 +341,7 @@ export function createDefaultMakerReads(options: {
       )
         broken();
       const method = config.rails[rail].paymentMethodHash;
-      const currency = config.currencyHash;
+      const currency = resolveFiatCurrencyBytes32(intent.fiat.currency);
       const relation = z.object({
         depositId: z.string(),
         depositIdOnContract: uint,
@@ -386,8 +385,8 @@ export function createDefaultMakerReads(options: {
       const [raw, active, listed, rate] = await Promise.all([
         escrowRead("getDeposit", [id], height),
         escrowRead("getDepositPaymentMethodActive", [id, method], height),
-        escrowRead("getDepositCurrencyListed", [id, method, config.currencyHash], height),
-        escrowRead("getEffectiveRate", [id, method, config.currencyHash], height),
+        escrowRead("getDepositCurrencyListed", [id, method, currency], height),
+        escrowRead("getEffectiveRate", [id, method, currency], height),
       ]);
       const source = tupleDeposit.parse(raw);
       if (
@@ -716,7 +715,7 @@ export function createDefaultMakerReads(options: {
       observed_at: new Date(now()).toISOString(),
       valid_until: value.validUntil,
       rail,
-      currency: "USD",
+      currency: intent.fiat.currency,
       chain_id: "eip155:8453",
       asset_id: config.settlement.asset_id,
       decimals: 6,

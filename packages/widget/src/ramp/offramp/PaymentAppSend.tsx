@@ -158,10 +158,12 @@ function WalletPaymentAppSend({
     if (flow.view.kind === "order") setReviewDraft(undefined);
   }, [flow.view.kind]);
   const [editAmount, setEditAmount] = useState("");
-  const currencies = port.usdOnly ? ["USD"] : [...new Set(port.payoutCurrencies ?? ["USD"])];
+  const currencies = port.payoutCurrencies();
   const [editCurrency, setEditCurrency] = useState<string>();
   const currency =
-    [editCurrency, fiatCurrency].find((code) => code && currencies.includes(code)) ?? currencies[0];
+    currencies.find((code) => code === editCurrency) ??
+    currencies.find((code) => code === fiatCurrency) ??
+    currencies[0];
 
   return (
     <section className="ramp-rails" aria-label="Cash out">
@@ -176,7 +178,6 @@ function WalletPaymentAppSend({
           flow={flow}
           account={address}
           active={active}
-          currencies={currencies}
           amountText={editAmount}
           setAmountText={setEditAmount}
           currency={currency}
@@ -235,7 +236,6 @@ function EditStep({
   flow,
   account,
   active,
-  currencies,
   onConnectRequest,
   swapToBaseUsdcHref,
   onFund,
@@ -249,7 +249,6 @@ function EditStep({
   flow: Flow;
   account: string | undefined;
   active: boolean;
-  currencies: string[];
   /** The estimate's review shows below: only the amount and app stay here. */
   reviewing: boolean;
   /** Bumped when a shown estimate lapsed: read the rails again and re-estimate. */
@@ -314,6 +313,7 @@ function EditStep({
   const [registrations, setRegistrations] = useState<
     ReadonlyMap<string, { account: string; refused: boolean; name: string }>
   >(new Map());
+  const currencies = port.payoutCurrencies(selected);
   const setupStatus = useRef<HTMLHeadingElement>(null);
   const settingUp = flow.busy === "setup";
   /** The hold is confirming the shown estimate: its amount and app cannot change under it. */
@@ -578,24 +578,22 @@ function EditStep({
           </button>
         )}
         {currencies.length > 1 && (
-          <label className="send-field">
-            <span className="send-field__label">Receive in</span>
-            <select
-              className="send-field__control"
-              value={currency}
-              disabled={frozen}
-              onChange={(e) => {
-                setCurrency(e.target.value);
-                selectApp();
-              }}
-            >
-              {currencies.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            className="send-field__control ramp-amount-row__currency"
+            aria-label="Receive in"
+            value={currency}
+            disabled={frozen}
+            onChange={(e) => {
+              setCurrency(e.target.value);
+              selectApp();
+            }}
+          >
+            {currencies.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
         )}
       </div>
       {!account && swapToBaseUsdcHref && (
@@ -810,6 +808,13 @@ function FundingChoices({
   );
 }
 
+/** What each app calls the account, by display name. */
+const PAYEE_FORMS: Readonly<Record<string, { label: string; hint?: string }>> = {
+  Venmo: { label: "@username" },
+  Wise: { label: "Wisetag", hint: "Turn on “Find me by Wisetag”" },
+  Revolut: { label: "Revolut tag" },
+};
+
 /** Own-account entry: the handle must belong to the user; copy says so. */
 function PayeeFields({
   rail,
@@ -832,19 +837,13 @@ function PayeeFields({
   disabled?: boolean;
 }) {
   const id = useId();
-  const accountLabel =
-    (
-      {
-        Venmo: "@username",
-        Wise: "Account email",
-        Revolut: "Revolut tag",
-      } as Record<string, string>
-    )[rail] ?? "Account ID";
+  const { label: accountLabel, hint } = PAYEE_FORMS[rail] ?? { label: "Account ID" };
   return (
     <>
       <label className="send-field">
         <span className="send-field__label">
           {setup ? accountLabel : `Your own ${rail} account`}
+          {setup && hint && <span className="send-field__hint">{` ${hint}`}</span>}
         </span>
         <input
           className="send-field__control send-field__control--mono"
@@ -852,7 +851,7 @@ function PayeeFields({
           spellCheck={false}
           disabled={disabled}
           value={value}
-          // The account's form ("Account email", "Revolut tag") as a placeholder:
+          // The account's form ("Wisetag", "Revolut tag") as a placeholder:
           // the label already says whose account it is.
           placeholder={setup ? undefined : accountLabel}
           aria-invalid={error !== undefined}

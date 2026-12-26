@@ -33,7 +33,12 @@ import { WAIT, testBudget } from "../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 12 }) });
 
-type State = "cashoutReview" | "cashoutSetup" | "cashoutConnect" | "cashoutOrder";
+type State =
+  | "cashoutReview"
+  | "cashoutSetup"
+  | "cashoutSetupWise"
+  | "cashoutConnect"
+  | "cashoutOrder";
 
 const FIXTURE = join(import.meta.dirname, "../test/fixtures/ramp-fit-dom.json");
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Partial<Record<State, string>>;
@@ -147,6 +152,16 @@ it("captures Cash out's account setup and its Seller Autopilot step", async () =
   );
   await waitFor(() => expect(screen.queryByText("Checking Peer…")).toBeNull(), WAIT);
   check("cashoutConnect");
+});
+
+it("captures Cash out's Wise setup", async () => {
+  const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+  port.maker.ready.sellerSetup = "required";
+  await cashOut(port);
+  const apps = await openRampPicker("Payout app");
+  fireEvent.click(await within(apps).findByRole("button", { name: "Wise" }, WAIT));
+  await screen.findByRole("form", { name: "Set up Wise with Peer" }, WAIT);
+  check("cashoutSetupWise");
 });
 
 it("captures an open cash-out with its deposit receipt", async () => {

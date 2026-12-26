@@ -311,44 +311,77 @@ describe("estimate and review", () => {
     }
   });
 
-  it.each(["EUR", "USD", undefined])(
-    "uses only USD for a USD-only port with default %s",
-    async (code) => {
-      const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
-      port.usdOnly = true;
-      const runtime = await port.runtime(TEST_ACCOUNT);
-      const capabilities = vi.spyOn(runtime.provider, "capabilities");
-      await mount(port, undefined, code);
-      expect(screen.queryByLabelText("Receive in")).toBeNull();
-      expect(screen.queryByText(/Cash out pays in/)).toBeNull();
-      await chooseRail("8.523033");
-      expect(capabilities.mock.calls[0][0].fiat.currency).toBe("USD");
-      expect(port.signed).toEqual([]);
-    },
-  );
+  it.each([
+    [undefined, "USD"],
+    ["GBP", "GBP"],
+    ["JPY", "USD"],
+  ])("resolves host default %s to %s for discovery", async (host, expected) => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const discovery = vi.spyOn((await port.runtime(TEST_ACCOUNT)).provider, "capabilities");
+    await mount(port, undefined, host);
+    const select = screen.getByLabelText("Receive in");
+    expect(select).toHaveProperty("value", expected);
+    expect([...select.querySelectorAll("option")].map((o) => o.value)).toEqual([
+      "USD",
+      "EUR",
+      "GBP",
+    ]);
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
+    await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
+    expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
+  });
+
+  it("offers only the currencies the chosen app pays", async () => {
+    await mount(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["venmo", "revolut"] }));
+    await chooseRail("25", /Venmo/);
+    expect(screen.queryByLabelText("Receive in")).toBeNull();
+    await openRampPicker("Payout app");
+    const apps = await screen.findByRole("dialog", { name: "Payout app" }, WAIT);
+    fireEvent.click(within(apps).getByRole("button", { name: /Revolut/ }));
+    fireEvent.change(await screen.findByLabelText("Receive in"), { target: { value: "EUR" } });
+    const eur = await openRampPicker("Payout app");
+    await within(eur).findByRole("button", { name: /Revolut/ }, WAIT);
+    expect(within(eur).queryByText("Venmo")).toBeNull();
+  });
 
   it.each([
-    [undefined, "EUR"],
-    ["GBP", "EUR"],
-    ["USD", "USD"],
-  ])(
-    "resolves host default %s against EUR-first port order for discovery",
-    async (host, expected) => {
-      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
-      port.payoutCurrencies = ["EUR", "USD"];
-      const discovery = vi.spyOn((await port.runtime(TEST_ACCOUNT)).provider, "capabilities");
-      await mount(port, undefined, host);
-      expect(screen.getByLabelText("Receive in")).toHaveProperty("value", expected);
-      expect(screen.queryByRole("option", { name: "GBP" })).toBeNull();
-      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
-      await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
-      expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
-    },
-  );
+    ["Revolut", "EUR"],
+    ["Revolut", "GBP"],
+    ["Wise", "EUR"],
+    ["Wise", "GBP"],
+  ])("reviews and orders a %s payout in %s", async (app, currency) => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port, undefined, currency);
+    await chooseRail("25", new RegExp(app));
+    const review = screen.getByRole("region", { name: "Review cash-out" });
+    expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
+      new RegExp(`You get≈ 24\\.75 ${currency}$`),
+    );
+    await confirmReview();
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).toContain(`≈ 24.75 ${currency}`);
+  });
+
+  it("asks Wise users for their Wisetag and registers it without the @", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    port.maker.ready.sellerSetup = "required";
+    await mount(port, undefined, "GBP");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    const apps = await openRampPicker("Payout app");
+    fireEvent.click(await within(apps).findByRole("button", { name: "Wise" }, WAIT));
+    const setup = within(await screen.findByRole("form", { name: "Set up Wise with Peer" }, WAIT));
+    fireEvent.change(setup.getByLabelText("Wisetag Turn on “Find me by Wisetag”"), {
+      target: { value: "@AlexS12" },
+    });
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const review = await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(port.maker.registeredAccounts).toEqual(["AlexS12"]);
+    expect(review.textContent).toMatch(/≈ 24\.75 GBP/);
+  });
 
   it("honors supported defaults and discards late discovery after changing currency", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
-    port.payoutCurrencies = ["USD", "EUR"];
     const runtime = await port.runtime(TEST_ACCOUNT);
     const late = Promise.withResolvers<never>();
     const capabilities = vi

@@ -123,6 +123,13 @@ describe("live Peer normalization", () => {
     await fetchPeerCapabilities(i, opts(reads));
     expect(reads.requests[1]).toMatchObject({ amount: "25.996971", isExactFiat: true });
   });
+  it("keeps Buy in USD: another currency is refused before any read", async () => {
+    const reads = new RecordedReads();
+    const eur = { ...intent(), fiat: { ...intent().fiat, currency: "EUR" } };
+    expect((await fetchPeerCapabilities(eur, opts(reads))).code).toBe("invalid_request");
+    expect(reads.requests).toEqual([]);
+    expect(normalizePeerQuotes(fixture(), eur, config, now)).toEqual([]);
+  });
   it.each([
     "expired",
     "missing_expiry",

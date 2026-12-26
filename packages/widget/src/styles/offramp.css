@@ -61,6 +61,12 @@
 
 .ramp-amount-row {
   align-items: end;
+  flex-wrap: nowrap;
+}
+
+.ramp-amount-row__currency {
+  flex: none;
+  width: auto;
 }
 
 .send-review__title {

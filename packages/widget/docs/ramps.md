@@ -57,6 +57,8 @@ readiness on live Peer offers, and drives the lifecycle through S4's
 `createRampClient`:
 
 1. Rails, amount and currency. Only a fresh `available` offer can be estimated.
+   USD, EUR and GBP are offered where the chosen app pays them
+   (`src/ramp/peer/README.md`, "Payout currencies").
    A supported source other than Base USDC first receives a separate fresh Xochi
    quote and wallet approval. Peer remains blocked until the route completes and
    an uncached Base USDC balance read confirms spendable funds in this wallet. An amount over the deployment canary cap

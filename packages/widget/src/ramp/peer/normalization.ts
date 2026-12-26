@@ -7,8 +7,10 @@ import {
   type RampIntent,
   type RampOffer,
 } from "@xochi/client";
+import { resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import { keccak256, stringToHex } from "viem";
 import { z } from "zod";
+import { paysOut } from "./payouts.js";
 import type { PeerConfiguration, PeerDiscoveryResult } from "./types.js";
 
 const uint = z
@@ -90,9 +92,11 @@ export function unavailable(
     code,
   };
 }
-function currency(value: string, config: PeerConfiguration, intent: RampIntent): boolean {
+/** Peer names a currency by its ISO code or by keccak256 of it. */
+function currency(value: string, { fiat }: RampIntent): boolean {
   return (
-    value === intent.fiat.currency || value.toLowerCase() === config.currencyHash.toLowerCase()
+    value === fiat.currency ||
+    value.toLowerCase() === resolveFiatCurrencyBytes32(fiat.currency).toLowerCase()
   );
 }
 /** Discovery status expires with its request-matched provider envelope. */
@@ -109,7 +113,7 @@ export function buyDiscoveryStatus(
   if (
     body.platformQuotes !== undefined &&
     body.token.token.toLowerCase() === config.settlement.asset_id.toLowerCase() &&
-    currency(body.fiat.currencyCode, config, intent) &&
+    currency(body.fiat.currencyCode, intent) &&
     body.orchestratorAddress.toLowerCase() === config.orchestrator.toLowerCase() &&
     expiresAt > now &&
     intent.region === undefined
@@ -187,7 +191,7 @@ export function normalizePeerQuotes(
     const b = parsed.data.responseObject;
     if (
       b.token.token.toLowerCase() !== config.settlement.asset_id.toLowerCase() ||
-      !currency(b.fiat.currencyCode, config, intent) ||
+      !currency(b.fiat.currencyCode, intent) ||
       b.orchestratorAddress.toLowerCase() !== config.orchestrator.toLowerCase() ||
       intent.region !== undefined
     )
@@ -234,7 +238,7 @@ export function normalizePeerQuotes(
         (q.paymentMethod !== p.platform &&
           q.paymentMethod.toLowerCase() !== catalog.paymentMethodHash.toLowerCase()) ||
         q.intent.toAddress.toLowerCase() !== intent.recipient.toLowerCase() ||
-        !currency(q.intent.fiatCurrencyCode, config, intent) ||
+        !currency(q.intent.fiatCurrencyCode, intent) ||
         (q.intent.orchestratorAddress !== undefined &&
           q.intent.orchestratorAddress.toLowerCase() !== config.orchestrator.toLowerCase()) ||
         BigInt(q.fiatAmount) === 0n ||
@@ -286,14 +290,14 @@ export function livePeerRails(
     const b = parsed.data.responseObject;
     if (
       b.token.token.toLowerCase() !== config.settlement.asset_id.toLowerCase() ||
-      !currency(b.fiat.currencyCode, config, intent) ||
+      !currency(b.fiat.currencyCode, intent) ||
       b.orchestratorAddress.toLowerCase() !== config.orchestrator.toLowerCase() ||
       Date.parse(b.quoteExpiresAt) <= now
     )
       return [];
     const rails = (b.platformQuotes ?? []).map((p) => p.platform);
     if (rails.length !== new Set(rails).size) return [];
-    return rails.filter((p) => Object.hasOwn(config.rails, p));
+    return rails.filter((p) => paysOut(config.rails, p, intent.fiat.currency));
   } catch {
     return [];
   }

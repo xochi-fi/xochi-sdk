@@ -23,6 +23,7 @@ import {
 } from "./protectedMapping.js";
 import { boundedPeerRead, checkPeerAbort, fetchPeerCapabilities } from "./discovery.js";
 import { previewPeerOffer, renewPeerEstimate } from "./preview.js";
+import { IDENTITY_RAILS } from "./payouts.js";
 import type { PeerDiscoveryOptions, PeerDiscoveryResult } from "./types.js";
 
 export type MakerPhase = "awaiting_buyer" | "matched" | "delivering" | "delivered" | "returned";
@@ -224,12 +225,14 @@ const BARE_HANDLE_RAILS = new Set(["revolut", "xmoney"]);
  * Revolut: `/v2/makers/create` answers `@name` with "Revolut profile not found"
  * and `/v2/makers/validate` refuses `NAME`, while the Revolut app shows the tag
  * as `@name`. X Money: Peer's connect step hashes the username without `@` and
- * lowercased, so any other form registers a hash it never matches. PayPal: its
+ * lowercased, so any other form registers a hash it never matches. Wise: the
+ * Wisetag without `@`, case kept, as Peer's SDK sends it. PayPal: its
  * seller credential hashes the lowercased email. Other rails pass through trimmed.
  */
 export function peerPayeeId(rail: string, account: string): string {
   const trimmed = account.trim();
   if (BARE_HANDLE_RAILS.has(rail)) return trimmed.replace(/^@/, "").toLowerCase();
+  if (rail === "wise") return trimmed.replace(/^@+/, "");
   return rail === "paypal" ? trimmed.toLowerCase() : trimmed;
 }
 function factsValid(facts: MakerDepositFacts, total: string): boolean {
@@ -458,7 +461,7 @@ export function createPeerOfframpProvider(options: {
       return {
         ...result,
         requiresIdentityAttestation:
-          result.requiresIdentityAttestation || ["wise", "paypal", "alipay"].includes(rail),
+          result.requiresIdentityAttestation || IDENTITY_RAILS.includes(rail),
       };
     } catch {
       checkPeerAbort(signal);

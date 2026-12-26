@@ -14,6 +14,7 @@ import {
   type MakerReadiness,
   type MakerPreparedTransaction,
 } from "./offramp.js";
+import { IDENTITY_RAILS } from "./payouts.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 
 /** Only unsigned SDK methods are admitted; no wallet client, key, send or signature method. */
@@ -131,7 +132,7 @@ export function createSDKMakerIO(options: {
       return {
         ...ready,
         requiresIdentityAttestation:
-          ready.requiresIdentityAttestation || ["wise", "paypal", "alipay"].includes(rail),
+          ready.requiresIdentityAttestation || IDENTITY_RAILS.includes(rail),
       };
     },
     registerOwnPayee(rail, ownAccount) {

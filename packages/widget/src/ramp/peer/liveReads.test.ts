@@ -3,7 +3,7 @@ import { createLivePeerOfframpProvider } from "./liveProvider.js";
 import type { UnsignedMakerSDK } from "./sdkMaker.js";
 import { describe, expect, it } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
-import { currencyInfo, getContracts } from "@zkp2p/sdk";
+import { currencyInfo, getContracts, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -164,6 +164,7 @@ function templateDeposit(
   depositId: string,
   escrowAddress = config.escrow.toLowerCase(),
   rail = "revolut",
+  currency = "USD",
 ) {
   const id = `${escrowAddress}_${depositId}`;
   const relation = {
@@ -177,7 +178,7 @@ function templateDeposit(
     escrowAddress,
     chainId: 8453,
     paymentMethods: [{ ...relation, active: true }],
-    currencies: [{ ...relation, currencyCode: config.currencyHash }],
+    currencies: [{ ...relation, currencyCode: resolveFiatCurrencyBytes32(currency) }],
   };
 }
 class MemoryPublicIndexer {
@@ -379,14 +380,45 @@ describe("default public maker reads", () => {
     expect(indexer.templateQuery?.variables).toEqual({
       escrow: config.escrow.toLowerCase(),
       method: config.rails.revolut.paymentMethodHash,
-      currency: config.currencyHash,
+      currency: resolveFiatCurrencyBytes32("USD"),
     });
     expect(indexer.templateQuery?.query.replace(/\s+/g, " ")).toContain(
-      "Deposit(where: { chainId: {_eq: 8453} escrowAddress: {_ilike: $escrow} " +
+      'Deposit(where: { chainId: {_eq: 8453} escrowAddress: {_ilike: $escrow} status: {_eq: "ACTIVE"} ' +
         "paymentMethods: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}} " +
         "currencies: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}} " +
         "}, order_by: {depositId: asc}, limit: 32)",
     );
+  });
+
+  it.each([
+    ["revolut", "EUR"],
+    ["revolut", "GBP"],
+    ["wise", "USD"],
+    ["wise", "EUR"],
+    ["wise", "GBP"],
+  ])("prices %s %s from its own corridor, ready once registered", async (rail, currency) => {
+    const { chain, defaults, indexer } = setup();
+    chain.rate = 933131776869529515n;
+    indexer.templates = [
+      templateDeposit("7", undefined, rail, currency === "USD" ? "EUR" : "USD"),
+      templateDeposit("9", undefined, rail, currency),
+    ];
+    const request = { ...intent, fiat: { ...intent.fiat, currency } };
+    await expect(defaults.makerEvidence(request, rail)).resolves.toMatchObject({
+      currency,
+      rate: { numerator: "933131776869529515", denominator: "1000000000000000000" },
+      credential: "verified",
+    });
+    expect(chain.observedDepositIds).toEqual([9n]);
+  });
+
+  it("refuses a currency the app does not pay before any read", async () => {
+    const { chain, defaults, indexer } = setup();
+    const request = { ...intent, fiat: { ...intent.fiat, currency: "EUR" } };
+    await expect(defaults.makerEvidence(request, "venmo")).rejects.toThrow(
+      "capability_unavailable",
+    );
+    expect([chain.reads.length, indexer.calls]).toEqual([0, 0]);
   });
 
   it("rejects template evidence with a foreign key or currency outside the request", async () => {

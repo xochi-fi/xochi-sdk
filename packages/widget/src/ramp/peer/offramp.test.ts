@@ -828,8 +828,17 @@ describe("own-account handle as Peer registers it", () => {
     expect(peerPayeeId("paypal", "Name@Example.com")).toBe("name@example.com");
   });
 
+  it("sends the Wisetag without its @, case kept", async () => {
+    const { io, provider } = setup();
+    await provider.setupOwnAccount("wise", " @AlexS12 ", "own_account");
+    await provider.setupOwnAccount("wise", "AlexS12", "own_account");
+    expect(io.registered).toEqual([
+      ["wise", "AlexS12"],
+      ["wise", "AlexS12"],
+    ]);
+  });
+
   it("leaves other rails' handles as typed, trimmed", () => {
-    expect(peerPayeeId("wise", " Name@Example.com ")).toBe("Name@Example.com");
     expect(peerPayeeId("venmo", " @Name ")).toBe("@Name");
     expect(peerPayeeId("revolut", "mfdroo")).toBe("mfdroo");
     // Only one leading @ is the app's prefix; anything else is Peer's to judge.

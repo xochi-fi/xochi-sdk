@@ -182,13 +182,10 @@ describe("SDK maker preparation port", () => {
     expect(sdk.partial).toEqual(["1000000"]);
     expect(sdk.full).toBe(1);
   });
-  it.each(["wise", "paypal", "alipay"])(
-    "enforces documented identity setup for %s",
-    async (rail) => {
-      const { io } = setup(new MemorySDK());
-      expect((await io.readiness(intent, rail)).requiresIdentityAttestation).toBe(true);
-    },
-  );
+  it.each(["paypal", "alipay"])("enforces documented identity setup for %s", async (rail) => {
+    const { io } = setup(new MemorySDK());
+    expect((await io.readiness(intent, rail)).requiresIdentityAttestation).toBe(true);
+  });
   it.each([
     "SELLER_AUTOPILOT_REQUIRED",
     "SELLER_CREDENTIAL_REQUIRED",
