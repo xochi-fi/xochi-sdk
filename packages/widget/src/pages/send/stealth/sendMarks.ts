@@ -57,7 +57,8 @@ export function sendStatus(
   if (isSent(row.id)) return COPY.sending;
   if (row.kind === "held") {
     const hint = marks.feeHints.get(feeKey(row));
-    if (isDust(row.id) || (hint !== undefined && hint * 20n > row.amount)) return COPY.tooSmall;
+    if (isDust(row.id, now, row.amount) || (hint !== undefined && hint * 20n > row.amount))
+      return COPY.tooSmall;
     // Sending is switched off on the server for now.
     if (!flags.heldMove) return COPY.tryLater;
   }

@@ -639,6 +639,8 @@ describe("Stealth funds", () => {
     const sending = row(8_000_000n, `0x${"5".repeat(40)}`);
     const held = [row(3_000_000n, oneTimeAddress), row(5_000_000n, wallet), sending, unknown];
     const onSendHeld = vi.fn();
+    const onCashOutHeld = vi.fn();
+    const onView = vi.fn();
     render(
       <StealthClaims
         payments={[]}
@@ -656,9 +658,22 @@ describe("Stealth funds", () => {
         onClaimAll={vi.fn()}
         held={held}
         heldSendable={(row) =>
-          row === unknown ? null : { status: row === sending ? "Sending" : null }
+          row === unknown
+            ? null
+            : { status: row === sending ? "Sending" : null, cashOut: row !== held[0] }
         }
         onSendHeld={onSendHeld}
+        onCashOutHeld={onCashOutHeld}
+        sales={[
+          {
+            id: "sale:1",
+            chainId: 8453,
+            amount: 9_000_000n,
+            info: { symbol: "USDC", decimals: 6 },
+            tag: "Selling",
+            onView,
+          },
+        ]}
       />,
     );
     const region = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
@@ -668,5 +683,10 @@ describe("Stealth funds", () => {
     expect(region.getByText("Sending")).toBeTruthy();
     fireEvent.click(region.getByRole("button", { name: "Send 5 USDC, Base" }));
     expect(onSendHeld).toHaveBeenCalledExactlyOnceWith(held[1]);
+    // One payment can be cashed out: not the one being sent, nor one the list refuses.
+    fireEvent.click(region.getByRole("button", { name: /^Cash out/ }));
+    expect(onCashOutHeld).toHaveBeenCalledExactlyOnceWith(held[1]);
+    fireEvent.click(region.getByRole("button", { name: "View 9 USDC, Base" }));
+    expect(onView).toHaveBeenCalledOnce();
   });
 });

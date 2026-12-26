@@ -53,6 +53,39 @@ export const STEALTH_SEND_COPY = {
   offlineShort: "Offline.",
   /** The clipboard button's label, as in SendForm. */
   paste: "Paste",
+  // Cash out (item 719): drafts, waiting for the owner.
+  cashOut: "Cash out",
+  cashOutTitle: "Cash out",
+  payoutApp: "Payout app",
+  continue: "Continue",
+  youGet: "You get",
+  /** The buyer pays that name, so they can tie it to this payment. */
+  buyerSees: "Buyer sees your name, tied to this payment.",
+  /** Peer publishes one fingerprint per payout account. */
+  linksPayout: "Used with a public wallet? That links them.",
+  holdCashOut: "Hold to cash out",
+  cashingOut: "Cashing out",
+  dontCashOutAgain: "Don't cash out again.",
+  offlineCashOut: "Offline. Don't cash out again.",
+  notCashedOut: "Not cashed out",
+  nameRefused: "Name not found.",
+  selling: "Selling",
+  sold: "Sold",
+  openingSale: "Opening sale",
+  salesUnchecked: "Sales not checked.",
+  withdraw: "Withdraw",
+  withdrawing: "Withdrawing",
+  dontWithdrawAgain: "Don't withdraw again.",
+  offlineWithdraw: "Offline. Don't withdraw again.",
+  /** When buyers hold the whole rest, Withdraw returns nothing yet but takes no new buyer. */
+  stopSelling: "Stop selling",
+  returns: "Returns",
+  staysHere: "Stays here",
+  amountHigh: "Amount too high.",
+  buyerPaying: "Buyer is paying. Try later.",
+  withdrawn: "Withdrawn",
+  notWithdrawn: "Not withdrawn",
+  stillSelling: "Still for sale.",
   /** Screen-reader label only: the back arrow. */
   back: "Back",
 } as const;
@@ -90,6 +123,10 @@ const LATER: ReadonlySet<QuoteRefusal> = new Set([
   "bundler_unavailable",
   "temporarily_unavailable",
   "internal_error",
+  "rate_out_of_band",
+  "cashout_not_enabled",
+  "sale_paused",
+  "active_intent_blocks_withdrawal",
   "unknown",
 ]);
 
@@ -105,6 +142,9 @@ export const passing = (refusal: QuoteRefusal) =>
   refusal === "offline" || refusal === "fee_too_high" || LATER.has(refusal);
 
 export function refusalWords(refusal: QuoteRefusal): string {
+  if (refusal === "amount_below_minimum") return STEALTH_SEND_COPY.tooSmall;
+  if (refusal === "amount_over_cap") return STEALTH_SEND_COPY.amountHigh;
+  if (refusal === "active_intent_blocks_withdrawal") return STEALTH_SEND_COPY.buyerPaying;
   if (refusal === "fee_too_high") return STEALTH_SEND_COPY.feeHigh;
   if (refusal === "daily_budget_exhausted") return STEALTH_SEND_COPY.budget;
   if (refusal === "free_move_used" || refusal === "not_eligible") return STEALTH_SEND_COPY.notFree;

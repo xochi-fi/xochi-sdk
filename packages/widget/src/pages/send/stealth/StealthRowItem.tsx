@@ -12,7 +12,10 @@ export function StealthRowItem({
   amount,
   info,
   status = null,
+  tag,
   onSend,
+  onCashOut,
+  onView,
   children,
 }: {
   chainId: number;
@@ -20,9 +23,18 @@ export function StealthRowItem({
   /** Undefined for a token the widget doesn't know: only the network shows. */
   info: TokenInfo | undefined;
   status?: string | null;
+  /** What the payment is doing, beside its network ("Selling"). */
+  tag?: string;
   onSend?: () => void;
+  onCashOut?: () => void;
+  onView?: () => void;
   children?: ReactNode;
 }) {
+  const actions = [
+    { label: COPY.cashOut, className: "send-secondary", onClick: onCashOut },
+    { label: COPY.send, className: "submit-btn send-cta", onClick: onSend },
+    { label: COPY.view, className: "send-secondary", onClick: onView },
+  ].filter((action) => action.onClick);
   return (
     <li className="stealth-send__row">
       <span className="stealth-send__lead">
@@ -35,7 +47,7 @@ export function StealthRowItem({
           )}
           <span className="stealth-send__chain">
             <ChainLogo chainId={chainId} />
-            {chainName(chainId)}
+            {tag ? `${chainName(chainId)} · ${tag}` : chainName(chainId)}
           </span>
         </span>
       </span>
@@ -43,15 +55,20 @@ export function StealthRowItem({
         <span className="stealth-send__status">{status}</span>
       ) : (
         info &&
-        onSend && (
-          <button
-            type="button"
-            className="submit-btn send-cta stealth-send__row-send"
-            aria-label={`${COPY.send} ${formatFull(amount, info)}, ${chainName(chainId)}`}
-            onClick={onSend}
-          >
-            {COPY.send}
-          </button>
+        actions.length > 0 && (
+          <span className="stealth-send__actions">
+            {actions.map(({ label, className, onClick }) => (
+              <button
+                key={label}
+                type="button"
+                className={`${className} stealth-send__row-send`}
+                aria-label={`${label} ${formatFull(amount, info)}, ${chainName(chainId)}`}
+                onClick={onClick}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
         )
       )}
       {children}

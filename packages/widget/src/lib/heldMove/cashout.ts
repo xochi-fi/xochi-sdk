@@ -1,0 +1,353 @@
+/**
+ * A held address `P''` selling its USDC on Peer, and taking the unsold part back (item 719):
+ * the same prepare, verify, sign and submit as a held move, with other calls.
+ *
+ * `P''` is the depositor, so an unsold sale returns only to it. Every call is rebuilt here
+ * from the terms the screen shows and compared byte for byte: the approve to the pinned
+ * paymaster for exactly `feeCap`, the approve to Peer's escrow for exactly the amount sold,
+ * and `createDeposit` with one payout hash, app, currency and minimum rate, no deposit
+ * delegate and no attribution suffix (a referral code would publicly mark the sale as ours).
+ */
+
+import {
+  encodeAbiParameters,
+  encodeFunctionData,
+  erc20Abi,
+  keccak256,
+  parseAbi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
+import type { Eip7702AuthorizationRequest, StealthKeys } from "@xochi/signer";
+import type { HeldPayment } from "../restealth.js";
+import type { HeldAnswer } from "./client.js";
+import { submitSigned, type HeldDeps, type SendOutcome } from "./flow.js";
+import { heldPrivateKey } from "./keys.js";
+import { signChallenge } from "./proof.js";
+import { verifyHeldOp, type HeldCall, type HeldMoveCheck } from "./verify.js";
+import type { HeldCashoutRequest, HeldCode, HeldPrepared } from "./wire.js";
+
+export const CASHOUT_CHAIN = 8453;
+
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+
+/** Peer sells Base USDC only. */
+export const isBaseUsdc = ({ chainId, token }: Pick<HeldPayment, "chainId" | "token">) =>
+  chainId === CASHOUT_CHAIN && token.toLowerCase() === USDC;
+
+/**
+ * Riddler's fee ceilings (its item 720 plan), held here too: 5% and at most $0.25, but a
+ * Withdraw may always cost $0.05, so a small rest never gets stuck.
+ */
+const FEE_MAX = 250_000n;
+const WITHDRAW_FEE_FLOOR = 50_000n;
+const min = (a: bigint, b: bigint) => (a < b ? a : b);
+const max = (a: bigint, b: bigint) => (a > b ? a : b);
+const openFeeMax = (balance: bigint) => min(balance / 20n, FEE_MAX);
+const withdrawFeeMax = (returnable: bigint) =>
+  min(max(returnable / 20n, WITHDRAW_FEE_FLOOR), FEE_MAX);
+
+/**
+ * Left at the address when a sale opens: a sale whose USDC buyers have all reserved returns
+ * nothing to pay a Withdraw's fee with. Riddler refuses an open that leaves less.
+ */
+const RESERVE = 100_000n;
+
+/** The most a held address can hold after opening a sale: its reserve and an unused fee. */
+export const SALE_LEFTOVER = FEE_MAX + RESERVE;
+
+/**
+ * What a cash-out of a whole payment sells. The amount is named before the fee is known, so
+ * the largest fee and the reserve stay behind; Send still moves what is left.
+ */
+export const sellable = (balance: bigint): bigint =>
+  max(balance - openFeeMax(balance) - RESERVE, 0n);
+
+const PEER_MIN = 1_000_000n;
+/**
+ * One buyer's smallest and largest part. Riddler takes no minimum under 1 USDC or a 20th of
+ * the sale, so few buyers can hold parts of it at once.
+ */
+export function intentRange(amount: bigint, live: { min: bigint; max: bigint }) {
+  const least = max(max(live.min, PEER_MIN), (amount + 19n) / 20n);
+  return { intentMin: least, intentMax: max(live.max, least) };
+}
+
+const ESCROW_ABI = parseAbi([
+  "struct Range { uint256 min; uint256 max; }",
+  "struct MethodData { address intentGatingService; bytes32 payeeDetails; bytes data; }",
+  "struct Oracle { address adapter; bytes adapterConfig; int16 spreadBps; uint32 maxStaleness; }",
+  "struct Currency { bytes32 code; uint256 minConversionRate; Oracle oracleRateConfig; }",
+  "struct Deposit { address token; uint256 amount; Range intentAmountRange; bytes32[] paymentMethods; MethodData[] paymentMethodData; Currency[][] currencies; address delegate; address intentGuardian; bool retainOnEmpty; }",
+  "function createDeposit(Deposit params)",
+  "function withdrawDeposit(uint256 depositId)",
+]);
+
+/** A sale as shown and signed. Escrow, gating service and guardian are pins. */
+export interface SaleTerms {
+  escrow: Address;
+  paymentMethod: Hex;
+  payeeDetails: Hex;
+  gatingService: Address;
+  currency: Hex;
+  amount: bigint;
+  /** Fiat per USDC, 18 decimals: the escrow lets no buyer pay less. */
+  minConversionRate: bigint;
+  intentMin: bigint;
+  intentMax: bigint;
+  intentGuardian: Address;
+}
+
+export type CashoutAction =
+  | { kind: "open"; terms: SaleTerms; balance: bigint }
+  /** `returnable`: the unsold USDC no buyer holds, read from the chain; it bounds the fee. */
+  | { kind: "withdraw"; escrow: Address; depositId: bigint; returnable: bigint };
+
+export interface CashoutQuote {
+  row: HeldPayment;
+  action: CashoutAction;
+  prepared: HeldPrepared;
+}
+
+export type CashoutQuoteResult =
+  | { ok: true; quote: CashoutQuote }
+  | { ok: false; refusal: HeldCode | null; offline: boolean };
+
+type CashoutDeps = Pick<
+  HeldDeps,
+  "client" | "balance" | "trustedDelegates" | "paymasters" | "now" | "sleep"
+>;
+
+const call = (target: string, data: Hex): HeldCall => ({ target, value: 0n, data });
+
+const approve = (token: string, spender: string, amount: bigint) =>
+  call(
+    token,
+    encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "approve",
+      args: [spender.toLowerCase() as Address, amount],
+    }),
+  );
+
+/** `createDeposit` selling `terms.amount` of `token`. */
+export const createDepositData = (token: string, terms: SaleTerms): Hex =>
+  encodeFunctionData({
+    abi: ESCROW_ABI,
+    functionName: "createDeposit",
+    args: [
+      {
+        token: token.toLowerCase() as Address,
+        amount: terms.amount,
+        intentAmountRange: {
+          min: terms.intentMin,
+          max: min(terms.intentMax, terms.amount),
+        },
+        paymentMethods: [terms.paymentMethod],
+        paymentMethodData: [
+          {
+            intentGatingService: terms.gatingService,
+            payeeDetails: terms.payeeDetails,
+            data: "0x",
+          },
+        ],
+        currencies: [
+          [
+            {
+              code: terms.currency,
+              minConversionRate: terms.minConversionRate,
+              oracleRateConfig: {
+                adapter: zeroAddress,
+                adapterConfig: "0x",
+                spreadBps: 0,
+                maxStaleness: 0,
+              },
+            },
+          ],
+        ],
+        delegate: zeroAddress,
+        intentGuardian: terms.intentGuardian,
+        retainOnEmpty: false,
+      },
+    ],
+  });
+
+export function cashoutCalls(
+  token: string,
+  action: CashoutAction,
+  prepared: Pick<HeldPrepared, "feeCap">,
+  paymaster: string,
+): HeldCall[] {
+  const fee = approve(token, paymaster, prepared.feeCap);
+  if (action.kind === "withdraw")
+    return [
+      fee,
+      call(
+        action.escrow,
+        encodeFunctionData({
+          abi: ESCROW_ABI,
+          functionName: "withdrawDeposit",
+          args: [action.depositId],
+        }),
+      ),
+    ];
+  return [
+    fee,
+    approve(token, action.terms.escrow, action.terms.amount),
+    call(action.terms.escrow, createDepositData(token, action.terms)),
+  ];
+}
+
+function amountsHold(action: CashoutAction, { mode, amountOut, feeCap }: HeldPrepared): boolean {
+  if (mode !== "self_pay" || feeCap <= 0n) return false;
+  // `withdrawDeposit` names no amount, and a buyer can take a part while it is quoted: only
+  // its fee is held to what was read here.
+  if (action.kind === "withdraw") return feeCap <= withdrawFeeMax(action.returnable);
+  const { amount, intentMin } = action.terms;
+  return (
+    amountOut === amount &&
+    amount >= intentMin &&
+    amount + feeCap <= action.balance &&
+    feeCap <= openFeeMax(action.balance)
+  );
+}
+
+type Pins = Pick<HeldDeps, "trustedDelegates" | "paymasters">;
+
+export function verifyCashout({ row, action, prepared }: CashoutQuote, pins: Pins): HeldMoveCheck {
+  if (!amountsHold(action, prepared)) return { ok: false, reason: "amounts do not add up" };
+  return verifyHeldOp(
+    prepared,
+    {
+      chainId: CASHOUT_CHAIN,
+      heldAddress: row.address,
+      trustedDelegates: pins.trustedDelegates(CASHOUT_CHAIN),
+      paymasters: pins.paymasters(CASHOUT_CHAIN),
+    },
+    (paymaster) => cashoutCalls(row.token, action, prepared, paymaster),
+  );
+}
+
+/** What the ownership proof binds of the action: the deposit, or a hash of every sale term. */
+function details(action: CashoutAction): string {
+  if (action.kind === "withdraw") return `${action.escrow.toLowerCase()}:${action.depositId}`;
+  const { terms } = action;
+  return keccak256(
+    encodeAbiParameters(
+      [
+        { type: "address" },
+        { type: "bytes32" },
+        { type: "bytes32" },
+        { type: "address" },
+        { type: "bytes32" },
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "uint256" },
+        { type: "address" },
+      ],
+      [
+        terms.escrow,
+        terms.paymentMethod,
+        terms.payeeDetails,
+        terms.gatingService,
+        terms.currency,
+        terms.amount,
+        terms.minConversionRate,
+        terms.intentMin,
+        terms.intentMax,
+        terms.intentGuardian,
+      ],
+    ),
+  );
+}
+
+export const cashoutChallenge = (row: HeldPayment, action: CashoutAction, issuedAt: number) =>
+  [
+    "xochi-held-cashout-v1",
+    String(CASHOUT_CHAIN),
+    row.address.toLowerCase(),
+    row.token.toLowerCase(),
+    action.kind,
+    details(action),
+    String(issuedAt),
+  ].join(":");
+
+function requestBody(action: CashoutAction) {
+  if (action.kind === "withdraw")
+    return {
+      action: "withdraw" as const,
+      escrow: action.escrow.toLowerCase(),
+      depositId: action.depositId.toString(),
+    };
+  const { terms } = action;
+  return {
+    action: "open" as const,
+    sale: {
+      escrow: terms.escrow.toLowerCase(),
+      paymentMethod: terms.paymentMethod.toLowerCase(),
+      payeeDetails: terms.payeeDetails.toLowerCase(),
+      gatingService: terms.gatingService.toLowerCase(),
+      currency: terms.currency.toLowerCase(),
+      amount: terms.amount.toString(),
+      minConversionRate: terms.minConversionRate.toString(),
+      intentMin: terms.intentMin.toString(),
+      intentMax: terms.intentMax.toString(),
+      intentGuardian: terms.intentGuardian.toLowerCase(),
+    },
+  };
+}
+
+const failed = (offline = false): CashoutQuoteResult => ({ ok: false, refusal: null, offline });
+
+export async function quoteCashout(
+  row: HeldPayment,
+  wanted: { kind: "open"; terms: SaleTerms } | Extract<CashoutAction, { kind: "withdraw" }>,
+  keys: StealthKeys,
+  deps: CashoutDeps,
+): Promise<CashoutQuoteResult> {
+  if (!isBaseUsdc(row)) return failed();
+  let answer: HeldAnswer<HeldPrepared>;
+  let action: CashoutAction;
+  try {
+    const key = heldPrivateKey(keys, row);
+    action = wanted.kind === "open" ? { ...wanted, balance: await deps.balance(row) } : wanted;
+    const proofIssuedAt = Math.floor(deps.now() / 1000);
+    const request: HeldCashoutRequest = {
+      chainId: CASHOUT_CHAIN,
+      heldAddress: row.address.toLowerCase(),
+      token: row.token.toLowerCase(),
+      ...requestBody(action),
+      ownershipProof: await signChallenge(key, cashoutChallenge(row, action, proofIssuedAt)),
+      proofIssuedAt,
+    };
+    answer = await deps.client.prepareCashout(request);
+  } catch {
+    return failed();
+  }
+  if (!answer.ok)
+    return answer.refusal === null
+      ? failed(answer.offline)
+      : { ok: false, refusal: answer.refusal, offline: false };
+  const quote = { row, action, prepared: answer.data };
+  return verifyCashout(quote, deps).ok ? { ok: true, quote } : failed();
+}
+
+/** Checks the whole op again, then signs exactly it with the held key and sends it. */
+export async function sendCashout(
+  quote: CashoutQuote,
+  keys: StealthKeys,
+  deps: CashoutDeps,
+): Promise<SendOutcome> {
+  const check = verifyCashout(quote, deps);
+  if (!check.ok) return { status: "failed" };
+  let key: Hex;
+  try {
+    key = heldPrivateKey(keys, quote.row);
+  } catch {
+    return { status: "failed" };
+  }
+  const authorization: Eip7702AuthorizationRequest | null = check.authorization;
+  return submitSigned(quote.prepared, authorization, key, deps);
+}

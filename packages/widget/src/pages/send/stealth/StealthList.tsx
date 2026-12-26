@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import { STEALTH_SEND_COPY as COPY } from "./copy.js";
 import { useFocusOnOpen } from "./Logos.js";
 import type { SendableRow, StealthRow } from "./rows.js";
+import type { SaleRow } from "./cashout/saleRows.js";
 import { StealthRowItem } from "./StealthRowItem.js";
 
 export interface StealthListProps {
@@ -16,6 +17,14 @@ export interface StealthListProps {
   onUnlock: () => void;
   onShare?: () => void;
   onSend: (row: SendableRow) => void;
+  /** Whether a row can be cashed out; the button is absent when not. */
+  canCashOut?: (row: StealthRow) => boolean;
+  onCashOut?: (row: SendableRow) => void;
+  /** Open sales, listed first. */
+  sales?: readonly SaleRow[];
+  /** Peer's sales could not be read. */
+  salesUnchecked?: boolean;
+  onRetrySales?: () => void;
 }
 
 export function StealthList({
@@ -28,6 +37,11 @@ export function StealthList({
   onUnlock,
   onShare,
   onSend,
+  canCashOut,
+  onCashOut,
+  sales = [],
+  salesUnchecked = false,
+  onRetrySales,
 }: StealthListProps) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -59,7 +73,7 @@ export function StealthList({
             />
           )}
         </>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && sales.length === 0 ? (
         <>
           <p className="stealth-send__note">{COPY.empty}</p>
           {onShare && (
@@ -75,6 +89,9 @@ export function StealthList({
       ) : (
         <>
           <ul className="stealth-send__rows">
+            {sales.map((sale) => (
+              <StealthRowItem key={sale.id} {...sale} />
+            ))}
             {rows.map((row) => (
               <StealthRowItem
                 key={row.id}
@@ -83,10 +100,23 @@ export function StealthList({
                 info={row.info}
                 status={status(row)}
                 onSend={row.kind === "arriving" ? undefined : () => onSend(row)}
+                onCashOut={
+                  row.kind !== "arriving" && onCashOut && canCashOut?.(row)
+                    ? () => onCashOut(row)
+                    : undefined
+                }
               />
             ))}
           </ul>
         </>
+      )}
+      {!locked && salesUnchecked && (
+        <p className="stealth-send__note stealth-send__unchecked" role="status">
+          {COPY.salesUnchecked}
+          <button type="button" className="stealth-send__quiet" onClick={onRetrySales}>
+            {COPY.tryAgain}
+          </button>
+        </p>
       )}
       {error && (
         <p className="stealth-send__error" role="alert">

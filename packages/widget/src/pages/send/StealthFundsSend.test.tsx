@@ -97,6 +97,7 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
     payments: [],
     settledPayments: new Set<ChainStealthPayment>(),
     held: [held],
+    moved: [],
     arriving: [],
     getHeldKeys: () => keys,
     authority: {},
@@ -110,7 +111,13 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
   } satisfies StealthFundsSendProps["claim"];
 }
 
-const ON: HeldMoveFlags = { heldMove: true, heldMoveAnnouncement: true, claimAnnouncement: true };
+const ON: HeldMoveFlags = {
+  heldMove: true,
+  heldMoveAnnouncement: true,
+  claimAnnouncement: true,
+  heldCashout: false,
+  heldCashoutWithdraw: false,
+};
 
 function mount(stub: Partial<StubOptions> = {}, claim = claimOf(), flags = ON) {
   balance.value = held.amount;

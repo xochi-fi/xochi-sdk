@@ -1,6 +1,11 @@
+import { useEffect } from "react";
+import { salePhase } from "../../../ramp/offramp/privateSale.js";
+import { clearSent } from "../../../lib/stealthSent.js";
 import type { HeldMoveFlags } from "../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
-import { stealthRows } from "./rows.js";
+import { canCashOut } from "./cashout/saleRows.js";
+import { heldNow, type StealthSales } from "./cashout/useStealthSales.js";
+import { heldId, stealthRows } from "./rows.js";
 import { sendStatus, type SendMarks } from "./sendMarks.js";
 import { useSettleSent } from "./useSettleSent.js";
 import { useStealthChains } from "./useStealthChains.js";
@@ -8,25 +13,50 @@ import { useStealthChains } from "./useStealthChains.js";
 /** Held payments as Claims lists them, with the Stealth funds list's balance and status. */
 export function useHeldSends({
   held,
+  moved,
+  sales,
   flags,
   marks,
   watching,
 }: {
   held: readonly HeldPayment[];
+  moved: readonly HeldPayment[];
+  sales: StealthSales;
   flags: HeldMoveFlags;
   marks: SendMarks;
   watching: boolean;
 }) {
   const { reads, tokenInfo } = useStealthChains();
-  useSettleSent(held, watching, reads, marks.setBalance);
+  useSettleSent(held, watching, reads, marks.setBalance, sales.refresh);
+  // Withdrawn here, elsewhere, or by an op whose answer was lost: the USDC is back.
+  const { setBalance } = marks;
+  const { sales: open, drop } = sales;
+  useEffect(() => {
+    let stale = false;
+    for (const { row, depositId, facts } of open) {
+      if (!facts || salePhase(facts) !== "returned") continue;
+      reads.balance(row).then(
+        (balance) => {
+          if (stale) return;
+          clearSent(heldId(row));
+          setBalance(row, balance);
+          drop(depositId);
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      stale = true;
+    };
+  }, [open, reads, setBalance, drop]);
   return {
-    held: held.flatMap((row) => {
+    held: heldNow({ held, moved }, marks.balances, sales.sales).flatMap((row) => {
       const balance = marks.balances.get(row);
       if (balance === undefined) return [row];
       return balance > 0n ? [{ ...row, amount: balance }] : [];
     }),
     /** Null when the list leaves the payment out: a token or network the widget doesn't know. */
-    sendable: (payment: HeldPayment): { status: string | null } | null => {
+    sendable: (payment: HeldPayment): { status: string | null; cashOut: boolean } | null => {
       const [row] = stealthRows({
         held: [payment],
         payments: [],
@@ -34,7 +64,9 @@ export function useHeldSends({
         arriving: [],
         tokenInfo,
       });
-      return row ? { status: sendStatus(row, marks, flags) } : null;
+      return row
+        ? { status: sendStatus(row, marks, flags), cashOut: canCashOut(row, flags) }
+        : null;
     },
   };
 }

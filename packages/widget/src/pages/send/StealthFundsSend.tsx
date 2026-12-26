@@ -9,6 +9,14 @@ import type { HeldPayment } from "../../lib/restealth.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { clearSent, isSent, markDust, markSent } from "../../lib/stealthSent.js";
 import { sendQuote, type ReadyQuote, type StealthSendDeps } from "./stealth/quote.js";
+import {
+  heldNow,
+  NO_SALES,
+  type StealthSale,
+  type StealthSales,
+} from "./stealth/cashout/useStealthSales.js";
+import { ManageSale, OpenSale, type CashoutFlowDeps } from "./stealth/cashout/CashoutFlow.js";
+import { canCashOut, saleRow } from "./stealth/cashout/saleRows.js";
 import { heldId, stealthRows, type SendableRow } from "./stealth/rows.js";
 import { sendStatus, useSendMarks, type SendMarks } from "./stealth/sendMarks.js";
 import { StealthList } from "./stealth/StealthList.js";
@@ -25,6 +33,7 @@ export interface StealthFundsSendProps {
     | "payments"
     | "settledPayments"
     | "held"
+    | "moved"
     | "arriving"
     | "getHeldKeys"
     | "authority"
@@ -41,6 +50,10 @@ export interface StealthFundsSendProps {
   onShare?: () => void;
   /** A held payment picked elsewhere: opens on its Send screen, or on the list if it can't be sent. */
   selected?: HeldPayment;
+  /** What `selected` opens: its Send screen, Cash out, or a sale it has open. */
+  selectedFor?: "send" | "cashout" | StealthSale;
+  /** Open sales of held payments; none unless the server takes cash-outs. */
+  sales?: StealthSales;
   onSelectedShown?: () => void;
   /** Leaves the Send screen of a `selected` payment, back to where it was picked. */
   onReturn?: () => void;
@@ -55,6 +68,8 @@ export interface StealthFundsSendProps {
 type Screen =
   | { kind: "list" }
   | { kind: "form"; row: SendableRow; typed?: Typed }
+  | { kind: "cashout"; row: Extract<SendableRow, { kind: "held" }> }
+  | { kind: "sale"; sale: Pick<StealthSale, "row" | "depositId"> & Partial<StealthSale> }
   | (SendScreen & { row: SendableRow; typed?: Typed });
 
 export function StealthFundsSend({
@@ -64,6 +79,8 @@ export function StealthFundsSend({
   onConnect,
   onShare,
   selected,
+  selectedFor = "send",
+  sales = NO_SALES,
   onSelectedShown,
   onReturn,
   marks: sharedMarks,
@@ -98,8 +115,19 @@ export function StealthFundsSend({
     [clientFor, heldPost, getHeldKeys, preparePayout, confirmPayout, discardPayout, flags],
   );
 
+  const cashoutDeps = useMemo<CashoutFlowDeps>(
+    () => ({
+      held: deps.held,
+      heldKeys: getHeldKeys,
+      sales,
+      setBalance,
+      canWithdraw: flags.heldCashoutWithdraw,
+    }),
+    [deps, getHeldKeys, sales, setBalance, flags],
+  );
+
   const rows = stealthRows({
-    held: claim.held,
+    held: heldNow(claim, balances, sales.sales),
     payments: claim.payments,
     settled: claim.settledPayments,
     arriving: claim.arriving,
@@ -110,7 +138,7 @@ export function StealthFundsSend({
     return balance > 0n ? [{ ...row, amount: balance }] : [];
   });
 
-  useSettleSent(claim.held, screen.kind === "list", reads, setBalance);
+  useSettleSent(claim.held, screen.kind === "list", reads, setBalance, sales.refresh);
 
   const locked = !claim.keysReady || !claim.hasScanned;
 
@@ -122,9 +150,21 @@ export function StealthFundsSend({
   useLayoutEffect(() => {
     if (!selected) return;
     const row = rows.find((row) => row.id === heldId(selected));
+    if (typeof selectedFor === "object") {
+      setPicked(true);
+      setScreen({ kind: "sale", sale: selectedFor });
+      onSelectedShown?.();
+      return;
+    }
     const open = row?.kind === "held" && claim.keysReady && !sendStatus(row, marks, flags);
     setPicked(open);
-    setScreen(open ? { kind: "form", row } : { kind: "list" });
+    setScreen(
+      !open
+        ? { kind: "list" }
+        : selectedFor === "cashout" && canCashOut(row, flags)
+          ? { kind: "cashout", row }
+          : { kind: "form", row },
+    );
     onSelectedShown?.();
   }, [selected]);
 
@@ -216,6 +256,27 @@ export function StealthFundsSend({
         onSend={(quote, to, typed) => void send(screen.row, quote, to, typed)}
       />
     );
+  if (screen.kind === "cashout")
+    return (
+      <OpenSale
+        key={screen.row.id}
+        row={screen.row}
+        deps={cashoutDeps}
+        focus={navigated.current}
+        onBack={close}
+        onOpened={(sale) => setScreen({ kind: "sale", sale })}
+      />
+    );
+  if (screen.kind === "sale")
+    return (
+      <ManageSale
+        key={screen.sale.depositId}
+        sale={screen.sale}
+        deps={cashoutDeps}
+        focus={navigated.current}
+        onBack={close}
+      />
+    );
   if (screen.kind !== "list")
     return (
       <StealthSendStatus
@@ -243,6 +304,11 @@ export function StealthFundsSend({
       onUnlock={scan}
       onShare={onShare}
       onSend={(row) => setScreen({ kind: "form", row })}
+      canCashOut={(row) => canCashOut(row, flags)}
+      onCashOut={(row) => row.kind === "held" && setScreen({ kind: "cashout", row })}
+      sales={sales.sales.map((sale) => saleRow(sale, () => setScreen({ kind: "sale", sale })))}
+      salesUnchecked={sales.unchecked}
+      onRetrySales={sales.refresh}
     />
   );
 }

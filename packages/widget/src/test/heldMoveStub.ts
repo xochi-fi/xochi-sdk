@@ -4,7 +4,8 @@
  * tamper with `serve` to check every refusal path.
  */
 
-import { encodeFunctionData, erc20Abi, parseAbi, type Address, type Hex } from "viem";
+import { encodeFunctionData, erc20Abi, parseAbi, type Abi, type Address, type Hex } from "viem";
+import { getContracts } from "@zkp2p/sdk";
 import {
   computeUserOpHash,
   EIP7702_FACTORY_MARKER,
@@ -16,7 +17,9 @@ import {
 import { PIMLICO_ERC20_PAYMASTER_V08, SIMPLE_7702_ACCOUNT } from "@xochi/client";
 import type { HeldPost } from "../lib/heldMove/client.js";
 import {
+  HELD_CASHOUT_PREPARE_PATH,
   HELD_PREPARE_PATH,
+  type HeldCashoutRequest,
   HELD_SUBMIT_PATH,
   type HeldPrepareRequest,
   type HeldRefusal,
@@ -32,6 +35,8 @@ const ANNOUNCER_ABI = parseAbi([
 ]);
 
 export interface StubOptions {
+  /** USDC still for sale, for a Withdraw. */
+  remaining?: bigint;
   balance: bigint;
   mode?: "self_pay" | "sponsored" | "native";
   feeCap?: bigint;
@@ -48,6 +53,59 @@ export interface StubOptions {
   refuseAnnounced?: HeldRefusal;
   /** Rewrites the served body before it leaves the stub. */
   serve?: (body: Record<string, unknown>) => Record<string, unknown>;
+}
+
+const ESCROW_ABI = getContracts(8453, "production").abis.escrowV2 as Abi;
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+/** The agreed cash-out calls, encoded with Peer's own ABI rather than the widget's. */
+function cashoutCallsFor(request: HeldCashoutRequest, feeCap: bigint): Call[] {
+  const token = request.token as Address;
+  const approve = (spender: string, amount: bigint): Call => ({
+    target: token,
+    value: 0n,
+    data: encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "approve",
+      args: [spender as Address, amount],
+    }),
+  });
+  const onEscrow = (escrow: string, functionName: string, arg: unknown): Call => ({
+    target: escrow as Address,
+    value: 0n,
+    data: encodeFunctionData({ abi: ESCROW_ABI, functionName, args: [arg] }),
+  });
+  const fee = approve(PIMLICO_ERC20_PAYMASTER_V08, feeCap);
+  if (request.action === "withdraw")
+    return [fee, onEscrow(request.escrow, "withdrawDeposit", BigInt(request.depositId))];
+  const { sale } = request;
+  const max = BigInt(sale.intentMax);
+  const amount = BigInt(sale.amount);
+  return [
+    fee,
+    approve(sale.escrow, amount),
+    onEscrow(sale.escrow, "createDeposit", {
+      token,
+      amount,
+      intentAmountRange: { min: BigInt(sale.intentMin), max: max < amount ? max : amount },
+      paymentMethods: [sale.paymentMethod],
+      paymentMethodData: [
+        { intentGatingService: sale.gatingService, payeeDetails: sale.payeeDetails, data: "0x" },
+      ],
+      currencies: [
+        [
+          {
+            code: sale.currency,
+            minConversionRate: BigInt(sale.minConversionRate),
+            oracleRateConfig: { adapter: ZERO, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
+          },
+        ],
+      ],
+      delegate: ZERO,
+      intentGuardian: sale.intentGuardian,
+      retainOnEmpty: false,
+    }),
+  ];
 }
 
 interface Call {
@@ -112,7 +170,12 @@ const callData = (calls: Call[]) =>
     : encodeFunctionData({ abi: ACCOUNT_ABI, functionName: "executeBatch", args: [calls] });
 
 export function heldMoveStub(options: StubOptions) {
-  const requests: { prepare: HeldPrepareRequest[]; submit: HeldSubmitRequest[] } = {
+  const requests: {
+    cashout: HeldCashoutRequest[];
+    prepare: HeldPrepareRequest[];
+    submit: HeldSubmitRequest[];
+  } = {
+    cashout: [],
     prepare: [],
     submit: [],
   };
@@ -120,9 +183,11 @@ export function heldMoveStub(options: StubOptions) {
   const post: HeldPost = async (path, body) => {
     if (options.offline === true || (options.offline === "submit" && path === HELD_SUBMIT_PATH))
       throw new TypeError("Failed to fetch");
-    if (path === HELD_PREPARE_PATH) {
+    if (path === HELD_PREPARE_PATH || path === HELD_CASHOUT_PREPARE_PATH) {
+      const cashout = path === HELD_CASHOUT_PREPARE_PATH ? (body as HeldCashoutRequest) : null;
       const request = body as HeldPrepareRequest;
-      requests.prepare.push(request);
+      if (cashout) requests.cashout.push(cashout);
+      else requests.prepare.push(request);
       // The Xochi API's refusal shape (xochi PR 1098).
       if (options.refuse) {
         const { code, retryAfter } = options.refuse;
@@ -143,11 +208,16 @@ export function heldMoveStub(options: StubOptions) {
         };
       const mode = options.mode ?? "self_pay";
       const feeCap = mode === "sponsored" ? 0n : (options.feeCap ?? 10_000n);
-      const amountOut = options.balance - feeCap;
+      const amountOut =
+        cashout?.action === "open"
+          ? BigInt(cashout.sale.amount)
+          : (cashout ? (options.remaining ?? 0n) : options.balance) - feeCap;
       const op: UserOperationV08 = {
         sender: request.heldAddress,
         nonce: "0x0",
-        callData: callData(callsFor(request, mode, amountOut, feeCap)),
+        callData: callData(
+          cashout ? cashoutCallsFor(cashout, feeCap) : callsFor(request, mode, amountOut, feeCap),
+        ),
         callGasLimit: "0x30000",
         verificationGasLimit: "0x30000",
         preVerificationGas: "0x10000",

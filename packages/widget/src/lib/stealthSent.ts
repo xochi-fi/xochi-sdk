@@ -119,9 +119,19 @@ export const clearSent = (rowId: string, now: number = Date.now()) => {
   update(rowId, now, () => null);
 };
 
-/** The row holds only what a move leaves behind (self-pay's unused fee cap). */
-export const markDust = (rowId: string, now: number = Date.now()) =>
-  update(rowId, now, () => ({ at: now, dust: true }));
+/**
+ * The row holds only what a move leaves behind (self-pay's unused fee cap). With `balance`
+ * (atomic), only while it holds no more than that: a cash-out can return to the same address.
+ */
+export const markDust = (rowId: string, now: number = Date.now(), balance?: bigint) =>
+  update(rowId, now, () => ({
+    at: now,
+    dust: true,
+    ...(balance !== undefined && { balance: balance.toString() }),
+  }));
 
-export const isDust = (rowId: string, now: number = Date.now()) =>
-  lookup(rowId, now)?.dust === true;
+export const isDust = (rowId: string, now: number = Date.now(), amount?: bigint) => {
+  const found = lookup(rowId, now);
+  if (found?.dust !== true) return false;
+  return found.balance === undefined || amount === undefined || amount <= BigInt(found.balance);
+};

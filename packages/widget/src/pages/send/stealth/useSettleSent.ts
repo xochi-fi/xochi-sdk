@@ -13,11 +13,15 @@ export function useSettleSent(
   watching: boolean,
   reads: PendingReads,
   setBalance: SendMarks["setBalance"],
+  /** A settled op may have opened a sale. */
+  onSettled?: () => void,
 ) {
   const watched = watching ? held.filter((row) => isSent(heldId(row))) : [];
   const watchKey = watched.map(heldId).join(",");
   const watchedRef = useRef(watched);
   watchedRef.current = watched;
+  const settledRef = useRef(onSettled);
+  settledRef.current = onSettled;
   useEffect(() => {
     if (!watchKey) return;
     const settle = async (row: HeldPayment) => {
@@ -27,8 +31,10 @@ export function useSettleSent(
       const result = await sentSettled(record, row, reads).catch(() => null);
       if (!result?.settled) return;
       clearSent(id);
-      if (result.balance > 0n && result.balance < row.amount) markDust(id);
+      if (result.balance > 0n && result.balance < row.amount)
+        markDust(id, undefined, result.balance);
       setBalance(row, result.balance);
+      settledRef.current?.();
     };
     const check = () => {
       for (const row of watchedRef.current) void settle(row);

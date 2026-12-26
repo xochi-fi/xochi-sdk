@@ -19,6 +19,10 @@ import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StealthRecipient } from "../stealthRecipient.js";
 import { STEALTH_SEND_COPY as COPY } from "./copy.js";
+import { CashoutStatus, type CashoutScreen } from "./cashout/CashoutStatus.js";
+import { CashoutView, type CashoutState } from "./cashout/CashoutView.js";
+import { SALE_USDC, type SaleRow } from "./cashout/saleRows.js";
+import { SaleView, type WithdrawState } from "./cashout/SaleView.js";
 import type { ReadyQuote } from "./quote.js";
 import type { SendableRow, StealthRow } from "./rows.js";
 import { StealthList } from "./StealthList.js";
@@ -141,6 +145,68 @@ const status = (screen: Parameters<typeof StealthSendStatus>[0]["screen"]) => (
   <StealthSendStatus screen={screen} onBack={noop} onRetry={noop} />
 );
 
+const cashout = (state: CashoutState, app: string | null = "revolut", name = "alice") => (
+  <CashoutView
+    row={rows[0] as SendableRow}
+    app={app}
+    name={name}
+    state={state}
+    onBack={noop}
+    onApp={noop}
+    onName={noop}
+    onContinue={noop}
+    onCashOut={noop}
+  />
+);
+const cashing = (screen: Partial<CashoutScreen>) => (
+  <CashoutStatus
+    screen={
+      {
+        chainId: 8453,
+        amount: 20_000_000n,
+        withdraw: false,
+        kind: "signing",
+        offline: false,
+        ...screen,
+      } as CashoutScreen
+    }
+    onBack={noop}
+    onRetry={noop}
+  />
+);
+const saleFacts = (unmatched: string, filled = "0", activeIntents = 0) => ({
+  remaining: String(19_650_000n - BigInt(filled)),
+  unmatched,
+  filled,
+  withdrawn: "0",
+  activeIntents,
+  closed: false,
+});
+const sale = (
+  facts: ReturnType<typeof saleFacts> | null,
+  withdraw: WithdrawState = { status: "idle" },
+  canWithdraw = true,
+) => (
+  <SaleView
+    chainId={8453}
+    amount={19_650_000n}
+    facts={facts}
+    withdraw={withdraw}
+    canWithdraw={canWithdraw}
+    onBack={noop}
+    onQuote={noop}
+    onWithdraw={noop}
+  />
+);
+const SELLING: SaleRow = {
+  id: "sale:123",
+  chainId: 8453,
+  amount: 19_650_000n,
+  info: SALE_USDC,
+  tag: COPY.selling,
+  onView: noop,
+};
+
 const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> = [
   { name: "01-list", markup: list() },
   { name: "02-send", markup: form({ status: "empty" }, "") },
@@ -204,6 +270,50 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
   { name: "09-not-found", markup: form({ status: "not_found" }, "alise.eth") },
   { name: "10-locked", markup: list({ locked: true }) },
   { name: "11-empty", markup: list({ rows: [] }) },
+  {
+    name: "20-cash-out-list",
+    markup: list({
+      rows: rows.slice(0, 2),
+      sales: [SELLING],
+      canCashOut: (r) => r.chainId === 8453,
+      onCashOut: noop,
+    }),
+  },
+  {
+    name: "20b-sales-unchecked",
+    markup: list({ rows: rows.slice(0, 1), salesUnchecked: true, onRetrySales: noop }),
+  },
+  { name: "21-cash-out-app", markup: cashout({ status: "editing" }, null, "") },
+  { name: "22-cash-out-name", markup: cashout({ status: "editing" }, "revolut", "") },
+  { name: "22b-cash-out-checking", markup: cashout({ status: "working" }) },
+  {
+    name: "22c-cash-out-refused",
+    markup: cashout({ status: "refused", words: COPY.nameRefused, retry: false }),
+  },
+  {
+    name: "23-cash-out-hold",
+    markup: cashout({ status: "ready", fee: 13_700n, stays: 336_300n, gets: "≈ 19.65 USD" }),
+  },
+  { name: "24-cashing-out", markup: cashing({}) },
+  { name: "24b-not-cashed-out", markup: cashing({ kind: "failed", feeTaken: 0n }) },
+  { name: "25-sale", markup: sale(saleFacts("19650000")) },
+  { name: "25b-sale-opening", markup: sale(null) },
+  { name: "25c-sale-buyer-paying", markup: sale(saleFacts("0", "0", 1)) },
+  { name: "25d-sale-partly-paid", markup: sale(saleFacts("9650000", "10000000")) },
+  { name: "25e-withdraw-off", markup: sale(saleFacts("19650000"), { status: "idle" }, false) },
+  {
+    name: "26-withdraw",
+    markup: sale(saleFacts("19650000"), { status: "ready", fee: 10_000n, returns: 19_640_000n }),
+  },
+  { name: "27-withdrawing", markup: cashing({ withdraw: true, amount: 19_640_000n }) },
+  {
+    name: "28-withdrawn",
+    markup: cashing({ withdraw: true, amount: 19_640_000n, kind: "done" }),
+  },
+  {
+    name: "28b-not-withdrawn",
+    markup: cashing({ withdraw: true, kind: "failed", feeTaken: 0n }),
+  },
   { name: "12-not-sent", markup: status({ kind: "not_sent", feeTaken: 12_000n, info: USDC }) },
 ];
 
@@ -218,15 +328,19 @@ const SHOT_THEMES: Record<string, string> = { dim: "dark", light: "light" };
 /** Logos are module paths under vitest: inline them so the page shows them. */
 const ROOT = resolve(SRC, "..");
 const withImages = (html: string) =>
-  html.replace(/src="([^"]+)"/g, (match, path: string) => {
-    const file = resolve(ROOT, `.${path.replace(/\?.*$/u, "")}`);
-    const type = file.endsWith(".png") ? "image/png" : "image/svg+xml";
-    try {
-      return `src="data:${type};base64,${readFileSync(file).toString("base64")}"`;
-    } catch {
-      return match;
-    }
-  });
+  html.replace(
+    /(src=|url\()(?:"|&quot;)([^"&]+)(?:"|&quot;)/g,
+    (match, kind: string, path: string) => {
+      const file = resolve(ROOT, `.${path.replace(/\?.*$/u, "")}`);
+      const type = file.endsWith(".png") ? "image/png" : "image/svg+xml";
+      try {
+        const data = `data:${type};base64,${readFileSync(file).toString("base64")}`;
+        return kind === "src=" ? `src="${data}"` : `url(${data}`;
+      } catch {
+        return match;
+      }
+    },
+  );
 
 type Rgba = [number, number, number, number];
 const luminance = ([r, g, b]: Rgba) => {
@@ -333,7 +447,8 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
           ];
           return edges.reduce((room, edge) => room - parseFloat(edge), el.offsetWidth) - width;
         }),
-        rowSends: [...card.querySelectorAll(".stealth-send__row-send")].map((el) => {
+        appNames: [...card.querySelectorAll(".ramp-tile__name")].map((el) => lines(el)),
+        rowSends: [...card.querySelectorAll(".stealth-send__actions")].map((el) => {
           const row = el.closest(".stealth-send__row")!.getBoundingClientRect();
           return row.right - el.getBoundingClientRect().right;
         }),
@@ -342,6 +457,7 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
           warnEdge: style(".stealth-send__warn", "borderTopColor"),
           ok: [...style(".stealth-send__ok", "color"), ...style(".stealth-send__check", "color")],
           error: style(".stealth-send__error", "color"),
+          warnings: style(".stealth-send__warnings", "color"),
           quiet: [
             ...style(".stealth-send__note", "color"),
             ...style(".stealth-send__chain", "color"),
@@ -371,8 +487,9 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
     // 10 + 8 characters at normal text on a phone; 6 + 4 only at large text.
     for (const long of layout.longAddresses) expect(long, "10 + 8 address").toBe(scale === 1);
     for (const room of layout.placeholders) expect(room, "placeholder").toBeGreaterThanOrEqual(0);
-    // Row Send sits at the row's right edge, wrapped or not.
-    for (const gap of layout.rowSends) expect(gap, "row Send right edge").toBeLessThan(1);
+    for (const count of layout.appNames) expect(count, "app name on one line").toBe(1);
+    // A row's buttons sit at the row's right edge, wrapped or not.
+    for (const gap of layout.rowSends) expect(gap, "row buttons right edge").toBeLessThan(1);
 
     const [page, cardFill] = layout.surfaces as [Rgba, Rgba];
     const card = over(cardFill, page);
@@ -382,6 +499,7 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
     };
     check(layout.text.warn as Rgba[], 3, "warning icon");
     check(layout.text.warnEdge as Rgba[], 3, "warning edge");
+    check(layout.text.warnings as Rgba[], 4.5, "warning text");
     check(layout.text.ok as Rgba[], 4.5, "ok text");
     check(layout.text.error as Rgba[], 4.5, "error text");
     check(layout.text.quiet as Rgba[], 4.5, "quiet text");

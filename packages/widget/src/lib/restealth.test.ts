@@ -80,6 +80,14 @@ describe("scanRestealth", () => {
     expect(held).toEqual([{ chainId: 8453, address: P3, source: P2, token: USDC, amount: 7n }]);
   });
 
+  it("names every address that has sent an op, empty or not", async () => {
+    const P3 = privateDestination(KEYS, P2).toLowerCase();
+    const { client } = chain({ [P3]: 7n }, { [P2]: 1 });
+    const moved: Parameters<typeof scanRestealth>[4] = [];
+    await scanRestealth([source], KEYS, client, 8453, moved);
+    expect(moved.map((row) => [row.address, row.amount])).toEqual([[P2, 0n]]);
+  });
+
   it("stops after MAX_RESTEALTH_HOPS", async () => {
     const { client, getTransactionCount } = chain({});
     getTransactionCount.mockResolvedValue(1);

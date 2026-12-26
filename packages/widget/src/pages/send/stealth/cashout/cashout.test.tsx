@@ -1,0 +1,470 @@
+// @vitest-environment jsdom
+
+/**
+ * Cash out from a held address, through the real Peer reads and SDK with the network
+ * stubbed: every request Peer gets is recorded, so the connected wallet's absence is
+ * checked on what actually leaves the page.
+ */
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getContracts } from "@zkp2p/sdk";
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  type AbiEvent,
+  type Address,
+  type Hex,
+} from "viem";
+import { deriveStealthKeys } from "@xochi/signer";
+import type { HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
+import type { HeldPayment } from "../../../../lib/restealth.js";
+import { privateDestination } from "../../../../lib/restealth.js";
+import { peerConfiguration } from "../../../../ramp/peer/discovery.js";
+import { heldMoveStub, type StubOptions } from "../../../../test/heldMoveStub.js";
+import { StealthFundsSend, type StealthFundsSendProps } from "../../StealthFundsSend.js";
+import { CONFIRM_GUARD_MS } from "../HoldToSend.js";
+import { useSendMarks } from "../sendMarks.js";
+import { useHeldSends } from "../useHeldSends.js";
+import { useStealthSales } from "./useStealthSales.js";
+
+const WALLET: Address = "0x7be4c09f000000000000000000000000d35a21c8";
+const chain = vi.hoisted(() => ({ client: {} as Record<string, unknown> }));
+const CONFIG = vi.hoisted(() => ({
+  chains: [{ id: 8453, nativeCurrency: { symbol: "ETH", decimals: 18 } }],
+}));
+vi.mock("wagmi", () => ({
+  useAccount: () => ({ isConnected: true, address: WALLET }),
+  useConfig: () => CONFIG,
+}));
+vi.mock("@wagmi/core", () => ({ getPublicClient: () => chain.client }));
+vi.mock("../../useSendRecipient.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../useSendRecipient.js")>()),
+  useRecipientDeps: () => undefined,
+}));
+
+const SOURCE = "0x2222222222222222222222222222222222222222";
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const HASH: Hex = `0x${"33".repeat(32)}`;
+const keys = deriveStealthKeys(`0x${"1b".repeat(65)}`);
+const held: HeldPayment = {
+  chainId: 8453,
+  address: privateDestination(keys, SOURCE).toLowerCase(),
+  source: SOURCE,
+  token: USDC,
+  amount: 20_000_000n,
+};
+const config = peerConfiguration();
+const contracts = getContracts(8453, "production");
+const zero = "0x0000000000000000000000000000000000000000";
+const ON: HeldMoveFlags = {
+  heldMove: true,
+  heldMoveAnnouncement: true,
+  claimAnnouncement: true,
+  heldCashout: true,
+  heldCashoutWithdraw: true,
+};
+
+/** Base and Peer, with at most one sale: 123, the held address's. */
+class World {
+  balance = held.amount;
+  sale: { remaining: bigint; outstanding: bigint; withdrawn: bigint } | null = null;
+  rate = 10n ** 18n;
+  refuseName = false;
+  indexDown = false;
+  requests: { url: string; headers: string; body: string }[] = [];
+
+  open(amount = 19_650_000n) {
+    this.sale = { remaining: amount, outstanding: 0n, withdrawn: 0n };
+    this.balance = 346_000n;
+  }
+  withdraw() {
+    const { remaining, outstanding } = this.sale!;
+    this.balance += remaining - 5_000n;
+    this.sale = { remaining: 0n, outstanding, withdrawn: remaining };
+  }
+
+  client = {
+    request: async () => {
+      throw new Error("unexpected rpc");
+    },
+    getChainId: async () => 8453,
+    getBlockNumber: async () => 100n,
+    getBlock: async () => ({ timestamp: 0n }),
+    getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
+      const event = contracts.abis.escrowV2!.find(
+        (e) => e.type === "event" && e.name === "DepositReceived",
+      ) as AbiEvent;
+      return {
+        status: "success",
+        blockNumber: 90n,
+        transactionHash: hash,
+        logs: [
+          {
+            address: config.escrow,
+            topics: encodeEventTopics({
+              abi: [event],
+              eventName: "DepositReceived",
+              args: { depositId: 123n, depositor: held.address, token: USDC },
+            }),
+            data: encodeAbiParameters(
+              event.inputs.filter((input) => !input.indexed),
+              [19_650_000n, { min: 1n, max: 2n }, zero, zero],
+            ),
+          },
+        ],
+      };
+    },
+    readContract: async ({ functionName, address }: { functionName: string; address: string }) => {
+      const tuple = {
+        depositor: held.address,
+        token: USDC,
+        remainingDeposits: this.sale?.remaining ?? 0n,
+        outstandingIntentAmount: this.sale?.outstanding ?? 0n,
+        intentAmountRange: { min: 1_000_000n, max: 100_000_000n },
+      };
+      const viewer = address.toLowerCase() === contracts.addresses.protocolViewerV4?.toLowerCase();
+      const answers: Record<string, unknown> = {
+        paused: false,
+        balanceOf: this.balance,
+        getNonce: 0n,
+        getDeposit: viewer
+          ? { depositId: 123n, availableLiquidity: tuple.remainingDeposits, deposit: tuple }
+          : tuple,
+        getDepositPaymentMethodActive: true,
+        getDepositCurrencyListed: true,
+        getEffectiveRate: this.rate,
+        getDepositIntentHashes: this.sale?.outstanding ? [HASH] : [],
+        getIntent: {
+          escrow: config.escrow,
+          depositId: 123n,
+          amount: this.sale?.outstanding ?? 0n,
+        },
+      };
+      if (!(functionName in answers)) throw new Error(`unexpected read ${functionName}`);
+      return answers[functionName];
+    },
+  };
+
+  fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const body = String(init?.body ?? "");
+    this.requests.push({
+      url,
+      body,
+      headers: JSON.stringify([...new Headers(init?.headers).entries()]),
+    });
+    if (url.endsWith("/v2/makers/create"))
+      return this.refuseName
+        ? Response.json({ success: false, message: "not found" }, { status: 400 })
+        : Response.json({ success: true, responseObject: { hashedOnchainId: HASH } });
+    if (!url.includes("indexer")) throw new Error(`unexpected request ${url}`);
+    if (this.indexDown) return new Response("", { status: 500 });
+    const { query, variables } = JSON.parse(body) as {
+      query: string;
+      variables: Record<string, string>;
+    };
+    const escrow = config.escrow.toLowerCase();
+    if (query.includes("OpenSales"))
+      return Response.json({
+        data: {
+          Deposit: [
+            { depositId: "122", depositor: SOURCE },
+            ...(this.sale && this.sale.remaining + this.sale.outstanding > 0n
+              ? [{ depositId: "123", depositor: held.address }]
+              : []),
+          ],
+        },
+      });
+    if (query.includes("MakerTemplate")) {
+      const relation = {
+        depositId: `${escrow}_7`,
+        depositIdOnContract: "7",
+        paymentMethodHash: variables.method,
+      };
+      return Response.json({
+        data: {
+          Deposit: [
+            {
+              id: `${escrow}_7`,
+              depositId: "7",
+              escrowAddress: escrow,
+              chainId: 8453,
+              paymentMethods: [{ ...relation, active: true }],
+              currencies: [{ ...relation, currencyCode: variables.currency }],
+            },
+          ],
+        },
+      });
+    }
+    const { remaining, outstanding, withdrawn } = this.sale!;
+    return Response.json({
+      data: {
+        Deposit_by_pk: {
+          depositId: "123",
+          chainId: 8453,
+          escrowAddress: config.escrow,
+          depositor: held.address,
+          token: USDC,
+          remainingDeposits: String(remaining),
+          outstandingIntentAmount: String(outstanding),
+          totalAmountTaken: "0",
+          totalWithdrawn: String(withdrawn),
+          blockNumber: "90",
+          status: remaining + outstanding > 0n ? "ACTIVE" : "CLOSED",
+        },
+        Intent: outstanding
+          ? [
+              {
+                intentHash: HASH,
+                amount: String(outstanding),
+                status: "SIGNALED",
+                releasedAmount: null,
+                orchestratorAddress: config.orchestrator,
+              },
+            ]
+          : [],
+        DepositFundActivity: withdrawn
+          ? [{ activityType: "WITHDRAWN", amount: String(withdrawn), blockNumber: "95" }]
+          : [],
+      },
+    });
+  };
+}
+
+let world: World;
+const authority = {};
+const getHeldKeys = () => keys;
+
+function Page({
+  claim,
+  flags,
+  heldPost,
+}: Pick<StealthFundsSendProps, "claim" | "flags" | "heldPost">) {
+  const marks = useSendMarks();
+  const sales = useStealthSales({
+    authority: claim.authority,
+    moved: claim.moved,
+    enabled: flags!.heldCashout || flags!.heldCashoutWithdraw,
+    watching: true,
+  });
+  useHeldSends({ ...claim, sales, flags: flags!, marks, watching: false });
+  return (
+    <StealthFundsSend
+      claim={claim}
+      scan={() => undefined}
+      scanning={false}
+      flags={flags}
+      heldPost={heldPost}
+      sales={sales}
+      marks={marks}
+    />
+  );
+}
+
+function mount({
+  stub = {},
+  rows = { held: [held], moved: [] as HeldPayment[] },
+  flags = ON,
+}: {
+  stub?: Partial<StubOptions>;
+  rows?: { held: HeldPayment[]; moved: HeldPayment[] };
+  flags?: HeldMoveFlags;
+} = {}) {
+  const riddler = heldMoveStub({
+    balance: held.amount,
+    remaining: 19_650_000n,
+    validUntil: Math.floor(Date.now() / 1000) + 300,
+    ...stub,
+    serveSubmit: (attempt) => {
+      const served = stub.serveSubmit?.(attempt);
+      if (served) return served;
+      if (riddler.requests.cashout.at(-1)?.action === "withdraw") world.withdraw();
+      else world.open();
+      return undefined;
+    },
+  });
+  const claim = {
+    ...rows,
+    payments: [],
+    settledPayments: new Set(),
+    arriving: [],
+    getHeldKeys,
+    authority,
+    keysReady: true,
+    hasScanned: true,
+    scanError: null,
+    preparePayout: vi.fn(),
+    confirmPayout: vi.fn(),
+    discardPayout: vi.fn(),
+  } as unknown as StealthFundsSendProps["claim"];
+  const view = render(<Page claim={claim} flags={flags} heldPost={riddler.post} />);
+  return { riddler, view };
+}
+
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+/** The screen-reader path of Hold: a tap, then the confirm button past its guard. */
+const confirm = async (hold: string, label: string) => {
+  vi.spyOn(performance, "now").mockReturnValue(1_000);
+  press(hold);
+  vi.spyOn(performance, "now").mockReturnValue(1_001 + CONFIRM_GUARD_MS);
+  await act(async () => press(label));
+};
+async function review(name = "@Alice") {
+  press("Cash out 20 USDC, Base");
+  press("Revolut");
+  fireEvent.change(screen.getByRole("textbox", { name: "Revolut tag" }), {
+    target: { value: name },
+  });
+  press("Continue");
+  await screen.findByRole("button", { name: "Hold to cash out" });
+}
+const stored = () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+const holds = (text: string, address: string) =>
+  text.toLowerCase().includes(address.slice(2).toLowerCase());
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  world = new World();
+  chain.client = world.client;
+  vi.stubGlobal("fetch", world.fetch);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("cash out", () => {
+  it("sells from the private address, and Peer never sees the connected wallet", async () => {
+    const { riddler } = mount();
+    await review();
+    expect(screen.getByText("0.01 USDC")).toBeTruthy();
+    expect(screen.getByText("0.34 USDC")).toBeTruthy();
+    expect(screen.getByText("≈ 19.65 USD")).toBeTruthy();
+    expect(screen.getByText("Buyer sees your name, tied to this payment.")).toBeTruthy();
+    expect(screen.getByText("Used with a public wallet? That links them.")).toBeTruthy();
+    expect(riddler.requests.submit).toEqual([]);
+    await confirm("Hold to cash out", "Cash out");
+    expect(await screen.findByText("Finding a buyer")).toBeTruthy();
+
+    const names = world.requests.filter((r) => r.url.endsWith("/v2/makers/create"));
+    expect(names).toHaveLength(1);
+    expect(names[0]!.body).toContain('"alice"');
+    // Peer's server, its index, this device's storage and Riddler's request.
+    for (const { url, headers, body } of world.requests)
+      expect(holds(url + headers + body, WALLET), url).toBe(false);
+    expect(holds(stored(), WALLET)).toBe(false);
+    expect(holds(stored(), held.address)).toBe(false);
+    expect(holds(JSON.stringify(riddler.requests), WALLET)).toBe(false);
+    // Riddler gets the payout hash, never the name.
+    expect(JSON.stringify(riddler.requests).toLowerCase()).not.toContain("alice");
+    // Nor is Peer told which held addresses are ours when it lists open sales.
+    for (const { body } of world.requests.filter((r) => r.body.includes("OpenSales")))
+      expect(holds(body, held.address)).toBe(false);
+
+    press("Back");
+    expect(screen.getByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+  });
+
+  it("finds an open sale with nothing stored, and Withdraw brings Send back", async () => {
+    world.open();
+    const row = { ...held, amount: world.balance };
+    const { riddler } = mount({ rows: { held: [row], moved: [row] }, stub: { feeCap: 5_000n } });
+    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
+    // What opening left behind is not a payment of its own.
+    press("Withdraw");
+    expect(await screen.findByText("19.645 USDC")).toBeTruthy();
+    expect(riddler.requests.cashout).toMatchObject([{ action: "withdraw", depositId: "123" }]);
+    await act(async () => press("Withdraw"));
+    expect(await screen.findByRole("status")).toHaveProperty(
+      "textContent",
+      expect.stringContaining("Withdrawn"),
+    );
+    press("Done");
+    expect(screen.getByRole("button", { name: "Send 19.991 USDC, Base" })).toBeTruthy();
+    expect(screen.queryByText(/Selling/)).toBeNull();
+  });
+
+  it("finds a sale whose address is empty", async () => {
+    world.open();
+    world.balance = 0n;
+    mount({ rows: { held: [], moved: [{ ...held, amount: 0n }] } });
+    expect(await screen.findByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
+  });
+
+  it("only closes the sale to new buyers while one holds all of it", async () => {
+    world.open();
+    world.sale = { remaining: 0n, outstanding: 19_650_000n, withdrawn: 0n };
+    mount({ rows: { held: [], moved: [{ ...held, amount: 0n }] } });
+    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
+    expect(screen.getByText("Buyer is paying you")).toBeTruthy();
+    press("Stop selling");
+    expect(await screen.findByText("0.01 USDC")).toBeTruthy();
+    expect(screen.queryByText("Returns")).toBeNull();
+    await act(async () => press("Stop selling"));
+    expect(await screen.findByText("Buyer is paying you")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Stop selling" })).toBeNull();
+  });
+
+  it("shows a sale but takes no Withdraw while the server has it off", async () => {
+    world.open();
+    mount({
+      rows: { held: [], moved: [{ ...held, amount: 0n }] },
+      flags: { ...ON, heldCashoutWithdraw: false },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
+    expect(screen.getByText("Try later.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+  });
+
+  it("says when Peer's sales could not be read, and reads them again", async () => {
+    world.open();
+    world.indexDown = true;
+    mount({ rows: { held: [], moved: [{ ...held, amount: 0n }] } });
+    await screen.findByText("Sales not checked.");
+    world.indexDown = false;
+    press("Try again");
+    expect(await screen.findByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
+    expect(screen.queryByText("Sales not checked.")).toBeNull();
+  });
+
+  it("signs nothing when Peer refuses the name or the rate is far from the dollar", async () => {
+    world.refuseName = true;
+    const { riddler } = mount();
+    press("Cash out 20 USDC, Base");
+    press("Revolut");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "nobody" } });
+    press("Continue");
+    expect(await screen.findByText("Name not found.")).toBeTruthy();
+    world.refuseName = false;
+    world.rate = 5n * 10n ** 17n;
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
+    press("Continue");
+    expect(await screen.findByText("Try later.")).toBeTruthy();
+    expect(riddler.requests.cashout).toEqual([]);
+  });
+
+  it("keeps the payment when the sale could not open", async () => {
+    mount({
+      stub: { serveSubmit: () => ({ status: 422, body: { error_category: "rate_limited" } }) },
+    });
+    await review();
+    await confirm("Hold to cash out", "Cash out");
+    expect(await screen.findByText("Your payment is still here.")).toBeTruthy();
+    press("Try again");
+    expect(screen.getByRole("textbox", { name: "Revolut tag" })).toHaveProperty("value", "@Alice");
+  });
+
+  it("asks Peer nothing and shows no button until the server takes cash-outs", async () => {
+    mount({
+      rows: { held: [held], moved: [held] },
+      flags: { ...ON, heldCashout: false, heldCashoutWithdraw: false },
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Send/ })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^Cash out/ })).toBeNull();
+    expect(world.requests).toEqual([]);
+  });
+});

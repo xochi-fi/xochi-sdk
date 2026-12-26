@@ -2,11 +2,13 @@ import { z } from "zod";
 /** The held-move client: two POSTs, every answer parsed before use. */
 
 import {
+  HELD_CASHOUT_PREPARE_PATH,
   HELD_PREPARE_PATH,
   HELD_SUBMIT_PATH,
   heldPrepareSchema,
   heldRefusalSchema,
   heldSubmitSchema,
+  type HeldCashoutRequest,
   type HeldPrepared,
   type HeldPrepareRequest,
   type HeldCode,
@@ -24,6 +26,7 @@ export type HeldAnswer<T> =
 
 export interface HeldMoveClient {
   prepare: (request: HeldPrepareRequest) => Promise<HeldAnswer<HeldPrepared>>;
+  prepareCashout: (request: HeldCashoutRequest) => Promise<HeldAnswer<HeldPrepared>>;
   submit: (request: HeldSubmitRequest) => Promise<HeldAnswer<HeldSubmitted>>;
 }
 
@@ -88,6 +91,8 @@ export function createHeldMoveClient(post: HeldPost): HeldMoveClient {
   return {
     prepare: (request) =>
       call(post, HELD_PREPARE_PATH, request, (value) => heldPrepareSchema.safeParse(value)),
+    prepareCashout: (request) =>
+      call(post, HELD_CASHOUT_PREPARE_PATH, request, (value) => heldPrepareSchema.safeParse(value)),
     submit: (request) =>
       call(post, HELD_SUBMIT_PATH, request, (value) => heldSubmitSchema.safeParse(value)),
   };

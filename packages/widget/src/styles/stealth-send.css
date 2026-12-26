@@ -199,6 +199,52 @@
   padding: 0.5rem 1rem;
 }
 
+/* A row's buttons drop to the right together when they do not fit beside the amount. */
+.stealth-send__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.stealth-send .stealth-send__apps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Logo over name: three apps stay whole side by side on a phone. */
+:root:root .stealth-send .stealth-send__apps > .ramp-tile {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.6rem 0.25rem;
+  text-align: center;
+}
+
+@container stealth (max-width: 14rem) {
+  .stealth-send .stealth-send__apps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stealth-send__warnings {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.stealth-send__warnings > p {
+  margin: 0;
+}
+
+.stealth-send__unchecked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
 /* A row's address (Claims) takes the line under it. */
 .stealth-send__row > .stealth-addr {
   flex: 1 0 100%;
@@ -301,7 +347,8 @@
     font-size: min(0.85rem, 100cqi / 7.4);
   }
 
-  .stealth-send__input > .send-field__control {
+  .stealth-send__input > .send-field__control,
+  .stealth-send > .send-field__control {
     padding-inline: 0.25rem;
   }
 

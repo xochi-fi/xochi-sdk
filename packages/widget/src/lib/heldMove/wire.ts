@@ -7,6 +7,7 @@
 import { z } from "zod";
 
 export const HELD_PREPARE_PATH = "/api/stealth/claim/held/prepare";
+export const HELD_CASHOUT_PREPARE_PATH = "/api/stealth/claim/held/cashout/prepare";
 export const HELD_SUBMIT_PATH = "/api/stealth/claim/held/submit";
 
 export const HELD_REFUSALS = [
@@ -48,7 +49,19 @@ const SUBMIT_CODES = [
   "internal_error",
 ] as const;
 
-const HELD_CODES = [...HELD_REFUSALS, ...SUBMIT_CODES] as const;
+/** Refusals only a cash-out prepare gives (item 719). */
+const CASHOUT_CODES = [
+  "sale_invalid",
+  "amount_below_minimum",
+  "amount_over_cap",
+  "rate_out_of_band",
+  "deposit_not_found",
+  "cashout_not_enabled",
+  "sale_paused",
+  "active_intent_blocks_withdrawal",
+] as const;
+
+const HELD_CODES = [...HELD_REFUSALS, ...SUBMIT_CODES, ...CASHOUT_CODES] as const;
 
 export type HeldCode = (typeof HELD_CODES)[number];
 
@@ -75,6 +88,35 @@ export interface HeldPrepareRequest {
   ownershipProof: string;
   proofIssuedAt: number;
 }
+
+/** A sale's terms as Riddler encodes them. */
+export interface HeldSaleRequest {
+  escrow: string;
+  paymentMethod: string;
+  payeeDetails: string;
+  gatingService: string;
+  currency: string;
+  amount: string;
+  minConversionRate: string;
+  intentMin: string;
+  intentMax: string;
+  intentGuardian: string;
+}
+
+/**
+ * `POST /xochi/claim/held/cashout/prepare` (item 719, Riddler item 720); answers as a
+ * held-move prepare, whose extra fields (`reserve`, `lockedAmount`, `freesAt`) are unused.
+ */
+export type HeldCashoutRequest = {
+  chainId: number;
+  heldAddress: string;
+  token: string;
+  ownershipProof: string;
+  proofIssuedAt: number;
+} & (
+  | { action: "open"; sale: HeldSaleRequest }
+  | { action: "withdraw"; escrow: string; depositId: string }
+);
 
 export const heldPrepareSchema = z.object({
   userOpHash: hex,
@@ -117,6 +159,11 @@ export const heldSubmitSchema = z.object({
   txHash: hex.optional(),
   opHash: hex.optional(),
   feeCharged: bigint.optional(),
+  /** The sale a landed cash-out opened. */
+  depositId: z
+    .string()
+    .regex(/^\d{1,78}$/u)
+    .optional(),
   announced: z.enum(["delivered", "pending", "not_applicable"]).optional(),
 });
 

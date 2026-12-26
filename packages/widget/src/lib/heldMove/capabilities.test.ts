@@ -9,6 +9,8 @@ it("reads Riddler's held-move flags, off unless exactly true", () => {
     heldMove: true,
     heldMoveAnnouncement: false,
     claimAnnouncement: true,
+    heldCashout: false,
+    heldCashoutWithdraw: false,
   });
   expect(heldMoveFlags({ held_move: true, held_move_announcement: true })).toEqual(HELD_MOVE_OFF);
 });

@@ -7,6 +7,10 @@
 - With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
 
 - With `longTailOriginsLive` on, a MAGIC sale shows its symbol and amount in Activity, Retry rebuilds it, and a reload reopens it. MAGIC also shows in the wallet balance lists; tapping it there pairs it with WETH. With the setting off it appears nowhere.
+- Cash out on a Stealth payment held as USDC on Base: pick Revolut, Zelle or Chime, type the payout name, hold to cash out. The private address itself sells on Peer; the connected wallet signs nothing and is never sent to Peer. The fee comes out of the USDC, and a little stays at the address to pay for a withdrawal.
+  - Before the private key signs, the whole operation is checked against the terms on screen: Peer's escrow, amount, payout hash, app, currency, minimum rate, fee, and no change of delegate (`src/lib/heldMove/cashout.ts`).
+  - An open sale shows in Stealth funds and the claims list as "Selling", found from Peer and the chain, so it is there after a reload or on another device. Withdraw (or "Stop selling" while a buyer pays) returns the unsold USDC to the same address, where Send still works.
+  - Off until the solver's `/capabilities` sets `heldCashout`; `heldCashoutWithdraw` keeps withdrawals on when new sales are off.
 
 ### Changed
 
@@ -20,6 +24,7 @@
 - An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
+- Cash out: a sale with a buyer's expired reservation is read again instead of failing. Peer counts the expired amount as available, which the check refused.
 
 ## [0.21.0] - 2026-12-27
 

@@ -48,7 +48,7 @@ export type QuoteResult =
   | { ok: false; refusal: null; offline: boolean };
 
 export type SendOutcome =
-  | { status: "landed"; txHash?: string }
+  | { status: "landed"; txHash?: string; depositId?: string }
   | { status: "reverted"; feeCharged: bigint }
   | { status: "pending" }
   | { status: "offline" }
@@ -162,11 +162,24 @@ export async function sendHeld(
   } catch {
     return { status: "failed" };
   }
+  return submitSigned(prepared, check.authorization, key, deps, () => {
+    if (oneTime) wipeOneTime(oneTime.address);
+  });
+}
+
+/** Signs an op its caller has just verified, then submits it and polls that same op. */
+export async function submitSigned(
+  prepared: HeldPrepared,
+  authorization: Eip7702AuthorizationRequest | null,
+  key: Hex,
+  deps: Pick<HeldDeps, "client" | "sleep">,
+  onSigned?: () => void,
+): Promise<SendOutcome> {
   const signature = await signHash(prepared.userOpHash as Hex, key);
-  const authorizationSignature = check.authorization
-    ? await signHash(computeEip7702AuthorizationHash(check.authorization) as Hex, key)
+  const authorizationSignature = authorization
+    ? await signHash(computeEip7702AuthorizationHash(authorization) as Hex, key)
     : undefined;
-  if (oneTime) wipeOneTime(oneTime.address);
+  onSigned?.();
   const body = {
     chainId: prepared.chainId,
     userOpHash: prepared.userOpHash,
@@ -191,8 +204,9 @@ export async function sendHeld(
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;
     }
-    const { status, txHash, feeCharged } = answer.data;
-    if (status === "landed") return txHash ? { status, txHash } : { status };
+    const { status, txHash, depositId, feeCharged } = answer.data;
+    if (status === "landed")
+      return { status, ...(txHash && { txHash }), ...(depositId && { depositId }) };
     if (status === "reverted") return { status, feeCharged: feeCharged ?? 0n };
     maybeSent = true;
     await deps.sleep(POLL_MS);

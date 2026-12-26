@@ -520,8 +520,9 @@ export function createDefaultMakerReads(options: {
           outstanding !== BigInt(index.outstandingIntentAmount)
         )
           broken();
+        // Peer counts a buyer's expired reservation as available: a withdrawal reclaims it.
         let unmatched = remaining;
-        if (remaining > 0n) {
+        if (remaining + outstanding > 0n) {
           const viewerAddress = contracts.addresses.protocolViewerV4,
             viewerAbi = contracts.abis.protocolViewerV4;
           if (!viewerAddress || !viewerAbi) broken();
@@ -544,7 +545,8 @@ export function createDefaultMakerReads(options: {
             viewer.depositId !== BigInt(id) ||
             viewer.deposit.remainingDeposits !== remaining ||
             viewer.deposit.outstandingIntentAmount !== outstanding ||
-            viewer.availableLiquidity > remaining
+            viewer.availableLiquidity < remaining ||
+            viewer.availableLiquidity > remaining + outstanding
           )
             broken();
           unmatched = viewer.availableLiquidity;
@@ -683,6 +685,16 @@ export function createDefaultMakerReads(options: {
   const result = {
     reads,
     makerEvidence,
+    /**
+     * The deposit `hash` opened for this wallet, from the escrow's event alone: a smart
+     * account's transaction is sent by a bundler, so `from` and `to` say nothing.
+     */
+    async createdDeposit(hash: Hex): Promise<string> {
+      await block();
+      const receipt = await client.getTransactionReceipt({ hash });
+      if (receipt.status !== "success" || !same(receipt.transactionHash, hash)) broken();
+      return creationId(receipt.logs, options.wallet).depositId;
+    },
     async executionTerms(intent: RampIntent, rail: string) {
       const request = parseRamp(intent);
       if (!request.ok || request.value.kind !== "intent") broken();
@@ -761,6 +773,8 @@ export function createDefaultMakerReads(options: {
       deposit: (id: string, owner: string, signal?: AbortSignal) =>
         scoped(signal, (s) => s.reads.deposit(id, owner)),
     },
+    createdDeposit: (hash: Hex, signal?: AbortSignal) =>
+      scoped(signal, (s) => s.createdDeposit(hash)),
     executionTerms: (intent: RampIntent, rail: string, signal?: AbortSignal) =>
       scoped(signal, (s) => s.executionTerms(intent, rail)),
     makerEvidence: (
