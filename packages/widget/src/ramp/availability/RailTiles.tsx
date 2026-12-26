@@ -483,6 +483,7 @@ export function RailChoice({
 }: {
   card: RailCard;
   name: string;
+  /** Replaces the card's own status; empty shows the name alone. */
   status?: string;
   selected: boolean;
   disabled?: boolean;
@@ -494,7 +495,7 @@ export function RailChoice({
       className="ramp-tile"
       style={{ "--rail-brand": railLogo(card.id)?.brandColor } as CSSProperties}
       aria-label={name}
-      aria-description={status ?? card.status}
+      aria-description={(status ?? card.status) || undefined}
       aria-pressed={selected}
       disabled={disabled}
       onClick={onSelect}

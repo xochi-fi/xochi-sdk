@@ -492,8 +492,6 @@ function EditStep({
     !chosen &&
     !setupChoice &&
     (selectable.length > 0 || setup.length > 0);
-  const estimateFor = (offer: RampOffer) =>
-    state.status === "done" ? state.estimates.find((e) => e.offerId === offer.offer_id) : undefined;
 
   const awaitingAmount = Boolean(account) && amount === undefined && !amountInvalid;
   let status: string | undefined;
@@ -523,40 +521,24 @@ function EditStep({
           : "No payout apps available";
 
   function choices(items: typeof cards, close: () => void) {
-    return items.map(({ card, offer }) => {
-      const est = estimateFor(offer);
-      return (
-        <RailChoice
-          key={card.id}
-          card={card}
-          name={card.name}
-          selected={selected === card.id}
-          disabled={frozen}
-          status={
-            est && est.receive.asset.kind === "fiat"
-              ? formatEstimate(
-                  est.receive.atomic,
-                  est.receive.asset.currency,
-                  est.receive.asset.decimals,
-                )
-              : card.selectable
-                ? undefined
-                : "Setup required"
-          }
-          onSelect={() => {
-            if (state.status !== "done" || !settlement) return;
-            if (
-              card.selectable &&
-              !railCard(offer, state.intent, settlement, port.now()).selectable
-            )
-              return;
-            selectApp(card.id);
-            rememberRampRail("offramp", card.id);
-            close();
-          }}
-        />
-      );
-    });
+    return items.map(({ card, offer }) => (
+      <RailChoice
+        key={card.id}
+        card={card}
+        name={card.name}
+        selected={selected === card.id}
+        disabled={frozen}
+        status={card.selectable ? "" : "Setup required"}
+        onSelect={() => {
+          if (state.status !== "done" || !settlement) return;
+          if (card.selectable && !railCard(offer, state.intent, settlement, port.now()).selectable)
+            return;
+          selectApp(card.id);
+          rememberRampRail("offramp", card.id);
+          close();
+        }}
+      />
+    ));
   }
 
   return (

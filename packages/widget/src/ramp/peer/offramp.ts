@@ -235,8 +235,9 @@ const BARE_HANDLE_RAILS = new Set(["revolut", "xmoney"]);
  * lowercased, so any other form registers a hash it never matches. Wise: the
  * Wisetag without `@`, as Peer's offramp docs say, case kept; empty (so never
  * sent) when what is left has whitespace, `/` or another `@`: an email, a link or
- * a name. PayPal: its seller credential hashes the lowercased email. Other rails
- * pass through trimmed.
+ * a name. PayPal: its seller credential hashes the lowercased email. Chime: the
+ * ChimeSign lowercased with its `$` (`/v2/makers/validate` refuses it bare or with
+ * capitals). Other rails pass through trimmed.
  */
 export function peerPayeeId(rail: string, account: string): string {
   const trimmed = account.trim();
@@ -244,6 +245,10 @@ export function peerPayeeId(rail: string, account: string): string {
   if (rail === "wise") {
     const tag = trimmed.replace(/^@+/, "").trim();
     return /[\s/@]/.test(tag) ? "" : tag;
+  }
+  if (rail === "chime") {
+    const sign = trimmed.replace(/^\$+/, "").trim();
+    return sign && `$${sign.toLowerCase()}`;
   }
   return rail === "paypal" ? trimmed.toLowerCase() : trimmed;
 }

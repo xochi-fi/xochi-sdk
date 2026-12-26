@@ -126,6 +126,22 @@
   pointer-events: none;
 }
 
+/* An app by name alone: a 36 px row whose tap still takes 44 px (half the 8 px gap each side). */
+:root:root .ramp-tile:not(:has(.ramp-tile__status)) {
+  min-block-size: 36px;
+}
+
+.ramp-tile:not(:has(.ramp-tile__status))::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.ramp-tile:not(:has(.ramp-tile__status)) .ramp-tile__check {
+  inset-block-start: 50%;
+  translate: 0 -50%;
+}
+
 /* A phone keeps the app's logo and name whole beside the currency. */
 @media (max-width: 420px) {
   .ramp-payout-row {
@@ -136,6 +152,18 @@
     gap: 0.375rem;
     padding-inline: 0.625rem;
     font-size: 0.75rem;
+  }
+
+  /* With seven apps, "+1" would cut the chosen app's name. */
+  .ramp-rails:has(.send-review, .ramp-account-setup)
+    .ramp-payout-row
+    .ramp-picker__trigger
+    .ramp-provider-stack {
+    gap: 4px;
+  }
+
+  .ramp-rails:has(.send-review, .ramp-account-setup) .ramp-payout-row .ramp-provider-stack__more {
+    display: none;
   }
 
   .ramp-payout-row .ramp-payout-row__currency select {

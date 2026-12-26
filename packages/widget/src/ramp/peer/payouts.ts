@@ -9,7 +9,7 @@ import type { PeerConfiguration } from "./types.js";
  * (`paysOut`).
  */
 const PAYOUTS = {
-  USD: ["revolut", "venmo", "cashapp", "zelle", "xmoney", "wise"],
+  USD: ["revolut", "venmo", "cashapp", "zelle", "xmoney", "wise", "chime"],
   EUR: ["revolut", "wise"],
   GBP: ["revolut", "wise"],
 } as const satisfies Record<string, readonly string[]>;

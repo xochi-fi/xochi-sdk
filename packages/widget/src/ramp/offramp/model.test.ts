@@ -46,6 +46,7 @@ describe("payee", () => {
     expect(payeeError("x".repeat(257))).toBeDefined();
     // The app prefix alone is no handle: Peer would get an empty one.
     expect(payeeError(" @ ")).toBe("Enter your account");
+    expect(payeeError("$")).toBe("Enter your account");
     expect(payeeError("a\u0000b")).toBeDefined();
     expect(payeeError("@me")).toBeUndefined();
   });

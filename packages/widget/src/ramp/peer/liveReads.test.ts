@@ -449,7 +449,7 @@ describe("default public maker reads", () => {
   it.each([
     ["venmo", "EUR"],
     // In the SDK's catalog for USD, but not named in PAYOUTS.
-    ["chime", "USD"],
+    ["paypal", "USD"],
   ])("refuses %s in %s before any read", async (rail, currency) => {
     const { chain, defaults, indexer } = setup();
     await expect(defaults.makerEvidence(inCurrency(currency), rail)).rejects.toThrow(

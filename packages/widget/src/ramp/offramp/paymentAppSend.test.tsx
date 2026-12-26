@@ -475,7 +475,8 @@ describe("estimate and review", () => {
     const apps = await openRampPicker("Payout app");
     const group = within(apps).getByRole("group", { name: "Payout app" });
     expect(within(group).getAllByRole("button", { pressed: true })).toHaveLength(1);
-    expect(group.textContent).toMatch(/≈ 24\.75 USD/);
+    // The review behind has the estimate; a row is the app alone.
+    expect(group.textContent).not.toContain("≈");
     expect(port.signed).toEqual([]);
   });
 

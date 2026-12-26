@@ -56,8 +56,8 @@ export function canaryCapError(
 /** Bounded own-account handle: the same limits S5's `setOwnAccount` enforces. */
 export function payeeError(value: string, rail?: string): string | undefined {
   const v = value.trim();
-  // A lone "@" is the app's prefix with no handle (Peer gets the handle without it).
-  if (v === "" || v === "@") return "Enter your account";
+  // A lone "@" or "$" is the app's prefix with no handle.
+  if (v === "" || v === "@" || v === "$") return "Enter your account";
   if (v.length > 256) return "Too long";
   if (/[\u0000-\u001f\u007f]/.test(v)) return "Invalid characters";
   // An email, a link or a name is no Wisetag; its own @ comes first.

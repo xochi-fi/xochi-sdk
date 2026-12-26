@@ -54,8 +54,8 @@ describe("payout currencies per app", () => {
     ["cashapp", ["USD"]],
     ["zelle", ["USD"]],
     ["xmoney", ["USD"]],
+    ["chime", ["USD"]],
     // In Peer's catalog for USD, but not named here.
-    ["chime", []],
     ["paypal", []],
     ["monzo", []],
     ["unlisted", []],
@@ -98,7 +98,7 @@ describe("payout currencies per app", () => {
   });
 
   it("never prepares a deposit for an app in the catalog that is not named", async () => {
-    expect(rails.chime.currencies).toContain(LIVE.currencies.USD);
+    expect(rails.paypal.currencies).toContain(LIVE.currencies.USD);
     let prepared = 0;
     const io = createSDKMakerIO({
       sdk: {
@@ -120,7 +120,7 @@ describe("payout currencies per app", () => {
     await expect(
       io.prepareDeposit({
         intent: cashOut("USD"),
-        rail: "chime",
+        rail: "paypal",
         amount: "25000000",
         payeeHash: `0x${"ab".repeat(32)}`,
         capabilityRevision: "reviewed",

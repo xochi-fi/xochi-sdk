@@ -172,8 +172,9 @@ answers a Revolut `@name` with `revolut_profile_not_found_for_name`, 404, and
 lowercase username). Wise: the personal Wisetag without a leading `@`, case kept,
 and never sent with whitespace, `/` or another `@` in it; Peer needs no attestation for it, but refuses a tag Wise cannot find ("Find me by
 Wisetag" off) and an email. PayPal: the email lowercased, as its seller credential
-hashes it. Other rails: as typed, trimmed. Approval encodes an exact Base USDC
-ERC-20 allowance for the environment's escrow. Partial withdrawal uses
+hashes it. Chime: the ChimeSign lowercased with its leading `$`, added when missing
+(`/v2/makers/validate` refuses it bare or with capitals). Other rails: as typed,
+trimmed. Approval encodes an exact Base USDC ERC-20 allowance for the environment's escrow. Partial withdrawal uses
 `removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
 terms (purchase limits and an 18-decimal market rate) must come from the trusted
 read layer, with an explicit expiry. No catalog limit or buyer rate authorizes a
@@ -212,7 +213,7 @@ sells at the market rate, with no premium:
 
 Checked read-only on 2026-12-26 by simulating this code's own calldata on Base for
 all six app and currency pairs: created, the escrow's rate equal to ours, the floor as
-encoded, and EUR and GBP paused 25 hours later.
+encoded, and EUR and GBP paused 25 hours later. Chime in USD: created, rate equal to ours.
 
 Call `setupOwnAccount(rail, account, "own_account")` as an explicit trusted setup
 interaction before the first executable preview. It registers with the curator and

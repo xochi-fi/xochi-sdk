@@ -108,7 +108,7 @@ describe("Candidate D payment-provider stack", () => {
     applyLook("candidate-d");
     const cards = [
       blocked("venmo", "Venmo", "temporarily_unavailable"),
-      blocked("chime", "Chime", "not_supported"),
+      blocked("upi", "UPI", "not_supported"),
     ];
     render(
       <RailPicker
@@ -119,7 +119,7 @@ describe("Candidate D payment-provider stack", () => {
       />,
     );
 
-    const trigger = screen.getByRole("button", { name: /^Payment app: Venmo, Chime/ });
+    const trigger = screen.getByRole("button", { name: /^Payment app: Venmo, UPI/ });
     fireEvent.focus(trigger);
     const preview = screen.getByRole("tooltip");
     expect(preview.textContent).toMatch(/No payment apps for this amount/);
@@ -136,7 +136,7 @@ describe("Candidate D payment-provider stack", () => {
     expandUnavailableApps(dialog);
     const unavailable = dialog.querySelector<HTMLElement>(".ramp-unavailable")!;
     expect(within(unavailable).getByRole("img", { name: "Venmo" })).toBeTruthy();
-    expect(within(unavailable).getByText("Chime")).toBeTruthy();
+    expect(within(unavailable).getByText("UPI")).toBeTruthy();
     // Readable without a pointer to hover: not a title, not screen-reader text.
     for (const reason of [/No liquidity right now/, /Not for this amount/])
       expect(within(unavailable).getByText(reason).className).toBe("ramp-unavailable__reason");

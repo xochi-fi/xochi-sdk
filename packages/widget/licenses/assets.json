@@ -226,6 +226,14 @@
       "details": "Simple Icons 16.38.0 `cashapp` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
     },
     {
+      "path": "src/assets/rails/chime.svg",
+      "status": "project-exception",
+      "evidence": "https://commons.wikimedia.org/wiki/File:Chime_company_logo.svg",
+      "sha256": "e54cf7b61f2f741a5692d3f99535a98221bb7e108b66e7ef810a784aa2962561",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "The C of the Chime wordmark, its path data unchanged, from Wikimedia Commons (credited to chime.com; tagged public domain as a text logo). Simple Icons has no Chime entry. Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
       "path": "src/assets/rails/mercadopago.svg",
       "status": "project-exception",
       "evidence": "https://github.com/simple-icons/simple-icons/blob/16.38.0/icons/mercadopago.svg",

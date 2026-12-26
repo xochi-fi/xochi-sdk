@@ -1,5 +1,6 @@
 import alipayIcon from "./alipay.svg?no-inline";
 import cashappIcon from "./cashapp.svg?no-inline";
+import chimeIcon from "./chime.svg?no-inline";
 import mercadopagoIcon from "./mercadopago.svg?no-inline";
 import monzoIcon from "./monzo.svg?no-inline";
 import n26Icon from "./n26.svg?no-inline";
@@ -40,6 +41,7 @@ const officialLogos: Readonly<Record<string, RailLogo>> = {
 const brandLogos: Readonly<Record<string, RailLogo>> = {
   alipay: vector(alipayIcon, "#1677FF"),
   cashapp: vector(cashappIcon, "#00C244"),
+  chime: vector(chimeIcon, "#1EC677"),
   mercadopago: vector(mercadopagoIcon, "#00B1EA"),
   monzo: vector(monzoIcon, "#14233C"),
   n26: vector(n26Icon, "#48AC98"),

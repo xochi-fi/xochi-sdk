@@ -828,6 +828,14 @@ describe("own-account handle as Peer registers it", () => {
     expect(peerPayeeId("paypal", "Name@Example.com")).toBe("name@example.com");
   });
 
+  it.each(["$ExampleSign", " examplesign ", "$ examplesign"])(
+    "sends the ChimeSign typed %j as Peer takes it",
+    (typed) => {
+      // Live, 2026-12-26: /v2/makers/validate accepts only `$examplesign`.
+      expect(peerPayeeId("chime", typed)).toBe("$examplesign");
+    },
+  );
+
   it("sends the Wisetag without its @, case kept", async () => {
     const { io, provider } = setup();
     await provider.setupOwnAccount("wise", " @AlexS12 ", "own_account");

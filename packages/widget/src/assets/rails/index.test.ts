@@ -28,7 +28,13 @@ describe("railLogo", () => {
     expect(readFileSync(new URL(filename, import.meta.url), "utf8").trim()).toBe(icon.svg);
   });
 
-  it.each(["chime", "upi", "monobank", "unknown", "constructor", "__proto__"])(
+  it("draws Chime's C, which Simple Icons does not carry", () => {
+    const logo = railLogo("chime")!;
+    expect(logo).toMatchObject({ width: 24, height: 24, brandColor: "#1EC677" });
+    expect(basename(logo.light.split("?")[0])).toBe("chime.svg");
+  });
+
+  it.each(["upi", "monobank", "unknown", "constructor", "__proto__"])(
     "returns undefined for %s",
     (id) => expect(railLogo(id)).toBeUndefined(),
   );
