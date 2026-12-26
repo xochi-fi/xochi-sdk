@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { STORAGE_KEYS } from "../constants.js";
 import { clearSent, isDust, isSent, markDust, markSent, sentRecord } from "./stealthSent.js";
 
@@ -36,6 +36,17 @@ it("marks dust apart from sending, for a year", () => {
   expect(isSent(ROW, 0)).toBe(false);
   expect(isDust(ROW, 300 * DAY)).toBe(true);
   expect(isDust(ROW, 366 * DAY)).toBe(false);
+});
+
+it("remembers for the page when storage takes nothing", () => {
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  expect(markSent(ROW, { sale: 5 })).toBe(false);
+  expect(sentRecord(ROW)).toEqual({ sale: 5 });
+  full.mockRestore();
+  clearSent(ROW);
+  expect(isSent(ROW)).toBe(false);
 });
 
 it("ignores a damaged store", () => {

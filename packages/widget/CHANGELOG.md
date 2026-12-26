@@ -10,7 +10,8 @@
 - Cash out on a Stealth payment held as USDC on Base: pick Revolut, Zelle or Chime, type the payout name, hold to cash out. The private address itself sells on Peer; the connected wallet signs nothing and is never sent to Peer. The fee comes out of the USDC, and a little stays at the address to pay for a withdrawal.
   - Before the private key signs, the whole operation is checked against the terms on screen: Peer's escrow, amount, payout hash, app, currency, minimum rate, fee, and no change of delegate (`src/lib/heldMove/cashout.ts`).
   - An open sale shows in Stealth funds and the claims list as "Selling", found from Peer and the chain, so it is there after a reload or on another device. Withdraw (or "Stop selling" while a buyer pays) returns the unsold USDC to the same address, where Send still works.
-  - Off until the solver's `/capabilities` sets `heldCashout`; `heldCashoutWithdraw` keeps withdrawals on when new sales are off.
+  - No second cash-out is offered while an unanswered first one can still land: its nonce on Base settles it, and the sale it opened is found from the escrow's events when Peer's index lags.
+  - Off until the solver's `/capabilities` sets `heldCashout` with `heldCashoutTerms` (its apps, largest sale and the amount left behind); `heldCashoutWithdraw` keeps withdrawals on when new sales are off.
 
 ### Changed
 
@@ -24,6 +25,7 @@
 - An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
+- A sent Stealth payment settles from its nonce and balance read at one block, and stays "Sending" for the page when the browser's storage is full or blocked.
 - Cash out: a sale with a buyer's expired reservation is read again instead of failing. Peer counts the expired amount as available, which the check refused.
 
 ## [0.21.0] - 2026-12-27

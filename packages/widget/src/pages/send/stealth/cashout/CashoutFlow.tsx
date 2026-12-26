@@ -9,6 +9,7 @@ import {
   type CashoutQuote,
   type CashoutQuoteResult,
 } from "../../../../lib/heldMove/cashout.js";
+import type { CashoutTerms } from "../../../../lib/heldMove/capabilities.js";
 import type { HeldDeps, SendOutcome } from "../../../../lib/heldMove/flow.js";
 import { sentRecordFor } from "../../../../lib/heldMove/pending.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
@@ -20,6 +21,7 @@ import { heldId, type SendableRow } from "../rows.js";
 import type { SendMarks } from "../sendMarks.js";
 import { CashoutStatus, type CashoutScreen } from "./CashoutStatus.js";
 import { CashoutView, type CashoutState } from "./CashoutView.js";
+import { saleApps } from "./saleRows.js";
 import { SaleView, type WithdrawState } from "./SaleView.js";
 import type { StealthSale, StealthSales } from "./useStealthSales.js";
 
@@ -30,6 +32,8 @@ export interface CashoutFlowDeps {
   setBalance: SendMarks["setBalance"];
   /** The server takes Withdraws (`heldCashoutWithdraw`). */
   canWithdraw: boolean;
+  /** What a sale may be; null while the server opens none. */
+  terms: CashoutTerms | null;
 }
 
 interface FlowProps {
@@ -87,7 +91,7 @@ export function OpenSale({
   const [status, setStatus] = useState<CashoutScreen | null>(null);
   const attempt = useRef(0);
   const busy = useRef(false);
-  const { held, heldKeys, sales, setBalance } = deps;
+  const { held, heldKeys, sales, setBalance, terms: offered } = deps;
 
   const edit = () => {
     attempt.current++;
@@ -107,12 +111,14 @@ export function OpenSale({
     const keys = heldKeys(row.held);
     const problem = payeeError(name);
     if (problem) return settle({ status: "refused", words: problem, retry: false });
+    if (!offered) return settle(refusedState("cashout_not_enabled"));
     if (!sales.peer || !keys || app === null) return settle(refusedState("unknown"));
     setQuote(null);
     setState({ status: "working" });
     try {
       const balance = await held.balance(row.held);
-      const amount = sellable(balance);
+      const amount = sellable(balance, offered.reserve);
+      if (amount > offered.maxAmount) return settle(refusedState("amount_over_cap"));
       const capped = canaryCapError(amount.toString(), OFFRAMP_CANARY_CAP_ATOMIC);
       if (capped) return settle({ status: "refused", words: capped, retry: false });
       const terms = await sales.peer.terms(row.held.address as Hex, app, name, amount);
@@ -160,7 +166,11 @@ export function OpenSale({
     if (action.kind !== "open") return;
     const { amount } = action.terms;
     const left = action.balance - amount - prepared.feeCap;
-    markSent(row.id, sentRecordFor(prepared, action.balance));
+    const record = {
+      ...sentRecordFor(prepared, action.balance),
+      sale: Math.floor(Date.now() / 1000),
+    };
+    markSent(row.id, record);
     busy.current = true;
     attempt.current++;
     sales.watch(row.held);
@@ -175,7 +185,7 @@ export function OpenSale({
       // What the review left behind: a balance read now can lag the op and show it all.
       setBalance(row.held, left);
       if (depositId === null) {
-        sales.refresh();
+        sales.look(row.held, record, amount);
         return onBack();
       }
       sales.track(row.held, depositId);
@@ -207,6 +217,7 @@ export function OpenSale({
   return (
     <CashoutView
       row={row}
+      apps={saleApps(offered)}
       app={app}
       name={name}
       state={state}
@@ -295,6 +306,10 @@ export function ManageSale({
       if (facts && facts.activeIntents > 0) void sales.read(sale);
       else sales.drop(depositId);
       setStatus({ kind: "done", ...money });
+    } else if (outcome.status === "expired") {
+      // Given up: the sale as it now is, with Withdraw again if anything is left.
+      setStatus(null);
+      void sales.read(sale);
     } else if (unsettled(outcome)) {
       setStatus({ kind: "signing", ...money, offline: outcome.status === "offline" });
     } else {

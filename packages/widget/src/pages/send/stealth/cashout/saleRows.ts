@@ -1,7 +1,8 @@
 import type { TokenInfo } from "../rows.js";
 import { STEALTH_SEND_COPY as COPY } from "../copy.js";
 import { isBaseUsdc } from "../../../../lib/heldMove/cashout.js";
-import type { HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
+import type { CashoutTerms, HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
+import { PRIVATE_SALE_APPS } from "../../../../ramp/offramp/privateSale.js";
 import type { StealthRow } from "../rows.js";
 import { saleOver, type StealthSale } from "./useStealthSales.js";
 
@@ -29,6 +30,13 @@ export const saleRow = (sale: StealthSale, onView: (sale: StealthSale) => void):
   };
 };
 
+/** The apps offered here that the server takes too, in tile order. */
+export const saleApps = (terms: CashoutTerms | null): string[] =>
+  Object.keys(PRIVATE_SALE_APPS).filter((app) => terms?.apps.includes(app));
+
 /** A held Base USDC payment, once the server takes cash-outs. Its Send status still applies. */
 export const canCashOut = (row: StealthRow, flags: HeldMoveFlags): boolean =>
-  flags.heldCashout && row.kind === "held" && isBaseUsdc(row);
+  flags.heldCashout &&
+  saleApps(flags.cashoutTerms).length > 0 &&
+  row.kind === "held" &&
+  isBaseUsdc(row);

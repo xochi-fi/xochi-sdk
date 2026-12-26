@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { salePhase } from "../../../ramp/offramp/privateSale.js";
-import { clearSent } from "../../../lib/stealthSent.js";
+import { clearSent, sentRecord } from "../../../lib/stealthSent.js";
 import type { HeldMoveFlags } from "../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
 import { canCashOut } from "./cashout/saleRows.js";
@@ -27,7 +27,7 @@ export function useHeldSends({
   watching: boolean;
 }) {
   const { reads, tokenInfo } = useStealthChains();
-  useSettleSent(held, watching, reads, marks.setBalance, sales.refresh);
+  useSettleSent({ held, moved }, watching, reads, marks.setBalance, sales.look);
   // Withdrawn here, elsewhere, or by an op whose answer was lost: the USDC is back.
   const { setBalance } = marks;
   const { sales: open, drop } = sales;
@@ -38,7 +38,8 @@ export function useHeldSends({
       reads.balance(row).then(
         (balance) => {
           if (stale) return;
-          clearSent(heldId(row));
+          // The mark of a newer cash-out waits for its own proof.
+          if (sentRecord(heldId(row))?.sale === undefined) clearSent(heldId(row));
           setBalance(row, balance);
           drop(depositId);
         },

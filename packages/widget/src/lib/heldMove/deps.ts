@@ -48,14 +48,19 @@ export function pendingReads(
     return found;
   };
   return {
-    chainTime: async (chainId) => Number((await client(chainId).getBlock()).timestamp),
-    nonce: (chainId, sender) =>
+    block: async (chainId) => {
+      const { number, timestamp } = await client(chainId).getBlock();
+      return { number, time: Number(timestamp) };
+    },
+    nonce: (chainId, sender, blockNumber) =>
       client(chainId).readContract({
         address: ENTRYPOINT_V08_ADDRESS,
         abi: ENTRYPOINT_ABI,
         functionName: "getNonce",
         args: [sender as `0x${string}`, 0n],
+        ...(blockNumber !== undefined && { blockNumber }),
       }),
-    balance: (row) => balanceAt(client(row.chainId), row.token, row.address as `0x${string}`),
+    balance: (row, blockNumber) =>
+      balanceAt(client(row.chainId), row.token, row.address as `0x${string}`, blockNumber),
   };
 }

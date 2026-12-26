@@ -42,7 +42,7 @@ vi.mock("@wagmi/core", () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "getNonce" ? chain.nonce : balance.value,
     getBalance: async () => balance.value,
-    getBlock: async () => ({ timestamp: chain.time }),
+    getBlock: async () => ({ number: 100n, timestamp: chain.time }),
   }),
 }));
 vi.mock("./useSendRecipient.js", async (importOriginal) => ({
@@ -117,6 +117,7 @@ const ON: HeldMoveFlags = {
   claimAnnouncement: true,
   heldCashout: false,
   heldCashoutWithdraw: false,
+  cashoutTerms: null,
 };
 
 function mount(stub: Partial<StubOptions> = {}, claim = claimOf(), flags = ON) {

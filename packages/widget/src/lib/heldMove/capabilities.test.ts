@@ -11,6 +11,27 @@ it("reads Riddler's held-move flags, off unless exactly true", () => {
     claimAnnouncement: true,
     heldCashout: false,
     heldCashoutWithdraw: false,
+    cashoutTerms: null,
   });
   expect(heldMoveFlags({ held_move: true, held_move_announcement: true })).toEqual(HELD_MOVE_OFF);
+});
+
+it("takes cash-outs only on terms it can read", () => {
+  const terms = {
+    apps: { venmo: ["USD"], revolut: ["USD", "EUR"], n26: ["EUR"] },
+    maxAmount: "1000000000",
+    reserve: "100000",
+  };
+  const flags = (heldCashoutTerms: unknown, heldCashout = true) =>
+    heldMoveFlags({ heldCashout, heldCashoutWithdraw: true, heldCashoutTerms });
+  expect(flags(terms)).toMatchObject({
+    heldCashout: true,
+    cashoutTerms: { apps: ["venmo", "revolut"], maxAmount: 1_000_000_000n, reserve: 100_000n },
+  });
+  const off = { heldCashout: false, heldCashoutWithdraw: true, cashoutTerms: null };
+  expect(flags(null)).toMatchObject(off);
+  expect(flags(terms, false)).toMatchObject(off);
+  expect(flags({ ...terms, maxAmount: 5 })).toMatchObject(off);
+  // More than any Withdraw's fee would only hold money back.
+  expect(flags({ ...terms, reserve: "250001" })).toMatchObject(off);
 });

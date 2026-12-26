@@ -63,6 +63,11 @@ const ON: HeldMoveFlags = {
   claimAnnouncement: true,
   heldCashout: true,
   heldCashoutWithdraw: true,
+  cashoutTerms: {
+    apps: ["venmo", "revolut", "zelle"],
+    maxAmount: 500_000_000n,
+    reserve: 100_000n,
+  },
 };
 
 /** Base and Peer, with at most one sale: 123, the held address's. */
@@ -72,6 +77,11 @@ class World {
   rate = 10n ** 18n;
   refuseName = false;
   indexDown = false;
+  /** Peer's list of open sales does not have ours yet. */
+  indexLags = false;
+  nonce = 0n;
+  time = 0;
+  logQueries: { args: unknown; fromBlock: bigint; toBlock: bigint }[] = [];
   requests: { url: string; headers: string; body: string }[] = [];
 
   open(amount = 19_650_000n) {
@@ -90,7 +100,11 @@ class World {
     },
     getChainId: async () => 8453,
     getBlockNumber: async () => 100n,
-    getBlock: async () => ({ timestamp: 0n }),
+    getBlock: async () => ({ number: 100_000n, timestamp: BigInt(this.time) }),
+    getLogs: async (query: (typeof this.logQueries)[number]) => {
+      this.logQueries.push(query);
+      return this.sale && query.toBlock === 100_000n ? [{ args: { depositId: 123n } }] : [];
+    },
     getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
       const event = contracts.abis.escrowV2!.find(
         (e) => e.type === "event" && e.name === "DepositReceived",
@@ -127,7 +141,7 @@ class World {
       const answers: Record<string, unknown> = {
         paused: false,
         balanceOf: this.balance,
-        getNonce: 0n,
+        getNonce: this.nonce,
         getDeposit: viewer
           ? { depositId: 123n, availableLiquidity: tuple.remainingDeposits, deposit: tuple }
           : tuple,
@@ -170,7 +184,7 @@ class World {
         data: {
           Deposit: [
             { depositId: "122", depositor: SOURCE },
-            ...(this.sale && this.sale.remaining + this.sale.outstanding > 0n
+            ...(this.sale && !this.indexLags && this.sale.remaining + this.sale.outstanding > 0n
               ? [{ depositId: "123", depositor: held.address }]
               : []),
           ],
@@ -458,10 +472,97 @@ describe("cash out", () => {
     expect(screen.getByRole("textbox", { name: "Revolut tag" })).toHaveProperty("value", "@Alice");
   });
 
+  const gone = { status: 410, body: { error_category: "prepare_expired" } };
+  const signedThenGone = async () => {
+    const until = Math.floor(Date.now() / 1000) + 300;
+    world.time = until - 300;
+    const { riddler } = mount({ stub: { validUntil: until, serveSubmit: () => gone } });
+    await review();
+    await confirm("Hold to cash out", "Cash out");
+    expect(await screen.findByText("Don't cash out again.")).toBeTruthy();
+    return { riddler, until };
+  };
+  const cashOutButton = () => screen.queryByRole("button", { name: /^Cash out/ });
+
+  it("offers no second cash-out after a 410 while the first can still land", async () => {
+    const { riddler } = await signedThenGone();
+    // Anyone can send to the address: a changed balance proves nothing.
+    world.balance += 5n;
+    press("Back");
+    await act(async () => undefined);
+    expect(screen.getByText("Sending")).toBeTruthy();
+    expect(cashOutButton()).toBeNull();
+    expect(riddler.requests.cashout).toHaveLength(1);
+  });
+
+  it("offers it again after a 410 once the first can't land any more", async () => {
+    const { until } = await signedThenGone();
+    world.time = until + 1;
+    press("Back");
+    await waitFor(() => expect(cashOutButton()).toBeTruthy());
+    expect(world.logQueries).toEqual([]);
+  });
+
+  it("finds the sale a 410 hid from the chain when Peer's index lags", async () => {
+    await signedThenGone();
+    world.indexLags = true;
+    world.open();
+    world.nonce = 1n;
+    press("Back");
+    expect(await screen.findByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
+    expect(cashOutButton()).toBeNull();
+    expect(world.logQueries.length).toBeGreaterThan(0);
+    for (const { args, fromBlock, toBlock } of world.logQueries) {
+      expect(args).toEqual({ depositor: held.address });
+      expect(toBlock - fromBlock).toBeLessThan(2_000n);
+    }
+  });
+
+  it("takes a Withdraw again after a 410, sent before or not", async () => {
+    world.open();
+    const row = { ...held, amount: 0n };
+    const answers = [
+      gone,
+      { status: 503, body: { error_category: "claim_service_unavailable", retryAfter: 0 } },
+      gone,
+    ];
+    const { riddler } = mount({
+      rows: { held: [], moved: [row] },
+      stub: { serveSubmit: (attempt) => answers[attempt] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
+    const withdraw = async () => {
+      press("Withdraw");
+      await screen.findByText("19.64 USDC");
+      await act(async () => press("Withdraw"));
+    };
+    await withdraw();
+    expect(await screen.findByText("Still for sale.")).toBeTruthy();
+    press("Try again");
+    await withdraw();
+    await screen.findByRole("button", { name: "Withdraw" });
+    await withdraw();
+    expect(await screen.findByText("Withdrawn", { exact: false })).toBeTruthy();
+    expect(riddler.requests.cashout).toHaveLength(3);
+  });
+
+  it("offers only the server's apps, and refuses a payment over its cap before Peer", async () => {
+    mount({
+      flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, maxAmount: 19_000_000n } },
+    });
+    press("Cash out 20 USDC, Base");
+    expect(screen.queryByRole("button", { name: "Chime" })).toBeNull();
+    press("Zelle");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "a@b.co" } });
+    press("Continue");
+    expect(await screen.findByText("Amount too high.")).toBeTruthy();
+    expect(world.requests.filter(({ url }) => url.endsWith("/v2/makers/create"))).toEqual([]);
+  });
+
   it("asks Peer nothing and shows no button until the server takes cash-outs", async () => {
     mount({
       rows: { held: [held], moved: [held] },
-      flags: { ...ON, heldCashout: false, heldCashoutWithdraw: false },
+      flags: { ...ON, heldCashout: false, heldCashoutWithdraw: false, cashoutTerms: null },
     });
     await waitFor(() => expect(screen.getByRole("button", { name: /^Send/ })).toBeTruthy());
     expect(screen.queryByRole("button", { name: /^Cash out/ })).toBeNull();

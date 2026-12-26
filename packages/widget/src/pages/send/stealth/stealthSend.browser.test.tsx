@@ -148,6 +148,7 @@ const status = (screen: Parameters<typeof StealthSendStatus>[0]["screen"]) => (
 const cashout = (state: CashoutState, app: string | null = "revolut", name = "alice") => (
   <CashoutView
     row={rows[0] as SendableRow}
+    apps={["revolut", "zelle", "chime"]}
     app={app}
     name={name}
     state={state}

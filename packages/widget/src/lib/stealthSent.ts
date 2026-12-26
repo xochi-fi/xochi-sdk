@@ -4,6 +4,7 @@
  * Stored: a random per-install salt and salted SHA-256 row ids. A sent entry keeps what
  * settles it: the op's validity end (`until`, unix seconds) when it has one, and the
  * EntryPoint nonce and the held balance it was sent from. No address or hash.
+ * Without storage the marks last as long as the page.
  * Marks go when the chain settles them (`lib/heldMove/pending.ts`), when the outcome is
  * known, or after 7 days at the outside; dust marks after a year.
  */
@@ -21,6 +22,8 @@ export interface SentRecord {
   until?: number;
   nonce?: string;
   balance?: string;
+  /** Unix seconds when a cash-out was signed: another needs proof of what became of it. */
+  sale?: number;
 }
 
 interface Entry extends SentRecord {
@@ -44,13 +47,14 @@ function storage(): Storage | undefined {
 
 function entry(value: unknown, now: number): Entry | null {
   if (typeof value !== "object" || value === null) return null;
-  const { at, until, nonce, balance, dust } = value as Record<string, unknown>;
+  const { at, until, nonce, balance, sale, dust } = value as Record<string, unknown>;
   if (typeof at !== "number" || at <= now - (dust === true ? DUST_MS : SENT_MS)) return null;
   return {
     at,
     ...(typeof until === "number" && Number.isSafeInteger(until) && { until }),
     ...(typeof nonce === "string" && DIGITS.test(nonce) && { nonce }),
     ...(typeof balance === "string" && DIGITS.test(balance) && { balance }),
+    ...(typeof sale === "number" && Number.isSafeInteger(sale) && { sale }),
     ...(dust === true && { dust: true as const }),
   };
 }
@@ -82,10 +86,17 @@ const write = (store: Storage, value: Store) => {
 const digest = (salt: string, rowId: string) =>
   sha256(new TextEncoder().encode(`${salt}:${rowId}`));
 
+/** Marks storage did not take. */
+let unsaved: Store | undefined;
+
+const load = (now: number): Store | undefined => {
+  const store = unsaved ? undefined : storage();
+  return unsaved ?? (store && read(store, now));
+};
+
 function update(rowId: string, now: number, change: (entry: Entry | undefined) => Entry | null) {
   const store = storage();
-  if (!store) return false;
-  const value = read(store, now) ?? {
+  const value = load(now) ?? {
     v: 2 as const,
     salt: toHex(crypto.getRandomValues(new Uint8Array(32))),
     rows: {},
@@ -94,12 +105,13 @@ function update(rowId: string, now: number, change: (entry: Entry | undefined) =
   const next = change(value.rows[id]);
   if (next) value.rows[id] = next;
   else delete value.rows[id];
-  return write(store, value);
+  const saved = store !== undefined && write(store, value);
+  unsaved = saved ? undefined : value;
+  return saved;
 }
 
 function lookup(rowId: string, now: number): Entry | undefined {
-  const store = storage();
-  const value = store && read(store, now);
+  const value = load(now);
   return value ? value.rows[digest(value.salt, rowId)] : undefined;
 }
 

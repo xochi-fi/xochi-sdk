@@ -17,10 +17,12 @@ import {
 import { HELD_MOVE_7702_DELEGATES, TRUSTED_ERC20_PAYMASTERS } from "@xochi/client";
 import { getContracts, getGatingServiceAddress } from "@zkp2p/sdk";
 import vectors from "../../ramp/peer/fixtures/peer-maker-calldata.json";
+import riddler from "./fixtures/held_cashout.json";
 import { peerConfiguration } from "../../ramp/peer/discovery.js";
 import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
 import { privateDestination, type HeldPayment } from "../restealth.js";
 import {
+  cashoutCalls,
   cashoutChallenge,
   createDepositData,
   intentRange,
@@ -31,6 +33,7 @@ import {
   type SaleTerms,
 } from "./cashout.js";
 import { createHeldMoveClient } from "./client.js";
+import { signChallenge } from "./proof.js";
 
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const SOURCE = "0x2222222222222222222222222222222222222222";
@@ -136,6 +139,63 @@ describe("createDeposit calldata", () => {
   );
 });
 
+// Riddler's own test vectors, copied unchanged (test/support/vectors/held_cashout.json there).
+describe("Riddler's vectors", () => {
+  const { sale } = riddler;
+  const held: HeldPayment = {
+    chainId: riddler.chainId,
+    address: riddler.heldAddress,
+    source: SOURCE,
+    token: riddler.token,
+    amount: 101_000_000n,
+  };
+  const action = {
+    open: {
+      kind: "open",
+      balance: held.amount,
+      terms: {
+        escrow: sale.escrow as Hex,
+        paymentMethod: sale.paymentMethod as Hex,
+        payeeDetails: sale.payeeDetails as Hex,
+        gatingService: sale.gatingService as Hex,
+        currency: sale.currency as Hex,
+        amount: BigInt(sale.amount),
+        minConversionRate: BigInt(sale.minConversionRate),
+        intentMin: BigInt(sale.intentMin),
+        intentMax: BigInt(sale.intentMax),
+        intentGuardian: sale.intentGuardian as Hex,
+      },
+    },
+    withdraw: {
+      kind: "withdraw",
+      escrow: sale.escrow as Hex,
+      depositId: BigInt(riddler.withdraw.depositId),
+      returnable: 0n,
+    },
+  } as const;
+
+  it.each(["open", "withdraw"] as const)("proves an %s with the same bytes", async (kind) => {
+    const { text, digest, signature } = riddler[kind];
+    expect(cashoutChallenge(held, action[kind], riddler.issuedAt)).toBe(text);
+    expect(keccak256(stringToBytes(text))).toBe(digest);
+    expect(await signChallenge(riddler.privateKey as Hex, text)).toBe(signature);
+  });
+
+  it("makes the same calls", () => {
+    const { calldata } = riddler;
+    const calls = (kind: "open" | "withdraw") =>
+      cashoutCalls(riddler.token, action[kind], { feeCap: 1n }, EVIL)
+        .slice(1)
+        .map(({ target, value, data }) => [target, value, data]);
+    expect(createDepositData(riddler.token, action.open.terms)).toBe(calldata.createDeposit);
+    expect(calls("open")).toEqual([
+      [riddler.token, 0n, calldata.approveEscrow],
+      [sale.escrow, 0n, calldata.createDeposit],
+    ]);
+    expect(calls("withdraw")).toEqual([[sale.escrow, 0n, calldata.withdrawDeposit]]);
+  });
+});
+
 describe("held cash-out", () => {
   it("proves the address, checks the op, then signs exactly it", async () => {
     const { stub, deps } = setup();
@@ -220,10 +280,10 @@ describe("held cash-out", () => {
   });
 
   it("leaves the largest fee and the reserve behind, and keeps buyers' parts to a 20th", () => {
-    expect(sellable(20_000_000n)).toBe(19_650_000n);
+    expect(sellable(20_000_000n, 100_000n)).toBe(19_650_000n);
     // Under $5 the fee ceiling is 5% of the balance.
-    expect(sellable(2_000_000n)).toBe(1_800_000n);
-    expect(sellable(100_000n)).toBe(0n);
+    expect(sellable(2_000_000n, 100_000n)).toBe(1_800_000n);
+    expect(sellable(100_000n, 100_000n)).toBe(0n);
     expect(intentRange(19_650_000n, { min: 100_000n, max: 5_000_000n })).toEqual({
       intentMin: 1_000_000n,
       intentMax: 5_000_000n,
@@ -244,6 +304,25 @@ describe("held cash-out", () => {
     };
     expect(await sendCashout(changed, keys, deps)).toEqual({ status: "failed" });
     expect(stub.requests.submit).toEqual([]);
+  });
+
+  const answers = (...served: [number, string][]) => ({
+    serveSubmit: (attempt: number) => {
+      const [status, code] = served[attempt]!;
+      return { status, body: { success: false, error: "refused", error_category: code } };
+    },
+  });
+  const GONE = [410, "prepare_expired"] as [number, string];
+  it.each([
+    ["an open", open, [GONE], "pending"],
+    ["an open never sent before", open, [[503, "temporarily_unavailable"], GONE], "pending"],
+    ["a withdraw", withdraw, [GONE], "failed"],
+    ["a withdraw maybe sent", withdraw, [[503, "claim_service_unavailable"], GONE], "expired"],
+  ] as const)("reads a 410 on %s as %s", async (_name, action, served, status) => {
+    const { deps } = setup(answers(...(served as unknown as [number, string][])));
+    const quoted = await quoteCashout(row, action, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendCashout(quoted.quote, keys, deps)).toEqual({ status });
   });
 
   it("withdraws one named sale, and nothing else", async () => {

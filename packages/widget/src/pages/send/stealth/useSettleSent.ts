@@ -1,27 +1,38 @@
 import { useEffect, useRef } from "react";
 import { sentSettled, type PendingReads } from "../../../lib/heldMove/pending.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
-import { clearSent, isSent, markDust, sentRecord } from "../../../lib/stealthSent.js";
+import {
+  clearSent,
+  isSent,
+  markDust,
+  sentRecord,
+  type SentRecord,
+} from "../../../lib/stealthSent.js";
 import { heldId } from "./rows.js";
 import type { SendMarks } from "./sendMarks.js";
 
 const SETTLE_MS = 30_000;
 
-/** While `watching`, checks held rows marked Sending until the chain settles them. */
+/**
+ * While `watching`, checks held rows marked Sending until the chain settles them. `moved`
+ * holds the addresses a Withdraw can have refilled since the scan.
+ */
 export function useSettleSent(
-  held: readonly HeldPayment[],
+  { held, moved }: { held: readonly HeldPayment[]; moved: readonly HeldPayment[] },
   watching: boolean,
   reads: PendingReads,
   setBalance: SendMarks["setBalance"],
-  /** A settled op may have opened a sale. */
-  onSettled?: () => void,
+  /** A cash-out landed: `spent` left the address, so it opened a sale. */
+  onSale?: (row: HeldPayment, record: SentRecord, spent: bigint) => void,
 ) {
-  const watched = watching ? held.filter((row) => isSent(heldId(row))) : [];
+  const watched = watching
+    ? [...new Set([...held, ...moved])].filter((row) => isSent(heldId(row)))
+    : [];
   const watchKey = watched.map(heldId).join(",");
   const watchedRef = useRef(watched);
   watchedRef.current = watched;
-  const settledRef = useRef(onSettled);
-  settledRef.current = onSettled;
+  const saleRef = useRef(onSale);
+  saleRef.current = onSale;
   useEffect(() => {
     if (!watchKey) return;
     const settle = async (row: HeldPayment) => {
@@ -31,10 +42,11 @@ export function useSettleSent(
       const result = await sentSettled(record, row, reads).catch(() => null);
       if (!result?.settled) return;
       clearSent(id);
-      if (result.balance > 0n && result.balance < row.amount)
-        markDust(id, undefined, result.balance);
+      const before = record.balance === undefined ? row.amount : BigInt(record.balance);
+      if (result.balance > 0n && result.balance < before) markDust(id, undefined, result.balance);
       setBalance(row, result.balance);
-      settledRef.current?.();
+      if (record.sale !== undefined && result.landed)
+        saleRef.current?.(row, record, before - result.balance);
     };
     const check = () => {
       for (const row of watchedRef.current) void settle(row);

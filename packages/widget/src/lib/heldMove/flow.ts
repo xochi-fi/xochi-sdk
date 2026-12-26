@@ -52,6 +52,8 @@ export type SendOutcome =
   | { status: "reverted"; feeCharged: bigint }
   | { status: "pending" }
   | { status: "offline" }
+  /** Withdraw only: this op is given up, whether or not it was sent. Prepare again. */
+  | { status: "expired" }
   | { status: "failed" };
 
 const POLL_MS = 6_000;
@@ -65,6 +67,7 @@ const POLL_MS = 6_000;
  *   Xochi API's `claim_service_unavailable` (Riddler timed out or was unreachable, maybe
  *   after a send) or a 429 says nothing about an earlier submit of the same hash.
  * - 400, 401, 403 and 410 (`prepare_expired`) stop, and say nothing about an earlier submit.
+ *   What a 410 means for a cash-out is `sendCashout`'s rule.
  * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
  *
  * "Not sent" needs proof: a final answer (422, 500 `internal_error`), or a stop or running
@@ -174,6 +177,8 @@ export async function submitSigned(
   key: Hex,
   deps: Pick<HeldDeps, "client" | "sleep">,
   onSigned?: () => void,
+  /** What a 410 is reported as, in place of the rule above. */
+  onExpired?: (maybeSent: boolean) => SendOutcome,
 ): Promise<SendOutcome> {
   const signature = await signHash(prepared.userOpHash as Hex, key);
   const authorizationSignature = authorization
@@ -196,6 +201,7 @@ export async function submitSigned(
       const status = "status" in answer ? answer.status : undefined;
       if (status === 422) return { status: "failed" };
       if (status === 500 && answer.refusal === "internal_error") return { status: "failed" };
+      if (status === 410 && onExpired) return onExpired(maybeSent);
       if (status !== undefined && STOPS.has(status))
         return maybeSent ? { status: "pending" } : { status: "failed" };
       if (status !== 503 && status !== 429) return { status: "pending" };

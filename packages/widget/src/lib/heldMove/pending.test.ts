@@ -11,7 +11,7 @@ const row: HeldPayment = {
 };
 
 const reads = (time: number, nonce: bigint, balance: bigint): PendingReads => ({
-  chainTime: vi.fn(async () => time),
+  block: vi.fn(async () => ({ number: 77n, time })),
   nonce: vi.fn(async () => nonce),
   balance: vi.fn(async () => balance),
 });
@@ -35,7 +35,8 @@ describe("sent held moves", () => {
     const record = { nonce: "3", balance: "1000000" };
     const late = reads(2 ** 40, 3n, 1_000_000n);
     expect(await sentSettled(record, row, late)).toEqual({ settled: false });
-    expect(late.chainTime).not.toHaveBeenCalled();
+    expect(late.nonce).toHaveBeenCalledWith(8453, row.address, 77n);
+    expect(late.balance).toHaveBeenCalledWith(row, 77n);
   });
 
   it("settles a windowed move early when its nonce moves", async () => {
@@ -43,6 +44,7 @@ describe("sent held moves", () => {
     expect(await sentSettled(record, row, reads(10, 3n, 1_000_000n))).toEqual({ settled: false });
     expect(await sentSettled(record, row, reads(10, 4n, 4_000n))).toEqual({
       settled: true,
+      landed: true,
       balance: 4_000n,
     });
   });
@@ -53,6 +55,7 @@ describe("sent held moves", () => {
     expect(early.balance).not.toHaveBeenCalled();
     expect(await sentSettled({ until: 900 }, row, reads(901, 0n, 4_000n))).toEqual({
       settled: true,
+      landed: false,
       balance: 4_000n,
     });
   });
@@ -62,11 +65,25 @@ describe("sent held moves", () => {
     expect(await sentSettled(record, row, reads(0, 3n, 1_000_000n))).toEqual({ settled: false });
     expect(await sentSettled(record, row, reads(0, 4n, 1_000_000n))).toEqual({
       settled: true,
+      landed: true,
       balance: 1_000_000n,
     });
     expect(await sentSettled(record, row, reads(0, 3n, 0n))).toEqual({
       settled: true,
+      landed: false,
       balance: 0n,
+    });
+  });
+
+  it("settles a cash-out by its nonce or its end, never by a changed balance", async () => {
+    const record = { until: 900, nonce: "3", balance: "1000000", sale: 600 };
+    const at = (...args: Parameters<typeof reads>) => sentSettled(record, row, reads(...args));
+    expect(await at(900, 3n, 1_000_001n)).toEqual({ settled: false });
+    expect(await at(900, 4n, 9n)).toEqual({ settled: true, landed: true, balance: 9n });
+    expect(await at(901, 3n, 1_000_001n)).toEqual({
+      settled: true,
+      landed: false,
+      balance: 1_000_001n,
     });
   });
 

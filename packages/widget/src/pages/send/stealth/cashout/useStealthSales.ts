@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getPublicClient } from "@wagmi/core";
+import type { Address } from "viem";
 import { useConfig } from "wagmi";
 import { isBaseUsdc, SALE_LEFTOVER } from "../../../../lib/heldMove/cashout.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
+import type { SentRecord } from "../../../../lib/stealthSent.js";
 import {
   createPrivatePeer,
   salePhase,
@@ -26,6 +28,11 @@ export interface StealthSales {
   refresh: () => void;
   /** An address a cash-out was just signed for: looked up from now on, landed or not. */
   watch: (row: HeldPayment) => void;
+  /**
+   * Looks for the sale a landed cash-out opened in the escrow's own events, which Peer's
+   * index can lag. `spent` is what left the address.
+   */
+  look: (row: HeldPayment, record: SentRecord, spent: bigint) => void;
   /** A sale just opened, shown before Peer's index lists it. */
   track: (row: HeldPayment, depositId: string) => void;
   /** Reads one sale's facts now; null when they can't be read. */
@@ -39,12 +46,15 @@ export const NO_SALES: StealthSales = {
   unchecked: false,
   refresh: () => undefined,
   watch: () => undefined,
+  look: () => undefined,
   track: () => undefined,
   read: async () => null,
   drop: () => undefined,
 };
 
 const POLL_MS = 15_000;
+/** No sale is smaller; a reverted op still spends its fee. */
+const SALE_MIN = 1_000_000n;
 
 /** Sold or returned whole: nothing left to wait for. */
 export const saleOver = (facts: SaleFacts | null): boolean => {
@@ -150,7 +160,18 @@ export function useStealthSales({
     [],
   );
 
+  const looks = useRef(new Map<string, { row: HeldPayment; record: SentRecord; spent: bigint }>());
+  const look = useCallback<StealthSales["look"]>(
+    (row, record, spent) => {
+      looks.current.set(heldId(row), { row, record, spent });
+      watch(row);
+      refresh();
+    },
+    [watch, refresh],
+  );
+
   useLayoutEffect(() => {
+    looks.current.clear();
     setSales([]);
     setSigned([]);
   }, [authority]);
@@ -159,20 +180,27 @@ export function useStealthSales({
     setUnchecked(false);
     if (!peer || !key) return;
     let stale = false;
-    peer.openSales(latest.current.map((row) => row.address)).then(
-      (open) => {
-        if (stale) return;
-        for (const { address, depositId } of open) {
-          const row = latest.current.find((row) => row.address.toLowerCase() === address);
-          if (!row) continue;
-          track(row, depositId);
-          void read({ row, depositId });
-        }
-      },
-      () => {
-        if (!stale) setUnchecked(true);
-      },
-    );
+    const found = (row: HeldPayment, depositId: string) => {
+      track(row, depositId);
+      void read({ row, depositId });
+    };
+    const listed = peer.openSales(latest.current.map((row) => row.address)).then((open) => {
+      if (stale) return;
+      for (const { address, depositId } of open) {
+        const row = latest.current.find((row) => row.address.toLowerCase() === address);
+        if (row) found(row, depositId);
+      }
+    });
+    const looked = [...looks.current].map(async ([id, { row, record, spent }]) => {
+      const ids = await peer.openedBetween(row.address as Address, record);
+      if (stale) return;
+      if (ids.length === 0 && spent >= SALE_MIN) throw new Error("sale not found");
+      for (const depositId of ids) found(row, depositId);
+      looks.current.delete(id);
+    });
+    void Promise.allSettled([listed, ...looked]).then((all) => {
+      if (!stale && all.some(({ status }) => status === "rejected")) setUnchecked(true);
+    });
     return () => {
       stale = true;
     };
@@ -190,7 +218,7 @@ export function useStealthSales({
   }, [watching, live, read]);
 
   return useMemo(
-    () => ({ peer, sales, unchecked, refresh, watch, track, read, drop }),
-    [peer, sales, unchecked, refresh, watch, track, read, drop],
+    () => ({ peer, sales, unchecked, refresh, watch, look, track, read, drop }),
+    [peer, sales, unchecked, refresh, watch, look, track, read, drop],
   );
 }

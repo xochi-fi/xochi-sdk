@@ -48,13 +48,21 @@ export function privateDestination(keys: RestealthKeys, owner: string): Hex {
   return restealthDestination(keys, owner).stealthAddress as Hex;
 }
 
-export async function balanceAt(client: PublicClient, token: string, holder: Hex): Promise<bigint> {
-  if (token.toLowerCase() === ERC5564_NATIVE_TOKEN) return client.getBalance({ address: holder });
+export async function balanceAt(
+  client: PublicClient,
+  token: string,
+  holder: Hex,
+  blockNumber?: bigint,
+): Promise<bigint> {
+  const at = blockNumber === undefined ? {} : { blockNumber };
+  if (token.toLowerCase() === ERC5564_NATIVE_TOKEN)
+    return client.getBalance({ address: holder, ...at });
   return client.readContract({
     address: token as Hex,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: [holder],
+    ...at,
   });
 }
 

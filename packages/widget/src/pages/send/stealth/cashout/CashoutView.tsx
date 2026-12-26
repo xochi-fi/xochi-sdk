@@ -18,6 +18,7 @@ export type CashoutState =
 
 export function CashoutView({
   row,
+  apps,
   app,
   name,
   state,
@@ -29,6 +30,7 @@ export function CashoutView({
   onCashOut,
 }: {
   row: SendableRow;
+  apps: readonly string[];
   app: string | null;
   name: string;
   state: CashoutState;
@@ -57,7 +59,7 @@ export function CashoutView({
       </div>
       <div role="group" aria-label={COPY.payoutApp} className="ramp-tile-group">
         <div className="ramp-tile-grid stealth-send__apps">
-          {Object.keys(PRIVATE_SALE_APPS).map((rail) => (
+          {apps.map((rail) => (
             <RailChoice
               key={rail}
               card={{ id: rail }}

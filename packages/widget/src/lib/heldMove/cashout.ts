@@ -21,6 +21,7 @@ import {
 } from "viem";
 import type { Eip7702AuthorizationRequest, StealthKeys } from "@xochi/signer";
 import type { HeldPayment } from "../restealth.js";
+import { RESERVE_MAX } from "./capabilities.js";
 import type { HeldAnswer } from "./client.js";
 import { submitSigned, type HeldDeps, type SendOutcome } from "./flow.js";
 import { heldPrivateKey } from "./keys.js";
@@ -48,21 +49,16 @@ const openFeeMax = (balance: bigint) => min(balance / 20n, FEE_MAX);
 const withdrawFeeMax = (returnable: bigint) =>
   min(max(returnable / 20n, WITHDRAW_FEE_FLOOR), FEE_MAX);
 
-/**
- * Left at the address when a sale opens: a sale whose USDC buyers have all reserved returns
- * nothing to pay a Withdraw's fee with. Riddler refuses an open that leaves less.
- */
-const RESERVE = 100_000n;
-
 /** The most a held address can hold after opening a sale: its reserve and an unused fee. */
-export const SALE_LEFTOVER = FEE_MAX + RESERVE;
+export const SALE_LEFTOVER = FEE_MAX + RESERVE_MAX;
 
 /**
  * What a cash-out of a whole payment sells. The amount is named before the fee is known, so
- * the largest fee and the reserve stay behind; Send still moves what is left.
+ * the largest fee and the reserve stay behind; Send still moves what is left. The reserve
+ * (`heldCashoutTerms`) pays for a Withdraw when buyers hold the whole sale and it returns nothing.
  */
-export const sellable = (balance: bigint): bigint =>
-  max(balance - openFeeMax(balance) - RESERVE, 0n);
+export const sellable = (balance: bigint, reserve: bigint): bigint =>
+  max(balance - openFeeMax(balance) - reserve, 0n);
 
 const PEER_MIN = 1_000_000n;
 /**
@@ -334,7 +330,13 @@ export async function quoteCashout(
   return verifyCashout(quote, deps).ok ? { ok: true, quote } : failed();
 }
 
-/** Checks the whole op again, then signs exactly it with the held key and sends it. */
+/**
+ * Checks the whole op again, then signs exactly it with the held key and sends it.
+ *
+ * A 410 says nothing about whether the op was sent. A second open would be a second sale, so
+ * an open stays pending until the chain settles it (`pending.ts`). A second Withdraw is
+ * harmless, so a Withdraw is given up at once and can be prepared again.
+ */
 export async function sendCashout(
   quote: CashoutQuote,
   keys: StealthKeys,
@@ -349,5 +351,8 @@ export async function sendCashout(
     return { status: "failed" };
   }
   const authorization: Eip7702AuthorizationRequest | null = check.authorization;
-  return submitSigned(quote.prepared, authorization, key, deps);
+  const { kind } = quote.action;
+  return submitSigned(quote.prepared, authorization, key, deps, undefined, (maybeSent) => ({
+    status: kind === "open" ? "pending" : maybeSent ? "expired" : "failed",
+  }));
 }

@@ -122,6 +122,7 @@ export function StealthFundsSend({
       sales,
       setBalance,
       canWithdraw: flags.heldCashoutWithdraw,
+      terms: flags.cashoutTerms,
     }),
     [deps, getHeldKeys, sales, setBalance, flags],
   );
@@ -138,7 +139,7 @@ export function StealthFundsSend({
     return balance > 0n ? [{ ...row, amount: balance }] : [];
   });
 
-  useSettleSent(claim.held, screen.kind === "list", reads, setBalance, sales.refresh);
+  useSettleSent(claim, screen.kind === "list", reads, setBalance, sales.look);
 
   const locked = !claim.keysReady || !claim.hasScanned;
 
