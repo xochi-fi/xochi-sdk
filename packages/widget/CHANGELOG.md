@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.20.5] - 2026-12-26
+
 ### Fixed
 
 - Buy with Peer matches a captured Revolut payment to the order's payee by its on-chain hash, as Peer's attestation proves it (other rails, whose history may list a name instead, compare as before): a Revolut `recipient.username` pays the order when its `keccak256`, byte for byte as listed, is the intent's payee. Before, it compared Peer's handle text, and a handle written differently from the app's own (a revolut.me link, `@`, case) read every payment as "Paid to another account".
