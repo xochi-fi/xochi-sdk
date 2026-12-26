@@ -51,8 +51,12 @@ describe("payout currencies per app", () => {
     ["revolut", ["USD", "EUR", "GBP"]],
     ["wise", ["USD", "EUR", "GBP"]],
     ["venmo", ["USD"]],
-    // In Peer's catalog, but not verified here.
-    ["paypal", ["USD"]],
+    ["cashapp", ["USD"]],
+    ["zelle", ["USD"]],
+    ["xmoney", ["USD"]],
+    // In Peer's catalog for USD, but not named here.
+    ["chime", []],
+    ["paypal", []],
     ["monzo", []],
     ["unlisted", []],
   ])("%s pays %j", (rail, currencies) => {
@@ -91,6 +95,38 @@ describe("payout currencies per app", () => {
       maker,
     );
     expect(offer.availability.state).toBe(state);
+  });
+
+  it("never prepares a deposit for an app in the catalog that is not named", async () => {
+    expect(rails.chime.currencies).toContain(LIVE.currencies.USD);
+    let prepared = 0;
+    const io = createSDKMakerIO({
+      sdk: {
+        prepareCreateDeposit: async () => {
+          prepared++;
+          throw new Error("prepared");
+        },
+      } as unknown as Parameters<typeof createSDKMakerIO>[0]["sdk"],
+      discovery: { environment: "production" },
+      reads: {} as Parameters<typeof createSDKMakerIO>[0]["reads"],
+      executionTerms: async () => ({
+        minimum: "1000000",
+        maximum: "25000000",
+        conversionRate: "1000000000000000000",
+        validUntil: new Date(Date.now() + 20_000).toISOString(),
+        capabilityRevision: "reviewed",
+      }),
+    });
+    await expect(
+      io.prepareDeposit({
+        intent: cashOut("USD"),
+        rail: "chime",
+        amount: "25000000",
+        payeeHash: `0x${"ab".repeat(32)}`,
+        capabilityRevision: "reviewed",
+      }),
+    ).rejects.toThrow("provider_declined");
+    expect(prepared).toBe(0);
   });
 
   it("follows Peer's catalog when an app drops a currency", () => {
@@ -135,6 +171,7 @@ describe("deposit encoding", () => {
     expect(args?.[0]).toMatchObject({
       amount: usdc,
       intentAmountRange: { min: 1000000n, max: usdc },
+      retainOnEmpty: true,
       paymentMethods: [LIVE.methods[rail]],
       paymentMethodData: [{ payeeDetails: `0x${"ab".repeat(32)}`, data: "0x" }],
       currencies: [

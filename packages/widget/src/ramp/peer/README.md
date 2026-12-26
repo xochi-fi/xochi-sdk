@@ -53,10 +53,9 @@ is represented as `setup_required`.
 
 `payouts.ts` decides what Cash out pays: `paysOut(rails, rail, currency)` needs the
 currency in the app's catalog entry (`getPaymentMethodsCatalog`: data bundled in the
-pinned SDK, not a live read) and the pair in `PAYOUTS`. EUR and GBP name their apps;
-another one is a row there once its encoding is checked as below. USD is deliberately
-open to every catalog app that lists it, as it was before other currencies, so an SDK
-bump can add a USD app nobody checked here.
+pinned SDK, not a live read) and the pair in `PAYOUTS`. `PAYOUTS` names each app
+per currency, so an app an SDK update adds stays closed until it is named there. For
+EUR and GBP, name one once its encoding is checked as below.
 
 | Currency | Bytes32 (keccak256 of the ISO code) |
 | -------- | ----------------------------------- |
@@ -199,12 +198,17 @@ sells at the market rate, with no premium:
   recomputes the rate when a buyer starts, then locks it for that buyer. The deposit's
   floor is 1% below the rate shown, and the review shows it as `Minimum`.
 - USD is 1 USDC = 1 USD, fixed. No feed is read.
-- A feed older than 24 hours (Peer's own limit), or more than 3% from its reading a
+- A feed older than 24 hours by the block's clock (Peer's own limit), or more than 3% from its reading a
   day earlier, is refused before signing. GBP posts about once a day, so it can be
   briefly unavailable just before a late post. After signing, a feed that stops
   pauses new buyers; the floor does not take over. Withdrawing needs no rate.
 - One buyer takes at least 1 USDC (the whole order if smaller) and at most the whole
-  order. Peer's escrow sets no other bounds.
+  order. A buyer can leave less than 1 USDC, which no one can then buy: `Minimum` is
+  for the whole order sold.
+- `retainOnEmpty` is set: without it the escrow closes a deposit left with 0.1 USDC or
+  less (`dustThreshold`) and sends that leftover to Peer. With it the leftover stays
+  the user's to withdraw. A leftover Peer kept from an older order (`CLOSED` with an
+  amount in the index) is `swept`, never `withdrawn`.
 
 Checked read-only on 2026-12-26 by simulating this code's own calldata on Base for
 all six app and currency pairs: created, the escrow's rate equal to ours, the floor as

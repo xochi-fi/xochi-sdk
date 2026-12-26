@@ -327,7 +327,7 @@ export function createDefaultMakerReads(options: {
         balance <= 0n
       )
         broken();
-      const rate = await readMarketRate(client, currency, height, now());
+      const rate = await readMarketRate(client, currency, height);
       const exact = BigInt(intent.exact.money.atomic);
       const amount =
         intent.exact.side === "crypto" ? exact : (exact * 10n ** 18n + rate - 1n) / rate;
@@ -581,13 +581,19 @@ export function createDefaultMakerReads(options: {
           if (i.releasedAmount === null) broken();
           return n + BigInt(i.releasedAmount);
         }, 0n);
-        const withdrawn = data.DepositFundActivity.filter(
-          (a) => a.activityType === "WITHDRAWN" || a.activityType === "CLOSED",
-        ).reduce((n, a) => {
-          if (BigInt(a.blockNumber) > height) broken();
-          return n + BigInt(a.amount);
-        }, 0n);
-        if (filled !== BigInt(index.totalAmountTaken) || withdrawn !== BigInt(index.totalWithdrawn))
+        const total = (type: string) =>
+          data.DepositFundActivity.filter((a) => a.activityType === type).reduce((n, a) => {
+            if (BigInt(a.blockNumber) > height) broken();
+            return n + BigInt(a.amount);
+          }, 0n);
+        const withdrawn = total("WITHDRAWN");
+        // A closing amount went to Peer, not the owner: the leftover of a deposit
+        // created without `retainOnEmpty`. The index counts it as withdrawn.
+        const swept = total("CLOSED");
+        if (
+          filled !== BigInt(index.totalAmountTaken) ||
+          withdrawn + swept !== BigInt(index.totalWithdrawn)
+        )
           broken();
         // Use the indexer's normalized PaymentVerified fields only. Optional receipt
         // metadata never changes whether the deposit or a withdrawal can proceed.
@@ -638,6 +644,7 @@ export function createDefaultMakerReads(options: {
           unmatched: atomic(unmatched),
           filled: atomic(filled),
           withdrawn: atomic(withdrawn),
+          ...(swept > 0n ? { swept: atomic(swept) } : {}),
           activeIntents: active.length,
           closed: index.status !== "ACTIVE",
         };

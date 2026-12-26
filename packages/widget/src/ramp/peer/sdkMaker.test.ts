@@ -174,7 +174,7 @@ describe("SDK maker preparation port", () => {
       amount: 2000000n,
       intentAmountRange: { min: 1000000n, max: 2000000n },
       payeeDetailsHashes: [payeeHash],
-      retainOnEmpty: false,
+      retainOnEmpty: true,
     });
     expect(sdk.deposits[0]).not.toHaveProperty("payeeData");
     await io.prepareWithdrawal("123", "1000000", false);
@@ -260,11 +260,16 @@ describe("SDK maker preparation port", () => {
       payeeHash: vector.payee_hash,
       capabilityRevision: terms.capabilityRevision,
     });
+    const { data, ...transaction } = vector.transaction;
     expect({
       chain_id: prepared.chainId,
       to: prepared.to.toLowerCase(),
-      data: prepared.data,
       value: prepared.value.toString(),
-    }).toEqual(vector.transaction);
+    }).toEqual(transaction);
+    // Raxol lets Peer keep the last 0.1 USDC; the widget leaves it to the user. The flag
+    // is the tenth field of the deposit: the selector, its offset, then ten words.
+    const flag = "0x".length + 8 + 64 * 11 - 1;
+    expect(data[flag]).toBe("0");
+    expect(prepared.data).toBe(`${data.slice(0, flag)}1${data.slice(flag + 1)}`);
   });
 });

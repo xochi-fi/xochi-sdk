@@ -50,18 +50,26 @@ export async function readMarketRate(
   client: Pick<MakerPublicClient, "readContract">,
   currency: PayoutCurrency,
   blockNumber: bigint,
-  nowMs: number,
 ): Promise<bigint> {
   const feed = marketFeed(currency);
   if (!feed) return ONE;
   const target = feed.feed as Address;
-  const [round, answer, , updatedAt] = await client.readContract({
-    address: target,
-    abi: feedAbi,
-    functionName: "latestRoundData",
-    blockNumber,
-  });
-  if (answer <= 0n || nowMs / 1000 - Number(updatedAt) > feed.maxStaleness) broken();
+  // Aged by the block's clock, as the escrow ages it; a device's can be wrong.
+  const [[round, answer, , updatedAt], blockTime] = await Promise.all([
+    client.readContract({
+      address: target,
+      abi: feedAbi,
+      functionName: "latestRoundData",
+      blockNumber,
+    }),
+    client.readContract({
+      address: MULTICALL3,
+      abi: multicall3Abi,
+      functionName: "getCurrentBlockTimestamp",
+      blockNumber,
+    }),
+  ]);
+  if (answer <= 0n || blockTime - updatedAt > BigInt(feed.maxStaleness)) broken();
   const past = await client.readContract({
     address: MULTICALL3,
     abi: multicall3Abi,

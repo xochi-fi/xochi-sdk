@@ -20,7 +20,7 @@ import {
   type MakerPreparedTransaction,
 } from "./offramp.js";
 import { followingRate } from "./marketRate.js";
-import { IDENTITY_RAILS, isPayoutCurrency } from "./payouts.js";
+import { IDENTITY_RAILS, paysOut } from "./payouts.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 import { PEER_ENVIRONMENT } from "../../config.js";
 
@@ -197,7 +197,7 @@ export function createSDKMakerIO(options: {
         )
           throw new Error("capability_unavailable");
         const { currency } = input.intent.fiat;
-        if (!isPayoutCurrency(currency)) throw new Error("capability_unavailable");
+        if (!paysOut(config.rails, input.rail, currency)) throw new Error("capability_unavailable");
         const following = followingRate(currency, rate);
         const result = await options.sdk.prepareCreateDeposit({
           token,
@@ -223,7 +223,8 @@ export function createSDKMakerIO(options: {
             ],
             currenciesOverride: [[{ code: resolveFiatCurrencyBytes32(currency), ...following }]],
           }),
-          retainOnEmpty: false,
+          // Else the escrow sends a last 0.1 USDC or less to Peer when a buyer leaves it.
+          retainOnEmpty: true,
         });
         checkPeerAbort(signal);
         return result.prepared;

@@ -185,8 +185,13 @@ export function cashOutProgress(
   amounts?: OrderAmounts,
 ): CashOutProgress {
   switch (phase) {
-    case "delivered":
-      return { step: 3, state: "done", label: "Paid", timed: false };
+    case "delivered": {
+      // Short of the deposit with nothing left in it: Peer kept a leftover.
+      const short =
+        amounts !== undefined &&
+        BigInt(amounts.filled) + BigInt(amounts.withdrawn ?? 0) < BigInt(amounts.deposited);
+      return { step: 3, state: "done", label: short ? paidOf(amounts) : "Paid", timed: false };
+    }
     case "returned":
       return {
         step: 1,

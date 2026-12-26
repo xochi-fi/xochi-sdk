@@ -883,6 +883,45 @@ describe("withdrawal", () => {
     expect(port.signed).toHaveLength(3);
     expect(listLocalOfframps(TEST_ACCOUNT)[0].status).toBe("mixed");
   });
+  it("leaves a last 0.1 USDC to withdraw, and says it was returned only once it was", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await deposited(port);
+    // Peer keeps the emptied deposit open (`retainOnEmpty`): `closed` stays false throughout.
+    Object.assign(port.maker.facts, {
+      remaining: "100000",
+      unmatched: "100000",
+      filled: "24900000",
+    });
+    await check();
+    const order = () => screen.getByRole("region", { name: "Cash-out order" }).textContent;
+    await screen.findByText("24.9 of 25 paid · 0.1 to withdraw", {}, WAIT);
+    expect(order()).not.toContain("returned");
+    const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
+    expect(form.getByLabelText(/^USDC to withdraw/)).toHaveProperty("value", "0.1");
+    fireEvent.click(form.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText("Withdraw in wallet", {}, WAIT);
+    expect(port.maker.withdrawalPlans).toEqual([{ amount: "100000", full: true }]);
+    await approveInWallet(port, 3);
+    Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", withdrawn: "100000" });
+    await check();
+    await waitFor(() => expect(order()).toContain("Partly paid, rest returned"), WAIT);
+    expect(order()).toContain("24.9 USDC cashed out; 0.1 USDC returned");
+  });
+
+  it.each([
+    ["sold whole", { filled: "25000000" }, "Paid"],
+    ["whose leftover Peer kept", { filled: "24900000", swept: "100000" }, "24.9 of 25 paid"],
+  ])("ends an order %s without a return", async (_, facts, label) => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await deposited(port);
+    Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", ...facts });
+    await check();
+    await screen.findByText(label, {}, WAIT);
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).not.toContain("returned");
+    expect(screen.getByRole("button", { name: "New cash-out" })).toBeTruthy();
+  });
+
   it("withdraws only unmatched USDC through a separate wallet approval", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await deposited(port);

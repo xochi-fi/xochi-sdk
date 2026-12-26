@@ -154,6 +154,8 @@ class MemoryPublicChain {
             outstandingIntentAmount: this.outstanding,
             intentAmountRange: range,
           };
+        case "getCurrentBlockTimestamp":
+          return BigInt(NOW / 1000);
         case "latestRoundData":
           return this.round(0);
         case "aggregate3":
@@ -423,6 +425,18 @@ describe("default public maker reads", () => {
     );
   });
 
+  it("ages the feed by the block's clock, not the device's", async () => {
+    const { chain, defaults, advance } = setup();
+    chain.rounds = [
+      [107168500n, 25],
+      [106900000n, 49],
+    ];
+    advance(-2 * 86_400_000);
+    await expect(defaults.executionTerms(inCurrency("EUR"), "revolut")).rejects.toThrow(
+      "capability_unavailable",
+    );
+  });
+
   it("asks for another review when the rate moves", async () => {
     const { chain, defaults } = setup();
     const shown = await defaults.executionTerms(inCurrency("EUR"), "revolut");
@@ -432,9 +446,13 @@ describe("default public maker reads", () => {
     expect(moved.capabilityRevision).not.toBe(shown.capabilityRevision);
   });
 
-  it("refuses a currency the app does not pay before any read", async () => {
+  it.each([
+    ["venmo", "EUR"],
+    // In the SDK's catalog for USD, but not named in PAYOUTS.
+    ["chime", "USD"],
+  ])("refuses %s in %s before any read", async (rail, currency) => {
     const { chain, defaults, indexer } = setup();
-    await expect(defaults.makerEvidence(inCurrency("EUR"), "venmo")).rejects.toThrow(
+    await expect(defaults.makerEvidence(inCurrency(currency), rail)).rejects.toThrow(
       "capability_unavailable",
     );
     expect([chain.reads.length, indexer.calls]).toEqual([0, 0]);
@@ -510,6 +528,15 @@ describe("default public maker reads", () => {
       closed: true,
       filled: "10000000",
       withdrawn: "15000000",
+    });
+    // The same total with its last part kept by Peer: closed with an amount.
+    indexer.activities = [
+      { activityType: "WITHDRAWN", amount: "14900000", blockNumber: "98" },
+      { activityType: "CLOSED", amount: "100000", blockNumber: "99" },
+    ];
+    expect(await defaults.reads.deposit("123", wallet)).toMatchObject({
+      withdrawn: "14900000",
+      swept: "100000",
     });
   });
   it("refuses incoherent or unverified indexer facts", async () => {
@@ -692,11 +719,9 @@ describe("default public maker reads", () => {
   it("does not infer Autopilot or identity eligibility from successful payee registration", async () => {
     const s = setup();
     expect((await s.defaults.reads.readiness(intent, "venmo")).sellerSetup).not.toBe("ready");
-    // An identity rail this transport cannot attest is unavailable, not a setup step.
-    expect(await s.defaults.reads.readiness(intent, "paypal")).toMatchObject({
-      requiresIdentityAttestation: true,
-      identityAttested: false,
-      identitySetupAvailable: false,
-    });
+    // PayPal needs an attestation this transport cannot make, and is not a named payout app.
+    await expect(s.defaults.reads.readiness(intent, "paypal")).rejects.toThrow(
+      "capability_unavailable",
+    );
   });
 });

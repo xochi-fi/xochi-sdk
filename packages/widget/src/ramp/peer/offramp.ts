@@ -77,7 +77,10 @@ export interface MakerDepositFacts {
   readonly unmatched: string;
   /** Gross USDC debited by verified fills, including protocol fees; never pending fiat. */
   readonly filled: string;
+  /** Returned to the owner. */
   readonly withdrawn: string;
+  /** A leftover Peer's escrow kept when it closed the deposit. */
+  readonly swept?: string;
   readonly activeIntents: number;
   readonly closed: boolean;
 }
@@ -252,7 +255,7 @@ function factsValid(facts: MakerDepositFacts, total: string): boolean {
     const withdrawn = BigInt(atomic(facts.withdrawn));
     return (
       remaining >= unmatched &&
-      remaining + filled + withdrawn === BigInt(total) &&
+      remaining + filled + withdrawn + BigInt(atomic(facts.swept ?? "0")) === BigInt(total) &&
       Number.isSafeInteger(facts.activeIntents) &&
       facts.activeIntents >= 0 &&
       (!facts.closed || remaining === 0n)
