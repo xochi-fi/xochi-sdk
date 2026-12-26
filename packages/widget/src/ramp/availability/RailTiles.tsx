@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
 import { useOverlayFrameExtent } from "../../lib/frameExtent.js";
+import { Chevron } from "../../components/Chevron.js";
 import { CheckIcon } from "../../components/Icons.js";
 import { RailMark } from "../../components/Marks.js";
 import { RailLogo } from "../../components/RailLogo.js";
@@ -25,7 +26,7 @@ const PREVIEW_CLOSE_DELAY_MS = 300;
 interface RailPickerProps {
   title: string;
   guest?: boolean;
-  selected?: RailCard;
+  selected?: Pick<RailCard, "id" | "name">;
   /** The live cards behind the summary. Empty means the catalog has not been checked. */
   cards?: RailCard[];
   /** Existing flow status, used as an availability clue without widening the data model. */
@@ -34,6 +35,18 @@ interface RailPickerProps {
   setup?: (close: () => void) => ReactNode;
   choices?: (close: () => void) => ReactNode;
   disabled?: boolean;
+  /** Cash out: the chosen app's logo alone, inline, and a sheet of logos over names. */
+  compact?: boolean;
+}
+
+/** The compact trigger: the app's logo (its name without one), or the title before a choice. */
+function CompactValue({ title, selected }: Pick<RailPickerProps, "title" | "selected">) {
+  return (
+    <>
+      {selected ? <RailMark id={selected.id} label={selected.name} /> : title}
+      <Chevron />
+    </>
+  );
 }
 
 export function RailTileContent({
@@ -84,6 +97,7 @@ function ClassicRailPicker({
   setup,
   choices,
   disabled,
+  compact,
 }: RailPickerProps) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -93,7 +107,7 @@ function ClassicRailPicker({
     if (!canOpen) setOpen(false);
   }, [canOpen]);
 
-  if (guest) {
+  if (guest && !compact) {
     const rails = Object.keys(RAIL_NAMES);
     const logos = rails.filter((id) => railLogo(id)).slice(0, 6);
     return (
@@ -110,7 +124,7 @@ function ClassicRailPicker({
     <>
       <button
         type="button"
-        className="prefs-row ramp-picker__trigger"
+        className={compact ? "cash-line__app" : "prefs-row ramp-picker__trigger"}
         aria-label={selected ? `${title} ${selected.name}` : title}
         aria-haspopup="dialog"
         aria-expanded={open && canOpen}
@@ -121,17 +135,23 @@ function ClassicRailPicker({
           setOpen(true);
         }}
       >
-        <span>{title}</span>
-        {selected && (
-          <span className="prefs-row-value ramp-picker__value">
-            <RailLogo id={selected.id} />
-            {selected.name}
-          </span>
-        )}
-        {canOpen && (
-          <svg className="prefs-chevron" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M6 3l5 5-5 5" />
-          </svg>
+        {compact ? (
+          <CompactValue title={title} selected={selected} />
+        ) : (
+          <>
+            <span>{title}</span>
+            {selected && (
+              <span className="prefs-row-value ramp-picker__value">
+                <RailLogo id={selected.id} />
+                {selected.name}
+              </span>
+            )}
+            {canOpen && (
+              <svg className="prefs-chevron" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3l5 5-5 5" />
+              </svg>
+            )}
+          </>
         )}
       </button>
       <RailPickerSheet
@@ -142,6 +162,7 @@ function ClassicRailPicker({
         choices={choices}
         close={close}
         titleId={titleId}
+        compact={compact}
       />
     </>
   );
@@ -186,6 +207,7 @@ function CandidateDRailPicker({
   setup,
   choices,
   disabled,
+  compact,
 }: RailPickerProps) {
   const catalog = Object.entries(RAIL_NAMES).map(([id, name]) => ({ id, name }));
   const shown = cards.length ? cards : catalog;
@@ -259,7 +281,7 @@ function CandidateDRailPicker({
   }, [previewOpen]);
 
   const hover = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!canOpen || event.pointerType === "touch") return;
+    if (!canOpen || compact || event.pointerType === "touch") return;
     stay();
     setPreviewOpen(true);
   };
@@ -269,14 +291,22 @@ function CandidateDRailPicker({
       <button
         ref={trigger}
         type="button"
-        className="prefs-row ramp-picker__trigger ramp-picker__trigger--providers"
-        aria-label={`${title}: ${names.join(", ")}.${clue ? ` ${clue}` : ""}`}
+        className={
+          compact
+            ? "cash-line__app"
+            : "prefs-row ramp-picker__trigger ramp-picker__trigger--providers"
+        }
+        aria-label={
+          compact && selected
+            ? `${title}: ${selected.name}`
+            : `${title}: ${names.join(", ")}.${clue ? ` ${clue}` : ""}`
+        }
         aria-haspopup="dialog"
         aria-expanded={dialogOpen && canOpen}
         aria-disabled={!canOpen}
         aria-describedby={previewOpen ? previewId : undefined}
         onFocus={() => {
-          if (canOpen) setPreviewOpen(true);
+          if (canOpen && !compact) setPreviewOpen(true);
         }}
         onBlur={(event) => {
           if (!preview.current?.contains(event.relatedTarget as Node | null)) closePreview();
@@ -293,12 +323,18 @@ function CandidateDRailPicker({
           setDialogOpen(true);
         }}
       >
-        <span className="sr-only">{title}</span>
-        <ProviderStack ids={ids} total={shown.length} counted={!selected && cards.length > 0} />
-        <span className="ramp-picker__provider-summary">{summary}</span>
-        <svg className="prefs-chevron" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M6 3l5 5-5 5" />
-        </svg>
+        {compact ? (
+          <CompactValue title={title} selected={selected} />
+        ) : (
+          <>
+            <span className="sr-only">{title}</span>
+            <ProviderStack ids={ids} total={shown.length} counted={!selected && cards.length > 0} />
+            <span className="ramp-picker__provider-summary">{summary}</span>
+            <svg className="prefs-chevron" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6 3l5 5-5 5" />
+            </svg>
+          </>
+        )}
       </button>
       {previewOpen &&
         !dialogOpen &&
@@ -330,6 +366,7 @@ function CandidateDRailPicker({
         choices={choices}
         close={closeDialog}
         titleId={titleId}
+        compact={compact}
         catalog={choices || setup || unavailable.length ? undefined : catalog}
         catalogStatus={clue}
       />
@@ -345,9 +382,10 @@ function RailPickerSheet({
   choices,
   close,
   titleId,
+  compact,
   catalog,
   catalogStatus,
-}: Pick<RailPickerProps, "title" | "unavailable" | "setup" | "choices"> & {
+}: Pick<RailPickerProps, "title" | "unavailable" | "setup" | "choices" | "compact"> & {
   open: boolean;
   close: () => void;
   titleId: string;
@@ -420,7 +458,9 @@ function RailPickerSheet({
             </svg>
           </button>
         </div>
-        <div className="prefs-list ramp-picker__list">
+        <div
+          className={`prefs-list ramp-picker__list${compact ? " ramp-picker__list--compact" : ""}`}
+        >
           {choices && (
             <div role="group" aria-labelledby={titleId} className="ramp-tile-grid">
               {choices(close)}

@@ -880,7 +880,9 @@ button.activity-line:focus-visible {
   height: 13px;
 }
 
-.activity-line__flow .rail-mark:is([data-rail="venmo"], [data-rail="chime"]) > .ramp-tile__logo {
+:is(.activity-line__flow, .cash-line)
+  .rail-mark:is([data-rail="venmo"], [data-rail="chime"])
+  > .ramp-tile__logo {
   width: 40px;
   mask-size: 40px;
 }

@@ -490,19 +490,9 @@ button.ramp-tile {
   }
 }
 
-.ramp-account-setup {
-  border-block-start: 1px solid var(--panel-border);
-  padding-block-start: 0.75rem;
-}
-
 .ramp-account-setup .send-cta[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.ramp-account-setup__intro {
-  display: grid;
-  gap: 0.25rem;
 }
 
 /* The setup step's one secondary action, as a text link: one primary per step. */

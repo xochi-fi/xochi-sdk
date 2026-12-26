@@ -4,16 +4,18 @@
 
 ### Added
 
-- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout app and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
+- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
 - Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
 - Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a phone number with spaces or a name is refused as "Invalid characters".
 
 ### Changed
 
 - Changing the payout currency keeps the payout app and its review in place while the new estimate is read.
-- The USDC amount field of Cash out shows the USDC on Base mark.
+- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. A fourth character in the amount moves the payout to a second line on a phone. The review no longer shows the rate, and its labels are read out instead of shown.
+- The payout app picker shows logos over names, four across.
+- What Cash out's first info button showed, the Peer escrow address included, is behind the one beside the hold.
 - A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
-- The payout app picker no longer repeats the estimate under each app; its rows are shorter.
+- The payout app picker no longer repeats the estimate under each app.
 - Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
 - Cash out sells at the market rate with no premium, the same on every app: USD at 1, EUR and GBP from the Chainlink feed Peer's contract reads. It used to copy the rate and the limits of another seller's deposit, which held Revolut to 1 USDC. One buyer can now take from 1 USDC up to the whole order.
 - EUR and GBP cash-outs follow the market until a buyer starts, never more than 1% below the rate shown; the review shows that floor as "Minimum". A feed over 24 hours old, or more than 3% away from its reading a day earlier, is refused before signing.

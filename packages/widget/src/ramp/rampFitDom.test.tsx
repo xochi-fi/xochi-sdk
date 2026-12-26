@@ -137,7 +137,7 @@ it("captures Cash out's longest review: a Wisetag hint and a minimum", async () 
     target: { value: "GBP" },
   });
   await screen.findByText("Minimum", {}, WAIT);
-  await screen.findByText(/^≈ .* GBP$/, {}, WAIT);
+  await screen.findByText(/^≈ /, {}, WAIT);
   check("cashoutReviewMinimum");
 });
 

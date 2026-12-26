@@ -54,6 +54,7 @@ export function RampTerms({
   acceptsId,
   accepts,
   short,
+  details,
   children,
 }: {
   direction: RampDirection;
@@ -65,6 +66,8 @@ export function RampTerms({
   accepts: string;
   /** The part a phone keeps on screen, e.g. "To 0x1234…5678". */
   short?: string;
+  /** What only this flow discloses, after the shared list. */
+  details?: ReactNode;
   /** The hold and any action beside it. */
   children?: ReactNode;
 }) {
@@ -79,13 +82,19 @@ export function RampTerms({
             {short}
           </p>
         )}
-        <InfoPopover label="Terms" className="ramp-consent__terms" align="end">
+        <InfoPopover
+          label="Terms"
+          className="ramp-consent__terms"
+          align="end"
+          extendsFrame={details !== undefined}
+        >
           {/* Shown only where the accepts line is not (phone.css). */}
           <p className="ramp-consent__accepts-copy" aria-hidden="true">
             {accepts}
           </p>
           <p>{summaries[direction]}</p>
           <RampFacts direction={direction} id={id} />
+          {details}
         </InfoPopover>
       </div>
       {children}

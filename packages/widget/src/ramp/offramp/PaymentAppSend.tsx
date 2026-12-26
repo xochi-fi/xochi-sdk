@@ -19,7 +19,6 @@ import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { usePublicBalances } from "../../hooks/usePublicBalances.js";
 import { cashOutFundingRoutes, embedOffer } from "../../pages/trade/embedParams.js";
 import type { SwapPrefill } from "../../pages/trade/useSwapFlow.js";
-import { rampRate } from "../quoteFigures.js";
 import {
   useContext,
   useEffect,
@@ -29,14 +28,13 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type RefObject,
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
-import { TIMEOUTS, WIDGET_LOOK } from "../../config.js";
+import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
-import { RAMP_PRIVACY_SUMMARY, RampDisclosure, RampTerms } from "../availability/RampDisclosure.js";
+import { RampTerms } from "../availability/RampDisclosure.js";
 import { HoldButton } from "../../components/HoldButton.js";
 import { userPresent } from "../../lib/userPresence.js";
 import { shortAmount } from "../../components/ActivityRow.js";
@@ -45,7 +43,6 @@ import { IconButton, IconLink, RefreshIcon } from "../../components/Icons.js";
 import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress } from "../../components/StepProgress.js";
 import { listLocalOfframps } from "./localOfframps.js";
-import { InfoPopover } from "../../components/InfoPopover.js";
 import { RailChoice, RailPicker } from "../availability/RailTiles.js";
 import type { RampOffer } from "@xochi/client";
 import {
@@ -189,7 +186,7 @@ function WalletPaymentAppSend({
           onConnectRequest={onConnectRequest}
           swapToBaseUsdcHref={swapToBaseUsdcHref}
           onFund={onFund}
-          reviewing={flow.view.kind === "review"}
+          quote={shownQuote}
           repricing={repricing}
           lapses={lapses}
         />
@@ -238,6 +235,88 @@ function WalletPaymentAppSend({
   );
 }
 
+/** The longest amount that shares its line with the payout on a phone, at any rate. */
+const ONE_LINE_AMOUNT = 3;
+
+/** A payout figure without its code: the currency control beside it says that. */
+function payout(
+  money: OfframpQuote["preview"]["receive"],
+  format: typeof formatFiat,
+  atomic: string = money.atomic,
+): string {
+  const { asset } = money;
+  if (asset.kind !== "fiat") return "Unknown";
+  return format(atomic, asset.currency, asset.decimals).replace(` ${asset.currency}`, "");
+}
+
+/** A figure being read again in another currency. */
+function Pending() {
+  return <span className="skeleton cash-pending" />;
+}
+
+/** Whether an estimate has lapsed. Flips exactly at expiry: one timer, no ticking. */
+function useLapsed(preview: OfframpQuote["preview"]): boolean {
+  const port = useOfframpPort();
+  const [now, setNow] = useState(() => port.now());
+  const stale = estimateSecondsLeft(preview, now) === 0;
+  useEffect(() => {
+    if (stale) return;
+    const at = Date.parse(preview.expires_at);
+    const timer = setTimeout(() => setNow(port.now()), Math.max(0, at - port.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [port, preview, stale]);
+  return stale;
+}
+
+function EstimateFacts({ quote, repricing }: { quote: OfframpQuote; repricing: boolean }) {
+  const { preview, registeredPayee } = quote;
+  const stale = useLapsed(preview);
+  const fiat = preview.receive.asset;
+  const fees = preview.fees.filter((f) => BigInt(f.money.atomic) > 0n);
+  // EUR and GBP follow the market: the floor the deposit is encoded with.
+  const least =
+    fiat.kind === "fiat" ? minimumPayout(fiat.currency, preview.receive.atomic) : undefined;
+  return (
+    <dl className="cash-facts">
+      {least !== undefined && (
+        <div>
+          <dt>Minimum</dt>
+          <dd>{repricing ? <Pending /> : payout(preview.receive, formatFiat, least)}</dd>
+        </div>
+      )}
+      {fees.length > 0 && (
+        <div>
+          <dt>Fees</dt>
+          <dd>
+            {fees
+              .map(
+                (f) =>
+                  `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
+              )
+              .join(", ")}
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt className="sr-only">Estimate</dt>
+        <dd role="status">
+          {repricing
+            ? "Getting estimate…"
+            : stale
+              ? "Expired"
+              : `Valid until ${formatRampTime(preview.expires_at)}`}
+        </dd>
+      </div>
+      {registeredPayee !== undefined && (
+        <div>
+          <dt>Payout account</dt>
+          <dd>{registeredPayee}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
 function EditStep({
   flow,
   account,
@@ -249,15 +328,15 @@ function EditStep({
   setAmountText,
   currency,
   setCurrency,
-  reviewing,
+  quote,
   repricing,
   lapses,
 }: {
   flow: Flow;
   account: string | undefined;
   active: boolean;
-  /** The estimate's review shows below: only the amount and app stay here. */
-  reviewing: boolean;
+  /** The estimate under review: its figures show here, its account and hold below. */
+  quote?: OfframpQuote;
   /** That review is still in the currency just changed from. */
   repricing: boolean;
   /** Bumped when a shown estimate lapsed: read the rails again and re-estimate. */
@@ -271,6 +350,7 @@ function EditStep({
   setCurrency: (value: string) => void;
 }) {
   const id = useId();
+  const reviewing = quote !== undefined;
   const port = useOfframpPort();
   const settlement = useMemo(() => port.settlement(), [port]);
   const spendable = port.spendable;
@@ -487,6 +567,7 @@ function EditStep({
     );
     refresh();
   }
+  const setupStep = !sellerStep && !registration?.refused ? setupChoice : undefined;
   const lost =
     selected !== undefined &&
     !chosen &&
@@ -512,6 +593,7 @@ function EditStep({
     status = "Choose a payout app.";
   else if (checked && !setupChoice && selectable.length === 0 && setup.length > 0)
     status = "Choose a payout app.";
+  else if (chosen && flow.busy === "estimating") status = "Getting estimate…";
   else if (checked && selectable.length === 0 && setup.length === 0)
     status =
       cards.length === 0
@@ -543,45 +625,151 @@ function EditStep({
 
   return (
     <>
-      <div className="send-form__row ramp-amount-row">
-        <label className="send-field">
-          <span className="send-field__label">USDC to cash out</span>
-          <span className="ramp-amount-row__field">
-            <span className="ramp-amount-row__token" aria-hidden="true">
-              <TokenMark symbol="USDC" chainId={8453} />
-            </span>
-            <input
-              ref={amountInput}
-              className="send-field__control"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="0.00"
-              value={amountText}
+      <div className={`cash-line${amountText.length > ONE_LINE_AMOUNT ? " cash-line--long" : ""}`}>
+        <span className="cash-line__pay">
+          <TokenMark symbol="USDC" chainId={8453} />
+          <input
+            ref={amountInput}
+            aria-label="USDC to cash out"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            style={{ width: `calc(${amountText.length || 4}ch + 2px)` }}
+            value={amountText}
+            disabled={frozen}
+            aria-invalid={amountInvalid || (!!balanceNote && !overCap)}
+            aria-describedby={
+              amountInvalid
+                ? `${id}-amount-error`
+                : balanceNote && !overCap
+                  ? `${id}-cash-out-status`
+                  : undefined
+            }
+            onChange={(e) => {
+              setAmountText(e.target.value);
+              selectApp();
+            }}
+          />
+        </span>
+        {active && (
+          <span className="cash-line__out">
+            <FlowArrow />
+            <RailPicker
+              title="Payout app"
+              compact
+              guest={!account}
               disabled={frozen}
-              aria-invalid={amountInvalid || (!!balanceNote && !overCap)}
-              aria-describedby={
-                amountInvalid
-                  ? `${id}-amount-error`
-                  : balanceNote && !overCap
-                    ? `${id}-cash-out-status`
-                    : undefined
+              selected={
+                (chosen ?? setupChoice ?? kept)?.card ??
+                // A lapsed estimate being read again is still for its app.
+                (quote && { id: quote.offer.rail.id, name: quote.railName })
               }
-              onChange={(e) => {
-                setAmountText(e.target.value);
-                selectApp();
-              }}
+              cards={cards.map(({ card }) => card)}
+              // The line below already says how much is missing.
+              availability={deficit === undefined ? status : ""}
+              unavailable={blocked
+                .filter(
+                  ({ card, offer }) =>
+                    card.state !== "expired" && !setup.some((item) => item.offer === offer),
+                )
+                .map(({ card }) => card)}
+              choices={selectable.length ? (close) => choices(selectable, close) : undefined}
+              setup={setup.length ? (close) => choices(setup, close) : undefined}
             />
+            {quote && (
+              <span className="cash-line__get">
+                <span className="sr-only">You get </span>
+                {repricing ? <Pending /> : payout(quote.preview.receive, formatEstimate)}
+              </span>
+            )}
+            <span className="cash-line__currency">
+              <select
+                aria-label="Receive in"
+                value={currency}
+                disabled={frozen}
+                onChange={(e) => {
+                  setCurrency(e.target.value);
+                  const pays =
+                    selected !== undefined &&
+                    port.payoutCurrencies(selected).some((code) => code === e.target.value);
+                  if (pays) flow.clearSetupNotice();
+                  else selectApp();
+                }}
+              >
+                {currencies.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <Chevron />
+            </span>
           </span>
+        )}
+      </div>
+      {/* One line in every state: what the cash-out waits for, or its terms; Max at its end. */}
+      <div className="cash-meta">
+        <div className="cash-meta__facts">
           {amountInvalid && (
             <span id={`${id}-amount-error`} className="send-field__error">
               Enter a valid amount
             </span>
           )}
-        </label>
+          {quote && <EstimateFacts quote={quote} repricing={repricing} />}
+          {setupStep && (
+            <p className="send-note">
+              {[
+                "Your own account only",
+                ...setupStep.card.needs.filter((need) => need !== "Your own account"),
+              ].join(". ")}
+              .
+            </p>
+          )}
+          {sellerStep && registration && (
+            <h3
+              ref={setupStatus}
+              tabIndex={-1}
+              className="ramp-rail__name"
+            >{`Connect ${registration.name} to Peer`}</h3>
+          )}
+          {status && !reviewing && !setupStep && !sellerStep && (
+            <p
+              // The amount missing says it on screen.
+              className={active && deficit !== undefined ? "sr-only" : "send-note"}
+              id={`${id}-cash-out-status`}
+              role="status"
+            >
+              {status}
+            </p>
+          )}
+          {((balanceEnabled && balanceRead.isError) || balanceNote) && !overCap && (
+            <p className="flow-line fund-need">
+              {active && deficit !== undefined ? (
+                <>
+                  <span>Need {usdcDecimal(deficit.toString())} more</span>
+                  <TokenMark symbol="USDC" chainId={8453} />
+                </>
+              ) : (
+                <span>{balanceNote ?? "Couldn’t read your USDC on Base."}</span>
+              )}
+              <IconButton
+                label="Recheck balance"
+                aria-disabled={balanceRead.isFetching || balanceRead.isPaused}
+                onClick={(event) => {
+                  if (balanceRead.isFetching || balanceRead.isPaused) return;
+                  focusAfterBalanceRetry.current = document.activeElement === event.currentTarget;
+                  void balanceRead.refetch();
+                }}
+              >
+                <RefreshIcon />
+              </IconButton>
+            </p>
+          )}
+        </div>
         {account && (
           <button
             type="button"
-            className="send-secondary"
+            className="cash-meta__max"
             disabled={!max || frozen}
             onClick={() => {
               if (!max) return;
@@ -600,113 +788,23 @@ function EditStep({
           </a>
         </p>
       )}
-      {/* The review below has its own disclosures. */}
-      {!reviewing && <RampDisclosure direction="offramp" />}
-
-      {/* The payment-app row below already asks for the amount. */}
-      {status && !reviewing && !(active && awaitingAmount) && (
-        <p
-          // The picker row already shows this line: keep it for screen readers only.
-          className={
-            WIDGET_LOOK === "candidate-d" && active && cards.length === 0 && !chosen && !setupChoice
-              ? "sr-only"
-              : "send-note"
-          }
-          id={`${id}-cash-out-status`}
-          role="status"
-        >
-          {status}
-        </p>
-      )}
-      {(deficit !== undefined || (balanceEnabled && balanceRead.isError) || balanceNote) &&
-        !overCap && (
-          <p className="flow-line fund-need">
-            {active && deficit !== undefined ? (
-              <>
-                <span>Need {usdcDecimal(deficit.toString())} more</span>
-                <TokenMark symbol="USDC" chainId={8453} />
-              </>
-            ) : (
-              <span>{balanceNote ?? "Couldn’t read your USDC on Base."}</span>
-            )}
-            <IconButton
-              label="Recheck balance"
-              aria-disabled={balanceRead.isFetching || balanceRead.isPaused}
-              onClick={(event) => {
-                if (balanceRead.isFetching || balanceRead.isPaused) return;
-                focusAfterBalanceRetry.current = document.activeElement === event.currentTarget;
-                void balanceRead.refetch();
-              }}
-            >
-              <RefreshIcon />
-            </IconButton>
-          </p>
-        )}
       {active && deficit !== undefined && onFund && (
         <FundingChoices deficit={deficit} onFund={onFund} />
       )}
 
-      {active && (
-        <div className="ramp-payout-row">
-          <RailPicker
-            title="Payout app"
-            guest={!account}
-            disabled={frozen}
-            selected={(chosen ?? setupChoice ?? kept)?.card}
-            cards={cards.map(({ card }) => card)}
-            // The line above already says how much is missing.
-            availability={deficit === undefined ? status : ""}
-            unavailable={blocked
-              .filter(
-                ({ card, offer }) =>
-                  card.state !== "expired" && !setup.some((item) => item.offer === offer),
-              )
-              .map(({ card }) => card)}
-            choices={selectable.length ? (close) => choices(selectable, close) : undefined}
-            setup={setup.length ? (close) => choices(setup, close) : undefined}
-          />
-          <span className="ramp-payout-row__currency">
-            <select
-              className="send-field__control"
-              aria-label="Receive in"
-              value={currency}
-              disabled={frozen}
-              onChange={(e) => {
-                setCurrency(e.target.value);
-                const pays =
-                  selected !== undefined &&
-                  port.payoutCurrencies(selected).some((code) => code === e.target.value);
-                if (pays) flow.clearSetupNotice();
-                else selectApp();
-              }}
-            >
-              {currencies.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <Chevron />
-          </span>
-        </div>
-      )}
-      {setupChoice && !sellerStep && !registration?.refused && (
+      {setupStep && (
         <AccountSetup
-          key={setupChoice.card.id}
+          key={setupStep.card.id}
           flow={flow}
-          rail={setupChoice.offer.rail.id}
-          name={setupChoice.card.name}
-          requirements={setupChoice.card.needs}
-          onSubmit={(account) =>
-            register(setupChoice.offer.rail.id, setupChoice.card.name, account)
-          }
+          rail={setupStep.offer.rail.id}
+          name={setupStep.card.name}
+          onSubmit={(account) => register(setupStep.offer.rail.id, setupStep.card.name, account)}
         />
       )}
       {sellerStep && registration && selected !== undefined && (
         <SellerSetup
           key={selected}
           flow={flow}
-          headingRef={setupStatus}
           rail={selected}
           name={registration.name}
           step={sellerStep}
@@ -742,32 +840,27 @@ function EditStep({
             </button>
           ) : (
             chosen &&
-            (flow.busy === "estimating" ? (
-              <p className="send-note" role="status">
-                Getting estimate…
-              </p>
-            ) : (
-              // Only when the automatic estimate is not coming: after a failure,
-              // or once this read's estimate was asked for and never landed.
-              (flow.notice || estimatedFor.current === chosen.offer) && (
-                <button
-                  type="button"
-                  className="submit-btn send-cta"
-                  disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
-                  onClick={() => {
-                    if (state.status !== "done") return;
-                    estimatedFor.current = chosen.offer;
-                    void flow.estimate(
-                      chosen.offer,
-                      state.intent,
-                      () => currentEstimate.current === chosen.offer,
-                    );
-                  }}
-                >
-                  {flow.notice ? "Try again" : "Get estimate"}
-                </button>
-              )
-            ))
+            flow.busy !== "estimating" &&
+            // Only when the automatic estimate is not coming: after a failure,
+            // or once this read's estimate was asked for and never landed.
+            (flow.notice || estimatedFor.current === chosen.offer) && (
+              <button
+                type="button"
+                className="submit-btn send-cta"
+                disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
+                onClick={() => {
+                  if (state.status !== "done") return;
+                  estimatedFor.current = chosen.offer;
+                  void flow.estimate(
+                    chosen.offer,
+                    state.intent,
+                    () => currentEstimate.current === chosen.offer,
+                  );
+                }}
+              >
+                {flow.notice ? "Try again" : "Get estimate"}
+              </button>
+            )
           )}
         </div>
       )}
@@ -839,77 +932,52 @@ const PAYEE_FORMS: Readonly<Record<string, { label: string; hint?: string }>> = 
   Revolut: { label: "Revolut tag" },
 };
 
-/** Own-account entry: the handle must belong to the user; copy says so. */
-function PayeeFields({
+/** Own-account entry: the handle must belong to the user; its accessible name says so. */
+function PayeeField({
   rail,
+  label,
   value,
-  owned,
   onValue,
-  onOwned,
   error,
-  setup = false,
   disabled = false,
 }: {
   rail: string;
+  /** The accessible name; absent, the account's form ("Wisetag"), as the placeholder. */
+  label?: string;
   value: string;
-  /** Absent: no ownership checkbox (setup states ownership in its copy). */
-  owned?: boolean;
   onValue: (v: string) => void;
-  onOwned?: (v: boolean) => void;
   error?: string;
-  setup?: boolean;
   disabled?: boolean;
 }) {
   const id = useId();
-  const { label: accountLabel, hint } = PAYEE_FORMS[rail] ?? { label: "Account ID" };
+  const { label: form, hint } = PAYEE_FORMS[rail] ?? { label: "Account ID" };
   return (
-    <>
-      <div className="send-field">
-        <div className="ramp-payee__head">
-          <label className="send-field__label" htmlFor={id}>
-            {setup ? accountLabel : `Your own ${rail} account`}
-          </label>
-          {hint && (
-            <span id={`${id}-hint`} className="send-field__hint">
-              {hint}
-            </span>
-          )}
-        </div>
-        <input
-          id={id}
-          className="send-field__control send-field__control--mono"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-          value={value}
-          // The account's form ("Wisetag", "Revolut tag") as a placeholder:
-          // the label already says whose account it is.
-          placeholder={setup ? undefined : accountLabel}
-          aria-invalid={error !== undefined}
-          aria-describedby={
-            [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined
-          }
-          onChange={(e) => onValue(e.target.value)}
-        />
-
-        {error && (
-          <span id={`${id}-error`} className="send-field__error">
-            {error}
-          </span>
-        )}
-      </div>
-      {onOwned && (
-        <label className="send-check">
-          <input
-            type="checkbox"
-            checked={owned ?? false}
-            disabled={disabled}
-            onChange={(e) => onOwned(e.target.checked)}
-          />
-          <span>{`This ${rail} account is mine`}</span>
-        </label>
+    <div className="send-field">
+      <input
+        className="send-field__control send-field__control--mono"
+        aria-label={label ?? form}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        value={value}
+        placeholder={form}
+        aria-invalid={error !== undefined}
+        aria-describedby={
+          [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined
+        }
+        onChange={(e) => onValue(e.target.value)}
+      />
+      {error && (
+        <span id={`${id}-error`} className="send-field__error">
+          {error}
+        </span>
       )}
-    </>
+      {hint && (
+        <span id={`${id}-hint`} className="send-field__hint">
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -917,35 +985,26 @@ function AccountSetup({
   flow,
   rail,
   name,
-  requirements,
   onSubmit,
 }: {
   flow: Flow;
   rail: string;
   name: string;
-  requirements: string[];
   onSubmit: (account: string) => void;
 }) {
-  const titleId = useId();
   const [value, setValue] = useState("");
   const error = value === "" ? undefined : payeeError(value, rail);
-  const disclosures = requirements.filter((requirement) => requirement !== "Your own account");
   return (
     <form
       className="send-form ramp-account-setup"
-      aria-labelledby={titleId}
+      aria-label={`Set up ${name} with Peer`}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         if (payeeError(value, rail) !== undefined || flow.busy !== false) return;
         onSubmit(value);
       }}
     >
-      <div className="ramp-account-setup__intro">
-        <h3 id={titleId} className="ramp-rail__name">{`Set up ${name} with Peer`}</h3>
-        <p className="send-note">{["Your own account only", ...disclosures].join(". ")}.</p>
-      </div>
-      <PayeeFields
-        setup
+      <PayeeField
         rail={name}
         value={value}
         disabled={flow.busy === "setup"}
@@ -983,7 +1042,6 @@ const PEER_APP_URL = "https://app.peer.xyz";
  */
 function SellerSetup({
   flow,
-  headingRef,
   rail,
   name,
   step,
@@ -993,7 +1051,6 @@ function SellerSetup({
   accountKey,
 }: {
   flow: Flow;
-  headingRef: RefObject<HTMLHeadingElement | null>;
   rail: string;
   name: string;
   step: "connect" | "peer_app";
@@ -1030,20 +1087,15 @@ function SellerSetup({
   }, []);
   return (
     <div className="send-form ramp-account-setup">
-      <div className="ramp-account-setup__intro">
-        <h3 ref={headingRef} tabIndex={-1} className="ramp-rail__name">
-          {`Connect ${name} to Peer`}
-        </h3>
-        <p className="send-note" role="status">
-          {checking
-            ? "Checking Peer…"
-            : connecting
-              ? "Finish in Peer's window."
-              : step === "connect"
-                ? "Registered."
-                : `Registered. Finish ${name} setup in Peer.`}
-        </p>
-      </div>
+      <p className="send-note" role="status">
+        {checking
+          ? "Checking Peer…"
+          : connecting
+            ? "Finish in Peer's window."
+            : step === "connect"
+              ? "Registered."
+              : `Registered. Finish ${name} setup in Peer.`}
+      </p>
       {flow.setupNotice && (
         <p className="send-field__error" role="alert">
           {flow.setupNotice}
@@ -1123,13 +1175,10 @@ function ReviewStep({
   const termsId = useId();
   const acceptsId = useId();
   const port = useOfframpPort();
-  const { preview } = quote;
-  const [now, setNow] = useState(() => port.now());
+  const stale = useLapsed(quote.preview);
   const { payee } = draft;
   const setPayee = (value: string) => setDraft({ ...draft, payee: value });
   const confirmedMask = quote.registeredPayee;
-  const left = estimateSecondsLeft(preview, now);
-  const stale = left === 0;
   const escrow = port.escrow();
 
   // A lapsed estimate is read again on its own (back through the rails, which
@@ -1137,27 +1186,6 @@ function ReviewStep({
   useEffect(() => {
     if (stale && !repricing && flow.busy === false) onLapsed(false);
   }, [stale, repricing, flow.busy]);
-  // Flip to stale exactly at expiry: one timer, no ticking.
-  useEffect(() => {
-    if (stale) return;
-    const at = Date.parse(preview.expires_at);
-    const timer = setTimeout(() => setNow(port.now()), Math.max(0, at - port.now()) + 1);
-    return () => clearTimeout(timer);
-  }, [port, preview, stale]);
-
-  const fiat = preview.receive.asset;
-  const fees = preview.fees.filter((f) => BigInt(f.money.atomic) > 0n);
-  // Fiat per USDC, from the estimate's exact atomics (Cash out sends USDC for fiat).
-  const rate =
-    fiat.kind === "fiat"
-      ? rampRate(
-          { atomic: preview.receive.atomic, decimals: fiat.decimals },
-          { atomic: preview.pay.atomic, decimals: preview.pay.asset.decimals },
-        )
-      : undefined;
-  // EUR and GBP follow the market: the floor the deposit is encoded with.
-  const least =
-    fiat.kind === "fiat" ? minimumPayout(fiat.currency, preview.receive.atomic) : undefined;
   const error = payee === "" ? undefined : payeeError(payee, quote.offer.rail.id);
   const ready =
     (confirmedMask !== undefined || (payee !== "" && error === undefined)) &&
@@ -1167,103 +1195,15 @@ function ReviewStep({
 
   return (
     <section className="send-review" aria-label="Review cash-out">
-      <div className="ramp-quote">
-        <InfoPopover label="Cash out disclosures">
-          <p>{RAMP_PRIVACY_SUMMARY.offramp}</p>
-          <p>Deposit to Peer escrow</p>
-          {escrow && (
-            <dl className="ramp-quote__escrow">
-              <dt>Escrow address</dt>
-              <dd>
-                <AddressValue
-                  value={escrow}
-                  label="Escrow address"
-                  copyLabel="Copy escrow address"
-                />
-              </dd>
-            </dl>
-          )}
-        </InfoPopover>
-        <dl className="ramp-quote__lead">
-          <div>
-            <dt>You send</dt>
-            <dd className="ramp-quote__amount">{formatUsdc(preview.pay.atomic)}</dd>
-          </div>
-          <div>
-            <dt>You get</dt>
-            <dd className="ramp-quote__amount">
-              {repricing ? (
-                <span className="skeleton ramp-quote__pending" />
-              ) : fiat.kind === "fiat" ? (
-                formatEstimate(preview.receive.atomic, fiat.currency, fiat.decimals)
-              ) : (
-                "Unknown"
-              )}
-            </dd>
-          </div>
-        </dl>
-        <div className="ramp-quote__meta-row">
-          <dl className="ramp-quote__meta">
-            {/* The picker above names the app; a phone drops it here (phone.css). */}
-            <div className="ramp-quote__app">
-              <dt>App</dt>
-              <dd>{quote.railName}</dd>
-            </div>
-            {/* The rate beside the app, so the two amounts keep a line each. */}
-            {rate && (
-              <div>
-                <dt>Rate</dt>
-                <dd>{repricing ? <span className="skeleton ramp-quote__pending" /> : rate}</dd>
-              </div>
-            )}
-            {fiat.kind === "fiat" && least !== undefined && (
-              <div>
-                <dt>Minimum</dt>
-                <dd>
-                  {repricing ? (
-                    <span className="skeleton ramp-quote__pending" />
-                  ) : (
-                    formatFiat(least, fiat.currency, fiat.decimals)
-                  )}
-                </dd>
-              </div>
-            )}
-            {fees.length > 0 && (
-              <div>
-                <dt>Fees</dt>
-                <dd>
-                  {fees
-                    .map(
-                      (f) =>
-                        `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
-                    )
-                    .join(", ")}
-                </dd>
-              </div>
-            )}
-            <div className="ramp-quote__estimate">
-              <dt>Estimate</dt>
-              <dd role="status">
-                {repricing
-                  ? "Getting estimate…"
-                  : stale
-                    ? "Expired"
-                    : `Valid until ${formatRampTime(preview.expires_at)}`}
-              </dd>
-            </div>
-            {confirmedMask !== undefined && (
-              <div>
-                <dt>Payout account</dt>
-                <dd>{confirmedMask}</dd>
-              </div>
-            )}
-          </dl>
-        </div>
-      </div>
-
       {confirmedMask === undefined && (
         <div className="send-form" aria-label="Payout account" role="group">
-          <PayeeFields rail={quote.railName} value={payee} onValue={setPayee} error={error} />
+          <PayeeField
+            rail={quote.railName}
+            label={`Your own ${quote.railName} account`}
+            value={payee}
+            onValue={setPayee}
+            error={error}
+          />
         </div>
       )}
 
@@ -1274,6 +1214,23 @@ function ReviewStep({
         id={termsId}
         acceptsId={acceptsId}
         accepts="Holding deposits to Peer and accepts the terms."
+        details={
+          <>
+            <p>Deposit to Peer escrow</p>
+            {escrow && (
+              <dl className="ramp-quote__escrow">
+                <dt>Escrow address</dt>
+                <dd>
+                  <AddressValue
+                    value={escrow}
+                    label="Escrow address"
+                    copyLabel="Copy escrow address"
+                  />
+                </dd>
+              </dl>
+            )}
+          </>
+        }
       >
         <div className="send-review__actions ramp-actions">
           {(repricing ? flow.notice !== undefined : stale) ? (

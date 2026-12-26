@@ -62,6 +62,9 @@ async function mount(
 }
 
 const section = () => screen.getByRole("region", { name: "Cash out" });
+/** The payout as it is read out; its currency is the control beside it. */
+const payout = () => section().querySelector(".cash-line__get")?.textContent;
+const payoutApp = () => screen.getByRole("button", { name: /^Payout app/ });
 
 async function chooseRail(amount = "25", rail = /Wise/) {
   fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: amount } });
@@ -339,10 +342,12 @@ describe("estimate and review", () => {
     fireEvent.change(select, { target: { value: "EUR" } });
     // Venmo pays no EUR: never shown with it, not even while Peer is read.
     expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
-    expect(screen.getByRole("button", { name: /^Payout app/ }).textContent).not.toContain("Venmo");
-    const review = await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
-    expect(review.textContent).toMatch(/AppRevolut.*/);
-    expect(review.textContent).toContain("≈ 24.75 EUR");
+    expect(payoutApp().getAttribute("aria-label")).not.toContain("Venmo");
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    // A logo alone: its button and its mark say the name.
+    expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+    expect(payout()).toBe("You get ≈ 24.75");
     const eur = await openRampPicker("Payout app");
     await within(eur).findByRole("button", { name: /Revolut/ }, WAIT);
     expect(within(eur).queryByText("Venmo")).toBeNull();
@@ -357,12 +362,10 @@ describe("estimate and review", () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port, undefined, currency);
     await chooseRail("25", new RegExp(app));
-    const review = screen.getByRole("region", { name: "Review cash-out" });
-    expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
-      new RegExp(`You get≈ 24\\.75 ${currency}$`),
-    );
+    expect(payout()).toBe("You get ≈ 24.75");
+    expect(screen.getByLabelText("Receive in")).toHaveProperty("value", currency);
     // 1% under the estimate: 24.5025, never rounded up.
-    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe(`24.5 ${currency}`);
+    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe("24.5");
     await confirmReview();
     const order = screen.getByRole("region", { name: "Cash-out order" });
     expect(order.textContent).toContain(`≈ 24.75 ${currency}`);
@@ -378,13 +381,12 @@ describe("estimate and review", () => {
     // USD's rate is fixed: there is no lower amount to show.
     expect(within(review).queryByText("Minimum")).toBeNull();
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
-    // The USD estimate is gone at once and cannot be confirmed; its card is not.
+    // The USD estimate is gone at once and cannot be confirmed; its review is not.
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
-    expect(review.textContent).not.toContain("USD ");
-    expect(review.textContent).not.toContain("24.75");
+    expect(section().textContent).not.toContain("24.75");
     expect(hold.getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByRole("button", { name: /^Payout app/ }).textContent).toContain("Revolut");
-    await waitFor(() => expect(review.textContent).toContain("≈ 24.75 EUR"), WAIT);
+    expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
     expect(hold.getAttribute("aria-disabled")).toBe("false");
   });
@@ -397,7 +399,7 @@ describe("estimate and review", () => {
     vi.spyOn(runtime.client, "preview").mockRejectedValueOnce(new Error("synthetic"));
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
     fireEvent.click(await screen.findByRole("button", { name: "New estimate" }, WAIT));
-    await screen.findByText("≈ 24.75 EUR", {}, WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
   });
 
   it("drops the review when the app has no offer in the new currency", async () => {
@@ -438,9 +440,32 @@ describe("estimate and review", () => {
     fireEvent.change(field, { target: { value: "@AlexS12" } });
     port.maker.ready.sellerSetup = "ready";
     fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
-    const review = await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     expect(port.maker.registeredAccounts).toEqual(["AlexS12"]);
-    expect(review.textContent).toMatch(/≈ 24\.75 GBP/);
+    expect(payout()).toBe("You get ≈ 24.75");
+  });
+
+  it("asks Chime users for their $ChimeSign", async () => {
+    await mount(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["chime"] }));
+    await chooseRail("25", /Chime/);
+    expect(screen.getByLabelText("Your own Chime account")).toHaveProperty(
+      "placeholder",
+      "$ChimeSign",
+    );
+  });
+
+  it("breaks the line at the fourth character, whatever the payout", async () => {
+    await mount(memoryOfframpPort({ account: TEST_ACCOUNT }));
+    const amount = screen.getByLabelText("USDC to cash out");
+    const long = () => section().querySelector(".cash-line--long") !== null;
+    for (const [value, broken] of [
+      ["", false],
+      ["100", false],
+      ["1000", true],
+    ] as const) {
+      fireEvent.change(amount, { target: { value } });
+      expect(long()).toBe(broken);
+    }
   });
 
   it("honors supported defaults and discards late discovery after changing currency", async () => {
@@ -463,10 +488,6 @@ describe("estimate and review", () => {
   it("offers only live-proven rails for Base USDC", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await mount(port);
-    expect(within(section()).getByRole("region", { name: "Disclosures" }).textContent).toMatch(
-      /your own account/i,
-    );
-
     expect(screen.queryByLabelText("Cash out from")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
@@ -486,16 +507,16 @@ describe("estimate and review", () => {
     await chooseRail();
     const review = screen.getByRole("region", { name: "Review cash-out" });
     const text = review.textContent ?? "";
-    expect(text).toMatch(/AppWise/);
-    expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
-      /^You send25(\.0+)? USDCYou get≈ 24\.75 USD$/,
-    );
-    expect(text).toMatch(/AppWiseRate1:0\.99/);
-    expect(text).toMatch(/≈ 24\.75 USD/);
-    // Where the USDC goes is behind (i), beside the escrow address.
-    fireEvent.click(within(review).getByRole("button", { name: "Cash out disclosures" }));
-    expect(review.textContent).toMatch(/Deposit to Peer escrow/);
+    expect(payoutApp().getAttribute("aria-label")).toContain("Wise");
+    expect(payout()).toBe("You get ≈ 24.75");
+    expect(section().textContent).toMatch(/Valid until \d/);
+    // One (i): the terms, and where the USDC goes with the escrow's address.
+    expect(screen.queryByRole("button", { name: "Cash out disclosures" })).toBeNull();
     fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
+    const terms = within(review).getByRole("dialog", { name: "Terms" });
+    expect(terms.textContent).toMatch(/Your name is tied to this wallet/);
+    expect(terms.textContent).toMatch(/Deposit to Peer escrow/);
+    within(terms).getByRole("button", { name: "Copy escrow address" });
     const facts = within(review).getByRole("list");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
     // No checkbox: holding confirms the account is the user's own and the terms.

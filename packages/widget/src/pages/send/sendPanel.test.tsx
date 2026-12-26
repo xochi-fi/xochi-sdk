@@ -958,7 +958,7 @@ describe("send with Stealth to someone else", () => {
 describe("send to a payment app", () => {
   // In Candidate D, Cash out is Ramp's own choice (cashOutTab); the memory
   // port serves the recorded quote for the configured Peer environment.
-  it("states the payout facts first and offers only live-proven rails", async () => {
+  it("offers only live-proven rails, and states the payout facts beside the hold", async () => {
     const calls = stubWallet();
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await renderTrade(
@@ -971,10 +971,6 @@ describe("send to a payment app", () => {
     fireEvent.click(mode);
     const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
     expect(panel.hasAttribute("hidden")).toBe(false);
-    const facts = (await within(panel).findByRole("region", { name: "Disclosures" }, WAIT))
-      .textContent;
-    expect(facts).toMatch(/your own account/i);
-    expect(facts).toMatch(/Rates can change/);
     expect(within(panel).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
@@ -995,6 +991,10 @@ describe("send to a payment app", () => {
     const details = within(picker).getByText("Not available yet").closest("details")!;
     expect(within(details).getByRole("img", { name: /Venmo/, hidden: true })).toBeTruthy();
     fireEvent.click(within(picker).getByRole("button", { name: /Wise/ }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Terms" }, WAIT));
+    const facts = within(panel).getByRole("dialog", { name: "Terms" }).textContent;
+    expect(facts).toMatch(/your own account/i);
+    expect(facts).toMatch(/Rates can change/);
     expect(prompts(calls)).toEqual([]);
     expect(port.signed).toEqual([]);
   });
