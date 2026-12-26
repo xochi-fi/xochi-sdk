@@ -34,14 +34,11 @@ export function handleForPayee(handle: string, payeeHash: string): string | unde
 }
 
 /**
- * Whether a payment-app recipient is the intent's payee: its hash as listed, or
- * without `@` and lowercased (how a handle is registered), is `payeeHash`.
+ * Whether a payment-app recipient is the intent's payee: its hash, byte for
+ * byte as the app lists it, is `payeeHash` (Peer hashes `recipient.username`
+ * as listed, so a looser match would only fail later, at Peer's attestation).
  */
 export function recipientIsPayee(recipient: unknown, payeeHash: string): boolean {
-  if (typeof recipient !== "string" || !recipient.trim() || recipient.length > 256) return false;
-  const expected = payeeHash.toLowerCase();
-  const listed = recipient.trim();
-  return [listed, listed.replace(/^@/, "").toLowerCase()].some(
-    (form) => peerPayeeHash(form) === expected,
-  );
+  if (typeof recipient !== "string" || !recipient || recipient.length > 256) return false;
+  return peerPayeeHash(recipient) === payeeHash.toLowerCase();
 }

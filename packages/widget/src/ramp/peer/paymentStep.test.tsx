@@ -307,6 +307,8 @@ describe("Buy's payment step", () => {
       // The amount and account to pay, and Capture, are back.
       expect(await screen.findByRole("button", { name: "Capture payment in Peer" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Copy account" })).toBeTruthy();
+      // The buyer may already have paid (pending in the app): never invite a second payment.
+      expect(screen.getByText("Paid already? Don’t pay again. Capture it in Peer.")).toBeTruthy();
     } finally {
       warn.mockRestore();
     }

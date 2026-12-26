@@ -4,11 +4,11 @@
 
 ### Fixed
 
-- Buy with Peer matches a captured payment to the order's payee by its on-chain hash, as Peer's attestation proves it: a payment-app recipient pays the order when `keccak256` of it is the intent's payee. Before, it compared Peer's handle text, and a handle written differently from the app's own (a revolut.me link, `@`, case) read every payment as "Paid to another account".
+- Buy with Peer matches a captured Revolut payment to the order's payee by its on-chain hash, as Peer's attestation proves it (other rails, whose history may list a name instead, compare as before): a Revolut `recipient.username` pays the order when its `keccak256`, byte for byte as listed, is the intent's payee. Before, it compared Peer's handle text, and a handle written differently from the app's own (a revolut.me link, `@`, case) read every payment as "Paid to another account".
 - The handle Buy shows is the form that hashes to the order's on-chain payee, so the buyer pays the account Peer will check. A handle that does not hash to it is shown as Peer gave it, and logged.
 - "Paid to another account" now names the account this order pays ("Paid to another account, not maker7."), which the "Pick your payment" step no longer showed.
 - A captured history whose payments all predate the order (the new one still pending in the app, which Revolut lists without a completion date) now reads "No payment since this order. Pending in Revolut? Capture again once it's done." instead of "Paid to another account": a payment's date is checked before its currency and payee.
-- "Pick your payment" has **Payment details**, back to the amount, the account and Capture while the order is open, so the buyer is never stuck there.
+- "Pick your payment" has **Payment details**, back to the amount, the account and Capture while the order is open (shown only then), so the buyer is never stuck there; back there it reads "Paid already? Don't pay again. Capture it in Peer."
 
 ## [0.20.4] - 2026-12-25
 

@@ -29,9 +29,10 @@ describe("Peer's payee hash", () => {
 
   it.each([
     ["and7080", true],
-    ["@and7080", true],
-    ["AND7080", true],
-    [" and7080", true],
+    // Peer hashes the username as listed: any other form fails its attestation.
+    ["@and7080", false],
+    ["AND7080", false],
+    [" and7080", false],
     ["and7081", false],
     ["", false],
     [undefined, false],

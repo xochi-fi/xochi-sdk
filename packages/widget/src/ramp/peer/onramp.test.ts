@@ -163,7 +163,7 @@ describe("Peer buyer provider", () => {
     h.setPayout("paid");
     expect((await h.runtime.provider.status(id)).peer.state).toBe("completed");
   });
-  it("matches the payee by its on-chain hash, as Peer proves it, not by how Peer wrote it", async () => {
+  it("proves a Revolut payee by its on-chain hash, even when Peer's text for it differs", async () => {
     const h = await buyerHarness(undefined, undefined, undefined, "revolut");
     await h.runtime.provider.preview(h.intent, h.offer);
     await h.runtime.provider.approve(h.preview, context());
@@ -198,6 +198,31 @@ describe("Peer buyer provider", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+  it.each([
+    ["Revolut with no known payee hash", "revolut", undefined],
+    ["another rail, whose history may list a name", "wise", "0x" + "9".repeat(64)],
+  ] as const)("compares handles as text for %s", async (_name, rail, payeeHash) => {
+    const h = await buyerHarness(undefined, undefined, undefined, rail);
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    h.setPayeeHash(payeeHash);
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const message = h.goodCapture();
+    if (rail === "revolut") {
+      const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
+      Object.assign(message.metadata[0], {
+        amount: `-${payable.minor}`,
+        state: "COMPLETED",
+        // As written, without @ and case: the text match Revolut always had.
+        recipient: `@${h.privateRecipient.toUpperCase()}`,
+      });
+    }
+    h.extension.deliver(message);
+    await pending;
+    expect(h.runtime.phase(id)).toBe("finalize");
   });
   it("reads a history with only older payments as nothing paid yet, not another account", async () => {
     // The owner's retest: Revolut listed 3 older transfers to other accounts;
@@ -256,8 +281,8 @@ describe("Peer buyer provider", () => {
       const message = h.goodCapture();
       Object.assign(message.metadata[0], {
         amount,
-        // Revolut shows the payee as its handle, possibly with an @.
-        recipient: `@${h.runtime.paymentRecipient(id)!.toUpperCase()}`,
+        // Revolut lists the payee's username: the handle Peer hashed.
+        recipient: h.runtime.paymentRecipient(id)!,
         state: "COMPLETED",
         originalIndex: 7,
         ...extra,
@@ -440,7 +465,7 @@ describe("Peer buyer provider", () => {
         reasons: { currency: 1 },
         currencies: ["SGD"],
         expected: "USD",
-        payee: "hash",
+        payee: "text",
         choices: 1,
       });
       // No payee, amount, date or params reach the log.

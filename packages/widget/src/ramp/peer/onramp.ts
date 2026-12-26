@@ -403,6 +403,9 @@ type PeerPresubmitCode =
  */
 export const READINESS_FRESH_MS = 30_000;
 
+/** Rails whose history rows list the handle Peer hashes as the payee. */
+const HASHED_RECIPIENT_RAILS = new Set(["revolut"]);
+
 /** How long an order closed on-chain waits for Peer's record before it may be hidden. */
 export const CLOSED_SETTLE_MS = 3_600_000;
 
@@ -629,7 +632,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
         currencies: op.missCurrencies,
         expected: op.intent.fiat.currency,
         // Which payee check ran: the intent's on-chain hash, or Peer's text.
-        payee: op.intentHash && options.driver.payeeHash?.(op.intentHash) ? "hash" : "text",
+        payee: payeeHashFor(op) ? "hash" : "text",
         choices: op.choices.length,
       });
       // The reason shown is the most telling one: a wrong currency over a wrong amount.
@@ -722,6 +725,23 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
       .slice(0, 5);
   }
   /** Why a history row is not this operation's payment; `undefined` when it is. */
+  /**
+   * The intent's payee hash, for a rail whose history lists the hashed handle
+   * itself: Revolut's `recipient.username` (template `transfer_revolut`).
+   */
+  function payeeHashFor(op: Operation): string | undefined {
+    if (!HASHED_RECIPIENT_RAILS.has(op.rail) || !op.intentHash) return undefined;
+    return options.driver.payeeHash?.(op.intentHash);
+  }
+  function canReturnToPayment(op: Operation): boolean {
+    return (
+      op.phase === "choose" &&
+      !op.capture &&
+      !!op.paymentRecipient &&
+      op.expiresAt !== undefined &&
+      op.expiresAt > now()
+    );
+  }
   function rowRefusal(
     row: PeerBuyerMetadata["metadata"][number],
     op: Operation,
@@ -745,7 +765,7 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
     // Peer proves the payee by hash: a recipient pays the order when it hashes to
     // the intent's payee, however Peer's handle for it is written. Without a
     // known hash, the handles compare as written.
-    const payeeHash = op.intentHash ? options.driver.payeeHash?.(op.intentHash) : undefined;
+    const payeeHash = payeeHashFor(op);
     if (
       payeeHash
         ? !recipientIsPayee(row.recipient, payeeHash)
@@ -1260,10 +1280,14 @@ export function createPeerOnrampProvider(options: PeerBuyerOptions) {
      * Capture), while the order is open: the buyer may not have paid yet, or paid
      * the wrong account. Nothing is sent.
      */
+    /** Whether "Payment details" can take the buyer back to the payment step. */
+    canBackToPayment(id: string): boolean {
+      const op = operations.get(id);
+      return !!op && canReturnToPayment(op);
+    },
     backToPayment(id: string): boolean {
       const op = operations.get(id);
-      if (!op || op.phase !== "choose" || op.capture || !op.paymentRecipient) return false;
-      if (!op.expiresAt || op.expiresAt <= now()) return false;
+      if (!op || !canReturnToPayment(op)) return false;
       op.phase = "payment";
       op.choices = undefined;
       op.captureMiss = undefined;
