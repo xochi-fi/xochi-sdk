@@ -226,9 +226,11 @@ node dist/cli.js operations --data-dir "$DATA"
 R6 runs on a second macOS/Linux/WSL host or VM from the same reviewed commit. Transfer **only**
 `BACKUP_B` over the operator's encrypted channel; do not copy the original data directory. On
 that host, repeat the clean-checkout bootstrap above, independently provision the reviewed token
-artifact, then run:
+artifact, then paste the block below into a new terminal after `exec bash`, in the directory that
+holds `dist/cli.js`. As above, a failed step closes the shell.
 
 ```bash
+set -e
 export XOCHI_RECIPIENT_PASSPHRASE="$(op read 'op://<vault>/<recipient>/passphrase')"
 FRESH_DATA="$(op read 'op://<vault>/<recipient>/second-host-encrypted-data-directory')"
 RESTORED_BACKUP_B="$(op read 'op://<vault>/<recipient>/received-backup-b-path')"
@@ -236,7 +238,8 @@ NODE="$(op read 'op://<vault>/<recipient>/aztec-node-url')"
 ARTIFACT="$(op read 'op://<vault>/<recipient>/second-host-oxide-token-artifact-path')"
 : "${XOCHI_RECIPIENT_PASSPHRASE:?required}" "${FRESH_DATA:?required}"
 : "${RESTORED_BACKUP_B:?required}" "${NODE:?required}" "${ARTIFACT:?required}"
-test -r "$RESTORED_BACKUP_B" && test -r "$ARTIFACT"
+test -r "$RESTORED_BACKUP_B"
+test -r "$ARTIFACT"
 test ! -e "$FRESH_DATA"
 install -d -m 700 "$FRESH_DATA"
 node dist/cli.js restore --data-dir "$FRESH_DATA" --backup "$RESTORED_BACKUP_B" \
