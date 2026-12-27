@@ -2,14 +2,8 @@
 
 ## [Unreleased]
 
-## [0.21.0] - 2026-12-27
-
 ### Added
 
-- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
-- Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
-- Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a link, a phone number with spaces or a name is refused as "Invalid characters".
-- Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
@@ -20,11 +14,30 @@
 - Send shows what the recipient lookup says ("Looking up…", "Not found", "Lookup unavailable" with `Retry`) on the "To" line, in place of rows of its own.
 - Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover, and is on the chip when there is no name or when two share it. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row. In Candidate D the form fits 629 px at 1280 px wide with any recents.
 - Candidate D: Send from the wallet fits a 344 x 542 frame, the slider and the main button included. The resolved recipient is on the "To" line, a long name is cut with "…" and read in full. "Invite a friend" is an underlined action, as "Send with Stealth" is. For a host that sends to addresses only, "Address, ENS, .wei or .gwei" is behind the (i) beside "To" on a phone.
-- Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
-- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum and the expiry (or what is missing) are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown. A fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): the payout, `Minimum`, the order card, and Buy's exact quote and fiat fees under the (i).
+- Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
+
+### Fixed
+
+- Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
+- A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
+- Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it, as it now hears "This is a token contract, not a wallet".
+
+## [0.21.0] - 2026-12-27
+
+### Added
+
+- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
+- Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
+- Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a link, a phone number with spaces or a name is refused as "Invalid characters".
+- Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
+
+### Changed
+
+- Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
+- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.
-- What Cash out's first info button showed, the Peer escrow address included, is behind one info button, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.
+- What Cash out's first info button showed, the Peer escrow address included, is behind one info button beside `Max`, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.
 - Cash out shows what an app pays before its account is registered. The figure stands until the amount, app or currency changes, and cannot be held. A fee reads "Peer fee 0.25 USDC", and the connect step is its button alone, without a title.
 - A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
 - The payout app picker no longer repeats the estimate under each app.
@@ -38,9 +51,6 @@
 
 ### Fixed
 
-- Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
-- A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
-- Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it, as it now hears "This is a token contract, not a wallet".
 - Pressing "Hold to cash out" or "Hold to buy" while it was inactive, and lifting once it was active again, no longer confirms without the hold.
 - A cash-out whose USDC was released by hand in Peer's app shows what is paid and offers the rest to withdraw. It stayed at "Deposit unconfirmed. Don't deposit again."
 - A Cash out review closes when the balance falls below its amount, and comes back with the balance. The hold stayed active beside "Need 30 more".
