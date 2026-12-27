@@ -10,6 +10,7 @@
 - Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
 - Cash out has a slider under its amount, in place of `Max`: from the app's lowest amount to the smallest of the balance, the app's highest and the cash-out limit. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over the app's lowest amount.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance, which is now beside the "Amount" label.
+- Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
 
 ### Changed
 
