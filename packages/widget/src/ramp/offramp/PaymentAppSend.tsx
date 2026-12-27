@@ -34,6 +34,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
+import { AmountSlider } from "../../components/AmountSlider.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { RampFacts, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { HoldButton } from "../../components/HoldButton.js";
@@ -79,6 +80,7 @@ import { isPayoutCurrency } from "../peer/payouts.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
 
 type Flow = ReturnType<typeof useOfframp>;
+type Drag = "beside" | "under" | undefined;
 
 interface PaymentAppSendProps {
   /** Whether this surface is the visible one; hidden surfaces read nothing. */
@@ -158,7 +160,7 @@ function WalletPaymentAppSend({
     autoRenewed.current = false;
   }, [shownQuote]);
   const [app, setApp] = useState<string>();
-  /** The disclosures the hold names, behind the (i) beside `Max`. */
+  /** The disclosures the hold names, behind the (i) beside the slider. */
   const termsId = useId();
   useEffect(() => {
     if (flow.view.kind !== "order") return;
@@ -166,6 +168,8 @@ function WalletPaymentAppSend({
     setApp(undefined);
   }, [flow.view.kind]);
   const [editAmount, setEditAmount] = useState("");
+  /** The slider is held, on a line that had its payout beside the amount or under it. */
+  const [drag, setDrag] = useState<Drag>();
   const currencies = port.payoutCurrencies();
   const [editCurrency, setEditCurrency] = useState<string>();
   const currency =
@@ -175,7 +179,8 @@ function WalletPaymentAppSend({
   // The line above the hold is all that says what it signs: any difference stops it.
   const repricing =
     shownQuote !== undefined &&
-    (shownQuote.offer.rail.id !== app ||
+    (drag !== undefined ||
+      shownQuote.offer.rail.id !== app ||
       shownQuote.intent.fiat.currency !== currency ||
       shownQuote.intent.exact.money.atomic !== parseRampAmount(editAmount));
 
@@ -194,6 +199,8 @@ function WalletPaymentAppSend({
           active={active}
           amountText={editAmount}
           setAmountText={setEditAmount}
+          drag={drag}
+          setDrag={setDrag}
           currency={currency}
           setCurrency={setEditCurrency}
           selected={app}
@@ -340,6 +347,8 @@ function EditStep({
   onFund,
   amountText,
   setAmountText,
+  drag,
+  setDrag,
   currency,
   setCurrency,
   selected,
@@ -364,6 +373,8 @@ function EditStep({
   onFund?: (prefill: Omit<SwapPrefill, "nonce">) => void;
   amountText: string;
   setAmountText: (value: string) => void;
+  drag: Drag;
+  setDrag: (drag: Drag) => void;
   currency: string;
   setCurrency: (value: string) => void;
   selected: string | undefined;
@@ -394,7 +405,7 @@ function EditStep({
         : skipToken,
     enabled: balanceEnabled,
     staleTime: TIMEOUTS.balanceRefresh,
-    refetchInterval: TIMEOUTS.balanceRefresh / 2,
+    refetchInterval: drag ? false : TIMEOUTS.balanceRefresh / 2,
     retry: false,
   });
   // A failed refresh invalidates the query, but the last verified read has its own deadline.
@@ -472,6 +483,20 @@ function EditStep({
     )
       flow.edit();
   }
+  const limits = port.limits(selected);
+  const least = BigInt(limits.minimum);
+  const most =
+    max !== null && limits.maximum !== undefined && max > BigInt(limits.maximum)
+      ? BigInt(limits.maximum)
+      : max;
+  const ends = most !== null && most > least ? { least, most } : undefined;
+  // Held through a drag: neither a new balance nor an old one moves them under the finger.
+  const heldEnds = useRef(ends);
+  useLayoutEffect(() => {
+    if (!drag) heldEnds.current = ends;
+  });
+  const sliderEnds = drag ? heldEnds.current : ends;
+  const line = useRef<HTMLDivElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAfterBalanceRetry = useRef(false);
   useLayoutEffect(() => {
@@ -487,6 +512,7 @@ function EditStep({
     amount: canCheck ? amount : undefined,
     currency,
     enabled: active,
+    dragging: drag !== undefined,
   });
 
   const checked =
@@ -667,11 +693,13 @@ function EditStep({
   const receives = quote?.preview.receive ?? setupPayout;
   const gets = receives && payout(receives, formatEstimate);
   /** The payout is on its way: its place is kept. */
-  const getting = quote
-    ? repricing
-    : setupChoice
-      ? state.status === "loading"
-      : chosen !== undefined && flow.busy === "estimating";
+  const getting = drag
+    ? selected !== undefined
+    : quote
+      ? repricing
+      : setupChoice
+        ? state.status === "loading"
+        : chosen !== undefined && flow.busy === "estimating";
 
   /** What the picker names before Peer is read: the apps that pay this currency. */
   const apps = Object.keys(RAIL_NAMES).filter((id) =>
@@ -729,7 +757,7 @@ function EditStep({
 
   return (
     <>
-      <div className="cash-line">
+      <div ref={line} className={drag ? `cash-line cash-line--${drag}` : "cash-line"}>
         <span className="cash-line__pay">
           <TokenMark symbol="USDC" chainId={8453} />
           <input
@@ -815,8 +843,27 @@ function EditStep({
           </span>
         )}
       </div>
-      {/* One line in every state: what the cash-out waits for, or its terms; Max at its end. */}
-      <div className="cash-meta">
+      {/* One line in every state: what the cash-out waits for, or its terms.
+          Above it the slider, once a balance gives it its ends. */}
+      <div className={sliderEnds ? "cash-meta cash-meta--slider" : "cash-meta"}>
+        {sliderEnds && (
+          <AmountSlider
+            low={sliderEnds.least}
+            high={sliderEnds.most}
+            amount={amount === undefined ? undefined : BigInt(amount)}
+            format={(value) => usdcDecimal(value.toString())}
+            symbol="USDC"
+            disabled={frozen}
+            onAmount={(value) =>
+              changeAmount(value === undefined ? "" : usdcDecimal(value.toString()))
+            }
+            onDrag={(dragging) => {
+              const [pay, out] = line.current?.children ?? [];
+              const top = (part?: Element) => part?.getBoundingClientRect().top;
+              setDrag(!dragging ? undefined : out && top(pay) !== top(out) ? "under" : "beside");
+            }}
+          />
+        )}
         <div className="cash-meta__facts">
           {amountInvalid && (
             <span id={`${id}-amount-error`} className="send-field__error">
@@ -886,18 +933,6 @@ function EditStep({
             </p>
           )}
         </div>
-        {account && (
-          <button
-            type="button"
-            className="cash-meta__max"
-            disabled={!max || frozen}
-            onClick={() => {
-              if (max) changeAmount(usdcDecimal(max.toString()));
-            }}
-          >
-            Max
-          </button>
-        )}
         <CashOutTerms id={termsId} reviewing={reviewing} />
       </div>
       {!account && swapToBaseUsdcHref && (

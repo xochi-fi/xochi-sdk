@@ -44,7 +44,9 @@ import {
 } from "wagmi/actions";
 import {
   createLivePeerOfframpProvider,
+  MAKER_LIMITS,
   peerConfiguration,
+  type MakerLimits,
   type MakerPublicClient,
   type MakerUnsignedPlan,
   type PeerOfframpProvider,
@@ -85,6 +87,8 @@ export interface OfframpPort {
   settlement(): RampSettlement | undefined;
   /** Deployment canary cap: most Base USDC (atomic) one cash-out may deposit. */
   canaryCap(): string | undefined;
+  /** What the app takes in one cash-out (any app, before one is chosen). Reads nothing. */
+  limits(rail?: string): MakerLimits;
   /** Validated Peer escrow on Base, shown on review. */
   escrow(): string | undefined;
   now(): number;
@@ -234,6 +238,7 @@ export function createLiveOfframpPort(config: Config): OfframpPort {
       }
     },
     canaryCap: () => OFFRAMP_CANARY_CAP_ATOMIC,
+    limits: () => MAKER_LIMITS,
     escrow() {
       try {
         return peerConfiguration({ environment: PEER_ENVIRONMENT }).escrow;

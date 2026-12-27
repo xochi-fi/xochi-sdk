@@ -8,13 +8,14 @@
 - Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
 - Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a link, a phone number with spaces or a name is refused as "Invalid characters".
 - Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
+- Cash out has a slider under its amount, in place of `Max`: from the app's lowest amount to the smallest of the balance, the app's highest and the cash-out limit. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over the app's lowest amount.
 
 ### Changed
 
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
-- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
+- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum and the expiry (or what is missing) are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.
-- What Cash out's first info button showed, the Peer escrow address included, is behind one info button beside `Max`, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.
+- What Cash out's first info button showed, the Peer escrow address included, is behind one info button, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.
 - Cash out shows what an app pays before its account is registered. The figure stands until the amount, app or currency changes, and cannot be held. A fee reads "Peer fee 0.25 USDC", and the connect step is its button alone, without a title.
 - A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
 - The payout app picker no longer repeats the estimate under each app.

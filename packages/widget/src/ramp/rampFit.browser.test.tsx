@@ -133,6 +133,84 @@ describe.skipIf(!available)("Ramp fits its frame", () => {
     expect(size.scrollHeight, "scrolls down").toBeLessThanOrEqual(size.height);
   });
 
+  // The slider's row: a 44 px touch across it, clear of the (i) and of the text
+  // under it, the main button still centred.
+  it.each(
+    ["cashoutReview", "cashoutReviewMinimum", "cashoutSetup", "cashoutSetupWise"].flatMap((state) =>
+      [344, 390, 800].map((width) => ({ state, width })),
+    ),
+  )("$state gives the slider its own 44 px row at $width px", async ({ state, width }) => {
+    const context = await browser.newContext({ viewport: { width, height: 700 } });
+    const page = await context.newPage();
+    await page.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${STATES[state]}</body></html>`,
+    );
+    const seen = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const slider = box(".amount-slider");
+      const input = document.querySelector(".amount-slider > input");
+      const hits = [1, 22, 43].flatMap((y) =>
+        [1, slider.width / 2, slider.width - 1].map(
+          (x) => document.elementFromPoint(slider.left + x, slider.top + y) === input,
+        ),
+      );
+      const button = box(".submit-btn");
+      const card = box(".ramp-rails");
+      return {
+        hits,
+        height: slider.height,
+        info: box(".cash-meta__terms button").left - slider.right,
+        line: slider.top - box(".cash-line").bottom,
+        off: (button.left + button.right - card.left - card.right) / 2,
+        text:
+          document.querySelector(".cash-meta__facts > *")!.getBoundingClientRect().top - slider.top,
+      };
+    });
+    await context.close();
+    expect(seen.height).toBe(44);
+    expect(seen.hits).not.toContain(false);
+    expect(seen.info).toBeGreaterThanOrEqual(0);
+    expect(seen.line).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(seen.off)).toBeLessThanOrEqual(0.5);
+    // Clear of the 20 px thumb.
+    expect(seen.text).toBeGreaterThanOrEqual(32);
+  });
+
+  // While the slider is held its line keeps its height, whatever the amount:
+  // else the slider slides away from the finger.
+  it.each(
+    [344, 360, 390].flatMap((width) =>
+      (["beside", "under"] as const).map((kind) => ({ width, kind })),
+    ),
+  )("keeps the line's rows through a drag, payout $kind, at $width px", async ({ width, kind }) => {
+    const context = await browser.newContext({ viewport: { width, height: 700 } });
+    const page = await context.newPage();
+    await page.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${STATES.cashoutReviewMinimum}</body></html>`,
+    );
+    const seen = await page.evaluate((kind) => {
+      const line = document.querySelector(".cash-line")!;
+      const input = line.querySelector("input")!;
+      line.classList.add(`cash-line--${kind}`);
+      line.querySelector(".cash-line__get")!.innerHTML =
+        '<span class="skeleton cash-pending" style="width: 11ch"></span>';
+      return ["1", "25", "2500", "250000", "137420.55"].map((amount) => {
+        input.value = amount;
+        input.style.width = `calc(${amount.length}ch + 2px)`;
+        const right = line.querySelector(".cash-line__currency")!.getBoundingClientRect().right;
+        const { height, right: edge } = line.getBoundingClientRect();
+        return { height, over: right > edge };
+      });
+    }, kind);
+    await context.close();
+    for (const { height, over } of seen) {
+      expect(height).toBe(kind === "beside" ? 44 : 88);
+      expect(over, "past the card's edge").toBe(false);
+    }
+  });
+
   // The payout shares the amount's line whenever the two fit there, by width and
   // not by a count of characters: only the shortest and the longest are known.
   it.each(

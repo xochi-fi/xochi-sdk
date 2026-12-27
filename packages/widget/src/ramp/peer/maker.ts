@@ -9,7 +9,13 @@ import {
 import { z } from "zod";
 import { makeOffer, PEER_FRESHNESS_MS, type NormalizedPeerQuote } from "./normalization.js";
 import { paysOut } from "./payouts.js";
-import type { PeerConfiguration } from "./types.js";
+import type { MakerLimits, PeerConfiguration } from "./types.js";
+/**
+ * What a cash-out may hold, in USDC atomic units, whatever the app: from the
+ * least one buyer may take (1 USDC). Peer sets no most, so the balance is it.
+ * An evidence's `bounds` are no such limits: they follow the amount entered.
+ */
+export const MAKER_LIMITS: MakerLimits = { minimum: "1000000" };
 const uint = z
   .string()
   .max(78)

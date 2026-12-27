@@ -41,24 +41,30 @@ export function useOfframpRails(input: {
   amount: string | undefined;
   currency: string;
   enabled: boolean;
+  /** The amount is being dragged: nothing is read, and its release reads at once. */
+  dragging: boolean;
 }) {
-  const { port, runtime, settlement, account, amount, currency, enabled } = input;
+  const { port, runtime, settlement, account, amount, currency, enabled, dragging } = input;
   const [state, setState] = useState<OfframpRailsState>({ status: "idle" });
   const [nonce, setNonce] = useState(0);
   const [now, setNow] = useState(() => port.now());
   /** The next read replaces the shown one only when it brings offers. */
   const quiet = useRef(false);
+  const dragged = useRef(false);
 
   useEffect(() => {
     const keep = quiet.current;
     quiet.current = false;
+    const wait = dragged.current && !dragging ? 0 : port.debounceMs;
+    dragged.current = dragging;
     if (!enabled || !runtime || !settlement || !account || amount === undefined) {
       setState({ status: "idle" });
       return;
     }
+    if (!keep) setState({ status: "loading" });
+    if (dragging) return;
     let stale = false;
     const controller = new AbortController();
-    if (!keep) setState({ status: "loading" });
     const intent = buildRampIntent({
       direction: "offramp",
       amount,
@@ -101,13 +107,13 @@ export function useOfframpRails(input: {
         setNow(port.now());
         setState(next);
       })();
-    }, port.debounceMs);
+    }, wait);
     return () => {
       stale = true;
       controller.abort();
       clearTimeout(timer);
     };
-  }, [port, runtime, settlement, account, amount, currency, enabled, nonce]);
+  }, [port, runtime, settlement, account, amount, currency, enabled, dragging, nonce]);
 
   const offers = state.status === "done" ? state.offers : undefined;
   useEffect(() => {

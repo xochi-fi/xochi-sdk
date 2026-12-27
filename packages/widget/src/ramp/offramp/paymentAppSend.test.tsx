@@ -39,6 +39,7 @@ import { listLocalOfframps } from "./localOfframps.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
 import { onlineManager } from "@tanstack/react-query";
 import { TIMEOUTS } from "../../config.js";
+import type { RampIntent } from "@xochi/client";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 12 }) });
 
@@ -66,6 +67,12 @@ const section = () => screen.getByRole("region", { name: "Cash out" });
 /** The payout as it is read out; its currency is the control beside it. */
 const payout = () => section().querySelector(".cash-line__get")?.textContent;
 const payoutApp = () => screen.getByRole("button", { name: /^Payout app/ });
+
+const slider = () => screen.getByRole<HTMLInputElement>("slider");
+const line = () => screen.getByLabelText<HTMLInputElement>("USDC to cash out");
+/** What the browser does to the slider under a finger or a key. */
+const slideTo = (stop: number | string) =>
+  fireEvent.change(slider(), { target: { value: String(stop) } });
 
 async function chooseRail(amount = "25", rail = /Wise/) {
   fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: amount } });
@@ -138,7 +145,8 @@ describe("estimate and review", () => {
     fireEvent.change(input, { target: { value: "6" } });
     expect(screen.getByText("Limit: 5 USDC")).toBeTruthy();
     expect(screen.queryByText(/^Need /)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Max" }));
+    // The thumb is parked there already: the key is what the browser reports.
+    fireEvent.keyDown(slider(), { key: "End" });
     expect(input).toHaveProperty("value", "1.5");
     await screen.findByText("Choose a payout app.");
   });
@@ -511,7 +519,7 @@ describe("estimate and review", () => {
     const controls = [
       screen.getByLabelText("USDC to cash out"),
       screen.getByLabelText("Receive in"),
-      screen.getByRole("button", { name: "Max" }),
+      slider(),
     ];
     for (const control of controls) expect(control).toHaveProperty("disabled", false);
     expect(payoutApp().getAttribute("aria-disabled")).toBe("false");
@@ -534,14 +542,14 @@ describe("estimate and review", () => {
     expect(screen.getByText("Peer fee").nextElementSibling?.textContent).toBe("");
   });
 
-  it("renews the figures for Max, within the cap", async () => {
+  it("renews the figures at the slider's right end, within the cap", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.spendable = async () => 100_000_000n;
     port.cap = "50000000";
     await mount(port);
     await chooseRail();
-    fireEvent.click(screen.getByRole("button", { name: "Max" }));
-    expect(screen.getByLabelText("USDC to cash out")).toHaveProperty("value", "50");
+    slideTo(slider().max);
+    expect(line().value).toBe("50");
     expect(section().textContent).not.toContain("24.75");
     await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
   });
@@ -600,6 +608,164 @@ describe("estimate and review", () => {
     screen.getByText("Limit: 50 USDC");
     expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Hold/ })).toBeNull();
+  });
+
+  describe("the slider", () => {
+    /** With 100 USDC and a Wise review of 25 on screen, its account typed. */
+    async function reviewing(change?: (port: TestOfframpPort) => void) {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.spendable = async () => 100_000_000n;
+      change?.(port);
+      await mount(port);
+      await chooseRail();
+      enterPayee();
+      const { provider } = await port.runtime(TEST_ACCOUNT);
+      return { port, reads: vi.spyOn(provider, "capabilities") };
+    }
+    /** An amount is read as its apps, then as the chosen app's estimate. */
+    const ONE_READ = 2;
+    const held = () =>
+      screen.getByRole("button", { name: "Hold to cash out" }).getAttribute("aria-disabled");
+    const tick = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+    it("drops the estimate on the first move and holds nothing until the new one", async () => {
+      const { port, reads } = await reviewing();
+      expect(held()).toBe("false");
+      fireEvent.pointerDown(slider(), { clientX: 0, button: 0 });
+      fireEvent.pointerMove(window, { clientX: 50 });
+      slideTo(39);
+      expect(line().value).toBe("40");
+      expect(held()).toBe("true");
+      expect(payout()).toBe("You get ");
+      // Back on the amount the old estimate was for, still held: no hold.
+      slideTo(24);
+      expect(line().value).toBe("25");
+      expect(held()).toBe("true");
+      slideTo(59);
+      await tick(50);
+      expect(reads).not.toHaveBeenCalled();
+      const estimate = Promise.withResolvers<void>();
+      const runtime = await port.runtime(TEST_ACCOUNT);
+      const preview = runtime.client.preview.bind(runtime.client);
+      vi.spyOn(runtime.client, "preview").mockImplementation(async (...args) => {
+        await estimate.promise;
+        return preview(...args);
+      });
+      fireEvent.pointerUp(window, { clientX: 50 });
+      await waitFor(() => expect(reads).toHaveBeenCalledTimes(1), WAIT);
+      await tick(50);
+      expect(held()).toBe("true");
+      await act(async () => estimate.resolve());
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      expect(held()).toBe("false");
+      expect(reads).toHaveBeenCalledTimes(ONE_READ);
+      expect((reads.mock.calls[0]?.[0] as RampIntent).exact.money.atomic).toBe("60000000");
+    });
+
+    it("reads nothing while held however long, then once and at once on release", async () => {
+      const { port, reads } = await reviewing();
+      const balance = vi.spyOn(port, "spendable");
+      // Longer than this test: only a release may skip it.
+      port.debounceMs = 600_000;
+      fireEvent.pointerDown(slider(), { clientX: 0, button: 0 });
+      fireEvent.pointerMove(window, { clientX: 50 });
+      for (const stop of [30, 45, 59]) {
+        slideTo(stop);
+        await tick(20);
+      }
+      expect(reads).not.toHaveBeenCalled();
+      fireEvent.pointerUp(window, { clientX: 50 });
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      expect(reads).toHaveBeenCalledTimes(ONE_READ);
+      expect(balance).not.toHaveBeenCalled();
+    });
+
+    it("drops a read under way when a drag starts", async () => {
+      const { port, reads } = await reviewing();
+      port.debounceMs = 30;
+      fireEvent.change(line(), { target: { value: "30" } });
+      fireEvent.pointerDown(slider(), { clientX: 0, button: 0 });
+      fireEvent.pointerMove(window, { clientX: 50 });
+      slideTo(59);
+      await tick(80);
+      expect(reads).not.toHaveBeenCalled();
+      fireEvent.pointerUp(window, { clientX: 50 });
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+    });
+
+    it("reads once after the last arrow key, as typing does", async () => {
+      const { port, reads } = await reviewing();
+      port.debounceMs = 60;
+      for (const stop of [25, 26, 27]) {
+        slideTo(stop);
+        await tick(10);
+      }
+      expect(line().value).toBe("28");
+      expect(held()).toBe("true");
+      expect(reads).not.toHaveBeenCalled();
+      await waitFor(() => expect(payout()).toBe("You get ≈ 27.72"), WAIT);
+      expect(reads).toHaveBeenCalledTimes(ONE_READ);
+    });
+
+    it("runs from the app's least to the least of the balance, its most and the cap", async () => {
+      const { port } = await reviewing((port) => {
+        port.appLimits.wise = { minimum: "5000000", maximum: "80000000" };
+      });
+      const ends = () => {
+        slideTo(0);
+        const least = line().value;
+        slideTo(slider().max);
+        return [least, line().value];
+      };
+      expect(ends()).toEqual(["5", "80"]);
+      port.cap = "60500000";
+      expect(ends()).toEqual(["5", "60.5"]);
+    });
+
+    it("keeps its ends under the finger, whatever the balance does", async () => {
+      const { port } = await reviewing();
+      const { max } = slider();
+      fireEvent.pointerDown(slider(), { clientX: 0, button: 0 });
+      fireEvent.pointerMove(window, { clientX: 50 });
+      slideTo(39);
+      port.cap = "60500000";
+      slideTo(44);
+      expect(slider().max).toBe(max);
+      expect(line().value).toBe("45");
+      fireEvent.pointerUp(window, { clientX: 50 });
+      slideTo(slider().max);
+      expect(line().value).toBe("60.5");
+    });
+
+    it("moves its ends with the app, never the amount, and leaves a typed one", async () => {
+      await reviewing((port) => {
+        port.appLimits.revolut = { minimum: "30000000", maximum: "40000000" };
+      });
+      expect(slider().value).toBe("24");
+      fireEvent.click(payoutApp());
+      const apps = await screen.findByRole("dialog", { name: "Payout app" }, WAIT);
+      fireEvent.click(within(apps).getByRole("button", { name: /Revolut/ }));
+      expect(slider().value).toBe("0");
+      expect(line().value).toBe("25");
+      fireEvent.change(line(), { target: { value: "70" } });
+      expect(slider().value).toBe(slider().max);
+      expect(line().value).toBe("70");
+    });
+
+    it.each<[string, (port: TestOfframpPort) => void]>([
+      ["the balance is under the app's least", (port) => (port.spendable = async () => 999_999n)],
+      ["the balance is not known", (port) => (port.spendable = undefined)],
+      [
+        "the balance cannot be read",
+        (port) => (port.spendable = () => Promise.reject(new Error())),
+      ],
+    ])("is not shown while %s", async (_, change) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      change(port);
+      await mount(port);
+      await tick(20);
+      expect(screen.queryByRole("slider")).toBeNull();
+    });
   });
 
   /** Revolut takes up to 30 USDC; Wise takes any amount here. */

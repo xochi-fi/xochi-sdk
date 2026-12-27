@@ -110,8 +110,32 @@
   flex-basis: 100%;
 }
 
-/* `Max` and the (i) bring their own space (44 px taps); the (i)'s mark ends
-   where the fields below do, which leaves every sentence its width at 344 px. */
+/* While the slider is held the line keeps its rows, and the payout's place gives
+   way to the amount: the slider never moves under the finger. */
+.cash-line--beside {
+  flex-wrap: nowrap;
+}
+
+.cash-line--under > .cash-line__out {
+  flex: 0 0 100%;
+}
+
+:is(.cash-line--beside, .cash-line--under) .cash-line__get {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:is(.cash-line--beside, .cash-line--under) .cash-pending {
+  max-width: 100%;
+}
+
+.cash-line--beside > .cash-line__pay {
+  flex: none;
+}
+
+/* The (i) brings its own space (a 44 px tap); its mark ends where the fields
+   below do, which leaves every sentence its width at 344 px. */
 .cash-meta {
   display: flex;
   align-items: center;
@@ -122,6 +146,27 @@
 .cash-meta__facts {
   flex: 1;
   min-width: 0;
+}
+
+/* The slider and the (i) on one row, the text under them at the card's width. */
+.cash-meta--slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 4px;
+}
+
+.cash-meta--slider > .cash-meta__facts {
+  grid-area: 2 / 1 / auto / -1;
+  margin: 0 12px 0 0;
+}
+
+/* Text may sit in the foot of the slider's touch row, a control may not. */
+.cash-meta--slider > .cash-meta__facts:not(:has(button, a)) {
+  margin-top: -8px;
+}
+
+.cash-meta--slider > .cash-meta__facts:empty {
+  display: none;
 }
 
 .cash-meta__facts > .send-field__error {
@@ -150,26 +195,8 @@
   overflow-wrap: anywhere;
 }
 
-.cash-meta__max {
-  flex: none;
-  min-width: 44px;
-  height: 44px;
-  margin: 0;
-  padding: 0;
-  font: 400 0.8rem var(--font-mono);
-  color: var(--text-secondary);
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
 .info-popover__panel .cash-meta__accepts {
   margin-bottom: 0.5rem;
-}
-
-.cash-meta__max:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .cash-pending {

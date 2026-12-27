@@ -2,9 +2,10 @@ import "reflect-metadata";
 
 export { fetchPeerCapabilities, peerConfiguration, PeerReadAborted } from "./discovery.js";
 export { normalizePeerQuotes } from "./normalization.js";
-export { normalizePeerMakerEvidence } from "./maker.js";
+export { MAKER_LIMITS, normalizePeerMakerEvidence } from "./maker.js";
 export { previewPeerOffer } from "./preview.js";
 export type {
+  MakerLimits,
   PeerConfiguration,
   PeerDiscoveryOptions,
   PeerDiscoveryReads,

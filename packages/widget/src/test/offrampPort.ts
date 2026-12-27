@@ -22,6 +22,7 @@ import {
   peerConfiguration,
   PeerMakerPrivateStore,
   type MakerDepositFacts,
+  type MakerLimits,
   type MakerMappingStorage,
   type MakerReadiness,
   type MakerReconciliation,
@@ -221,6 +222,8 @@ export interface TestOfframpPort extends OfframpPort {
   chain: number;
   /** The deployment canary cap the port reports. */
   cap?: string;
+  /** What an app takes in one cash-out, by rail. */
+  appLimits: Record<string, MakerLimits>;
   /** The last hash the wallet broadcast, even when the page never learned it. */
   lastHash?: Hex;
   /** A fresh runtime over the same chain and storage: a page reload. */
@@ -273,6 +276,7 @@ export function memoryOfframpPort(options: {
     payoutCurrencies,
     maker,
     storage,
+    appLimits: {},
     signed: [],
     walletAnswer: "approve",
     autoConfirm: true,
@@ -309,6 +313,8 @@ export function memoryOfframpPort(options: {
     settlement: () => config.settlement,
     escrow: () => config.escrow,
     canaryCap: () => port.cap,
+    // As `evidence` bounds them, unless a test narrows an app.
+    limits: (rail) => port.appLimits[rail ?? ""] ?? { minimum: "1000000", maximum: "1000000000" },
     now: () => Math.max(Date.now(), maker.clock.t),
     debounceMs: 0,
     pollMs: 0,
