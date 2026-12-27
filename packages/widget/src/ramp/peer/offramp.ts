@@ -502,6 +502,16 @@ export function createPeerOfframpProvider(options: {
     actions: RampAction[],
     failure?: RampSnapshot["peer"]["failure_code"],
   ): RampSnapshot {
+    // A failure is recoverable only while USDC is at stake (a deposit, a wallet
+    // step handed out) or a recovery action exists. A refusal before any deposit
+    // is final: nothing moved, and a new cash-out starts over.
+    const recoverable =
+      !["completed", "refunded"].includes(state) &&
+      (state !== "failed" ||
+        actions.includes("recover_peer") ||
+        e.depositId !== undefined ||
+        e.claimed !== undefined);
+    const terminal = ["completed", "refunded", "failed"].includes(state) && !recoverable;
     e.snapshot = {
       ...e.snapshot,
       // An odd provider revision durably marks a withdrawal wallet handoff. After
@@ -515,15 +525,7 @@ export function createPeerOfframpProvider(options: {
       peer: {
         name: "peer",
         state,
-        // A failure is recoverable only while USDC is at stake (a deposit, a wallet
-        // step handed out) or a recovery action exists. A refusal before any deposit
-        // is final: nothing moved, and a new cash-out starts over.
-        recoverable:
-          !["completed", "refunded"].includes(state) &&
-          (state !== "failed" ||
-            actions.includes("recover_peer") ||
-            e.depositId !== undefined ||
-            e.claimed !== undefined),
+        recoverable,
         ...(failure ? { failure_code: failure } : {}),
         ...(state === "completed" &&
         e.amounts &&
@@ -540,9 +542,11 @@ export function createPeerOfframpProvider(options: {
             }
           : {}),
       },
-      allowed_actions: actions,
+      // The ramp client refuses an ended snapshot that offers actions, or a final failure
+      // that is not ended: it would report the order in doubt, as if a deposit were out.
+      allowed_actions: terminal ? [] : actions,
       updated_at: new Date(now()).toISOString(),
-      terminal: ["completed", "refunded"].includes(state),
+      terminal,
     };
     persist(e);
     return copy(e.snapshot);
@@ -619,10 +623,9 @@ export function createPeerOfframpProvider(options: {
       if (result.state === "confirmed" && action === "create_deposit") {
         if (!result.depositId) return update(e, "in_doubt", ["check_status"], "peer_in_doubt");
         e.depositId = result.depositId;
-        // The actual payment handle is no longer needed after successful registration/deposit.
+        // This order is done with the handle; the registration stays for the next one.
         delete e.ownAccount;
         delete e.payeeHash;
-        registrations.delete(e.offer.rail.id);
       }
       delete e.claimed;
       delete e.hash;

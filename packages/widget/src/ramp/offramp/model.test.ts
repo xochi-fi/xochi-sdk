@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it } from "vitest";
-import { atomic, type RampIntent } from "@xochi/client";
+import { atomic, type RampIntent, type RampSnapshot } from "@xochi/client";
 import type { MakerPhase } from "../peer/index.js";
 import {
   approveFailureReport,
@@ -11,6 +11,7 @@ import {
   estimateSecondsLeft,
   formatEstimate,
   maskPayee,
+  orderProgress,
   payeeError,
   usdcDecimal,
 } from "./model.js";
@@ -162,6 +163,16 @@ describe("progress", () => {
     expect(
       cashOutProgress("delivering", 0, { deposited: "25000000", filled: "10000000" }),
     ).toMatchObject({ step: 2, label: "10 of 25 paid", fraction: 0.4 });
+  });
+  it("names no deposit for an order that never reached one", () => {
+    const label = (stage: "before_deposit" | "deposit") =>
+      orderProgress({
+        snapshot: { terminal: false, peer: { state: "in_doubt" } } as RampSnapshot,
+        stage,
+        elapsedMs: 0,
+      }).label;
+    expect(label("before_deposit")).toBe("Approval unconfirmed");
+    expect(label("deposit")).toBe("Deposit unconfirmed");
   });
   it("says a split order's sums once, on one line", () => {
     const label = (phase: MakerPhase, amounts: Record<string, string>) =>

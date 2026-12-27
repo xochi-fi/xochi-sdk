@@ -25,6 +25,8 @@
 
 ### Fixed
 
+- A second cash-out to the same app in one session goes through. It failed right after the hold with "Deposit unconfirmed. Don't deposit again.", though nothing was deposited.
+- A cash-out Peer refuses before any deposit says "Not deposited", never "Deposit unconfirmed".
 - A ready payout app no longer leaves the Cash out picker while another app's setup is open. Its offer expires after 20 seconds; opening the picker then reads the offers again.
 - Cash out no longer shows the connect step (`Open Peer app`, `Use a different account`) beside the review of an account registered in the same session while its estimate is read again.
 - Changing the Cash out amount or app while an estimate is being read closes the old estimate. It could stay, and the hold then deposited the old amount while the line showed another.

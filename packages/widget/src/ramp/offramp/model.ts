@@ -14,6 +14,7 @@ import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
 import { shortAmount } from "../../components/ActivityRow.js";
 import type { StepState } from "../../components/StepProgress.js";
+import type { OfframpStage } from "./localOfframps.js";
 
 /** Peer's maker deposits settle Base USDC only (six decimals). */
 export const USDC_DECIMALS = 6;
@@ -241,9 +242,10 @@ export function orderProgress(order: {
   amounts?: OrderAmounts;
   nextAction?: MakerWalletAction;
   pendingAction?: MakerWalletAction;
+  stage?: OfframpStage;
   elapsedMs: number;
 }): CashOutProgress & { detail?: string } {
-  const { snapshot, phase, reason, estimate, amounts, nextAction, pendingAction } = order;
+  const { snapshot, phase, reason, estimate, amounts, nextAction, pendingAction, stage } = order;
   const leg = snapshot.peer;
   if (estimate) {
     const { receive } = estimate;
@@ -263,7 +265,10 @@ export function orderProgress(order: {
     return {
       step: pendingAction === "withdraw_unmatched" ? 1 : 0,
       state: "doubt",
-      ...UNCONFIRMED[pendingAction ?? "create_deposit"],
+      // No deposit step was handed out yet: whatever is unconfirmed is not a deposit.
+      ...UNCONFIRMED[
+        pendingAction ?? (stage === "before_deposit" ? "approve_usdc" : "create_deposit")
+      ],
       timed: false,
     };
   if (snapshot.terminal && leg.partial_result)

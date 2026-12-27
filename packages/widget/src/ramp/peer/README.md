@@ -222,7 +222,7 @@ encoded, and EUR and GBP paused 25 hours later. Chime in USD: created, rate equa
 
 Call `setupOwnAccount(rail, account, "own_account")` as an explicit trusted setup
 interaction before the first executable preview. It registers with the curator and
-keeps the account/hash in provider-private memory. Successful registration is
+keeps the account/hash in provider-private memory until reload, for every order. Successful registration is
 required; an explicit Autopilot refusal stays `setup_required`. Venmo, Cash App,
 PayPal and X Money also need Seller Autopilot: the default transport reads Peer's
 public status for the registered payee hash (`GET

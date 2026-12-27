@@ -474,6 +474,9 @@ describe("Peer maker unsigned lifecycle", () => {
     expect(expired.peer.failure_code).toBe("quote_expired");
     // Nothing moved: the refusal is final, so the host hears the operation end.
     expect(expired.peer.recoverable).toBe(false);
+    expect(expired).toMatchObject({ terminal: true, allowed_actions: [] });
+    // The ramp client takes it as said: a snapshot it refuses would read as in doubt.
+    expect(parseRamp(expired).ok).toBe(true);
     expect(s.io.depositPlans).toBe(0);
   });
   it("keeps a reverted wallet step recoverable: it offers recover_peer", async () => {

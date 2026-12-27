@@ -1048,6 +1048,43 @@ describe("payment app setup", () => {
     expect(reads.mock.calls.length).toBe(before + 2);
   });
 
+  it("cashes out again to the same app in one session, without registering it twice", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    const setup = await chooseSetupRail(port);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const hold = async () => {
+      await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+      await waitFor(() => {
+        const button = screen.getByRole("button", { name: "Hold to cash out" });
+        expect(button.getAttribute("aria-disabled")).toBe("false");
+        fireEvent.click(button);
+      }, WAIT);
+    };
+    await hold();
+    await approveInWallet(port, 2);
+    await screen.findByText("Finding a buyer", {}, WAIT);
+    Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", filled: "25000000" });
+    await check();
+    fireEvent.click(await screen.findByRole("button", { name: "New cash-out" }, WAIT));
+
+    // USDC is allowed already: the second hold asks for its deposit alone.
+    Object.assign(port.maker.facts, { filled: "0" });
+    await hold();
+    await approveInWallet(port, 3);
+    await screen.findByText("Finding a buyer", {}, WAIT);
+    expect(port.signed.map(({ action }) => action)).toEqual([
+      "approve_usdc",
+      "create_deposit",
+      "create_deposit",
+    ]);
+    expect(port.maker.registeredAccounts).toEqual([PAYEE]);
+  });
+
   describe("once a registered account is under review", () => {
     /** Registers Revolut and reaches its review. The next read of Peer waits for `land`. */
     async function registered(port: TestOfframpPort) {
@@ -1246,6 +1283,21 @@ describe("canary cap", () => {
 });
 
 describe("wallet approvals and order progress", () => {
+  it("ends an order Peer refuses before its deposit, with no word of one", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    vi.spyOn(port.maker, "prepareDeposit").mockRejectedValue(new Error("provider_declined"));
+    await mount(port);
+    await chooseRail();
+    await confirmReview();
+    await approveInWallet(port, 1);
+    await screen.findByText("Not deposited", {}, WAIT);
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).not.toMatch(/unconfirmed|deposit again/i);
+    screen.getByRole("button", { name: "New cash-out" });
+    expect(screen.queryByRole("button", { name: "Check status" })).toBeNull();
+    expect(port.signed.map(({ action }) => action)).toEqual(["approve_usdc"]);
+  });
+
   it("asks the wallet once per step on its own after the hold, then follows the order", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port);
