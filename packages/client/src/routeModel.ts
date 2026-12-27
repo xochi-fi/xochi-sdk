@@ -22,7 +22,7 @@ import {
   type SelectableChainId,
 } from "./shared/chains.js";
 import { validateAddressForVm } from "./shared/vmValidation.js";
-import type { TokenInfo } from "./shared/tokens.js";
+import { getTokenInfoForChain, type TokenInfo } from "./shared/tokens.js";
 import { advertisedLongTailSellersPinned } from "./shared/longTailSellers.js";
 import { sellerPins, type LongTailSellerConfig } from "./longTailPins.js";
 export interface RouteToken extends TokenInfo {
@@ -247,7 +247,10 @@ function validatedTokensByChain(
         capability.decimals === null ||
         !Number.isInteger(capability.decimals) ||
         capability.decimals < 0 ||
-        capability.decimals > 255
+        capability.decimals > 255 ||
+        // The registry's precision is the one amounts are shown and signed in.
+        (getTokenInfoForChain(address, chainId)?.decimals ?? capability.decimals) !==
+          capability.decimals
       ) {
         continue;
       }

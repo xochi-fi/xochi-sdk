@@ -807,6 +807,38 @@ describe("a long-tail sale paid in WETH", () => {
     expect(model(sale(ETHEREUM, PREVIEW), {}, null).listedRoutes).toHaveLength(1);
   });
 
+  it("drops a token whose stated decimals are not the registry's", () => {
+    const usdcToWeth = {
+      ...sale(ETHEREUM, { settlement: "inventory" }),
+      origin: {
+        chain_id: ARBITRUM,
+        token: "USDC",
+        asset_id: configuredToken(ARBITRUM, "USDC").address,
+      },
+    };
+    const stated = (decimals: number) =>
+      resolveExecutableRouteModel(
+        parsed({
+          chains: chainIds.map(chainRow),
+          tokens: [wireToken("USDC", chainIds), { ...wireToken("WETH", chainIds), decimals }],
+          routes: [usdcToWeth],
+          spec_version: "0.15.0",
+        }),
+        "live",
+        {
+          chainEnabledForRole: () => true,
+          presentationTokens: TOKENS,
+          requestedSpecVersion: "0.15",
+          expandedRoutes: { eth: true },
+        },
+      );
+    expect(stated(18).destinationTokens.get(ETHEREUM)).toEqual([
+      expect.objectContaining({ symbol: "WETH", decimals: 18 }),
+    ]);
+    expect(stated(15).destinationTokens.get(ETHEREUM)).toBeUndefined();
+    expect(stated(15).listedRoutes).toEqual([]);
+  });
+
   it("leaves ETH, and WETH bought any other way, behind the ETH setting", () => {
     const ethSale = sale(ETHEREUM, {
       destination: {
