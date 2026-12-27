@@ -1779,6 +1779,15 @@
   gap: 8px;
 }
 
+/* Send's recents: a name over its address in the 44 px an address alone takes.
+   phone.css has its own type. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .recent-recipients__row > .recent-recipients__pick {
+    padding-block: 0.3rem;
+    line-height: 1rem;
+  }
+}
+
 /* Buy's network switch: a 44 px secondary action, not a tall slab. */
 :root[data-look="candidate-d"] .send-card > button:not([class]) {
   min-height: 44px;

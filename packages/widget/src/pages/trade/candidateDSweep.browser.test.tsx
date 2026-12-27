@@ -282,8 +282,9 @@ describe.skipIf(!available)("Candidate D sweep", () => {
   // round 3 NIT 3): the frame starts 83 px down and the host pads 8 px under
   // it, so the widget has 629 px. The tallest quote (graded fees, the
   // stablecoin shortfall paragraph, an over-the-balance note) included.
-  it.each(["swapQuoted", "swapQuotedTall"])(
-    "fits a quoted Swap in 629 px at 1280 wide: %s",
+  // Send with real recents too: a sent one has a name over its address.
+  it.each(["swapQuoted", "swapQuotedTall", "transferRecents"])(
+    "fits 629 px at 1280 wide: %s",
     async (name) => {
       const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
       if (body === undefined) throw new Error(`no fixture ${name}`);
@@ -298,6 +299,8 @@ describe.skipIf(!available)("Candidate D sweep", () => {
       const height = await tab.evaluate(() => {
         const root = document.body.firstElementChild;
         if (root === null) throw new Error("no root");
+        // The host owns the wallet chip.
+        document.querySelector(".account-chip")?.remove();
         const measured = (selector: string) =>
           Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
         return {
@@ -385,7 +388,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     expect(seen.scrolls).toBe(true);
     expect(seen.bar).toBe("none");
     expect(seen.extra).toBe(0);
-    expect(seen.height).toBeLessThanOrEqual(look === "candidate-d" && width <= 400 ? 44 : 54);
+    expect(seen.height).toBeLessThanOrEqual(look === "candidate-d" ? 44 : 54);
     expect(seen.next, "the next chip shows").toBeGreaterThanOrEqual(43.5);
     expect(seen.peek).toBeGreaterThanOrEqual(47.5);
     // From 344 px only the 54-character name is cut.
