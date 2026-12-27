@@ -5,8 +5,7 @@
   overflow-wrap: anywhere;
 }
 
-/* What is paid, and what lands where, on one line. An amount of four characters
-   or more puts the payout on a second line on a phone, whatever the rate. */
+/* What is paid, and what lands where, on one line. */
 .cash-line,
 .cash-line__pay,
 .cash-line__out {

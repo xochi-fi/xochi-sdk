@@ -71,7 +71,7 @@ import {
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { Chevron } from "../../components/Chevron.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
-import { useOfframpRails, useSetupPayout } from "./useOfframpRails.js";
+import { useOfframpRails } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
 import { minimumPayout } from "../peer/marketRate.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
@@ -424,9 +424,12 @@ function EditStep({
   const settingUp = flow.busy === "setup";
   /** The hold is confirming the shown estimate: its amount and app cannot change under it. */
   const frozen = settingUp || flow.busy === "confirming";
-  /** A changed amount dropped the user's app: none is preselected in its place. */
+  /** A changed amount dropped the app the user picked: none is preselected in its place. */
   const userPicks = useRef(false);
+  /** The app came from the picker; a preselected one is not the user's choice. */
+  const picked = useRef(false);
   function selectApp(rail?: string) {
+    picked.current = rail !== undefined;
     // The same app again keeps its estimate.
     if (rail !== undefined && rail === selected) return;
     userPicks.current = false;
@@ -517,18 +520,21 @@ function EditStep({
   const setupChoice =
     setupFound ?? (kept && !kept.card.selectable && state.status !== "idle" ? kept : undefined);
   useEffect(() => {
-    // No new estimate is coming for the old review: it must not stay.
-    if (repricing && (balanceNote || (checked && !chosen))) flow.edit();
+    // No new estimate is coming for the old review, or setup opens in its place.
+    if ((repricing && (balanceNote || (checked && !chosen))) || (reviewing && setupFound))
+      flow.edit();
     if (!checked || chosen || setupFound) return;
-    // The chosen app does not take the changed amount, others do: the user picks.
+    // The app does not take the changed amount, others do: the user picks again
+    // if they picked it, else another is preselected.
     if (
       selected !== undefined &&
       lastChoice.current &&
       lastChoice.current.amount !== amount &&
       selectable.length + setup.length > 0
     ) {
+      const own = picked.current;
       selectApp();
-      userPicks.current = true;
+      userPicks.current = own;
     }
   });
   const currentEstimate = useRef<RampOffer | undefined>(undefined);
@@ -644,12 +650,12 @@ function EditStep({
           ? "Offers expired"
           : "No payout apps available";
 
-  const setupPayout = useSetupPayout({
-    port,
-    runtime: flow.runtime,
-    state,
-    offerId: checked ? setupChoice?.offer.offer_id : undefined,
-  });
+  // Setup can take minutes: its figure stands until the amount, app or currency
+  // changes. Reading it again on a timer would show Peer how long someone stays.
+  const setupPayout =
+    checked && setupChoice
+      ? state.indicative.find((item) => item.offerId === setupChoice.offer.offer_id)?.receive
+      : undefined;
   const receives = quote?.preview.receive ?? setupPayout;
   const gets = receives && payout(receives, formatEstimate);
   /** The payout is on its way: its place is kept. */

@@ -159,8 +159,6 @@ export function makeOffer(
 }
 export interface NormalizedPeerQuote {
   offer: RampOffer;
-  /** Cash out: when these terms lapse, whatever the offer's availability. */
-  validUntil?: string;
   pay: { asset: RampIntent["fiat"] | RampIntent["crypto"]; atomic: ReturnType<typeof atomic> };
   receive: { asset: RampIntent["fiat"] | RampIntent["crypto"]; atomic: ReturnType<typeof atomic> };
   fees: {

@@ -303,9 +303,9 @@ export async function readPeerQuotes(
         ...(intent.direction === "offramp"
           ? {
               // Refused terms (no rate, out of bounds) leave the offer in neither state.
-              indicative: quotes.flatMap(({ offer, receive, validUntil }) =>
-                validUntil && ["available", "setup_required"].includes(offer.availability.state)
-                  ? [{ offerId: offer.offer_id, receive, validUntil }]
+              indicative: quotes.flatMap(({ offer, receive }) =>
+                ["available", "setup_required"].includes(offer.availability.state)
+                  ? [{ offerId: offer.offer_id, receive }]
                   : [],
               ),
             }

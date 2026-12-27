@@ -10,8 +10,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { RampIntent, RampOffer, RampSettlement } from "@xochi/client";
-import { userPresent } from "../../lib/userPresence.js";
-import { PEER_FRESHNESS_MS } from "../peer/normalization.js";
 import type { PeerDiscoveryResult, PeerOfferEstimate } from "../peer/index.js";
 import type { PeerIndicativePayout } from "../peer/types.js";
 import { buildRampIntent, nextExpiry } from "../availability/model.js";
@@ -25,7 +23,7 @@ export type OfframpRailsState =
       intent: RampIntent;
       offers: readonly RampOffer[];
       estimates: readonly PeerOfferEstimate[];
-      /** What offers pay now, for display only: never an estimate to review. */
+      /** What offers paid at this read, for display only: never an estimate to review. */
       indicative: readonly PeerIndicativePayout[];
       availability: PeerDiscoveryResult["availability"];
     };
@@ -123,55 +121,4 @@ export function useOfframpRails(input: {
     setNonce((n) => n + 1);
   }, []);
   return { state, now, refresh };
-}
-
-/**
- * What the app waiting for account setup (`offerId`) would pay now. Setup can
- * outlast the read, so the figure alone is read again while someone is here; a
- * failed read changes nothing else, and an aged figure is not shown.
- */
-export function useSetupPayout(input: {
-  port: OfframpPort;
-  runtime: OfframpRuntime | undefined;
-  state: OfframpRailsState;
-  offerId: string | undefined;
-}): PeerIndicativePayout["receive"] | undefined {
-  const { port, runtime, state, offerId } = input;
-  const [later, setLater] = useState<{
-    intent: RampIntent;
-    indicative: readonly PeerIndicativePayout[];
-  }>();
-  const intent = state.status === "done" ? state.intent : undefined;
-  const read = state.status === "done" ? state.indicative : [];
-  const found = (later && later.intent === intent ? later.indicative : read).find(
-    (item) => item.offerId === offerId,
-  );
-
-  useEffect(() => {
-    if (!intent || !runtime || offerId === undefined) return;
-    const controller = new AbortController();
-    const timer = setInterval(() => {
-      if (!userPresent()) return;
-      runtime.provider.capabilities(intent, controller.signal).then(
-        (raw) => {
-          if (controller.signal.aborted) return;
-          setLater({ intent, indicative: (raw as PeerDiscoveryResult).indicative ?? [] });
-        },
-        () => {},
-      );
-    }, PEER_FRESHNESS_MS / 2);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [intent, runtime, offerId]);
-
-  const [, expire] = useState(0);
-  const until = found && Date.parse(found.validUntil);
-  useEffect(() => {
-    if (until === undefined) return;
-    const timer = setTimeout(() => expire(until), Math.max(0, until - port.now()) + 1);
-    return () => clearTimeout(timer);
-  }, [port, until]);
-  return until !== undefined && until > port.now() ? found?.receive : undefined;
 }

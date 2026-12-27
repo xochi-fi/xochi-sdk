@@ -21,6 +21,7 @@
 
 import { openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rememberRampRail } from "../availability/lastRail.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -577,6 +578,20 @@ describe("estimate and review", () => {
     await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
   });
 
+  it("picks another app when the one it preselected does not take the new amount", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    revolutUpTo30(port);
+    rememberRampRail("offramp", "revolut");
+    await mount(port);
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "25" } });
+    await waitFor(() => within(payoutApp()).getByRole("img", { name: "Revolut" }), WAIT);
+    fireEvent.change(amount, { target: { value: "250" } });
+    await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 247.5"), WAIT);
+    expect(screen.queryByText("Choose a payout app.")).toBeNull();
+  });
+
   it("keeps the app through an amount no app takes", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["revolut"] });
     revolutUpTo30(port);
@@ -602,6 +617,25 @@ describe("estimate and review", () => {
     await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
     await waitFor(() => expect(screen.queryByText("Getting estimate…")).toBeNull(), WAIT);
     expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+  });
+
+  it("closes the review when its app needs setup and the amount is typed back", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    port.maker.ready.sellerSetup = "required";
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "250" } });
+    fireEvent.change(amount, { target: { value: "25" } });
+    // The review is for this very amount again, until Peer asks for setup.
+    screen.getByRole("region", { name: "Review cash-out" });
+    await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+    await waitFor(
+      () => expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull(),
+      WAIT,
+    );
+    expect(screen.queryByRole("button", { name: "Hold to cash out" })).toBeNull();
   });
 
   it("closes the review when the balance drops below the amount being read", async () => {
@@ -929,26 +963,35 @@ describe("payment app setup", () => {
     expect(payout()).toBeUndefined();
   });
 
-  it("keeps the setup payout current, and drops it once it cannot", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    fireEvent.pointerDown(document.body);
+  it("asks Peer nothing more while setup or connect stays open, and keeps the payout", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";
     port.maker.credential = "missing";
-    port.maker.ttlMs = 1_500;
+    port.maker.connectableRails = ["revolut"];
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const reads = vi.spyOn(runtime.provider, "capabilities");
+    /** Ten minutes on the step, touching the page all along. */
+    const staysOpen = async () => {
+      await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
+      const before = reads.mock.calls.length;
+      for (let minute = 0; minute < 10; minute++) {
+        fireEvent.pointerDown(document.body);
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(payout()).toBe("You get ≈ 24.75");
+      }
+      expect(reads.mock.calls.length).toBe(before);
+    };
     const setup = await chooseSetupRail(port);
-    const tag = setup.getByRole("textbox", { name: "Revolut tag" });
-    fireEvent.change(tag, { target: { value: PAYEE } });
-    port.maker.rate = { numerator: "97", denominator: "100" };
-    await act(() => vi.advanceTimersByTimeAsync(15_000));
-    await waitFor(() => expect(payout()).toBe("You get ≈ 24.25"), WAIT);
-    // Peer stops answering: the figure ages out, the form and what is typed stay.
-    vi.spyOn(port.maker, "evidence").mockImplementation(() => {
-      throw new Error("offline");
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    await staysOpen();
+    port.maker.clock.t = Date.now();
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
     });
-    await waitFor(() => expect(payout()).toBeUndefined(), WAIT);
-    expect(tag).toHaveProperty("value", PAYEE);
-    expect(tag.isConnected).toBe(true);
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    await readyAction("button", "Connect Revolut");
+    await staysOpen();
   });
 
   it("goes straight to the estimate when registration alone readies the rail", async () => {
@@ -990,7 +1033,8 @@ describe("payment app setup", () => {
     const heading = screen.getByRole("heading", { name: "Connect Revolut to Peer" });
     expect(heading.className).toBe("sr-only");
     await waitFor(() => expect(document.activeElement).toBe(heading));
-    expect(payout()).toBe("You get ≈ 24.75");
+    // Registering read Peer again: the figure is back once that lands.
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
 
     fireEvent.click(connect);
