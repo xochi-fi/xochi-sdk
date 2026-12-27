@@ -1779,7 +1779,7 @@
   gap: 8px;
 }
 
-/* Send's recents: a name over its address in the 44 px an address alone takes.
+/* Send's recents: a name over its address (two alike) in the 44 px of one line.
    phone.css has its own type. */
 @media (min-width: 401px) {
   :root[data-look="candidate-d"] .recent-recipients__row > .recent-recipients__pick {

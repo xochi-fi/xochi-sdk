@@ -358,7 +358,9 @@ describe.skipIf(!available)("Candidate D sweep", () => {
       const chips = Array.from(row.querySelectorAll("button"));
       const box = (element: Element) => element.getBoundingClientRect();
       const texts = chips.map((chip) =>
-        Array.from(chip.querySelectorAll<HTMLElement>("strong, small, .send-recipient > span")),
+        Array.from(
+          chip.querySelectorAll<HTMLElement>("strong, small:not(.sr-only), .send-recipient > span"),
+        ),
       );
       const rest = {
         tops: new Set(chips.map((chip) => Math.round(box(chip).top))).size,
@@ -370,7 +372,11 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         height: box(row).height,
         next: box(row).right - box(chips[1]).left,
         cut: texts.map((parts) => parts.some((part) => part.scrollWidth > part.clientWidth)),
-        address: chips[2].textContent,
+        // On screen; a named one's is only read out.
+        addresses: chips.map((chip) => {
+          const small = chip.querySelector("small");
+          return small !== null && box(small).width > 1 ? small.textContent : null;
+        }),
         sideways: document.documentElement.scrollWidth - window.innerWidth,
       };
       row.scrollLeft = 0;
@@ -388,13 +394,13 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     expect(seen.scrolls).toBe(true);
     expect(seen.bar).toBe("none");
     expect(seen.extra).toBe(0);
-    expect(seen.height).toBeLessThanOrEqual(look === "candidate-d" ? 44 : 54);
+    expect(seen.height).toBe(44);
     expect(seen.next, "the next chip shows").toBeGreaterThanOrEqual(43.5);
     expect(seen.peek).toBeGreaterThanOrEqual(47.5);
     // From 344 px only the 54-character name is cut.
     if (look === "candidate-d" && width >= 344)
       expect(seen.cut).toEqual([false, true, false, false, false]);
-    expect(seen.address).toBe("0x22222222…22222222");
+    expect(seen.addresses).toEqual([null, null, "0x22222222…22222222", null, null]);
     expect(seen.sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
     expect(seen.moved).toBeGreaterThan(0);
     expect(seen.shown, "focus brings the last chip into view").toBe(true);

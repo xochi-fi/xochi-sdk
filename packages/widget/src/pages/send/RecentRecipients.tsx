@@ -1,4 +1,5 @@
 import type { FocusEvent } from "react";
+import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { readRecentRecipientEntries } from "../../lib/recipient/recent.js";
 import { RecipientChip } from "./RecipientChip.js";
 
@@ -7,6 +8,16 @@ import { RecipientChip } from "./RecipientChip.js";
 function showFocused({ target }: FocusEvent<HTMLElement>) {
   if (target.matches(":focus-visible"))
     target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
+/** Whether another entry has this one's name at another address: a pasted address
+ *  keeps the name it had, which may since have moved. */
+function sharesName(recipient: ResolvedRecipient, all: readonly ResolvedRecipient[]): boolean {
+  return all.some(
+    (other) =>
+      other.name?.toLowerCase() === recipient.name?.toLowerCase() &&
+      other.address?.toLowerCase() !== recipient.address?.toLowerCase(),
+  );
 }
 
 export function RecentRecipients({
@@ -28,7 +39,11 @@ export function RecentRecipients({
       onClick={() => onSelect(recipient.input)}
     >
       {/* Stored, not re-resolved: no avatar lookup (RecipientChip). */}
-      <RecipientChip recipient={recipient} stored />
+      <RecipientChip
+        recipient={recipient}
+        stored
+        nameOnly={oneRow && !sharesName(recipient, recent)}
+      />
     </button>
   ));
   return (

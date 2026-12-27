@@ -636,6 +636,37 @@ describe("send to an address", () => {
     );
   });
 
+  it("shows a recent's name alone, unless two share it, and reads out every address", async () => {
+    const entry = (input: string, name: string, digit: string) => ({
+      input,
+      name,
+      address: `0x${digit.repeat(40)}`,
+    });
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify([
+        entry("other.eth", "other.eth", "3"),
+        // Pasted while the name was its own; the name has moved since.
+        entry(`0x${"4".repeat(40)}`, "mira.eth", "4"),
+        entry("Mira.eth", "Mira.eth", "5"),
+        { input: RECIPIENT },
+      ]),
+    );
+    vi.stubGlobal("fetch", apiStub({}));
+    await openSend({ tokenBalance: 10_000_000n });
+    const recent = within(sendForm().getByRole("region", { name: "Recent recipients" }));
+    const chips = recent.getAllByRole("button").map((chip) => {
+      const address = chip.querySelector("small")!;
+      return [chip.textContent, address.classList.contains("sr-only")];
+    });
+    expect(chips).toEqual([
+      ["other.eth0x33333333…33333333", true],
+      ["mira.eth0x44444444…44444444", false],
+      ["Mira.eth0x55555555…55555555", false],
+      [`${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`, false],
+    ]);
+  });
+
   it("brings a recent recipient into view on keyboard focus, never on a press", async () => {
     localStorage.setItem("xochi.swap.recentRecipients", JSON.stringify(["other.eth", RECIPIENT]));
     const shown: unknown[] = [];

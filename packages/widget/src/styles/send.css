@@ -845,6 +845,8 @@
 /* A name is whole until its chip would hide the next one: 44 px of that always
    shows. A phone fits 30 characters. */
 .recent-recipients__row > .recent-recipients__pick {
+  /* Holds its .sr-only address, which would widen the scroll from outside it. */
+  position: relative;
   flex: none;
   max-width: calc(100% - 3rem);
 }
@@ -863,7 +865,9 @@
   width: 1.5rem;
 }
 
-.recent-recipients__row .send-recipient :is(span:not(.send-identicon), strong, small) {
+.recent-recipients__row
+  .send-recipient
+  :is(span:not(.send-identicon), strong, small:not(.sr-only)) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
