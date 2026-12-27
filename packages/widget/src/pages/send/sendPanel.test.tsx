@@ -67,6 +67,7 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
     resolveRecipient: async (...args: Parameters<typeof original.resolveRecipient>) => {
       const [input] = args;
       if (input === "published.gwei" || input === REGISTERED_RECIPIENT) {
+        await slowLookup.answer;
         const fixture = vectors[0];
         return {
           status: "resolved",
@@ -122,11 +123,12 @@ vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
 const REGISTERED_RECIPIENT = "0x3333333333333333333333333333333333333333";
 const RECIPIENT = "0x2222222222222222222222222222222222222222";
-/** `moves.eth`: another address on each network. A test can hold its answer back. */
+/** `moves.eth`: another address on each network. */
 const MOVES = {
   1: "0x4444444444444444444444444444444444444444",
   8453: "0x5555555555555555555555555555555555555555",
 } as const;
+/** Holds back the answer for `moves.eth` and `published.gwei`. */
 const slowLookup: { answer: Promise<void> | undefined } = { answer: undefined };
 const TX_HASH = `0x${"ab".repeat(32)}`;
 const USDC_L1 = findTokenBySymbol(1, "USDC")!;
@@ -1025,6 +1027,43 @@ describe("send with Stealth to someone else", () => {
     return { bodies, calls, panel };
   }
 
+  /** A failed private send in Activity, and its "Try again". */
+  async function tryAgain(mode: "Stealth" | "Shielded", label: string, retryInput?: string) {
+    upsertLocalSwap(TEST_ACCOUNT, {
+      id: "retry-fixture",
+      type: "swap",
+      timestamp: Date.now(),
+      status: "failed",
+      intentStatus: "failed",
+      data: {
+        fromChainId: 8453,
+        toChainId: 1,
+        fromToken: findTokenBySymbol(8453, "USDC")!.address,
+        toToken: findTokenBySymbol(1, mode === "Shielded" ? "DAI" : "USDC")!.address,
+        fromAmount: "5000000",
+        toAmount: null,
+        tier: "",
+        feeRate: 0,
+        txHash: TX_HASH,
+        receivingTxHash: null,
+        isCrossChain: true,
+        substatus: "not_executed",
+        settlementType: mode === "Stealth" ? "stealth" : "public",
+        sendRecipientDisplay: { mode, label, retryInput },
+      },
+    });
+    await openOther("USDC", true);
+    fireEvent.click(topTab("Activity"));
+    showHistory();
+    await waitFor(
+      () => expect(document.querySelector("button.activity-line")).not.toBeNull(),
+      WAIT,
+    );
+    fireEvent.click(document.querySelector("button.activity-line")!);
+    expect(screen.getByText(`To ${label}`)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  }
+
   it("refuses a malformed meta-address with its reason and reviews nothing", async () => {
     const { calls, panel } = await openOther();
     await fillAddressForm("5", META.slice(0, -2));
@@ -1132,39 +1171,7 @@ describe("send with Stealth to someone else", () => {
     ["Shielded", "@mira", "mira.zk.money"],
     ["Stealth", "st:eth:0x0354…8912", undefined],
   ] as const)("retries a recorded %s send to %s from Send", async (mode, label, retryInput) => {
-    upsertLocalSwap(TEST_ACCOUNT, {
-      id: "retry-fixture",
-      type: "swap",
-      timestamp: Date.now(),
-      status: "failed",
-      intentStatus: "failed",
-      data: {
-        fromChainId: 8453,
-        toChainId: 1,
-        fromToken: findTokenBySymbol(8453, "USDC")!.address,
-        toToken: findTokenBySymbol(1, mode === "Shielded" ? "DAI" : "USDC")!.address,
-        fromAmount: "5000000",
-        toAmount: null,
-        tier: "",
-        feeRate: 0,
-        txHash: TX_HASH,
-        receivingTxHash: null,
-        isCrossChain: true,
-        substatus: "not_executed",
-        settlementType: mode === "Stealth" ? "stealth" : "public",
-        sendRecipientDisplay: { mode, label, retryInput },
-      },
-    });
-    await openOther("USDC", true);
-    fireEvent.click(topTab("Activity"));
-    showHistory();
-    await waitFor(
-      () => expect(document.querySelector("button.activity-line")).not.toBeNull(),
-      WAIT,
-    );
-    fireEvent.click(document.querySelector("button.activity-line")!);
-    expect(screen.getByText(`To ${label}`)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tryAgain(mode, label, retryInput);
     if (retryInput) {
       const card = within(await screen.findByRole("region", { name: "Send quote" }, WAIT));
       expect(
@@ -1178,6 +1185,22 @@ describe("send with Stealth to someone else", () => {
       expect(form.getByLabelText("Amount")).toHaveProperty("value", "5");
       expect(form.getByText("Stealth", { exact: true })).toBeTruthy();
     }
+  });
+
+  it("closes the token picker when a retried send opens its quote", async () => {
+    let answer = () => {};
+    slowLookup.answer = new Promise((resolve) => (answer = resolve));
+    try {
+      await tryAgain("Stealth", "published.gwei", "published.gwei");
+      await screen.findByRole("form", { name: "Send" }, WAIT);
+      fireEvent.click(tokenTrigger("USDC", "Base"));
+      expect(screen.getByRole("dialog", { name: tokenDialogName() })).toBeTruthy();
+    } finally {
+      answer();
+      slowLookup.answer = undefined;
+    }
+    await screen.findByRole("region", { name: "Send quote" }, WAIT);
+    expect(screen.queryByRole("dialog", { name: tokenDialogName() })).toBeNull();
   });
 
   it("locks settlement and the payee in the quote and preserves the Send draft", async () => {

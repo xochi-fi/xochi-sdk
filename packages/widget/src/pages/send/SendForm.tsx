@@ -534,6 +534,8 @@ function WalletSendForm({
           />
           {token && (
             <TokenSelector
+              // Its picker closes when the quote or another tab takes the form's place.
+              key={String(active)}
               look={WIDGET_LOOK}
               chainId={token.chainId}
               value={token}
