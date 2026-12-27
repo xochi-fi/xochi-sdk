@@ -247,6 +247,30 @@ describe("AmountSlider", () => {
     expect(dragged.mock.calls).toEqual([[true], [false]]);
   });
 
+  it("is off with its thumb at the left while its ends are equal", () => {
+    render(<Field start={63} high={1} />);
+    expect(slider().disabled).toBe(true);
+    expect(slider().value).toBe("0");
+    expect(slider().closest("span")?.style.getPropertyValue("--at")).toBe("0");
+    press(27);
+    lift(27);
+    fireEvent.keyDown(slider(), { key: "End" });
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it("finishes a drag whose balance went away under it, then turns off", () => {
+    const { rerender } = render(<Field start={63} />);
+    press(63);
+    moveTo(40);
+    rerender(<Field start={63} high={1} />);
+    expect(slider().disabled).toBe(false);
+    moveTo(45);
+    lift(45);
+    expect(picked.mock.calls.at(-1)).toEqual(["45"]);
+    expect(dragged.mock.calls).toEqual([[true], [false]]);
+    expect(slider().disabled).toBe(true);
+  });
+
   it("picks nothing while disabled", () => {
     render(<Field start={63} disabled />);
     expect(slider().disabled).toBe(true);

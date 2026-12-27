@@ -8,7 +8,7 @@ export interface AmountScale {
   low: bigint;
   high: bigint;
   step: bigint;
-  /** The right end's stop. */
+  /** The right end's stop; 0 when the ends are equal. */
   last: number;
 }
 
@@ -22,9 +22,10 @@ function roundStep(high: bigint): bigint {
 /** The first round amount above the left end. */
 const firstRound = ({ low, step }: Pick<AmountScale, "low" | "step">) => (low / step + 1n) * step;
 
-/** `high` must be above `low`. */
+/** With `high` not above `low` there is one stop, `low`. */
 export function amountScale(low: bigint, high: bigint): AmountScale {
   const step = roundStep(high);
+  if (high <= low) return { low, high, step, last: 0 };
   const first = firstRound({ low, step });
   const between = first < high ? (high - 1n - first) / step + 1n : 0n;
   return { low, high, step, last: Number(between) + 1 };
