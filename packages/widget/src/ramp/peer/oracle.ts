@@ -43,7 +43,10 @@ const AHEAD_S = 30;
 export const feedConfig = ({ feed, invert }: RateFeed): Hex =>
   encodeAbiParameters([{ type: "address" }, { type: "bool" }], [feed, invert]);
 
-/** The feed's rate, times 1e18. Rejects one that is invalid or older than `maxAge` seconds. */
+/** The feed has no answer fresh enough to sell by. */
+export class RatePaused extends Error {}
+
+/** The feed's rate, times 1e18: `RatePaused` when invalid or older than `maxAge` seconds. */
 export async function feedRate(
   client: Pick<MakerPublicClient, "readContract">,
   source: RateFeed,
@@ -69,7 +72,6 @@ export async function feedRate(
     args: [config],
   });
   const age = Math.floor(now / 1000) - Number(updatedAt);
-  if (!valid || rate <= 0n || age > maxAge || age < -AHEAD_S)
-    throw new Error("capability_unavailable");
+  if (!valid || rate <= 0n || age > maxAge || age < -AHEAD_S) throw new RatePaused();
   return rate;
 }

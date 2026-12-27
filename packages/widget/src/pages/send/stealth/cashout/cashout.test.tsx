@@ -592,32 +592,39 @@ describe("cash out", () => {
     expect([dust(world.balance), dust(held.amount)]).toEqual([when === "final", false]);
   });
 
-  it("takes a Withdraw again after a 410, sent before or not", async () => {
+  const withdrawing = async (stub: Partial<StubOptions>) => {
     world.open();
-    const row = { ...held, amount: 0n };
+    const { riddler, view } = mount({
+      rows: { held: [], moved: [{ ...held, amount: 0n }] },
+      stub,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
+    press("Withdraw");
+    await screen.findByText("19.64 USDC");
+    await act(async () => press("Withdraw"));
+    return { riddler, view };
+  };
+
+  it("prepares and signs a Withdraw again on a 410, sent before or not", async () => {
     const answers = [
       gone,
       { status: 503, body: { error_category: "claim_service_unavailable", retryAfter: 0 } },
       gone,
     ];
-    const { riddler } = mount({
-      rows: { held: [], moved: [row] },
-      stub: { serveSubmit: (attempt) => answers[attempt] },
-    });
-    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
-    const withdraw = async () => {
-      press("Withdraw");
-      await screen.findByText("19.64 USDC");
-      await act(async () => press("Withdraw"));
-    };
-    await withdraw();
-    expect(await screen.findByText("Still for sale.")).toBeTruthy();
-    press("Try again");
-    await withdraw();
-    await screen.findByRole("button", { name: "Withdraw" });
-    await withdraw();
+    const { riddler } = await withdrawing({ serveSubmit: (attempt) => answers[attempt] });
     expect(await screen.findByText("Withdrawn", { exact: false })).toBeTruthy();
     expect(riddler.requests.cashout).toHaveLength(3);
+    expect(riddler.requests.submit).toHaveLength(4);
+    expect(screen.queryByText("Not withdrawn")).toBeNull();
+  });
+
+  it("goes back to the sale, not to a failure, when a Withdraw keeps getting a 410", async () => {
+    const { riddler, view } = await withdrawing({ serveSubmit: () => gone });
+    expect(await screen.findByRole("button", { name: "Withdraw" })).toBeTruthy();
+    expect(riddler.requests.cashout).toHaveLength(3);
+    expect(riddler.requests.submit).toHaveLength(3);
+    expect(view.container.textContent).not.toContain("Not withdrawn");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it.each([
@@ -726,6 +733,46 @@ describe("cash out", () => {
     expect(riddler.requests.cashout).toMatchObject([
       { sale: { rateMode: "market", minConversionRate: "887518500000000000" } },
     ]);
+  });
+
+  const NO_PRICE = {
+    status: 503,
+    body: { error_category: "temporarily_unavailable", retryAfter: 300 },
+  };
+  it("says the rate is paused when the server has no euro price, at review or on send", async () => {
+    const stub: Partial<StubOptions> = {
+      refuse: { code: "temporarily_unavailable" },
+      serveSubmit: () => NO_PRICE,
+    };
+    const { riddler } = mount({ saleCurrency: "EUR", stub });
+    press("Cash out 20 USDC, Base");
+    press("Revolut");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
+    press("Continue");
+    expect(await screen.findByText("Rate paused.")).toBeTruthy();
+    cleanup();
+
+    const sending = mount({ saleCurrency: "EUR", stub: { serveSubmit: () => NO_PRICE } });
+    await review();
+    await confirm("Hold to cash out", "Cash out");
+    expect(await screen.findByText("Rate paused.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("Not cashed out")).toBeNull();
+    expect(sending.riddler.requests.submit).toHaveLength(1);
+    expect(riddler.requests.submit).toEqual([]);
+    // Nothing was sent, so the payment can be used at once.
+    press("Back");
+    expect(await screen.findByRole("button", { name: "Cash out 20 USDC, Base" })).toBeTruthy();
+  });
+
+  it("says the rate is paused when the app reads the euro feed too old", async () => {
+    world.feedAge = 10_900;
+    mount({ saleCurrency: "EUR" });
+    press("Cash out 20 USDC, Base");
+    press("Revolut");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
+    press("Continue");
+    expect(await screen.findByText("Rate paused.")).toBeTruthy();
   });
 
   it.each([

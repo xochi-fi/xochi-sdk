@@ -352,9 +352,9 @@ function requestBody(action: CashoutAction) {
 }
 
 /**
- * A Withdraw soon after its open can reach a node that has not seen the sale yet: Riddler
- * answers 503 `temporarily_unavailable` and takes the same proof again. Each try spends one
- * of the caller's few requests, so there are not many.
+ * For a Withdraw soon after its open, Riddler waits about 6 s for a block that has the sale.
+ * `deposit_not_found` is then final. A 503 `temporarily_unavailable` gives the proof back and
+ * takes it again; each try spends one of the caller's few requests, so there are not many.
  */
 const WITHDRAW_TRIES = 3;
 const LONGEST_WAIT = 10;
@@ -429,7 +429,8 @@ export async function quoteCashout(
  *
  * A 410 says nothing about whether the op was sent. A second open would be a second sale, so
  * an open stays pending until the chain settles it (`saleSettled`). A second Withdraw is
- * harmless, so a Withdraw is given up at once and can be prepared again.
+ * harmless, and a buyer coming or leaving is enough for its 410: it is `expired`, for the
+ * caller to prepare and sign again.
  */
 export async function sendCashout(
   quote: CashoutQuote,
@@ -445,8 +446,10 @@ export async function sendCashout(
     return { status: "failed" };
   }
   const authorization: Eip7702AuthorizationRequest | null = check.authorization;
-  const { kind } = quote.action;
-  return submitSigned(quote.prepared, authorization, key, deps, undefined, (maybeSent) => ({
-    status: kind === "open" ? "pending" : maybeSent ? "expired" : "failed",
-  }));
+  const { action } = quote;
+  return submitSigned(quote.prepared, authorization, key, deps, undefined, {
+    onExpired: { status: action.kind === "open" ? "pending" : "expired" },
+    ...(action.kind === "open" &&
+      action.terms.market && { onUnavailable: { status: "rate_paused" } }),
+  });
 }

@@ -430,6 +430,37 @@ describe("held cash-out", () => {
     expect(prepares).toHaveLength(asked);
   });
 
+  it("takes deposit_not_found as final", async () => {
+    const { prepares, deps } = refusing(refuse(422, "deposit_not_found"));
+    expect(await quoteCashout(row, withdraw, keys, deps)).toMatchObject({
+      refusal: "deposit_not_found",
+    });
+    expect(prepares).toHaveLength(1);
+    expect(deps.sleep).not.toHaveBeenCalled();
+  });
+
+  it("stops a sale at the live rate when its price is gone, unless it may be out", async () => {
+    const market = {
+      ...RATE_FEEDS.EUR,
+      adapter: ORACLE_ADAPTER,
+      spreadBps: 0,
+      maxStaleness: 10_800,
+    };
+    const NO_PRICE = [503, "temporarily_unavailable"] as [number, string];
+    const at = async (wanted: SaleTerms, ...served: [number, string][]) => {
+      const { stub, deps } = setup(answers(...served));
+      const quoted = await quoteCashout(row, { ...open, terms: wanted }, keys, deps);
+      if (!quoted.ok) throw new Error("refused");
+      const { status } = await sendCashout(quoted.quote, keys, deps);
+      return [status, stub.requests.submit.length];
+    };
+    const live = { ...terms, market };
+    expect(await at(live, NO_PRICE)).toEqual(["rate_paused", 1]);
+    const lost = [503, "claim_service_unavailable"] as [number, string];
+    expect(await at(live, lost, NO_PRICE, GONE)).toEqual(["pending", 3]);
+    expect(await at(terms, NO_PRICE, GONE)).toEqual(["pending", 2]);
+  });
+
   it("reads a sale whose fee does not fit as a high fee", async () => {
     const at = async (field: string) =>
       quoteCashout(row, open, keys, refusing(refuse(422, "sale_invalid", { field })).deps);
@@ -493,7 +524,7 @@ describe("held cash-out", () => {
   it.each([
     ["an open", open, [GONE], "pending"],
     ["an open never sent before", open, [[503, "temporarily_unavailable"], GONE], "pending"],
-    ["a withdraw", withdraw, [GONE], "failed"],
+    ["a withdraw", withdraw, [GONE], "expired"],
     ["a withdraw maybe sent", withdraw, [[503, "claim_service_unavailable"], GONE], "expired"],
   ] as const)("reads a 410 on %s as %s", async (_name, action, served, status) => {
     const { deps } = setup(answers(...(served as unknown as [number, string][])));

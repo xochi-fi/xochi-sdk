@@ -55,6 +55,8 @@ export type SendOutcome =
   | { status: "offline" }
   /** Withdraw only: this op is given up, whether or not it was sent. Prepare again. */
   | { status: "expired" }
+  /** A sale at the live rate only: the rate can't be had now, and nothing was sent. */
+  | { status: "rate_paused" }
   | { status: "failed" };
 
 const POLL_MS = 6_000;
@@ -69,6 +71,8 @@ const POLL_MS = 6_000;
  *   `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), the
  *   Xochi API's `claim_service_unavailable` (Riddler timed out or was unreachable, maybe
  *   after a send) or a 429 says nothing about an earlier submit of the same hash.
+ *   A sale at the live rate stops at that 503 instead (`onUnavailable`): its price is
+ *   not back within a poll or two.
  * - 400, 401, 403 and 410 (`prepare_expired`) stop, and say nothing about an earlier submit.
  *   What a 410 means for a cash-out is `sendCashout`'s rule.
  * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
@@ -181,8 +185,13 @@ export async function submitSigned(
   key: Hex,
   deps: Pick<HeldDeps, "client" | "sleep">,
   onSigned?: () => void,
-  /** What a 410 is reported as, in place of the rule above. */
-  onExpired?: (maybeSent: boolean) => SendOutcome,
+  /** What to report in place of the rules above. */
+  instead: {
+    /** On a 410. */
+    onExpired?: SendOutcome;
+    /** On a 503 `temporarily_unavailable` while nothing can have been sent. */
+    onUnavailable?: SendOutcome;
+  } = {},
 ): Promise<SendOutcome> {
   const signature = await signHash(prepared.userOpHash as Hex, key);
   const authorizationSignature = authorization
@@ -207,11 +216,12 @@ export async function submitSigned(
       if (status === 500 && answer.refusal === "internal_error") return { status: "failed" };
       if (status === 503 && answer.refusal && UNSENT.has(answer.refusal))
         return { status: "failed" };
-      if (status === 410 && onExpired) return onExpired(maybeSent);
+      if (status === 410 && instead.onExpired) return instead.onExpired;
       if (status !== undefined && STOPS.has(status))
         return maybeSent ? { status: "pending" } : { status: "failed" };
       if (status !== 503 && status !== 429) return { status: "pending" };
       if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
+      else if (instead.onUnavailable && !maybeSent) return instead.onUnavailable;
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;

@@ -15,6 +15,7 @@ const ENTRYPOINT_ABI = parseAbi([
 /** Seconds past an op's end within which one final block is as good as another. */
 const SOON = 1_800;
 
+/** Has no time limit: the Worker's own is 15 s, which a prepare or a submit may need. */
 export const workerPost: HeldPost = async (path, body) => {
   const response = await authFetch(`${API_URL}${path}`, {
     method: "POST",

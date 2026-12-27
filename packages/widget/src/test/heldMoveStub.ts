@@ -28,6 +28,7 @@ import {
   HELD_CASHOUT_PREPARE_PATH,
   HELD_PREPARE_PATH,
   type HeldCashoutRequest,
+  type HeldCode,
   HELD_SUBMIT_PATH,
   type HeldPrepareRequest,
   type HeldRefusal,
@@ -49,7 +50,7 @@ export interface StubOptions {
   mode?: "self_pay" | "sponsored" | "native";
   feeCap?: bigint;
   firstOp?: boolean;
-  refuse?: { code: HeldRefusal; retryAfter?: number };
+  refuse?: { code: HeldCode; retryAfter?: number };
   outcomes?: Array<{ status: "landed" | "pending" | "reverted"; feeCharged?: bigint }>;
   /** `true`: every request fails to leave; `"submit"`: only submits do. */
   offline?: boolean | "submit";

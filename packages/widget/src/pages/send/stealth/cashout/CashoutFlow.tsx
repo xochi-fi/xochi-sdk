@@ -22,6 +22,7 @@ import {
   SaleTooSmall,
   type SaleCurrency,
 } from "../../../../ramp/offramp/privateSale.js";
+import { RatePaused } from "../../../../ramp/peer/oracle.js";
 import { formatTokenAmount } from "../../../../utils/format.js";
 import { passing, refusalWords, STEALTH_SEND_COPY as COPY, type QuoteRefusal } from "../copy.js";
 import { heldId, type SendableRow } from "../rows.js";
@@ -82,6 +83,9 @@ const unsettled = (outcome: SendOutcome) =>
 
 const RECEIPT_TRIES = 5;
 
+/** How often one Withdraw may be prepared and signed again before it is left to the user. */
+const RESIGNS = 2;
+
 /** App, payout name, review, hold: then the sale's own screen, handed to `onOpened`. */
 export function OpenSale({
   row,
@@ -111,6 +115,11 @@ export function OpenSale({
   };
   useEffect(() => () => void attempt.current++, []);
   useExpiry(quote, edit);
+
+  const paused = { status: "refused", words: COPY.ratePaused, retry: true } as const;
+  /** At the live rate, "unavailable for now" is the price: too old, or off the traded one. */
+  const refusedOpen = (refusal: QuoteRefusal) =>
+    currency !== "USD" && refusal === "temporarily_unavailable" ? paused : refusedState(refusal);
 
   const review = async () => {
     const mine = ++attempt.current;
@@ -156,7 +165,7 @@ export function OpenSale({
             continue;
           }
         }
-        if (!answer.ok) return settle(refusedState(refusalOf(answer)));
+        if (!answer.ok) return settle(refusedOpen(refusalOf(answer)));
         const { feeCap } = answer.quote.prepared;
         const at = (perUsdc: bigint) => (amount * perUsdc) / 10n ** 18n;
         return settle(
@@ -181,7 +190,9 @@ export function OpenSale({
           ? { status: "refused", words: COPY.nameRefused, retry: false }
           : error instanceof SaleTooSmall
             ? { status: "refused", words: COPY.tooSmall, retry: false }
-            : refusedState(thrown()),
+            : error instanceof RatePaused && currency !== "USD"
+              ? paused
+              : refusedState(thrown()),
       );
     }
   };
@@ -231,6 +242,11 @@ export function OpenSale({
       clearSent(row.id);
       sales.track(row.held, depositId);
       onOpened({ row: row.held, depositId });
+    } else if (outcome.status === "rate_paused") {
+      clearSent(row.id);
+      setQuote(null);
+      setStatus(null);
+      setState(paused);
     } else if (outcome.status === "reverted" || outcome.status === "failed") {
       clearSent(row.id);
       setQuote(null);
@@ -302,14 +318,16 @@ export function ManageSale({
   };
   useExpiry(quote, reset);
 
-  const review = async () => {
+  /** Prepares and checks a Withdraw of the sale as it now is; null when nothing is left. */
+  const prepare = async (): Promise<
+    { quote: CashoutQuote; fee: bigint; returns: bigint } | { refusal: QuoteRefusal } | null
+  > => {
     const keys = heldKeys(row);
-    if (!sales.peer || !keys) return setWithdraw(refusedState("unknown"));
-    setWithdraw({ status: "working" });
+    if (!sales.peer || !keys) return { refusal: "unknown" };
     const [fresh, flags] = await Promise.all([sales.read(sale), readFlags().catch(() => null)]);
-    if (!fresh || !flags) return setWithdraw(refusedState(thrown()));
-    if (BigInt(fresh.remaining) === 0n) return reset();
-    if (!flags.withdrawTerms) return setWithdraw(refusedState("cashout_not_enabled"));
+    if (!fresh || !flags) return { refusal: thrown() };
+    if (BigInt(fresh.remaining) === 0n) return null;
+    if (!flags.withdrawTerms) return { refusal: "cashout_not_enabled" };
     const returnable = BigInt(fresh.unmatched);
     const wanted = {
       kind: "withdraw",
@@ -321,26 +339,49 @@ export function ManageSale({
       const now = (await readFlags()).withdrawTerms;
       return now ? withdrawFeeMax(returnable, now) : 0n;
     });
-    if (!answer.ok) return setWithdraw(refusedState(refusalOf(answer)));
+    if (!answer.ok) return { refusal: refusalOf(answer) };
     const fee = answer.quote.prepared.feeCap;
-    setQuote(answer.quote);
-    setWithdraw({ status: "ready", fee, returns: returnable > fee ? returnable - fee : 0n });
+    return { quote: answer.quote, fee, returns: returnable > fee ? returnable - fee : 0n };
+  };
+
+  const review = async () => {
+    setWithdraw({ status: "working" });
+    const next = await prepare();
+    if (!next) return reset();
+    if ("refusal" in next) return setWithdraw(refusedState(next.refusal));
+    setQuote(next.quote);
+    setWithdraw({ status: "ready", fee: next.fee, returns: next.returns });
   };
 
   const send = async () => {
     const keys = heldKeys(row);
     if (!quote || !keys || withdraw.status !== "ready" || busy.current) return;
     busy.current = true;
-    const money = { chainId: row.chainId, amount: withdraw.returns, withdraw: true };
-    setStatus({ kind: "signing", ...money, offline: false });
-    const outcome = await sendCashout(quote, keys, held).catch(() => ({
-      status: "offline" as const,
-    }));
+    let { returns } = withdraw;
+    let outcome: SendOutcome;
+    for (let signing = quote, resigns = 0; ; resigns++) {
+      setStatus({
+        kind: "signing",
+        chainId: row.chainId,
+        amount: returns,
+        withdraw: true,
+        offline: false,
+      });
+      outcome = await sendCashout(signing, keys, held).catch(() => ({
+        status: "offline" as const,
+      }));
+      if (outcome.status !== "expired" || resigns === RESIGNS) break;
+      // The sale changed since it was prepared. The new fee is held to the served limit again.
+      const next = await prepare().catch(() => null);
+      if (!next || "refusal" in next) break;
+      ({ quote: signing, returns } = next);
+    }
     busy.current = false;
+    const money = { chainId: row.chainId, amount: returns, withdraw: true };
     reset();
     if (outcome.status === "landed") {
       setStopped(true);
-      if (withdraw.returns === 0n) {
+      if (returns === 0n) {
         void sales.read(sale);
         return setStatus(null);
       }
@@ -348,7 +389,7 @@ export function ManageSale({
       // The mark of a cash-out waits for its own proof.
       if (sentRecord(heldId(row))?.sale === undefined) clearSent(heldId(row));
       // At least what the review promised, when the read lags or fails.
-      setBalance(row, balance !== null && balance > withdraw.returns ? balance : withdraw.returns);
+      setBalance(row, balance !== null && balance > returns ? balance : returns);
       // A buyer's reserved part stays for sale; Peer's index says so within seconds.
       if (facts && facts.activeIntents > 0) void sales.read(sale);
       else sales.drop(depositId);
