@@ -322,8 +322,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* A balance past the middle clears the flip button's square. */
-  :root[data-look="candidate-d"] .cd-field--long-balance {
+  /* What reaches past the middle clears the flip button's square. */
+  :root[data-look="candidate-d"] .cd-field--above-flip {
     padding-bottom: 14px;
   }
 
@@ -346,7 +346,7 @@
     margin-left: calc(50% + 16px);
   }
 
-  :root[data-look="candidate-d"] .cd-field--long-balance .cd-field__end {
+  :root[data-look="candidate-d"] .cd-field--above-flip .cd-field__end {
     margin-left: 0;
   }
 

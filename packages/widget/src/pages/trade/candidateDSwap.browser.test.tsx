@@ -352,7 +352,7 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         .replaceAll("cd-field--folds", "cd-field--folds cd-field--balance-below cd-field--wordless")
         .replace(
           'class="cd-field"',
-          `class="cd-field cd-field--wordless cd-field--tucks${past ? " cd-field--long-balance" : ""}"`,
+          `class="cd-field cd-field--wordless cd-field--tucks${past ? " cd-field--above-flip" : ""}"`,
         );
       expect(long).toContain("cd-field--tucks");
     }

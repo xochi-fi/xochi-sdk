@@ -72,7 +72,7 @@ export function toFold(card: Element): string {
 /**
  * From: the flip button's square stands in the middle of the last row. A note
  * that would reach it goes up under the amount; so does any note where the
- * balance is too long for its half, which then keeps clear above the square.
+ * balance is too long for its half. What still would keeps clear above it.
  */
 export function fromFold(card: Element): string {
   const half = box(card, ".cd-field__row").width / 2;
@@ -81,11 +81,14 @@ export function fromFold(card: Element): string {
   // 8 px past the middle, the foot's 8 px gap, the coin and its 4 px, less 7 px of padding.
   const digits = 25 + box(card, ".cd-balance__digits").width;
   const long = digits > half + SLACK;
-  const tucks = (long || note > half - 14) && note <= besideToken(card);
+  const reaches = long || note > half - 14;
+  const tucks = reaches && note <= besideToken(card);
   return [
     tucks ? "cd-field--tucks" : "",
-    tucks && long ? "cd-field--long-balance" : "",
-    digits + word(card) > half + SLACK ? "cd-field--wordless" : "",
+    long || (reaches && !tucks) ? "cd-field--above-flip" : "",
+    digits + word(card) + whole(card, ".cd-balance__symbol") > half + SLACK
+      ? "cd-field--wordless"
+      : "",
   ]
     .filter(Boolean)
     .join(" ");

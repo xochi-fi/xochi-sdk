@@ -54,8 +54,8 @@ it.each([
 it.each([
   ["both beside the flip button", 115, 126, ""],
   ["the note would reach it", 115, 127, "cd-field--tucks"],
-  ["the balance would reach it", 116, 60, "cd-field--tucks cd-field--long-balance"],
-  ["no room under the amount", 116, 157, ""],
+  ["the balance would reach it", 116, 60, "cd-field--tucks cd-field--above-flip"],
+  ["no room under the amount", 115, 157, "cd-field--above-flip"],
 ])("moves From's note up under the amount: %s", (_, digits, note, classes) => {
   const from = card({ "cd-balance__digits": [0, digits], "cd-note": [0, note] });
   expect(fromFold(from).replace(WORDLESS, "")).toBe(classes);
@@ -63,16 +63,17 @@ it.each([
 
 // To: 8 px, the coin and 4 px before the balance. Ten digits, so a letter is a tenth of them.
 it.each([
-  ["To, with room for it", toFold, 100, 66, false],
-  ["To, without", toFold, 100, 67, true],
-  ["From, with room for it", fromFold, 60, 30, false],
-  ["From, without", fromFold, 61, 30, true],
+  ["To, with room for it", toFold, 100, 16, false],
+  ["To, without", toFold, 100, 17, true],
+  ["From, with room for it", fromFold, 48, 30, false],
+  ["From, without", fromFold, 49, 30, true],
 ])("drops the word Balance from a full line: %s", (_, fold, digits, usd, dropped) => {
   const field = card({
     "cd-recipient-wrap": [124, 156],
     "cd-balance__digits": [0, digits],
     "cd-note--usd": [0, usd],
     "cd-balance__word": [0, 1],
+    "cd-balance__symbol": [0, 1],
   });
   const text = (name: string, value: string) => {
     const part = field.querySelector(`.${name}`);
@@ -80,5 +81,6 @@ it.each([
   };
   text("cd-balance__digits", "1234567.89");
   text("cd-balance__word", "Balance: ");
+  text("cd-balance__symbol", " USDC");
   expect(fold(field).includes("cd-field--wordless")).toBe(dropped);
 });

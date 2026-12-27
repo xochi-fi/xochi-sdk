@@ -829,4 +829,6 @@ it.runIf(candidateD())("keeps the To card's balance below where it has no room a
   digits = 250;
   await renderTrade(<SwapPanel />, connected);
   expect(document.querySelectorAll(".cd-field--balance-below")).toHaveLength(1);
+  // From goes by its own measure of the same digits.
+  expect(document.querySelectorAll(".cd-field--above-flip")).toHaveLength(1);
 });
