@@ -248,6 +248,38 @@ describe.skipIf(!available)("Candidate D shell", () => {
     expect(styles.frameBorder).toBe("0px");
     expect(styles.cta).not.toBe("rgb(255, 205, 156)");
   });
+  it.each([344, 390, 1280])("gives classic's slider the room around it (%i px)", async (width) => {
+    const { swap } = JSON.parse(
+      readFileSync(resolve(SRC, "test/fixtures/classic-trade-dom.json"), "utf8"),
+    ) as { swap: string };
+    const tab = await open(width, swap, "");
+    const found = await tab.evaluate(() => {
+      const card = document.querySelector(".trade-card") as HTMLElement;
+      const before = card.getBoundingClientRect().height;
+      const pay = document.querySelector("#swap-pay-amount")?.closest(".input-group");
+      pay?.insertAdjacentHTML(
+        "beforeend",
+        '<span class="amount-slider"><input type="range"></span>',
+      );
+      const slider = document.querySelector(".amount-slider input")?.getBoundingClientRect();
+      const token = pay?.querySelector("button")?.getBoundingClientRect();
+      const flip = document.querySelector(".swap-btn")?.getBoundingClientRect();
+      if (!slider || !token || !flip) throw new Error("no form");
+      return {
+        grown: card.getBoundingClientRect().height - before,
+        touch: slider.height,
+        overToken: token.bottom - slider.top,
+        overFlip: slider.bottom - flip.top,
+      };
+    });
+    expect(found.touch).toBe(44);
+    // 44 px of slider: a form that just fitted without it (item 749) still does.
+    expect(found.grown).toBeLessThanOrEqual(4);
+    expect(found.overToken).toBeLessThanOrEqual(0);
+    // Its 4 px touch margin included.
+    expect(found.overFlip).toBeLessThanOrEqual(-4);
+  });
+
   // Classic parity: the shipped stylesheet with and without the look's
   // sheets, on classic markup (no data-look), must compute the same styles.
   const without = css.replace(stylesheet(resolve(SRC, "styles/candidate-d/index.css")), "");

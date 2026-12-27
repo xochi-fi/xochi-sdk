@@ -273,8 +273,8 @@ describe.skipIf(!available)("Candidate D sweep", () => {
   // round 3 NIT 3): the frame starts 83 px down and the host pads 8 px under
   // it, so the widget has 629 px. The tallest quote (graded fees, the
   // stablecoin shortfall paragraph, an over-the-balance note) included. At
-  // 344 wide, the states over a 542 px frame are no taller than before the
-  // slider's row (item 749). The recorded pages have no Trust row; the site's
+  // 344 wide it fits a phone's 542 px frame, all but the declined quote, whose
+  // Max keeps the To card's last row (item 749). The recorded pages have no Trust row; the site's
   // has one, so the recorded one goes in where the panel puts it, and the
   // shipped font sets the text (a fallback wraps lines it does not).
   const fonts = readFileSync(resolve(SRC, "styles/fonts.css"), "utf8").replace(
@@ -290,9 +290,9 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     ["swapShielded", 1280, 629],
     ["swapQuoted", 344, 542],
     ["swapQuotedTall", 344, 542],
-    ["swapDeclined", 344, 580],
-    ["swapUnderMinimum", 344, 580],
-    ["swapShielded", 344, 560],
+    ["swapDeclined", 344, 570],
+    ["swapUnderMinimum", 344, 542],
+    ["swapShielded", 344, 542],
   ] as const)("fits Swap: %s at %i wide in %i px", async (name, width, limit) => {
     const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
     if (body === undefined) throw new Error(`no fixture ${name}`);

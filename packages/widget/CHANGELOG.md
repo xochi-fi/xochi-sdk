@@ -15,9 +15,9 @@
 
 ### Changed
 
-- On a phone, Trade's To card is one row shorter: the balance stands beside the recipient, the dollar value and the quote's timer under the amount. A balance too long for its line loses its symbol from the end, never a digit; it used to take a second line. Where the digits do not fit beside the recipient, the row stays.
-- Trade's messages lose 28 px of empty space inside their box, and on a phone Shielded's "To" stands on zk.money's line: with its slider Trade is no taller than before on a phone, and fits a 1280 by 720 desktop. Their second line is 11 px, up from 10.4.
-- With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)", though the balance is just above it.
+- On a phone, Trade's To card is one row shorter: the balance stands beside the recipient, the dollar value and the quote's timer under the amount. A balance too long for its line loses its symbol from the end, never a digit, in both cards; digits too long for the line take one of their own. Where they do not fit beside the recipient, the row stays.
+- Trade's messages lose 28 px of empty space inside their box, and on a phone Shielded's "To" stands on zk.money's line: with its slider Trade is no taller than before on a phone, and fits a 1280 by 720 desktop. Their second line is 11 px, up from 10.4. Under the minimum and Shielded now fit a phone's 542 px frame. The classic look takes the slider's row out of the gaps around it, so what fitted a screen still does.
+- With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)", though the balance is just above it. Over both the balance and the most the route fills, one `Max` shows, for the smaller of the two; there were two, and one could not work.
 - Both dollar values on Trade stay from 1,000 up. To's was missing there, and From's once the whole balance was filled in.
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
 - Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum and the expiry (or what is missing) are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
 - Pressing "Hold to cash out" or "Hold to buy" while it was inactive, and lifting once it was active again, no longer confirms without the hold.
 - A cash-out whose USDC was released by hand in Peer's app shows what is paid and offers the rest to withdraw. It stayed at "Deposit unconfirmed. Don't deposit again."
 - A Cash out review closes when the balance falls below its amount, and comes back with the balance. The hold stayed active beside "Need 30 more".

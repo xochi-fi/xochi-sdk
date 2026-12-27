@@ -406,6 +406,31 @@
   position: relative;
 }
 
+/* The amount slider's 44 px row comes out of the gaps around it, so what
+   fitted without it still does: its touch row reaches over the empty foot of the
+   amount's box, short of the token button. */
+.input-group > .amount-slider {
+  margin-top: -7px;
+}
+
+.input-group:has(> .amount-slider) {
+  margin-bottom: 0;
+}
+
+/* 4 px: the flip button's touch box. */
+.input-group:has(> .amount-slider) + .swap-divider {
+  padding: 4px 0 0;
+}
+
+.input-group:has(> .amount-slider) ~ .input-group {
+  margin-bottom: -5px;
+}
+
+:is(.input-group:has(> .amount-slider), .input-group:has(> .amount-slider) ~ .input-group)
+  > .input-header {
+  margin-bottom: 4px;
+}
+
 .swap-btn {
   width: 44px;
   height: 44px;

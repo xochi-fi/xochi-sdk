@@ -254,7 +254,7 @@
 
   :root[data-look="candidate-d"] .cd-field--folds > .zkmoney-recipient {
     grid-area: 2 / 1 / auto / -1;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
 
   :root[data-look="candidate-d"] .cd-field--folds > .cd-field__row,
@@ -280,6 +280,7 @@
   /* Shielded: "To" on zk.money's own line, not on one above it. */
   :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) {
     position: relative;
+    padding-top: 2px;
   }
 
   :root[data-look="candidate-d"]
@@ -293,7 +294,7 @@
     .cd-field:has(> .zkmoney-recipient)
     .cd-field__lead:not(:has(.amount-reveal)) {
     position: absolute;
-    top: 10px;
+    top: 2px;
     left: 8px;
     grid-area: auto;
     min-height: 44px;
@@ -312,7 +313,8 @@
   }
 
   :root[data-look="candidate-d"] .trade-card .error-display {
-    padding-block: 10px;
+    margin-top: 8px;
+    padding-block: 7px;
   }
 
   :root[data-look="candidate-d"] .trade-card .cd-quote {
