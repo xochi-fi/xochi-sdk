@@ -317,6 +317,14 @@ function WalletSendForm({
           item.status !== "failed" &&
           item.data.recipient.toLowerCase() === recipient.address?.toLowerCase(),
       );
+    const canInvite =
+      !contract &&
+      !unreadable &&
+      recipient?.address &&
+      recipient.kind !== "address" &&
+      !recipient.gatewayAddress &&
+      !recipient.stealthMetaAddress &&
+      !recipient.shieldedAlias;
     const slides = token !== undefined && balance !== null && balance > 0n;
     // As Swap's From card shows it; the slider and the checks read all of it.
     const hint = (errors.amount || (balance !== null && token)) && (
@@ -493,21 +501,15 @@ function WalletSendForm({
           {!contract && !unreadable && recipient && permitted && !canRoute && (
             <p className="send-note">No {privacy} route. Try another token or network.</p>
           )}
-          {!contract &&
-            !unreadable &&
-            recipient?.address &&
-            recipient.kind !== "address" &&
-            !recipient.gatewayAddress &&
-            !recipient.stealthMetaAddress &&
-            !recipient.shieldedAlias && (
-              <p className="send-note send-invite">
-                <span className="send-invite__cant">
-                  <span className="send-invite__who">{recipient.name ?? "This wallet"}</span> can't
-                  receive Stealth yet
-                </span>
-                <StealthInvite key={input} />
-              </p>
-            )}
+          {canInvite && (
+            <p className="send-note send-invite">
+              <span className="send-invite__cant">
+                <span className="send-invite__who">{recipient.name ?? "This wallet"}</span> can't
+                receive Stealth yet
+              </span>
+              <StealthInvite key={input} />
+            </p>
+          )}
           {!contract && !unreadable && firstTime && (
             <p className="send-note send-first-time">First time sending here</p>
           )}
