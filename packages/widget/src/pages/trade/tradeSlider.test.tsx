@@ -593,6 +593,20 @@ describe("Trade's amount slider", () => {
     expect(button().textContent).toBe("Getting quote...");
   });
 
+  it("says a decline again when the slide's own amount gets the same one", async () => {
+    const { asked } = venue({ answer: declined });
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await until(() => expect(button().textContent).toBe("Quote failed"));
+    press(20);
+    moveTo(60);
+    lift(60);
+    expect(button().textContent).not.toBe("Quote failed");
+    await until(() => expect(asked).toEqual(["20000000", "60000000"]));
+    await settle();
+    expect(button().textContent).toBe("Quote failed");
+  });
+
   it("says a decline again after a scroll, or a drag back to it", async () => {
     const { asked } = venue({ answer: declined });
     await renderTrade(<SwapPanel />, connected);

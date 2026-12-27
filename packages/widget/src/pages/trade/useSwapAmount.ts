@@ -246,11 +246,10 @@ export function useSwapAmount({
   const [sliding, setSliding] = useState(false);
   /** The text the slider wrote last. */
   const [slidText, setSlidText] = useState<string | null>(null);
-  /** The refusal the last drag began over, and the amount it was for. */
-  const [slidFrom, setSlidFrom] = useState<{ error: unknown; amount: string } | null>(null);
-  useEffect(() => {
-    if (intent.isLoading) setSlidFrom(null);
-  }, [intent.isLoading]);
+  /** The refused amount the last drag began at, until its own request leaves. */
+  const [slidFrom, setSlidFrom] = useState<string | null>(null);
+  // On the answer too: a quick one can land before "loading" is ever rendered.
+  useEffect(() => setSlidFrom(null), [intent.isLoading, intent.error, intent.quote]);
   /** The fields as a drag found them; null while there is none. */
   const beforeSlide = useRef<{
     anchor: AmountSide;
@@ -631,7 +630,7 @@ export function useSwapAmount({
           receive: receiveAmount,
           fallback: receiveFallback.current,
         };
-        setSlidFrom(intent.error ? { error: intent.error, amount } : null);
+        setSlidFrom(intent.error ? amount : null);
         // Now, not after a render: a reply could land in between.
         intent.holdQuotes(true);
       } else if (beforeSlide.current !== null) {
@@ -648,12 +647,7 @@ export function useSwapAmount({
       quotedFromAmount !== null &&
       quotedFromAmount !== amountBigInt.toString());
 
-  const slideAsks =
-    !sliding &&
-    slidFrom !== null &&
-    slidFrom.error === intent.error &&
-    slidFrom.amount !== amount &&
-    slidText === amount;
+  const slideAsks = slidFrom !== null && slidFrom !== amount;
 
   const anchorReceive = useCallback(
     (text: string, fallbackPay: string): void => {
