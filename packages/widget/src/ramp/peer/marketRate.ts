@@ -124,7 +124,7 @@ export function followingRate(currency: PayoutCurrency, rate: bigint) {
 }
 
 /** The least a shown estimate can pay, or undefined when its rate is fixed. */
-export function minimumPayout(currency: string, receiveAtomic: string): string | undefined {
-  if (currency !== "EUR" && currency !== "GBP") return undefined;
+export function minimumPayout(currency: PayoutCurrency, receiveAtomic: string): string | undefined {
+  if (currency === "USD") return undefined;
   return ((BigInt(receiveAtomic) * FLOOR_PERCENT) / 100n).toString();
 }

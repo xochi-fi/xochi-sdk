@@ -74,6 +74,7 @@ import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.j
 import { useOfframpRails } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
 import { minimumPayout } from "../peer/marketRate.js";
+import { isPayoutCurrency } from "../peer/payouts.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
 
 type Flow = ReturnType<typeof useOfframp>;
@@ -292,7 +293,9 @@ function EstimateFacts({ quote, repricing }: { quote: OfframpQuote; repricing: b
   const fees = preview.fees.filter((f) => BigInt(f.money.atomic) > 0n);
   // EUR and GBP follow the market: the floor the deposit is encoded with.
   const least =
-    fiat.kind === "fiat" ? minimumPayout(fiat.currency, preview.receive.atomic) : undefined;
+    fiat.kind === "fiat" && isPayoutCurrency(fiat.currency)
+      ? minimumPayout(fiat.currency, preview.receive.atomic)
+      : undefined;
   return (
     <dl className="cash-facts">
       {least !== undefined && (
