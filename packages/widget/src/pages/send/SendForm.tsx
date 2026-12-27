@@ -151,6 +151,7 @@ function WalletSendForm({
     : supportsPublic
       ? "Address, name or Stealth address"
       : "Stealth address, or a wallet set up for Stealth";
+  const hintBehindInfo = WIDGET_LOOK === "candidate-d" && !destinations.includes("stealth");
   const wantsStealth = stealthChosen || retry?.mode === "Stealth";
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
@@ -409,7 +410,8 @@ function WalletSendForm({
         </div>
         {!input.trim() && !recipient && (
           <>
-            <p className="send-stealth-help" id={`${id}-stealth-help`}>
+            {/* The (i) is named by the hint itself: described by its words alone, read once. */}
+            <p className="send-stealth-help" id={hintBehindInfo ? undefined : `${id}-stealth-help`}>
               {WIDGET_LOOK === "candidate-d" && destinations.includes("stealth") ? (
                 <>
                   {/* A phone keeps only the (i), on the To line (phone.css). */}
@@ -417,6 +419,16 @@ function WalletSendForm({
                   <InfoTip label="About Stealth names" className="cd-info--inline">
                     <p>Paste a Stealth address or name.</p>
                     <p>Names need Stealth set up by their owner.</p>
+                  </InfoTip>
+                </>
+              ) : hintBehindInfo ? (
+                <>
+                  {/* The (i) on a phone, the line itself wherever it fits (phone.css). */}
+                  <span className="send-stealth-help__text" id={`${id}-stealth-help`}>
+                    {recipientHint}
+                  </span>
+                  <InfoTip label={recipientHint} className="cd-info--inline cd-info--phone">
+                    <p>{recipientHint}</p>
                   </InfoTip>
                 </>
               ) : (

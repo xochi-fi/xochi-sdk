@@ -184,6 +184,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:transfer",
         "page:transferBalance",
         "page:transferNotices",
+        "page:transferAddressOnly",
         "page:transferStealthOffer",
         "page:transferUnavailable",
         "page:transferRecents",

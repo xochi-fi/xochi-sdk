@@ -126,6 +126,7 @@ const PAGES = [
   "transfer",
   "transferBalance",
   "transferNotices",
+  "transferAddressOnly",
   "transferStealthOffer",
   "transferUnavailable",
   "transferRecents",
@@ -621,6 +622,23 @@ describe("Candidate D sweep pages", () => {
     fireEvent.change(form.getByLabelText("To"), { target: { value: recipient } });
     await form.findByText(shown, {}, WAIT);
     check(page);
+  });
+
+  it("matches Transfer for a host that sends to addresses only, with recent recipients", async () => {
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify(["other.eth", "mira.gwei", "longer-name.eth"]),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["address"] }} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    expect(form.getByRole("button", { name: "Address, ENS, .wei or .gwei" })).toBeTruthy();
+    await form.findByRole("slider", {}, WAIT);
+    check("transferAddressOnly");
   });
 
   it("matches Transfer with five recent recipients", async () => {

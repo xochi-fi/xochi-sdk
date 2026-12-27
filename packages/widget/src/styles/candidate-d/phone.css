@@ -487,7 +487,7 @@
 }
 
 @media (max-width: 400px) {
-  /* Transfer: the Stealth help's (i) on the To line; its words are read. */
+  /* Transfer: the recipient hint's (i) on the To line; its words are read. */
   :root[data-look="candidate-d"] .send-form--recipient {
     position: relative;
   }
@@ -508,6 +508,10 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .cd-info--phone {
+    display: inline-flex;
   }
 
   /* Receive: the address first; its QR code on request. */
