@@ -92,6 +92,13 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
           },
         };
       }
+      // The real lookup never resolves to the zero address; Send refuses it all the same.
+      if (input === "zero.eth") {
+        return {
+          status: "resolved",
+          recipient: { kind: "ens", input, name: input, address: `0x${"0".repeat(40)}` },
+        };
+      }
       if (input === "moves.eth") {
         const chainId = args[3];
         await slowLookup.answer;
@@ -131,6 +138,7 @@ const MOVES = {
 /** Holds back the answer for `moves.eth` and `published.gwei`. */
 const slowLookup: { answer: Promise<void> | undefined } = { answer: undefined };
 const TX_HASH = `0x${"ab".repeat(32)}`;
+const USDC_BASE = findTokenBySymbol(8453, "USDC")!.address;
 const USDC_L1 = findTokenBySymbol(1, "USDC")!;
 
 interface WalletCall {
@@ -514,6 +522,18 @@ describe("send to an address", () => {
     expect(panel.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
     expect(panel.queryByText("Shielded")).toBeNull();
     expect(prompts(calls)).toEqual([]);
+  });
+
+  it.each([
+    ["The zero address cannot receive funds", "zero.eth", `0x${"0".repeat(40)}`],
+    ["This is a token contract, not a wallet", USDC_BASE, USDC_BASE],
+  ])("reads out the refusal with the recipient: %s", async (refusal, input, address) => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("1", input);
+    const said = await sendForm().findByText(refusal, {}, WAIT);
+    const announced = said.closest('[aria-live="polite"]');
+    expect(announced?.querySelector(`[title="${address}"]`)).toBeTruthy();
   });
 
   it("never sends in public to a name whose Stealth address can't be read", async () => {
