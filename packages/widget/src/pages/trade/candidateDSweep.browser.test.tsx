@@ -311,6 +311,39 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     },
   );
 
+  // Send's form stays in the panel, hidden, while Receive shows: its three
+  // notices must not tighten the panel under Receive.
+  it("keeps Receive's own spacing after three notices in Send", async () => {
+    const context = await browser.newContext({ viewport: { width: 344, height: 542 } });
+    const tab = await context.newPage();
+    const html = (page: string) => PAGES.find(({ name }) => name === page)?.body ?? "";
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${html("flow:receiveStealth")}</body></html>`,
+    );
+    const heights = await tab.evaluate((sendPage) => {
+      const panel = document.querySelector<HTMLElement>(".launch-screen > .widget-panel");
+      const send = new DOMParser()
+        .parseFromString(sendPage, "text/html")
+        .querySelector<HTMLElement>(".send-card:has(.send-form--recipient)");
+      if (panel === null || send === null) throw new Error("no panel or no Send form");
+      const read = () => {
+        const { gap, paddingTop } = getComputedStyle(panel);
+        return { gap, paddingTop, height: panel.getBoundingClientRect().height };
+      };
+      const alone = read();
+      send.hidden = true;
+      panel.append(document.importNode(send, true));
+      const beside = read();
+      (panel.lastElementChild as HTMLElement).hidden = false;
+      return { alone, beside, shown: read() };
+    }, html("page:transferInvited"));
+    await context.close();
+    expect(heights.beside).toEqual(heights.alone);
+    // The same notices do tighten it while Send shows.
+    expect(heights.shown.gap).not.toBe(heights.alone.gap);
+  });
+
   it.each(
     PAGES.flatMap((page) =>
       WIDTHS.flatMap((width) => THEMES.map((theme) => ({ name: page.name, page, width, theme }))),

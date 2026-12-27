@@ -300,19 +300,22 @@
 
   /* Two notices or more: the rows close up. Three, or an answer to the invite or
      to Paste among them: the card does too. The slider's 44 px row always
-     clears its neighbours: it overhangs by exactly the gap. */
+     clears its neighbours: it overhangs by exactly the gap. Only while Send shows:
+     its form stays in the panel, hidden, under Receive and the quote. */
   :root[data-look="candidate-d"]
     .launch-screen
-    > .widget-panel:has(.send-details .send-note ~ .send-note) {
+    > .widget-panel:has(.send-card:not([hidden]) .send-details .send-note ~ .send-note) {
     --send-row: 4px;
   }
 
   :root[data-look="candidate-d"]
     .launch-screen
     > .widget-panel:is(
-      :has(.send-details > .send-note ~ .send-note ~ .send-note),
-      :has(.send-details > .send-note):has(.send-mode .send-note ~ .send-note),
-      :has(.send-details .send-invite > [role="status"])
+      :has(.send-card:not([hidden]) .send-details > .send-note ~ .send-note ~ .send-note),
+      :has(.send-card:not([hidden]) .send-details > .send-note):has(
+        .send-card:not([hidden]) .send-mode .send-note ~ .send-note
+      ),
+      :has(.send-card:not([hidden]) .send-details .send-invite > [role="status"])
     ) {
     --send-row: 2px;
     --send-line: 14px;
