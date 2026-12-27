@@ -14,6 +14,7 @@
 
 ### Changed
 
+- On a phone, Trade's To card is one row shorter: the balance stands beside the recipient, the dollar value and the quote's timer under the amount. A balance too long for its line loses the end of its symbol; it used to take a second line.
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
 - Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum and the expiry (or what is missing) are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.

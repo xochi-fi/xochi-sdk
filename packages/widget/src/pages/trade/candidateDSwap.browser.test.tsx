@@ -297,4 +297,43 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(note.text).toBe("Exceeds balance");
     expect(note.icon).toBeGreaterThanOrEqual(12);
   });
+
+  // The To card's last row: folded into the rows above it on a phone, except
+  // where it holds the route's Max.
+  it.each([
+    ["quoted", 344, true],
+    ["exceeds", 344, true],
+    ["long", 344, true],
+    ["declined", 344, false],
+    ["quoted", 440, false],
+  ] as const)("folds the To card's last row (%s, %i px: %s)", async (state, width, folds) => {
+    const { tab, context } = await open(width, "dim", form(state));
+    const to = await tab.evaluate(() => {
+      const card = document.querySelectorAll(".cd-field")[1];
+      const box = (selector: string) => {
+        const r = card.querySelector(selector)?.getBoundingClientRect();
+        return r && { l: r.left, r: r.right, t: r.top, b: r.bottom };
+      };
+      const texts = [".cd-field__lead", ".cd-balance", ".cd-recipient", ".cd-token"].map(box);
+      const notes = Array.from(card.querySelectorAll(".cd-note"), (note) => {
+        const r = note.getBoundingClientRect();
+        return { l: r.left, r: r.right, t: r.top, b: r.bottom };
+      });
+      const all = [...texts, ...notes].filter((r) => r !== undefined);
+      const c = card.getBoundingClientRect();
+      return {
+        height: c.height,
+        balanceBeside: (texts[1]?.t ?? 0) < (box(".cd-field__row")?.t ?? 0),
+        overlaps: all.flatMap((a, i) =>
+          all.slice(i + 1).filter((b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b),
+        ).length,
+        outside: all.filter((r) => r.l < c.left || r.r > c.right || r.b > c.bottom).length,
+      };
+    });
+    await context.close();
+    expect(to.balanceBeside).toBe(folds);
+    if (folds) expect(to.height).toBeLessThanOrEqual(94);
+    expect(to.overlaps).toBe(0);
+    expect(to.outside).toBe(0);
+  });
 });

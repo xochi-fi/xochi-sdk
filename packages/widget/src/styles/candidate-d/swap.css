@@ -590,6 +590,14 @@
   color: var(--cd-t2);
 }
 
+/* A balance too long for its line loses the end of its symbol. */
+:root[data-look="candidate-d"] .cd-balance,
+:root[data-look="candidate-d"] .cd-balance > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 :root[data-look="candidate-d"] .cd-balance > svg {
   flex-shrink: 0;
 }

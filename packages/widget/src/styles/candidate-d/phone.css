@@ -204,6 +204,68 @@
     white-space: nowrap;
   }
 
+  /* The To card's last row folds up: the balance beside the recipient, the
+     dollar value and the timer under the amount, inside its 44 px row. */
+  :root[data-look="candidate-d"] .cd-field--folds {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) fit-content(65%);
+    gap: 0 6px;
+    padding-bottom: 4px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds > :is(.cd-field__head, .cd-field__foot) {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"]
+    .cd-field--folds
+    :is(.cd-field__lead, .cd-field__end, .cd-recipient-wrap) {
+    grid-row: 1;
+    min-height: 24px;
+    margin-bottom: 10px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__lead {
+    grid-column: 1;
+  }
+
+  /* No auto margin: it would let the balance out of its column. */
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__end {
+    grid-column: 2;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-recipient-wrap {
+    grid-column: 3;
+    max-inline-size: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds > .zkmoney-recipient {
+    grid-area: 2 / 1 / auto / -1;
+    margin-bottom: 10px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds > .cd-field__row,
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__notes {
+    grid-area: 3 / 1 / auto / -1;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .amount-input {
+    padding-bottom: 16px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__notes {
+    align-self: end;
+    justify-self: start;
+    gap: 6px;
+    pointer-events: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-note {
+    min-height: 14px;
+  }
+
   :root[data-look="candidate-d"] .trade-card .cd-quote {
     margin-top: 2px;
     padding-block: 4px;

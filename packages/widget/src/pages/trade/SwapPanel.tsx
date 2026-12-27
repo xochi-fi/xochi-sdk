@@ -786,6 +786,10 @@ export function SwapPanel({
   );
   const showTimer =
     candidateD && showReceipt && !receiptRefreshing && sendQuoteMatches && refreshIn !== null;
+  // A phone folds the To card's last row into the rows above it (phone.css),
+  // where that row holds no action and no sentence, and the amount one line.
+  const landsInClaim = intent.status === "completed" && flowDestination.type === "stealth";
+  const toFolds = !sendRecipient && !maxRetryOffered && !landsInClaim && !receiveFit.expanded;
   // What the existing live region says about the notes (the timer is a
   // role="timer" and never announced per tick). Under the minimum, the
   // "Amount out of range" status below already says it: not twice.
@@ -1310,7 +1314,7 @@ export function SwapPanel({
           {/* To input */}
           <div className="input-group">
             {candidateD && (
-              <div className="cd-field">
+              <div className={`cd-field ${toFolds ? "cd-field--folds" : ""}`}>
                 <div className="cd-field__head">
                   <span className="cd-field__lead">
                     <label className="cd-field__label" htmlFor="swap-receive-amount">
@@ -1415,7 +1419,7 @@ export function SwapPanel({
                 <div className="cd-field__foot">
                   <span className="cd-field__notes">
                     <UsdNote value={usdOf(receiveValue, toToken.symbol)} />
-                    {intent.status === "completed" && flowDestination.type === "stealth" ? (
+                    {landsInClaim ? (
                       <span className="cd-note cd-note--status">Lands in Claim once filled.</span>
                     ) : showTimer && refreshIn !== null ? (
                       <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} short />
