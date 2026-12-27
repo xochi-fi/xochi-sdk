@@ -657,10 +657,13 @@ describe("send to an address", () => {
     const recent = within(sendForm().getByRole("region", { name: "Recent recipients" }));
     const chips = recent.getAllByRole("button").map((chip) => {
       const address = chip.querySelector("small")!;
-      return [chip.textContent, address.classList.contains("sr-only")];
+      // The hover text sits inside the button: on it, it would be read out twice.
+      expect(chip.title).toBe("");
+      const hover = chip.querySelector<HTMLElement>(".send-recipient")!.title;
+      return [chip.textContent, address.classList.contains("sr-only") && hover];
     });
     expect(chips).toEqual([
-      ["other.eth0x33333333…33333333", true],
+      ["other.eth0x33333333…33333333", `0x${"3".repeat(40)}`],
       ["mira.eth0x44444444…44444444", false],
       ["Mira.eth0x55555555…55555555", false],
       [`${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`, false],
