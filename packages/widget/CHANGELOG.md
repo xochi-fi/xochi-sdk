@@ -21,6 +21,8 @@
 - Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
 - Cash out sells at the market rate with no premium, the same on every app: USD at 1, EUR and GBP from the Chainlink feed Peer's contract reads. It used to copy the rate and the limits of another seller's deposit, which held Revolut to 1 USDC. One buyer can now take from 1 USDC up to the whole order.
 - EUR and GBP cash-outs follow the market until a buyer starts, never more than 1% below the rate shown; the review shows that floor as "Minimum". A feed over 24 hours old, or more than 3% away from its reading a day earlier, is refused before signing.
+- The Cash out review has a pencil beside the payout account, to use a different one. It is off while the hold confirms.
+- When a EUR or GBP estimate changes after the hold, the order card states the new floor too: "Now ≈ 23 EUR. Minimum 22.77. Nothing sent."
 - USD payout apps are named one by one: Revolut, Venmo, Cash App, Zelle, X Money, Wise and Chime. An app added by an update of `@zkp2p/sdk` no longer opens by itself, and one not named (PayPal) is left out of the picker.
 - What a buyer leaves of a cash-out, 0.1 USDC or less included, stays the user's to withdraw. Peer used to keep it.
 
