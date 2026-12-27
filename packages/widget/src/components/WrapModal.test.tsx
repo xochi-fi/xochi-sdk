@@ -45,6 +45,8 @@ it("unwraps up to every last wei", async () => {
   expect(amount.value).toBe("1.234567890123456789");
   fireEvent.change(slider, { target: { value: "1" } });
   expect(amount.value).toBe("0.01");
+  fireEvent.change(amount, { target: { value: "5" } });
+  expect(slider.value).toBe(slider.max);
   expect(screen.queryByRole("button", { name: /1\.234568 WETH/ })).toBeNull();
 });
 
@@ -56,4 +58,10 @@ it("wraps up to the balance less the gas it leaves", async () => {
   const slider = await screen.findByRole<HTMLInputElement>("slider", {}, WAIT);
   fireEvent.change(slider, { target: { value: slider.max } });
   expect(screen.getByLabelText<HTMLInputElement>("Wrap amount").value).toBe("0.9995");
+});
+
+it("has no slider without a wallet", async () => {
+  await renderTrade(<WrapModal open onClose={() => undefined} />, { connected: false });
+  await screen.findByLabelText("Wrap amount", {}, WAIT);
+  expect(screen.queryByRole("slider")).toBeNull();
 });

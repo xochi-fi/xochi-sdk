@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 /**
- * The slider's own rules: where a press lands, what a drag brackets, and what
- * never rewrites an amount. The reads a drag must not make are the caller's
+ * The slider's own rules: where a press lands, what a drag brackets, which
+ * pointer counts, and what never rewrites an amount. The reads a drag must not make are the caller's
  * (ramp/offramp/paymentAppSend.test.tsx).
  */
 
@@ -17,14 +17,17 @@ const usdc = (value: number) => BigInt(Math.round(value * 1e6));
 const x = (value: number) => 10 + (value - 1) * 2;
 
 const picked = vi.fn<(amount: string) => void>();
+const cancelled = vi.fn<(text: string) => void>();
 const dragged = vi.fn<(dragging: boolean) => void>();
 
 function Field({
   start,
+  text = String(start ?? ""),
   high = 100,
   disabled,
 }: {
   start?: number;
+  text?: string;
   high?: number;
   disabled?: boolean;
 }) {
@@ -33,14 +36,16 @@ function Field({
     <AmountSlider
       low={usdc(1)}
       high={usdc(high)}
+      text={text}
       amount={amount}
       format={(value) => String(Number(value) / 1e6)}
       symbol="USDC"
       disabled={disabled}
       onAmount={(value) => {
         setAmount(value);
-        picked(value === undefined ? "" : String(Number(value) / 1e6));
+        picked(String(Number(value) / 1e6));
       }}
+      onCancel={cancelled}
       onDrag={dragged}
     />
   );
@@ -50,15 +55,18 @@ const slider = () => screen.getByRole<HTMLInputElement>("slider");
 /** What the browser does to the control under a pointer or a key. */
 const reaches = (value: number) =>
   fireEvent.change(slider(), { target: { value: String(value - 1) } });
-const press = (value: number) => fireEvent.pointerDown(slider(), { clientX: x(value), button: 0 });
-const moveTo = (value: number) => {
-  fireEvent.pointerMove(window, { clientX: x(value) });
+const press = (value: number, pointerId = 1, button = 0) =>
+  fireEvent.pointerDown(slider(), { clientX: x(value), pointerId, button });
+const moveTo = (value: number, pointerId = 1) => {
+  fireEvent.pointerMove(window, { clientX: x(value), pointerId });
   reaches(value);
 };
-const lift = (value: number) => fireEvent.pointerUp(window, { clientX: x(value) });
+const lift = (value: number, pointerId = 1) =>
+  fireEvent.pointerUp(window, { clientX: x(value), pointerId });
 
 beforeEach(() => {
   picked.mockClear();
+  cancelled.mockClear();
   dragged.mockClear();
   vi.spyOn(HTMLInputElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, TRACK + 20, 44),
@@ -77,7 +85,6 @@ describe("AmountSlider", () => {
 
   it.each([
     [40, 50],
-    [60, 50],
     [30, 25],
     [92, 100],
     [6, 1],
@@ -85,8 +92,23 @@ describe("AmountSlider", () => {
     render(<Field start={63} />);
     press(at);
     reaches(at);
+    expect(picked).not.toHaveBeenCalled();
     lift(at);
     expect(picked.mock.calls).toEqual([[String(lands)]]);
+    // Even one that picks as it ends is a press its caller sees.
+    expect(dragged.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it.each([42, 45, 47, 49])("picks nothing from a press on the thumb, at %d", (at) => {
+    render(<Field start={45.37} />);
+    press(at);
+    reaches(at);
+    // Within the slop.
+    moveTo(at + 2);
+    lift(at + 2);
+    expect(picked).not.toHaveBeenCalled();
+    expect(dragged).not.toHaveBeenCalled();
+    expect(slider().value).toBe("44");
   });
 
   it("keeps a press away from every dot and end where it is", () => {
@@ -95,8 +117,8 @@ describe("AmountSlider", () => {
     vi.spyOn(HTMLInputElement.prototype, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 0, 420, 44),
     );
-    press(90);
-    fireEvent.change(slider(), { target: { value: "13" } });
+    fireEvent.pointerDown(slider(), { clientX: 62, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(window, { clientX: 62, pointerId: 1 });
     expect(picked.mock.calls).toEqual([["130"]]);
   });
 
@@ -134,26 +156,79 @@ describe("AmountSlider", () => {
     expect(picked.mock.calls).toEqual([["100"]]);
   });
 
-  it("counts a tap the browser moved no thumb for, but not one on the thumb", () => {
-    render(<Field start={63} />);
-    press(63);
-    lift(63);
-    expect(picked).not.toHaveBeenCalled();
-    press(27);
-    lift(27);
-    expect(picked.mock.calls).toEqual([["25"]]);
+  it.each<[string, number | undefined, number, number, string]>([
+    ["no amount", undefined, 1, 100, "1"],
+    ["an amount under the low end", 0.5, 1, 100, "1"],
+    ["an amount over the high end", 500, 100, 100, "100"],
+    // Nothing round between the ends: the thumb stands at the far one.
+    ["an amount with no stop of its own", 1.002, 100, 1.005, "1.005"],
+  ])("takes a tap or a key on a thumb parked for %s", (_, start, at, high, end) => {
+    const parked = () => render(<Field start={start} high={high} />);
+    const { unmount } = parked();
+    press(at);
+    lift(at);
+    expect(picked.mock.calls).toEqual([[end]]);
+    unmount();
+    picked.mockClear();
+    parked();
+    fireEvent.keyDown(slider(), { key: at === 1 ? "Home" : "End" });
+    expect(picked.mock.calls).toEqual([[end]]);
   });
 
-  it.each([
-    [63, "63"],
-    [undefined, ""],
-  ])("puts %s back when the finger turns out to scroll", (start, back) => {
-    render(<Field start={start} />);
+  it("does nothing for a finger that scrolls the page", () => {
+    render(<Field start={63} />);
     press(27);
     reaches(27);
-    fireEvent.pointerCancel(window);
-    expect(picked.mock.calls).toEqual([["25"], [back]]);
+    fireEvent.pointerCancel(window, { pointerId: 1 });
+    expect(picked).not.toHaveBeenCalled();
+    expect(cancelled).not.toHaveBeenCalled();
+    expect(dragged).not.toHaveBeenCalled();
+  });
+
+  it.each(["0,5", "25.00", ""])("puts %j back when a drag turns out to scroll", (text) => {
+    render(<Field text={text} />);
+    press(27);
+    moveTo(35);
+    fireEvent.pointerCancel(window, { pointerId: 1 });
+    expect(picked.mock.calls).toEqual([["35"]]);
+    expect(cancelled.mock.calls).toEqual([[text]]);
     expect(dragged.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("follows one finger, whatever a second one does", () => {
+    render(<Field start={63} />);
+    press(63);
+    press(20, 2);
+    lift(20, 2);
+    expect(picked).not.toHaveBeenCalled();
+    moveTo(40);
+    press(20, 2);
+    lift(20, 2);
+    fireEvent.pointerCancel(window, { pointerId: 2 });
+    expect(picked.mock.calls).toEqual([["40"]]);
+    expect(dragged.mock.calls).toEqual([[true]]);
+    lift(40);
+    expect(dragged.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("leaves other mouse buttons alone", () => {
+    render(<Field start={63} />);
+    press(27, 1, 2);
+    lift(27);
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it("keeps its ends through a drag, whatever the balance does", () => {
+    const { rerender } = render(<Field start={63} />);
+    press(63);
+    moveTo(40);
+    rerender(<Field start={63} high={60.5} />);
+    expect(slider().value).toBe("39");
+    moveTo(45);
+    expect(picked.mock.calls.at(-1)).toEqual(["45"]);
+    lift(45);
+    fireEvent.change(slider(), { target: { value: slider().max } });
+    expect(picked.mock.calls.at(-1)).toEqual(["60.5"]);
   });
 
   it("ends its drag when it goes away", () => {

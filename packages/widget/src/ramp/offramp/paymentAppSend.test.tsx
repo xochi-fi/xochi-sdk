@@ -737,6 +737,18 @@ describe("estimate and review", () => {
       expect(line().value).toBe("60.5");
     });
 
+    it("keeps the payout under the amount through a drag, where it was", async () => {
+      await reviewing();
+      const out = section().querySelector(".cash-line__out");
+      vi.spyOn(out!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 44, 100, 44));
+      fireEvent.pointerDown(slider(), { clientX: 0, button: 0 });
+      fireEvent.pointerMove(window, { clientX: 50 });
+      slideTo(39);
+      expect(out!.closest(".cash-line--under")).toBeTruthy();
+      fireEvent.pointerUp(window, { clientX: 50 });
+      expect(out!.closest(".cash-line--under")).toBeNull();
+    });
+
     it("moves its ends with the app, never the amount, and leaves a typed one", async () => {
       await reviewing((port) => {
         port.appLimits.revolut = { minimum: "30000000", maximum: "40000000" };
@@ -754,6 +766,7 @@ describe("estimate and review", () => {
 
     it.each<[string, (port: TestOfframpPort) => void]>([
       ["the balance is under the app's least", (port) => (port.spendable = async () => 999_999n)],
+      ["the balance is the app's least", (port) => (port.spendable = async () => 1_000_000n)],
       ["the balance is not known", (port) => (port.spendable = undefined)],
       [
         "the balance cannot be read",

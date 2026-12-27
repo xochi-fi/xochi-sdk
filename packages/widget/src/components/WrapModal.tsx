@@ -190,10 +190,12 @@ export function WrapModal({ open, onClose, unwrapOnly = false }: WrapModalProps)
               <AmountSlider
                 low={0n}
                 high={spendable}
+                text={amount}
                 amount={amountWei > 0n ? amountWei : undefined}
                 format={formatEther}
                 symbol={fromSym}
-                onAmount={(value) => setAmount(value === undefined ? "" : formatEther(value))}
+                onAmount={(value) => setAmount(formatEther(value))}
+                onCancel={setAmount}
               />
             )}
           </div>

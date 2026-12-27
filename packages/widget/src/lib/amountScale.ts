@@ -36,7 +36,7 @@ export function amountAt(scale: AmountScale, stop: number): bigint {
   return firstRound(scale) + BigInt(stop - 1) * scale.step;
 }
 
-/** The stop nearest `amount`. Only an amount at or past an end is at that end. */
+/** The stop nearest `amount`: an end only at or past it, or with no stop between the ends. */
 export function stopOf(scale: AmountScale, amount: bigint): number {
   const { low, high, step, last } = scale;
   if (amount <= low) return 0;

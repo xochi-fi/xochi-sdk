@@ -483,7 +483,7 @@ function WalletSendForm({
             </p>
           )}
         {!contract && firstTime && <p className="send-note">First time sending here</p>}
-        {/* The slider takes the line the balance had. */}
+        {/* With the slider the balance goes beside the label: the form has to fit a small embed. */}
         {slides ? (
           <div className="send-amount-head">
             {amountLabel}
@@ -516,12 +516,12 @@ function WalletSendForm({
           <AmountSlider
             low={0n}
             high={balance}
+            text={draft.amount}
             amount={typed && "amount" in typed ? typed.amount : undefined}
             format={(value) => exact(value, token.decimals)}
             symbol={token.symbol}
-            onAmount={(value) =>
-              update({ amount: value === undefined ? "" : exact(value, token.decimals) })
-            }
+            onAmount={(value) => update({ amount: exact(value, token.decimals) })}
+            onCancel={(amount) => update({ amount })}
           />
         )}
         <div className="send-recipient-row">

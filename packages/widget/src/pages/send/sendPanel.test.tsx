@@ -352,6 +352,18 @@ describe("send to an address", () => {
     expect(amount.value).toBe("5000");
   });
 
+  it("slides to every last digit of an 18-decimal token", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 1_234_567_890_123_456_789n });
+    await payFrom("Ethereum");
+    pickAsset("DAI");
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe(
+      "1.234567890123456789",
+    );
+  });
+
   it("reviews the exact transfer and sends only on approval", async () => {
     const calls = stubWallet({ eth_sendTransaction: TX_HASH });
     harnessReceipts.set(TX_HASH, "success");

@@ -490,13 +490,8 @@ function EditStep({
       ? BigInt(limits.maximum)
       : max;
   const ends = most !== null && most > least ? { least, most } : undefined;
-  // Held through a drag: neither a new balance nor an old one moves them under the finger.
-  const heldEnds = useRef(ends);
-  useLayoutEffect(() => {
-    if (!drag) heldEnds.current = ends;
-  });
-  const sliderEnds = drag ? heldEnds.current : ends;
-  const line = useRef<HTMLDivElement>(null);
+  const payPart = useRef<HTMLSpanElement>(null);
+  const outPart = useRef<HTMLSpanElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAfterBalanceRetry = useRef(false);
   useLayoutEffect(() => {
@@ -757,8 +752,8 @@ function EditStep({
 
   return (
     <>
-      <div ref={line} className={drag ? `cash-line cash-line--${drag}` : "cash-line"}>
-        <span className="cash-line__pay">
+      <div className={drag ? `cash-line cash-line--${drag}` : "cash-line"}>
+        <span ref={payPart} className="cash-line__pay">
           <TokenMark symbol="USDC" chainId={8453} />
           <input
             ref={amountInput}
@@ -783,7 +778,7 @@ function EditStep({
           />
         </span>
         {active && (
-          <span className="cash-line__out">
+          <span ref={outPart} className="cash-line__out">
             <FlowArrow />
             <RailPicker
               title="Payout app"
@@ -845,22 +840,23 @@ function EditStep({
       </div>
       {/* One line in every state: what the cash-out waits for, or its terms.
           Above it the slider, once a balance gives it its ends. */}
-      <div className={sliderEnds ? "cash-meta cash-meta--slider" : "cash-meta"}>
-        {sliderEnds && (
+      <div className={ends ? "cash-meta cash-meta--slider" : "cash-meta"}>
+        {ends && (
           <AmountSlider
-            low={sliderEnds.least}
-            high={sliderEnds.most}
+            low={ends.least}
+            high={ends.most}
+            text={amountText}
             amount={amount === undefined ? undefined : BigInt(amount)}
             format={(value) => usdcDecimal(value.toString())}
             symbol="USDC"
             disabled={frozen}
-            onAmount={(value) =>
-              changeAmount(value === undefined ? "" : usdcDecimal(value.toString()))
-            }
+            onAmount={(value) => changeAmount(usdcDecimal(value.toString()))}
+            onCancel={changeAmount}
             onDrag={(dragging) => {
-              const [pay, out] = line.current?.children ?? [];
-              const top = (part?: Element) => part?.getBoundingClientRect().top;
-              setDrag(!dragging ? undefined : out && top(pay) !== top(out) ? "under" : "beside");
+              if (!dragging) return setDrag(undefined);
+              const pay = payPart.current?.getBoundingClientRect().top;
+              const out = outPart.current?.getBoundingClientRect().top ?? pay;
+              setDrag(out === pay ? "beside" : "under");
             }}
           />
         )}
