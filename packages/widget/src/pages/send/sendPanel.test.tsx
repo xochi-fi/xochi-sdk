@@ -636,6 +636,26 @@ describe("send to an address", () => {
     );
   });
 
+  it("brings a recent recipient into view on keyboard focus, never on a press", async () => {
+    localStorage.setItem("xochi.swap.recentRecipients", JSON.stringify(["other.eth", RECIPIENT]));
+    const shown: unknown[] = [];
+    vi.stubGlobal("fetch", apiStub({}));
+    await openSend({ tokenBalance: 10_000_000n });
+    const recent = within(sendForm().getByRole("region", { name: "Recent recipients" }));
+    const chip = recent.getByRole("button", { name: /^0x/ });
+    expect(chip.textContent).toBe(`${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`);
+    chip.scrollIntoView = (options) => shown.push(options);
+    let keyboard = false;
+    const matches = chip.matches.bind(chip);
+    chip.matches = ((selector: string) =>
+      selector === ":focus-visible" ? keyboard : matches(selector)) as typeof chip.matches;
+    fireEvent.focus(chip);
+    expect(shown).toEqual([]);
+    keyboard = true;
+    fireEvent.focus(chip);
+    expect(shown).toEqual([{ block: "nearest", inline: "nearest" }]);
+  });
+
   it("reviews the exact transfer and sends only on approval", async () => {
     const calls = stubWallet({ eth_sendTransaction: TX_HASH });
     harnessReceipts.set(TX_HASH, "success");

@@ -825,6 +825,97 @@
   outline-offset: 2px;
 }
 
+/* Send's: one row at every width, scrolled sideways past its end. No bar, which
+   would take height: the cut chip and the fade say there is more. */
+.recent-recipients__row {
+  display: flex;
+  justify-self: stretch;
+  min-width: 0;
+  gap: 0.25rem;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  scroll-padding-inline: 1.5rem;
+  scrollbar-width: none;
+}
+
+.recent-recipients__row::-webkit-scrollbar {
+  display: none;
+}
+
+/* A name is whole until its chip would hide the next one: 44 px of that always
+   shows. A phone fits 30 characters. */
+.recent-recipients__row > .recent-recipients__pick {
+  flex: none;
+  max-width: calc(100% - 3rem);
+}
+
+/* Inside the chip: the row would cut a ring around it. */
+.recent-recipients__row > .recent-recipients__pick:focus-visible {
+  outline-offset: -2px;
+}
+
+.recent-recipients__row .send-recipient {
+  display: flex;
+}
+
+.recent-recipients__row .send-identicon {
+  flex: none;
+  width: 1.5rem;
+}
+
+.recent-recipients__row .send-recipient :is(span:not(.send-identicon), strong, small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The side with more fades, where a browser can tie it to the scroll; a row
+   that fits has nothing to scroll, so nothing fades. */
+@property --recents-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --recents-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes recents-fade {
+  0% {
+    --recents-fade-start: 0px;
+    --recents-fade-end: 24px;
+  }
+
+  10%,
+  90% {
+    --recents-fade-start: 24px;
+    --recents-fade-end: 24px;
+  }
+
+  100% {
+    --recents-fade-start: 24px;
+    --recents-fade-end: 0px;
+  }
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  .recent-recipients__row {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--recents-fade-start),
+      #000 calc(100% - var(--recents-fade-end)),
+      transparent
+    );
+    animation: recents-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
 .recent-recipients__pick small {
   color: var(--text-secondary);
   font-size: inherit;

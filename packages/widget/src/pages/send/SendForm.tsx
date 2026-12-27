@@ -435,7 +435,7 @@ function WalletSendForm({
                 recipientHint
               )}
             </p>
-            <RecentRecipients onSelect={onInput} />
+            <RecentRecipients onSelect={onInput} oneRow />
           </>
         )}
         <div className="send-details">

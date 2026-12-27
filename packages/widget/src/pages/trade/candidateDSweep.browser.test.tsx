@@ -335,6 +335,68 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     },
   );
 
+  // Five recents, long names among them: one row, scrolled sideways at no cost
+  // in height. 288 px is the narrowest frame.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      [288, 344, 460, 1280].map((width) => ({ look, width })),
+    ),
+  )("keeps Send's recents on one row that scrolls: $look at $width px", async ({ look, width }) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const tab = await context.newPage();
+    const body = PAGES.find(({ name }) => name === "page:transferRecents")?.body ?? "";
+    await tab.setContent(
+      `<!doctype html><html data-look="${look}" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const seen = await tab.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(".recent-recipients__row");
+      if (row === null) throw new Error("no row");
+      const chips = Array.from(row.querySelectorAll("button"));
+      const box = (element: Element) => element.getBoundingClientRect();
+      const texts = chips.map((chip) =>
+        Array.from(chip.querySelectorAll<HTMLElement>("strong, small, .send-recipient > span")),
+      );
+      const rest = {
+        tops: new Set(chips.map((chip) => Math.round(box(chip).top))).size,
+        // By hand too: focus also scrolls a row that hides its overflow.
+        scrolls: row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === "auto",
+        // Read from the style: headless Chromium draws no bars.
+        bar: getComputedStyle(row).scrollbarWidth,
+        extra: box(row).height - Math.max(...chips.map((chip) => box(chip).height)),
+        height: box(row).height,
+        next: box(row).right - box(chips[1]).left,
+        cut: texts.map((parts) => parts.some((part) => part.scrollWidth > part.clientWidth)),
+        address: chips[2].textContent,
+        sideways: document.documentElement.scrollWidth - window.innerWidth,
+      };
+      row.scrollLeft = 0;
+      chips[4].focus();
+      const last = box(chips[4]);
+      return {
+        ...rest,
+        peek: box(row).width - Math.max(...chips.map((chip) => box(chip).width)),
+        shown: last.left >= box(row).left && last.right <= box(row).right + 0.5,
+        moved: row.scrollLeft,
+      };
+    });
+    await context.close();
+    expect(seen.tops).toBe(1);
+    expect(seen.scrolls).toBe(true);
+    expect(seen.bar).toBe("none");
+    expect(seen.extra).toBe(0);
+    expect(seen.height).toBeLessThanOrEqual(look === "candidate-d" && width <= 400 ? 44 : 54);
+    expect(seen.next, "the next chip shows").toBeGreaterThanOrEqual(43.5);
+    expect(seen.peek).toBeGreaterThanOrEqual(47.5);
+    // From 344 px only the 54-character name is cut.
+    if (look === "candidate-d" && width >= 344)
+      expect(seen.cut).toEqual([false, true, false, false, false]);
+    expect(seen.address).toBe("0x22222222…22222222");
+    expect(seen.sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
+    expect(seen.moved).toBeGreaterThan(0);
+    expect(seen.shown, "focus brings the last chip into view").toBe(true);
+  });
+
   // Send's form stays in the panel, hidden, while Receive shows: its three
   // notices must not tighten the panel under Receive.
   it("keeps Receive's own spacing after three notices in Send", async () => {

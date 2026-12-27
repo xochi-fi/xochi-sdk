@@ -645,13 +645,18 @@ describe("Candidate D sweep pages", () => {
   it("matches Transfer with five recent recipients", async () => {
     localStorage.setItem(
       "xochi.swap.recentRecipients",
-      JSON.stringify([
-        "other.eth",
-        "mira.gwei",
-        "0x2222222222222222222222222222222222222222",
-        "longer-name.eth",
-        "mira.zk.money",
-      ]),
+      JSON.stringify(
+        [
+          // As a sent payment stores them: a name keeps its address.
+          ["contractor-invoices.studio.eth", "7"],
+          [LONG_NAME, "6"],
+          ["0x2222222222222222222222222222222222222222"],
+          ["other.eth", "3"],
+          ["mira.gwei", "4"],
+        ].map(([input, digit]) =>
+          digit ? { input, name: input, address: `0x${digit.repeat(40)}` } : { input },
+        ),
+      ),
     );
     await renderTrade(<Trade look={FULL_LOOK} />, {
       connected: true,
@@ -660,7 +665,7 @@ describe("Candidate D sweep pages", () => {
     });
     await tab("Transfer");
     const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
-    expect(form.getAllByRole("button", { name: /other|mira|0x2222|longer/ })).toHaveLength(5);
+    expect(form.getAllByRole("button", { name: /\.eth|\.gwei|0x2222/ })).toHaveLength(5);
     await form.findByRole("slider", {}, WAIT);
     check("transferRecents");
   });
