@@ -34,6 +34,7 @@
 
 ### Fixed
 
+- Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - A balance under 0.01 reads "<0.01" beside Swap's From amount. It read 0.
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did.
 - Pressing "Hold to cash out" or "Hold to buy" while it was inactive, and lifting once it was active again, no longer confirms without the hold.

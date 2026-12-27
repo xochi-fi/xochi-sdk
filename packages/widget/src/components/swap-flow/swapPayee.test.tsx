@@ -27,7 +27,8 @@ const address = "0x2222222222222222222222222222222222222222";
 const fromToken = findTokenBySymbol(8453, "USDC")!.address;
 const toToken = findTokenBySymbol(42161, "USDC")!.address;
 const amount = "5000001";
-const recipientLookup = (config: Config) => {
+/** `registration`: what the ERC-6538 registry holds for the name's address. */
+const recipientLookup = (config: Config, registration: `0x${string}` = "0x") => {
   const resolve = vi.fn();
   for (const chain of config.chains) {
     const client = config.getClient({ chainId: chain.id });
@@ -39,9 +40,9 @@ const recipientLookup = (config: Config) => {
       };
       const call = method === "eth_call" ? params?.[0] : undefined;
       const target = call?.to?.toLowerCase();
-      // ERC-6538 registry: no stealth meta-address on any chain.
+      // ERC-6538 registry, the same on every chain.
       if (target === "0x6538e6bf4b0ebd30a8ea093027ac2422ce5d6538") {
-        return Promise.resolve(encodeAbiParameters(parseAbiParameters("bytes"), ["0x"]));
+        return Promise.resolve(encodeAbiParameters(parseAbiParameters("bytes"), [registration]));
       }
       if (
         target === mainnet.contracts.ensUniversalResolver.address.toLowerCase() ||
@@ -184,6 +185,18 @@ it.each([true, false])("reviews a restored swap (other recipient: %s)", async (o
   fireEvent.click(cta);
   const review = await screen.findByRole("dialog", { name: "Review swap" }, WAIT);
   if (other) expect(within(review).getByText("To alice.eth")).toBeTruthy();
+});
+
+it("never retries in public to a name whose Stealth registration can't be read", async () => {
+  upsertLocalSwap(TEST_ACCOUNT, order({ swapRecipientLabel: name, swapRecipientRetryInput: name }));
+  const config = makeTestConfig(10_000_000n);
+  const lookup = recipientLookup(config, "0xdead");
+  await renderTrade(trade(), { config, connected: true, walletChainId: 8453 });
+  await retry(/^To alice\.eth$/);
+  expect(await screen.findByText("Choose the recipient again.", {}, WAIT)).toBeTruthy();
+  expect(lookup).toHaveBeenCalled();
+  expect(quotes).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Swap to alice.eth" })).toBeNull();
 });
 
 it("restores a zk.money alias and preserves the Shielded asset", async () => {

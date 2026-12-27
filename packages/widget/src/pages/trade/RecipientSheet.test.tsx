@@ -90,6 +90,11 @@ it("keeps recipients in their supported settlement modes", () => {
   expect(recipientIssue(alice, "stealth")).toBe("alice.eth can't receive Stealth yet");
   expect(recipientIssue(alice, "public")).toBeNull();
   expect(recipientIssue(alice, "shielded")).toBe("Enter a zk.money tag for Shielded.");
+  // Has Stealth, but not one we can read: refused in every mode.
+  for (const mode of ["public", "stealth", "shielded"] as const)
+    expect(recipientIssue({ ...alice, stealthUnreadable: true }, mode)).toBe(
+      "Can't pay this address.",
+    );
 });
 
 it.each([
