@@ -573,7 +573,9 @@ export function useSwapRoute({
           availability.status === "available" &&
           (!availability.expanded?.newCorridor ||
             sameTokenDeployment(candidate, current) ||
-            (availability.expanded.longTail && destination.token.symbol === "WETH"))
+            (selectedLeg === "sell" &&
+              availability.expanded.longTail &&
+              destination.token.symbol === "WETH"))
         ) {
           return candidate;
         }

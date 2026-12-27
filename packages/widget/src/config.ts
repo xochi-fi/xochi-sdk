@@ -377,29 +377,31 @@ export function configureWidget(settings: WidgetSettings): void {
     erc3009ByChain: erc3009AllowlistByChain,
     ...(solverPin.permit2Allowlist ? { permit2: normalize(solverPin.permit2Allowlist) } : {}),
   });
-  LONG_TAIL_SELLERS = Object.freeze(
-    Object.fromEntries(
-      Object.entries(settings.longTailSellers ?? {}).map(([chainId, windows]) => {
-        if (
-          !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
-          !Array.isArray(windows) ||
-          windows.length === 0 ||
-          !windows.every(isLongTailSellerWindow)
-        ) {
-          throw new Error("Invalid long-tail origin seller pin windows");
-        }
-        return [
-          chainId,
-          Object.freeze(
-            windows.map(({ seller, valid_from, valid_until }) =>
-              Object.freeze({ seller, valid_from, valid_until }),
-            ),
+  LONG_TAIL_SELLERS =
+    settings.longTailSellers === undefined
+      ? undefined
+      : Object.freeze(
+          Object.fromEntries(
+            Object.entries(settings.longTailSellers ?? {}).map(([chainId, windows]) => {
+              if (
+                !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
+                !Array.isArray(windows) ||
+                windows.length === 0 ||
+                !windows.every(isLongTailSellerWindow)
+              ) {
+                throw new Error("Invalid long-tail origin seller pin windows");
+              }
+              return [
+                chainId,
+                Object.freeze(
+                  windows.map(({ seller, valid_from, valid_until }) =>
+                    Object.freeze({ seller, valid_from, valid_until }),
+                  ),
+                ),
+              ];
+            }),
           ),
-        ];
-      }),
-    ),
-  );
-  if (settings.longTailSellers === undefined) LONG_TAIL_SELLERS = undefined;
+        );
   LONG_TAIL_DEPLOYMENT = settings.longTailDeployment;
   PULL_RECIPIENTS = pullRecipients;
   SOLVER_PIN = solverPinFor(pullRecipients);

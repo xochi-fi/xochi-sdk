@@ -9,6 +9,7 @@ import {
 } from "@xochi/client";
 import {
   computeAtomicSaleOrderId,
+  type LongTailSellerPins,
   XOCHI_TYPES,
   NATIVE_ETH_ASSET_ID,
   PERMIT2_ADDRESS,
@@ -24,7 +25,7 @@ import { SwapPanel } from "./SwapPanel.js";
 
 const { flags, host } = vi.hoisted(() => ({
   flags: { btcSol: false, longTail: false, eth: false },
-  host: { sellers: undefined as Record<number, never> | undefined },
+  host: { sellers: undefined as LongTailSellerPins | undefined },
 }));
 vi.mock("../../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config.js")>()),
@@ -199,7 +200,11 @@ async function setup(
   answer = (request: Record<string, unknown>) => firm(request),
   spec?: string,
   initialSettlement: "public" | "stealth" = "public",
-  { advertised, chain = BASE }: { advertised?: unknown; chain?: number } = {},
+  {
+    advertised,
+    chain = BASE,
+    connected = true,
+  }: { advertised?: unknown; chain?: number; connected?: boolean } = {},
 ) {
   let capabilities = fixture(rows, spec, advertised);
   const quotes: Record<string, unknown>[] = [];
@@ -264,7 +269,7 @@ async function setup(
         }}
       />
     </>,
-    { connected: true, walletChainId: chain, tokenBalance: 10n ** 18n },
+    connected ? { connected, walletChainId: chain, tokenBalance: 10n ** 18n } : {},
   );
   await waitFor(
     () =>
@@ -475,6 +480,13 @@ async function originSymbols() {
 it.each([
   ["the long-tail setting off", false, undefined, [PINNED]],
   ["host pins narrowed to none", true, {}, [PINNED]],
+  ["host pins on another chain", true, { [BASE]: [PINNED] }, [PINNED]],
+  [
+    "a host pin that is not on the list",
+    true,
+    { [ARBITRUM]: [{ ...PINNED, seller: SELLER }] },
+    [PINNED],
+  ],
   ["an unpinned window advertised", true, undefined, [PINNED, { ...PINNED, seller: SELLER }]],
 ] as const)("does not offer a firm long-tail sale with %s", async (_, live, pins, advertised) => {
   flags.longTail = live;
@@ -499,7 +511,12 @@ it("refuses a firm long-tail pull to a seller that is not pinned", async () => {
     await chooseToken("MAGIC", "pay", true);
     fireEvent.change(pay(), { target: { value: "0.1" } });
     await waitFor(
-      () => expect(refusal.mock.calls.some((args) => args.includes("pull_mismatch"))).toBe(true),
+      () =>
+        expect(refusal).toHaveBeenCalledWith(
+          expect.any(String),
+          "pull_mismatch",
+          expect.stringMatching(/^seller_unlisted: /),
+        ),
       WAIT,
     );
     fireEvent.click(submit());
@@ -538,6 +555,60 @@ it.each(["public", "stealth"] as const)(
     expect(sheet.textContent).toContain("MAGIC");
   },
 );
+
+it("offers WETH to receive only once MAGIC is the token to pay", async () => {
+  flags.longTail = true;
+  await setup([magicForWeth()], wethSale, undefined, "public", { chain: ARBITRUM });
+  const rowFor = async (button: HTMLElement) => {
+    fireEvent.click(button);
+    const picker = screen.getByRole("dialog");
+    showAllNetworks(picker);
+    return await waitFor(() => {
+      const match = [...picker.querySelectorAll<HTMLButtonElement>(".token-search-row")].find(
+        (row) => row.querySelector(".token-search-row-symbol")?.textContent === "WETH",
+      );
+      expect(match).toBeTruthy();
+      return match!;
+    }, WAIT);
+  };
+  fireEvent.change(pay(), { target: { value: "0.1" } });
+  const greyed = await rowFor(screen.getAllByRole("button", { name: "USDC - Change token" })[1]!);
+  expect(greyed.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(greyed);
+  expect(screen.getAllByRole("button", { name: "USDC - Change token" }).length).toBeGreaterThan(1);
+  expect(pay().value).toBe("0.1");
+});
+
+it.each([
+  ["0.14.0", "Receive 99 USDC, or a full refund."],
+  ["0.15.0", "Indicative payout 99 USDC"],
+])("prices an ordinary route of a %s document without a wallet", async (spec, headline) => {
+  flags.longTail = true;
+  const { quotes } = await setup(
+    [],
+    () => {
+      const expires = Math.floor(Date.now() / 1000) + 60;
+      return quoteWire({
+        preview: true,
+        to_amount: "99000000",
+        expiry: new Date(expires * 1000).toISOString(),
+        ...(spec === "0.15.0" && {
+          quote_kind: "preview",
+          expected_to_amount: "99000000",
+          expires_at: expires,
+        }),
+      });
+    },
+    spec,
+    "public",
+    { connected: false },
+  );
+  fireEvent.change(pay(), { target: { value: "100" } });
+  await waitFor(() => expect(screen.getByText(headline)).toBeTruthy(), WAIT);
+  expect(submit().textContent).toBe("Connect wallet to continue");
+  expect(quotes[0]).toMatchObject({ preview: true });
+  expect(quotes[0]).not.toHaveProperty("wallet");
+});
 
 it("shows a firm floor in BTC base-unit precision and invalidates execution when authority changes", async () => {
   flags.btcSol = true;
