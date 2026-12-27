@@ -2003,6 +2003,7 @@ export function SwapPanel({
 
           {highFeeCardOpen && highFeeReview && reviewedTerms && (
             <HighFeeReviewCard
+              candidateD={candidateD}
               highFeeReview={highFeeReview}
               reviewedTerms={reviewedTerms}
               acknowledge={intent.acknowledgeHighFee}

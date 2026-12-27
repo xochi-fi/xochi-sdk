@@ -682,7 +682,9 @@ describe("Trade's amount slider", () => {
     await renderTrade(<SwapPanel enableHighFeeAcknowledgement />, connected);
     type("20");
     const accept = () => {
-      const found = document.querySelector<HTMLButtonElement>(".high-fee-review__action");
+      const found = document.querySelector<HTMLButtonElement>(
+        ".btn--primary.high-fee-review__action",
+      );
       if (!found) throw new Error("no review");
       return found;
     };

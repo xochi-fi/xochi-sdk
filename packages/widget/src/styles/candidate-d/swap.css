@@ -902,6 +902,42 @@
   margin-block: 0;
 }
 
+/* The high-fee review: its two figures on one line, its two buttons on another. */
+:root[data-look="candidate-d"] .high-fee-review {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px;
+  padding: 6px 8px;
+}
+
+:root[data-look="candidate-d"] .high-fee-review > :not(.high-fee-review__action) {
+  grid-column: 1 / -1;
+}
+
+:root[data-look="candidate-d"] .high-fee-review > .decline-guidance__title {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+:root[data-look="candidate-d"] .high-fee-review__terms {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+:root[data-look="candidate-d"] .high-fee-review__terms > div {
+  display: flex;
+  gap: 6px;
+}
+
+:root[data-look="candidate-d"] .high-fee-review__action {
+  padding-inline: 12px;
+}
+
 /* The route's Max in the message, in 44 px of its own above the main button. */
 :root[data-look="candidate-d"] .error-display > .cd-chip::before {
   inset: -14px -1px -8px;
