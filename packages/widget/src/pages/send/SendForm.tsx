@@ -583,7 +583,7 @@ function WalletSendForm({
   if (phase.step === "in_doubt") {
     const hash = phase.attempt.hash ?? recoveryHash ?? phase.attempt.candidateHash ?? "";
     return (
-      <section className="send-review" aria-label="Send status unknown">
+      <section className="send-review send-review--transfer" aria-label="Send status unknown">
         <h3>Transfer status unknown</h3>
         {summary()}
         <p role="alert">{phase.notice}</p>
@@ -606,7 +606,7 @@ function WalletSendForm({
   if (phase.step === "sent") {
     const explorer = getExplorerTxUrl(order.chainId as SelectableChainId, phase.hash);
     return (
-      <section className="send-review" aria-label="Send submitted">
+      <section className="send-review send-review--transfer" aria-label="Send submitted">
         <h3 className={phase.outcome === "confirmed" ? "sr-only" : "send-review__title"}>
           {phase.outcome === "confirmed"
             ? "Sent"
@@ -630,7 +630,7 @@ function WalletSendForm({
   const busy = phase.step === "approving" || phase.step === "switching";
   const notice = phase.step === "review" ? phase.notice : undefined;
   return (
-    <section className="send-review" aria-label="Review send">
+    <section className="send-review send-review--transfer" aria-label="Review send">
       {reviewedRecipient && reviewedRecipient.kind !== "address" && (
         <RecipientChip recipient={reviewedRecipient} />
       )}

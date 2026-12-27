@@ -359,7 +359,8 @@
     background: transparent;
   }
 
-  /* Recent recipients on one line, whatever their number. */
+  /* Recent recipients on one line, whatever their number. Send's own only:
+     Swap's recipient sheet draws the same list. */
   :root[data-look="candidate-d"] .send-form--recipient > .recent-recipients {
     display: flex;
     flex-wrap: wrap;
@@ -378,12 +379,13 @@
     padding: 0 5px;
   }
 
-  :root[data-look="candidate-d"] .recent-recipients__pick .send-recipient {
+  :root[data-look="candidate-d"] .send-form--recipient .recent-recipients__pick .send-recipient {
     display: flex;
     gap: 4px;
   }
 
   :root[data-look="candidate-d"]
+    .send-form--recipient
     :is(.recent-recipients__pick, .send-recipient-row)
     > .send-recipient
     :is(span, strong, small) {
@@ -394,24 +396,27 @@
     white-space: nowrap;
   }
 
-  :root[data-look="candidate-d"] .recent-recipients__pick .send-identicon {
+  :root[data-look="candidate-d"] .send-form--recipient .recent-recipients__pick .send-identicon {
     flex: none;
     width: 18px;
     height: 18px;
   }
 
   /* Four or five: the mark over the name, which then has the button's width. */
-  :root[data-look="candidate-d"] .recent-recipients:has(> :nth-child(5)) .send-recipient {
+  :root[data-look="candidate-d"]
+    .send-form--recipient
+    .recent-recipients:has(> :nth-child(5))
+    .send-recipient {
     flex-direction: column;
     gap: 2px;
   }
 
-  /* Review and status unknown. */
-  :root[data-look="candidate-d"] .send-review {
+  /* Send's review and status unknown; Receive and Cash out keep theirs. */
+  :root[data-look="candidate-d"] .send-review--transfer {
     gap: 8px;
   }
 
-  :root[data-look="candidate-d"] .send-review > p {
+  :root[data-look="candidate-d"] .send-review--transfer > p {
     margin: 0;
     font-size: 13px;
     line-height: 18px;

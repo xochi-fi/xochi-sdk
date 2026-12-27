@@ -52,6 +52,7 @@ const STATES = [
   "menuWallet",
   "menuStealth",
   "recipient",
+  "recipientRecents",
   "scan",
   "scanConsent",
   "network",
@@ -185,6 +186,17 @@ describe.skipIf(!available)("Candidate D sheets", () => {
     expect(result.icons).toEqual(result.icons.map(() => true));
     // No settlement line under the quote rows (item 527).
     expect(result.settled).toBe(0);
+  });
+
+  it("keeps Cancel and Done in a phone's frame under five recent recipients", async () => {
+    const { tab, context } = await open(344, "dark", "recipientRecents");
+    await tab.setViewportSize({ width: 344, height: 542 });
+    const bottoms = await tab
+      .locator(".cd-sheet__buttons > button")
+      .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().bottom));
+    await context.close();
+    expect(bottoms).toHaveLength(2);
+    expect(Math.max(...bottoms)).toBeLessThanOrEqual(542);
   });
 
   // One focus outline per field, as on the picker search: the recipient field

@@ -11,7 +11,7 @@
  *
  * States: the To card's form with the recipient menu open; the menu with a
  * recipient set and no wallet (Use my wallet); the recipient
- * sub-page; the zk.money sub-page with its QR scan; the wallet sheet's
+ * sub-page, empty and with five recent recipients; the zk.money sub-page with its QR scan; the wallet sheet's
  * network list (an unsupported network); the wallet sheet; its Disconnect
  * question; the quote rows with the served fee layers open.
  */
@@ -55,6 +55,7 @@ type State =
   | "menuWallet"
   | "menuStealth"
   | "recipient"
+  | "recipientRecents"
   | "scan"
   | "scanConsent"
   | "network"
@@ -158,6 +159,31 @@ describe("Candidate D sheets fixture", () => {
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Enter name or address" }));
     await screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
     check("recipient", document.querySelector(".cd-sheet"));
+  });
+
+  it("matches the recipient sub-page with five recent recipients", async () => {
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify([
+        "payments.alpha.eth",
+        "payments.beta.eth",
+        "0x2222222222222222222222222222222222222222",
+        "longer-name.eth",
+        "mira.gwei",
+      ]),
+    );
+    try {
+      await panel();
+      fireEvent.click(recipientButton());
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Enter name or address" }));
+      const sheet = await screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
+      expect(
+        within(sheet).getByRole("region", { name: "Recent recipients" }).children,
+      ).toHaveLength(6);
+      check("recipientRecents", document.querySelector(".cd-sheet"));
+    } finally {
+      localStorage.removeItem("xochi.swap.recentRecipients");
+    }
   });
 
   it("matches the zk.money sub-page with its QR scan and camera disclosure", async () => {
