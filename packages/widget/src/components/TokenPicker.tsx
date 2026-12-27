@@ -51,7 +51,7 @@ import {
 } from "@xochi/client";
 import { CANTON_RECEIVE_ROUTE } from "../constants.js";
 
-export interface TokenPickerProps extends TokenSearchModalProps {
+export interface TokenPickerProps extends Omit<TokenSearchModalProps, "initialChainId"> {
   /** Which leg: the title's "From" or "To". */
   side: "From" | "To";
   /**
