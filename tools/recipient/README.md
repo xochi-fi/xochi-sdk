@@ -92,11 +92,11 @@ the signed tag only when it reports repository- or organization-owned enforcemen
 test "$(node --version)" = "v22.23.4"
 test "$(npm --version)" = "10.9.9"
 shasum -a 256 -c SHA256SUMS
-cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity-regexp 'github.com/xochi-fi/xochi-sdk' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 PACKAGE=./xochi-recipient-0.1.0-test.4.tgz
 EXPECTED_TAG=recipient-v0.1.0-test.4
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/xochi-fi/xochi-sdk/.github/workflows/recipient-release.yml@refs/tags/$EXPECTED_TAG" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 test -f "$PACKAGE"
 gh attestation verify "$PACKAGE" \
   --repo xochi-fi/xochi-sdk \
