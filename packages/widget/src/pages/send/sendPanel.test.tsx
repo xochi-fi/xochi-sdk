@@ -317,8 +317,17 @@ describe("send to an address", () => {
       expect(new Set(symbols)).toEqual(new Set(offered.map((token) => token.symbol)));
     } else {
       fireEvent.click(within(assets).getByRole("button", { name: "All" }));
+      const pairs = new Set(offered.map((token) => `${token.symbol} ${chainName(token.chainId)}`));
       for (const token of offered)
         expect(assetRow(assets, token.symbol, chainName(token.chainId))).toBeTruthy();
+      // And nothing else, held or listed.
+      const rows = [...assets.querySelectorAll(".token-search-row")].map((row) => {
+        const icon = row.querySelector(".token-search-row-chain-icon")?.getAttribute("src");
+        const chain = Object.keys(CHAIN_IDS).find((name) => CHAIN_ICONS[CHAIN_IDS[name]] === icon);
+        return `${row.querySelector(".token-search-row-symbol")?.textContent} ${chain}`;
+      });
+      expect(new Set(rows)).toEqual(pairs);
+      expect(pairs.size).toBe(30);
     }
     fireEvent.keyDown(assets, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -341,6 +350,8 @@ describe("send to an address", () => {
         .filter((button) => button.getAttribute("aria-haspopup") !== "menu");
       expect(rows.map((row) => row.textContent)).toEqual(order.map(chainName));
       for (const row of rows) expect(row.querySelector("img")?.getAttribute("src")).toBeTruthy();
+      const chosen = rows.filter((row) => row.getAttribute("aria-current") === "true");
+      expect(chosen.map((row) => row.textContent)).toEqual(["Base"]);
       fireEvent.click(within(networks).getByRole("button", { name: "Ethereum" }));
     }
     expect(networkTrigger("Ethereum")).toBeTruthy();
