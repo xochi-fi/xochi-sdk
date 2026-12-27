@@ -299,13 +299,12 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(note.icon).toBeGreaterThanOrEqual(12);
   });
 
-  // The To card's last row: folded into the rows above it on a phone, except
-  // where it holds the route's Max.
+  // The To card's last row: folded into the rows above it on a phone.
   it.each([
     ["quoted", 344, true],
     ["exceeds", 344, true],
     ["long", 344, true],
-    ["declined", 344, false],
+    ["declined", 344, true],
     ["quoted", 440, false],
   ] as const)("folds the To card's last row (%s, %i px: %s)", async (state, width, folds) => {
     const { tab, context } = await open(width, "dim", form(state));

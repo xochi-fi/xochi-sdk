@@ -9,7 +9,7 @@
  * view can reuse the exact same friendly copy.
  */
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, type ReactNode } from "react";
 import type { StructuredError } from "@xochi/client";
 import {
   getErrorInfo,
@@ -51,6 +51,8 @@ interface ErrorDisplayProps {
   mayHaveMoved?: boolean;
   /** SDK safe failure verdict; after submission only the worker marker permits it. */
   notExecuted?: boolean;
+  /** The caller's own way out, inside the box. */
+  action?: ReactNode;
 }
 
 // ============================================================
@@ -103,6 +105,7 @@ export function ErrorDisplay({
   quoteFailure = false,
   mayHaveMoved = false,
   notExecuted = false,
+  action,
 }: ErrorDisplayProps) {
   const errorInfo = useMemo(() => {
     if (!error) return null;
@@ -154,6 +157,7 @@ export function ErrorDisplay({
           )}
         </div>
       </div>
+      {action}
       {ceiling?.cta && (
         <button
           type="button"

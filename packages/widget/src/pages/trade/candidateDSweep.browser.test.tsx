@@ -274,15 +274,47 @@ describe.skipIf(!available)("Candidate D sweep", () => {
   // it, so the widget has 629 px. The tallest quote (graded fees, the
   // stablecoin shortfall paragraph, an over-the-balance note) included, in a
   // page's whole width and in the embed's default frame (460 px). At 344 wide
-  // it fits a phone's 542 px frame, all but the declined quote, whose Max keeps
-  // the To card's last row (item 749). The recorded pages have no Trust row;
-  // the site's has one, so the recorded one goes in where the panel puts it,
-  // and the shipped font sets the text (a fallback wraps lines it does not).
+  // it fits a phone's 542 px frame (item 749). The recorded pages have no Trust
+  // row; the site's has one, so the recorded one goes in where the panel puts
+  // it, and the shipped font sets the text (a fallback wraps lines it does not).
   const fonts = readFileSync(resolve(SRC, "styles/fonts.css"), "utf8").replace(
     /url\("(\.\.\/assets\/fonts\/[^"?]+)[^"]*"\)/g,
     (_, file: string) =>
       `url(data:font/woff2;base64,${readFileSync(resolve(SRC, "styles", file), "base64")})`,
   );
+  it.each([320, 344, 460])(
+    "keeps Max in the message, clear of its words (%i px)",
+    async (width) => {
+      const body = PAGES.find((candidate) => candidate.name === "page:swapDeclined")?.body;
+      const context = await browser.newContext({ viewport: { width, height: 1600 } });
+      const tab = await context.newPage();
+      await tab.setContent(
+        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}${fonts}</style>` +
+          `</head><body style="margin:0">${body}</body></html>`,
+      );
+      await tab.evaluate(() => document.fonts.ready.then(() => undefined));
+      const found = await tab.evaluate(() => {
+        const rect = (selector: string) =>
+          document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+        const [max, box] = [rect(".error-display > .cd-chip"), rect(".error-display")];
+        const lines = Array.from(document.querySelectorAll(".error-text > *"), (line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          return Array.from(range.getClientRects());
+        }).flat();
+        return {
+          inside: max.width > 0 && max.right <= box.right && max.bottom <= box.bottom,
+          over: lines.filter(
+            (l) =>
+              l.left < max.right && max.left < l.right && l.top < max.bottom && max.top < l.bottom,
+          ).length,
+        };
+      });
+      await context.close();
+      expect(found).toEqual({ inside: true, over: 0 });
+    },
+  );
+
   it.each([
     // Less 26 px for the Rate row it has where no market price is known.
     ["swapQuoted", 1280, 603],
@@ -297,7 +329,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     ["swapShielded", 460, 629],
     ["swapQuoted", 344, 542],
     ["swapQuotedTall", 344, 542],
-    ["swapDeclined", 344, 570],
+    ["swapDeclined", 344, 542],
     ["swapUnderMinimum", 344, 542],
     ["swapShielded", 344, 542],
   ] as const)("fits Swap: %s at %i wide in %i px", async (name, width, limit) => {

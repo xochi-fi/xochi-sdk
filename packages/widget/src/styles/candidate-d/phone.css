@@ -394,6 +394,17 @@
     padding-block: 7px;
   }
 
+  /* Beside the message's second line: its first has no room for it. */
+  :root[data-look="candidate-d"] .trade-card .error-display:has(> .cd-chip) {
+    position: relative;
+  }
+
+  :root[data-look="candidate-d"] .error-display > .cd-chip {
+    position: absolute;
+    right: 12px;
+    bottom: 4px;
+  }
+
   :root[data-look="candidate-d"] .trade-card .cd-quote {
     margin-top: 2px;
     padding-block: 4px;

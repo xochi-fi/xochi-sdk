@@ -765,7 +765,7 @@ export function SwapPanel({
     if (option === "shielded") handleZkMoneySelect();
     else handleSettlementChange(option);
   };
-  // The over-the-maximum retry (classic's CTA, Candidate D's Max on To): one
+  // The over-the-maximum retry (classic's CTA, Candidate D's Max in the message): one
   // predicate, so the two looks offer it in exactly the same states.
   const maxRetryOffered =
     sendQuoteMatches &&
@@ -816,7 +816,7 @@ export function SwapPanel({
     sendQuoteMatches &&
     refreshIn !== null;
   // A phone folds the To card's last row into the rows above it (phone.css),
-  // where that row holds no action and no sentence, and the amount one line.
+  // where that row holds no sentence, and the amount one line.
   const landsInClaim = intent.status === "completed" && flowDestination.type === "stealth";
   const toCard = useCardFold(
     toFold,
@@ -830,7 +830,7 @@ export function SwapPanel({
     showTimer,
     receiveFit.truncated,
   );
-  const toFolds = !sendRecipient && !maxRetryOffered && !landsInClaim && !receiveFit.expanded;
+  const toFolds = !sendRecipient && !landsInClaim && !receiveFit.expanded;
   const fromCard = useCardFold(
     fromFold,
     currentBalance,
@@ -1477,19 +1477,6 @@ export function SwapPanel({
                           }
                         />
                       )}
-                    {/* Max: the most this route fills, known once a quote
-                        over it was declined; one tap re-quotes there. */}
-                    {!sendRecipient && maxRetryOffered && amountCapGuidance && (
-                      <button
-                        type="button"
-                        className="cd-chip cd-chip--warn"
-                        onClick={handleReduceToMaximum}
-                        aria-label={`Set to the most this route fills: ${amountCapGuidance.displayAmount} ${fromToken.symbol}`}
-                        title="Set to the fillable maximum"
-                      >
-                        Max
-                      </button>
-                    )}
                   </span>
                 </div>
               </div>
@@ -2123,13 +2110,28 @@ export function SwapPanel({
                 quoteFailure
                 mayHaveMoved={intent.receipt.phase === "may-have-moved"}
                 notExecuted={intent.notExecuted}
+                action={
+                  // Max: the most this route fills, known once a quote over it
+                  // was declined; one tap re-quotes there.
+                  candidateD && !sendRecipient && maxRetryOffered && amountCapGuidance ? (
+                    <button
+                      type="button"
+                      className="cd-chip cd-chip--warn"
+                      onClick={handleReduceToMaximum}
+                      aria-label={`Set to the most this route fills: ${amountCapGuidance.displayAmount} ${fromToken.symbol}`}
+                      title="Set to the fillable maximum"
+                    >
+                      Max
+                    </button>
+                  ) : undefined
+                }
               />
             )}
 
           {/* Over-the-maximum decline: one tap re-quotes just under the served
           ceiling (amountAboveMaximumRetry), reusing the
           decline's own advice as the label. The quote still decides. */}
-          {/* Candidate D offers it as Max on the To card instead. */}
+          {/* Candidate D offers it as Max in the message instead. */}
           {!candidateD && maxRetryOffered && amountCapGuidance && (
             <button
               type="button"

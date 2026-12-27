@@ -734,6 +734,12 @@
   border-color: currentColor;
 }
 
+/* On the message's red tint the light theme's orange is 4.45:1; this is over
+   4.5:1. */
+:root[data-look="candidate-d"][data-theme="light"] .error-display > .cd-chip--warn {
+  color: #7d5000;
+}
+
 /* The quote's own timer gives way to the card's "New quote in Ns", only
    while the card shows it (not while the quote refreshes, nor beside a
    Transfer hint). */
@@ -894,6 +900,11 @@
    .error-text rules put 28 px more inside it. */
 :root[data-look="candidate-d"] .trade-card .error-text {
   margin-block: 0;
+}
+
+/* The route's Max in the message, in 44 px of its own above the main button. */
+:root[data-look="candidate-d"] .error-display > .cd-chip::before {
+  inset: -14px -1px -8px;
 }
 
 /* Its second line at the look's 11 px floor (10.4 px in classic). */

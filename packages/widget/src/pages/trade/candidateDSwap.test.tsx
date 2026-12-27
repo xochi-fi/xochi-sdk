@@ -393,7 +393,7 @@ describe("Candidate D swap card", () => {
     expect(document.body.textContent).not.toMatch(/Fees? \(incl\. network\)/);
   });
 
-  it("offers Max on To after a declined maximum, in place of classic's retry", async () => {
+  it("offers Max in the message after a declined maximum, in place of classic's retry", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
     await renderTrade(<SwapPanel look="candidate-d" />, {
       connected: true,
@@ -406,6 +406,8 @@ describe("Candidate D swap card", () => {
       WAIT,
     );
     expect(max.textContent).toBe("Max");
+    expect(max.closest(".error-display")?.textContent).toMatch(/^\[0\]Amount too large/);
+    expect(document.querySelectorAll(".cd-field .cd-chip")).toHaveLength(0);
     expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/);
     // One way to take the maximum, not two.
     expect(screen.queryByRole("button", { name: /^Try a smaller amount/ })).toBeNull();
