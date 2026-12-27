@@ -24,6 +24,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rememberRampRail } from "../availability/lastRail.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
+import { connect, disconnect, getAccount } from "wagmi/actions";
+import { mock } from "wagmi/connectors";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { apiStub, renderTrade, TEST_ACCOUNT } from "../../pages/trade/harness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -1173,6 +1175,61 @@ describe("payment app setup", () => {
     untouched();
     expect(reads.mock.calls.length).toBe(before + 2);
   });
+
+  it.each(["reconnecting the wallet", "a switch to another wallet and back"])(
+    "cashes out again to the same app after %s",
+    async (change) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const other = "0x2222222222222222222222222222222222222222";
+      const mine = port.runtime.bind(port);
+      const theirs = memoryOfframpPort({ account: other });
+      port.runtime = (account) =>
+        account.toLowerCase() === other ? theirs.runtime(account) : mine(account);
+      port.maker.ready.sellerSetup = "required";
+      const { config } = await mount(port);
+      const amount = (value: string) =>
+        fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value } });
+      amount("25");
+      await openRampPicker("Payout app");
+      fireEvent.click(await screen.findByRole("button", { name: "Revolut" }, WAIT));
+      const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+      fireEvent.change(setup.getByRole("textbox"), { target: { value: PAYEE } });
+      port.maker.ready.sellerSetup = "ready";
+      fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+      const hold = () =>
+        waitFor(() => {
+          const button = screen.getByRole("button", { name: "Hold to cash out" });
+          expect(button.getAttribute("aria-disabled")).toBe("false");
+          fireEvent.click(button);
+        }, WAIT);
+      await hold();
+      await approveInWallet(port, 2);
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", filled: "25000000" });
+      await check();
+      await screen.findByRole("button", { name: "New cash-out" }, WAIT);
+      Object.assign(port.maker.facts, { filled: "0" });
+
+      const [connector] = config.connectors;
+      if (change !== "reconnecting the wallet") {
+        await act(() => connect(config, { connector: mock({ accounts: [other] }) }));
+        await waitFor(() => expect(getAccount(config).address).toBe(other), WAIT);
+        await act(() => disconnect(config));
+      }
+      await act(() => disconnect(config, { connector }));
+      await waitFor(() => expect(getAccount(config).address).toBeUndefined(), WAIT);
+      await act(() => connect(config, { connector }));
+      amount("24");
+      await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+      // The screen forgot the account with the wallet: it is typed again.
+      enterPayee();
+      await hold();
+      await approveInWallet(port, 3);
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      expect(port.signed[2].action).toBe("create_deposit");
+      expect(theirs.signed).toEqual([]);
+    },
+  );
 
   it("cashes out again to the same app in one session, without registering it twice", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });

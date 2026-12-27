@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   atomic,
   createRampClient,
@@ -189,6 +189,35 @@ async function deposited() {
   return s;
 }
 describe("Peer maker unsigned lifecycle", () => {
+  it.each([
+    ["the registered account", " @Kept-Account ", "hash of kept-account", 1],
+    ["another account", "other-account", "hash of other-account", 2],
+  ])("deposits to the account last typed: %s", async (_, typed, payeeHash, registrations) => {
+    const s = setup();
+    s.io.hasAllowance = true;
+    s.io.registerOwnPayee = async (_rail, account) => {
+      s.io.registrationCount++;
+      return `hash of ${account}`;
+    };
+    const deposit = vi.spyOn(s.io, "prepareDeposit");
+    await s.provider.setupOwnAccount("revolut", "kept-account", "own_account");
+    const evidence = s.io.evidence.bind(s.io);
+    s.io.evidence = () => ({ ...evidence(), rail: "revolut" });
+    const offers = s.provider.normalizeCapabilities(await s.provider.capabilities(intent), intent);
+    const preview = await s.provider.preview(intent, offers.find((o) => o.rail.id === "revolut")!);
+    // The order starts with the kept registration; the page asked for the account again.
+    await s.provider.setOwnAccount(preview.operation_id, typed, "own_account");
+    const approved = await s.provider.approve(preview, {
+      expected_revision: "0",
+      idempotency_key: "retyped",
+    });
+    await s.provider.interact(preview.operation_id, context(approved, "retyped_deposit"));
+    expect(deposit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ payeeHash }),
+      undefined,
+    );
+    expect(s.io.registrationCount).toBe(registrations);
+  });
   it("cancels maker readiness and never returns aborted offers", async () => {
     const s = setup();
     const controller = new AbortController();

@@ -33,6 +33,7 @@
 - A price update that lands just before a EUR or GBP deposit asks for the new estimate. It ended the order.
 - Cash out refuses a Revolut or X Money payee from Peer that is not the account typed, before anything is signed.
 - "Try again" after a refused Cash out estimate reads the offers again. It repeated the old offer, which kept failing once the rate had moved.
+- The next cash-out to the same app goes through after the wallet reconnects or switches and comes back. It failed with "Peer declined. Nothing sent." until a reload.
 - A cash-out Peer refuses before any deposit says "Not deposited", never "Deposit unconfirmed".
 - A ready payout app no longer leaves the Cash out picker while another app's setup is open. Its offer expires after 20 seconds; opening the picker then reads the offers again.
 - Cash out no longer shows the connect step (`Open Peer app`, `Use a different account`) beside the review of an account registered in the same session while its estimate is read again.
