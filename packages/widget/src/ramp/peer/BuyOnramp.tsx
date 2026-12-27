@@ -1,4 +1,4 @@
-import { truncateAddress } from "../../utils/format.js";
+import { truncateAddress, twoCents } from "../../utils/format.js";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   RampIntent,
@@ -69,6 +69,11 @@ const unit = (value: RampPreview["pay"]) =>
   value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol;
 const money = (value: RampPreview["pay"]) =>
   `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${unit(value)}`;
+/** The same under (i), where a fiat amount's cents have two digits or more. */
+const noted = (value: RampPreview["pay"]) =>
+  value.asset.kind === "fiat"
+    ? `${twoCents(formatUnits(BigInt(value.atomic), value.asset.decimals))} ${unit(value)}`
+    : money(value);
 /** What a payment app can send for a fiat quote: rounded up to whole cents ("3.10 USD"). */
 const payable = (value: RampPreview["pay"]) => {
   const exact = money(value);
@@ -404,7 +409,7 @@ export function BuyOnramp({
                         <div>
                           {/* What "You pay" rounds up: no app sends six decimals. */}
                           <dt>Exact quote</dt>
-                          <dd>{money(preview.pay)}</dd>
+                          <dd>{noted(preview.pay)}</dd>
                         </div>
                       )}
                       <div>
@@ -413,7 +418,7 @@ export function BuyOnramp({
                           {preview.fees
                             .filter((fee) => BigInt(fee.money.atomic) > 0n)
                             .map(
-                              (fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${money(fee.money)}`,
+                              (fee) => `${FEE_LABELS[fee.code] ?? fee.code}: ${noted(fee.money)}`,
                             )
                             .join("; ") || "None"}
                         </dd>

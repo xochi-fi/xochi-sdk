@@ -187,8 +187,8 @@ describe("progress", () => {
       expect(formatEstimate(atomic, currency, 6)).toBe(`≈ ${figure} ${currency}`);
   });
   it.each([
-    ["EUR", "Now ≈ 20 EUR. Minimum 19.8. Nothing sent."],
-    ["GBP", "Now ≈ 20 GBP. Minimum 19.8. Nothing sent."],
+    ["EUR", "Now ≈ 20 EUR. Minimum 19.80. Nothing sent."],
+    ["GBP", "Now ≈ 20 GBP. Minimum 19.80. Nothing sent."],
     ["USD", "Now ≈ 20 USD. Nothing sent."],
   ])("states the new floor when a %s estimate changes", (currency, detail) => {
     const estimate = {

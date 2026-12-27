@@ -31,7 +31,7 @@ import {
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { formatBalance, formatTokenAmount } from "../../utils/format.js";
+import { formatBalance, formatTokenAmount, twoCents } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { AmountSlider } from "../../components/AmountSlider.js";
@@ -1527,10 +1527,12 @@ function OrderStep({
             <RailMark id={order.rail} label={order.railName} prefix="Paid to" />
             {order.phase === "delivered" && delivered?.asset.kind === "fiat" ? (
               <span>
-                {formatTokenAmount(
-                  BigInt(delivered.atomic),
-                  delivered.asset.decimals,
-                  delivered.asset.decimals,
+                {twoCents(
+                  formatTokenAmount(
+                    BigInt(delivered.atomic),
+                    delivered.asset.decimals,
+                    delivered.asset.decimals,
+                  ),
                 )}{" "}
                 {delivered.asset.currency} paid
               </span>

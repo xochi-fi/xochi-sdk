@@ -58,6 +58,12 @@ export function formatTokenAmount(
   return isNegative ? `-${result}` : result;
 }
 
+/** A fiat figure's cents in two digits ("3.9" reads "3.90"); a whole amount, or one
+ *  with more digits, as it is. */
+export function twoCents(figure: string): string {
+  return figure.replace(/\.\d$/, "$&0");
+}
+
 /**
  * A wallet's balance beside an amount field: two decimals, cut and never
  * rounded up. What that would show as 0 reads "<0.01".

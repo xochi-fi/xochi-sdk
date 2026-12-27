@@ -11,7 +11,7 @@ import type { RampPreview, RampSnapshot } from "@xochi/client";
 import type { MakerEstimate, MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
 import { minimumPayout } from "../peer/marketRate.js";
 import { isPayoutCurrency } from "../peer/payouts.js";
-import { formatTokenAmount } from "../../utils/format.js";
+import { formatTokenAmount, twoCents } from "../../utils/format.js";
 import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
 import { shortAmount } from "../../components/ActivityRow.js";
@@ -37,15 +37,14 @@ export function usdcDecimal(atomic: string): string {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
-/** An approximate fiat amount, always marked so it never reads as exact. Cents
- *  have two digits; a whole amount has none. */
+/** An approximate fiat amount, always marked so it never reads as exact. */
 export function formatEstimate(atomic: string, currency: string, decimals: number): string {
-  return `≈ ${formatFiat(atomic, currency, decimals).replace(/\.\d(?= )/, "$&0")}`;
+  return `≈ ${formatFiat(atomic, currency, decimals)}`;
 }
 
-/** Rounded down to cents. */
+/** Rounded down to cents: two digits, or none when whole. */
 export function formatFiat(atomic: string, currency: string, decimals: number): string {
-  return `${formatTokenAmount(BigInt(atomic), decimals, 2)} ${currency}`;
+  return `${twoCents(formatTokenAmount(BigInt(atomic), decimals, 2))} ${currency}`;
 }
 
 /** Why an amount is over the deployment's per-cash-out canary cap, if it is. */

@@ -374,7 +374,7 @@ describe("estimate and review", () => {
     expect(payout()).toBe("You get ≈ 24.75");
     expect(screen.getByLabelText("Receive in")).toHaveProperty("value", currency);
     // 1% under the estimate: 24.5025, never rounded up.
-    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe("24.5");
+    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe("24.50");
     await confirmReview();
     const order = screen.getByRole("region", { name: "Cash-out order" });
     expect(order.textContent).toContain(`≈ 24.75 ${currency}`);
@@ -399,7 +399,7 @@ describe("estimate and review", () => {
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
     expect(hold.getAttribute("aria-disabled")).toBe("false");
     const minimum = () => screen.getByText("Minimum").nextElementSibling?.textContent;
-    expect(minimum()).toBe("24.5");
+    expect(minimum()).toBe("24.50");
     // The old currency's floor goes with its payout.
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "GBP" } });
     expect(minimum()).toBe("");
@@ -2086,7 +2086,11 @@ describe("reload", () => {
     expect(port.signed).toHaveLength(2);
   });
 
-  it("keeps a EUR order's currency and paid amount", async () => {
+  it.each([
+    ["2475", "24.75"],
+    ["2480", "24.80"],
+    ["2500", "25"],
+  ])("keeps a EUR order's currency and paid amount: %s cents", async (atomic, paid) => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port, undefined, "EUR");
     await chooseRail();
@@ -2100,10 +2104,10 @@ describe("reload", () => {
       unmatched: "0",
       filled: "25000000",
       closed: true,
-      deliveredFiat: { asset: { kind: "fiat", currency: "EUR", decimals: 2 }, atomic: "2475" },
+      deliveredFiat: { asset: { kind: "fiat", currency: "EUR", decimals: 2 }, atomic },
     });
     await mount(port);
-    await screen.findByText("24.75 EUR paid", {}, WAIT);
+    await screen.findByText(`${paid} EUR paid`, {}, WAIT);
   });
 
   it("shows no paid figure for USDC released by hand, and offers the rest back", async () => {
