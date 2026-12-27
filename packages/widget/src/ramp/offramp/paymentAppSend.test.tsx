@@ -1055,8 +1055,19 @@ describe("payment app setup", () => {
       const { land } = await registered(port);
       port.maker.ready.sellerSetup = "required";
       fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+      // The registration form never joins the review, not even for one render.
+      const added: Node[] = [];
+      const watch = new MutationObserver((records) =>
+        added.push(...records.flatMap((record) => [...record.addedNodes])),
+      );
+      watch.observe(section(), { childList: true, subtree: true });
       await land();
       await readyAction("button", "Connect Revolut");
+      watch.disconnect();
+      const drawn = (selector: string) =>
+        added.some((node) => node instanceof Element && node.matches(selector));
+      expect(drawn(".ramp-account-setup")).toBe(true);
+      expect(drawn("form.ramp-account-setup")).toBe(false);
       expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
     });
   });
