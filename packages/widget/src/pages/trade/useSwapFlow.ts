@@ -35,7 +35,6 @@ import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import { hasPaymentProgress } from "../../lib/fillTiming.js";
 import { GLYPH } from "../../lib/glyphs.js";
 import { formatTokenAmount } from "../../utils/format.js";
-import { presetAmountText } from "./useSwapAmount.js";
 import { type SettlementType } from "../../types/index.js";
 import {
   type IntentDestination,
@@ -165,7 +164,7 @@ export interface UseSwapFlowParams {
   /** The amount is being dragged (`useSwapAmount`): nothing is submitted. */
   sliding: boolean;
   insufficientBalance: boolean;
-  /** Origin balance, for the "Use max" CTA an over-balance amount gets. */
+  /** Origin balance, for the "Max" CTA an over-balance amount gets. */
   currentBalance: bigint | null;
   excessiveSlippage: boolean;
   orderOutOfBounds: boolean;
@@ -876,8 +875,8 @@ export function useSwapFlow({
   // The amount on screen is not the amount the held quote was priced at: the
   // field changed and the replacement quote is still in its debounce or fetch.
   // The held quote stays signable through that window (the machine keeps it
-  // `quoted`), so without this a second tap on the CTA -- e.g. right after "Use
-  // max" rewrote the amount -- would open the confirm flow on the OLD amount.
+  // `quoted`), so without this a second tap on the CTA -- e.g. right after "Max"
+  // rewrote the amount -- would open the confirm flow on the OLD amount.
   // The tag used by review and signing must still match the active zk.money route.
   const tagQuoteStale =
     destination.recipientTag !== undefined &&
@@ -1209,12 +1208,12 @@ export function useSwapFlow({
   // An amount over the balance has exactly one next step, so the CTA names it
   // and performs it rather than stating the problem on a dead button -- but only
   // when there is a balance to fill. An unread balance is not an empty one, and
-  // "Use max (0 USDC)" would erase the typed amount; both keep a dead CTA that
+  // a Max of 0 would erase the typed amount; both keep a dead CTA that
   // says which case it is.
   const useMaxCta: SwapCta | null =
     currentBalance !== null && currentBalance > 0n
       ? {
-          label: `Use max (${presetAmountText(currentBalance, fromToken.decimals)} ${fromToken.symbol})`,
+          label: "Max",
           action: "useMax",
         }
       : null;

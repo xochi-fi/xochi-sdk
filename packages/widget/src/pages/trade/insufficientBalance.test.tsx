@@ -2,7 +2,7 @@
 
 /**
  * An amount over the origin balance has exactly one next step, so the CTA names
- * it and performs it ("Use max (...)") instead of a dead "Insufficient balance"
+ * it and performs it ("Max") instead of a dead "Insufficient balance"
  * button.
  */
 
@@ -42,37 +42,35 @@ const payAmount = (): HTMLInputElement => {
 };
 
 describe("an amount over the balance", () => {
-  it("offers the balance as the CTA, and the CTA fills exactly what it names", async () => {
+  it("offers the balance as the CTA, and the CTA fills all of it", async () => {
     // A balance with more decimals than the 2-place balance display: the CTA
-    // must name the amount it writes, not that display's truncation.
+    // fills the balance, not that display's truncation.
     await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 2_619_999n });
     fireEvent.change(payAmount(), { target: { value: "20" } });
 
-    const cta = await screen.findByRole("button", { name: /^Use max \(/ }, WAIT);
+    const cta = await screen.findByRole("button", { name: "Max" }, WAIT);
     expect((cta as HTMLButtonElement).disabled).toBe(false);
     // The balance reads as a balance, never as a bare amount.
     expect(
       document.querySelector(candidateD() ? ".cd-balance" : ".balance-display")?.textContent,
     ).toBe("Balance: 2.61 USDC");
-    const named = /^Use max \((\S+) USDC\)$/.exec(cta.textContent ?? "")?.[1];
-    expect(named).toBe("2.619999");
 
     fireEvent.click(cta);
-    await waitFor(() => expect(payAmount().value).toBe(named), WAIT);
+    await waitFor(() => expect(payAmount().value).toBe("2.619999"), WAIT);
   });
 
   it("never offers a zero balance as the way out", async () => {
-    // "Use max (0 USDC)" would overwrite the typed amount with 0: a dead end.
+    // A Max of 0 would overwrite the typed amount with 0: a dead end.
     await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 0n });
     fireEvent.change(payAmount(), { target: { value: "20" } });
     const cta = await screen.findByRole("button", { name: "Insufficient balance" }, WAIT);
     expect((cta as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole("button", { name: /^Use max \(/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Max" })).toBeNull();
   });
 
   it("does not let a second tap sign the quote for the old amount", async () => {
     // The 20 USDC quote stays signable while the 2.61 re-quote debounces. Right
-    // after Use max rewrites the amount, the same button must not open the
+    // after Max rewrites the amount, the same button must not open the
     // confirm flow on the 20 USDC quote.
     await renderTrade(<SwapPanel />, {
       connected: true,
@@ -80,9 +78,9 @@ describe("an amount over the balance", () => {
       tokenBalance: 2_610_000n,
     });
     fireEvent.change(payAmount(), { target: { value: "20" } });
-    // The 20 USDC quote is held and signable before Use max is pressed.
+    // The 20 USDC quote is held and signable before Max is pressed.
     await waitFor(() => expect(document.querySelector(".quote-details")).not.toBeNull(), WAIT);
-    fireEvent.click(await screen.findByRole("button", { name: "Use max (2.61 USDC)" }, WAIT));
+    fireEvent.click(await screen.findByRole("button", { name: "Max" }, WAIT));
 
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
     expect(submit?.textContent).toBe("Updating quote...");

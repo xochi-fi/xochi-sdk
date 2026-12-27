@@ -2175,7 +2175,7 @@ export function SwapPanel({
                   !setupAction &&
                   !needsChainSwitch &&
                   !flowReopenable &&
-                  // "Use max (...)" is an action, not a blocked submit.
+                  // "Max" is an action, not a blocked submit.
                   cta.action !== "useMax" &&
                   (intent.isLoading ||
                     // A dead "Insufficient balance" / "Balance not loaded" CTA.
