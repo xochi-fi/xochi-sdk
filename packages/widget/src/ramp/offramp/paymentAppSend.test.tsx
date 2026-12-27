@@ -33,7 +33,8 @@ import {
   type TestOfframpPort,
 } from "../../test/offrampPort.js";
 import { PaymentAppSend } from "./PaymentAppSend.js";
-import { OfframpPortContext } from "./port.js";
+import type { Config } from "wagmi";
+import { createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { OfframpActivityList, useLocalOfframps } from "./OfframpActivityList.js";
 import { listLocalOfframps } from "./localOfframps.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
@@ -737,6 +738,44 @@ describe("estimate and review", () => {
       expect(line().value).toBe("60.5");
     });
 
+    it("knows the balance through drags of any length, and reads it on a late release", async () => {
+      vi.useFakeTimers({
+        toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+      });
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const balance = vi.fn(async () => 100_000_000n);
+      port.spendable = balance;
+      const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      const mounted = mount(port);
+      await later(1_000);
+      await mounted;
+      expect(balance).toHaveBeenCalledTimes(1);
+      const drag = async (ms: number) => {
+        fireEvent.pointerDown(slider(), { clientX: 0, button: 0 });
+        fireEvent.pointerMove(window, { clientX: 50 });
+        slideTo(slider().value === "39" ? 44 : 39);
+        const reads = balance.mock.calls.length;
+        await later(ms);
+        expect(balance).toHaveBeenCalledTimes(reads);
+        fireEvent.pointerUp(window, { clientX: 50 });
+      };
+      // A short one leaves the refresh to come; the next is held past the balance's life.
+      await later(6_000);
+      await drag(100);
+      expect(balance).toHaveBeenCalledTimes(1);
+      await later(12_000);
+      const answer = Promise.withResolvers<bigint>();
+      balance.mockImplementation(() => answer.promise);
+      await drag(TIMEOUTS.balanceRefresh * 2);
+      expect(balance).toHaveBeenCalledTimes(2);
+      // Its answer still to come: the slider stays, and an amount over the balance is refused.
+      expect(slider()).toBeTruthy();
+      fireEvent.change(line(), { target: { value: "150" } });
+      expect(screen.getByText("Need 50 more")).toBeTruthy();
+      await act(async () => answer.resolve(120_000_000n));
+      expect(screen.getByText("Need 30 more")).toBeTruthy();
+    });
+
     it("keeps the payout under the amount through a drag, where it was", async () => {
       await reviewing();
       const out = section().querySelector(".cash-line__out");
@@ -747,6 +786,10 @@ describe("estimate and review", () => {
       expect(out!.closest(".cash-line--under")).toBeTruthy();
       fireEvent.pointerUp(window, { clientX: 50 });
       expect(out!.closest(".cash-line--under")).toBeNull();
+    });
+
+    it("gets no highest amount from the live port", () => {
+      expect(createLiveOfframpPort({} as Config).limits("wise")).toEqual({ minimum: "1000000" });
     });
 
     it("moves its ends with the app, never the amount, and leaves a typed one", async () => {

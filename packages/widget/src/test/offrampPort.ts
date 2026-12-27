@@ -18,6 +18,7 @@ import type { Hex } from "viem";
 import recorded from "../ramp/peer/fixtures/usd-best-by-platform.json";
 import {
   createPeerOfframpProvider,
+  MAKER_LIMITS,
   MakerSetupRequired,
   peerConfiguration,
   PeerMakerPrivateStore,
@@ -313,8 +314,8 @@ export function memoryOfframpPort(options: {
     settlement: () => config.settlement,
     escrow: () => config.escrow,
     canaryCap: () => port.cap,
-    // As `evidence` bounds them, unless a test narrows an app.
-    limits: (rail) => port.appLimits[rail ?? ""] ?? { minimum: "1000000", maximum: "1000000000" },
+    // The live ones, unless a test gives an app its own.
+    limits: (rail) => port.appLimits[rail ?? ""] ?? MAKER_LIMITS,
     now: () => Math.max(Date.now(), maker.clock.t),
     debounceMs: 0,
     pollMs: 0,

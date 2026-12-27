@@ -408,6 +408,16 @@ function EditStep({
     refetchInterval: drag ? false : TIMEOUTS.balanceRefresh / 2,
     retry: false,
   });
+  /** A drag stopped the refresh above; its release is reading the balance again. */
+  const [rereading, setRereading] = useState(false);
+  function endDrag() {
+    setDrag(undefined);
+    // The refresh starts over, half the balance's life from now: with a third gone
+    // already, a slow answer to it could come too late.
+    if (Date.now() - balanceRead.dataUpdatedAt < TIMEOUTS.balanceRefresh / 3) return;
+    setRereading(true);
+    void balanceRead.refetch().finally(() => setRereading(false));
+  }
   // A failed refresh invalidates the query, but the last verified read has its own deadline.
   const [, expireBalance] = useState(0);
   useEffect(() => {
@@ -417,9 +427,13 @@ function EditStep({
     const timer = setTimeout(() => expireBalance(balanceRead.dataUpdatedAt), remaining);
     return () => clearTimeout(timer);
   }, [balanceEnabled, balanceRead.isRefetchError, balanceRead.dataUpdatedAt]);
-  const recentBalance = balanceRead.isRefetchError
-    ? Date.now() - balanceRead.dataUpdatedAt < TIMEOUTS.balanceRefresh
-    : balanceRead.isSuccess && !balanceRead.isStale;
+  const recentBalance =
+    // Known through a drag too, however long, and until its release has read again.
+    drag !== undefined ||
+    (rereading && !balanceRead.isPaused) ||
+    (balanceRead.isRefetchError
+      ? Date.now() - balanceRead.dataUpdatedAt < TIMEOUTS.balanceRefresh
+      : balanceRead.isSuccess && !balanceRead.isStale);
   const balance = balanceEnabled && recentBalance ? (balanceRead.data ?? null) : null;
   const checkingBalance = balanceEnabled && balanceRead.isPending;
   const cap = port.canaryCap();
@@ -853,7 +867,7 @@ function EditStep({
             onAmount={(value) => changeAmount(usdcDecimal(value.toString()))}
             onCancel={changeAmount}
             onDrag={(dragging) => {
-              if (!dragging) return setDrag(undefined);
+              if (!dragging) return endDrag();
               const pay = payPart.current?.getBoundingClientRect().top;
               const out = outPart.current?.getBoundingClientRect().top ?? pay;
               setDrag(out === pay ? "beside" : "under");
