@@ -154,8 +154,9 @@ jobs:
       # would otherwise publish bytes no one approved.
       - name: Tagged commit is on main
         run: |
+          # Full ref: a tag named origin/main would win over the short name.
           git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
             echo "tagged commit $GITHUB_SHA is not on main; refusing to publish" >&2
             exit 1
           fi
