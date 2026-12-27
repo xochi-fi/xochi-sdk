@@ -20,8 +20,18 @@ export type HeldPost = (path: string, body: unknown) => Promise<{ status: number
 
 export type HeldAnswer<T> =
   | { ok: true; data: T }
-  /** `field`: the sale field a `sale_invalid` names. */
-  | { ok: false; refusal: HeldCode; retryAfter?: number; status: number; field?: string }
+  /**
+   * `field`: the sale field a `sale_invalid` names. `unsent`: the answer says
+   * `details.sent: false`, that no submit of this op ever went out.
+   */
+  | {
+      ok: false;
+      refusal: HeldCode;
+      retryAfter?: number;
+      status: number;
+      field?: string;
+      unsent?: true;
+    }
   | { ok: false; refusal: null; offline: true }
   | { ok: false; refusal: null; offline: false; retryAfter?: number; status?: number };
 
@@ -64,7 +74,9 @@ function refusalOf(status: number, body: unknown): HeldAnswer<never> {
     .map((value) => retryAfterSchema.safeParse(value))
     .find((parsed) => parsed.success)?.data;
   const after = wait === undefined ? {} : { retryAfter: wait };
-  const named = field(field(body, "details"), "field") ?? field(field(error, "details"), "field");
+  const detail = (key: string) =>
+    field(field(body, "details"), key) ?? field(field(error, "details"), key);
+  const named = detail("field");
   return code?.success
     ? {
         ok: false,
@@ -72,6 +84,7 @@ function refusalOf(status: number, body: unknown): HeldAnswer<never> {
         status,
         ...after,
         ...(typeof named === "string" && { field: named }),
+        ...(detail("sent") === false && { unsent: true as const }),
       }
     : { ok: false, refusal: null, offline: false, status, ...after };
 }

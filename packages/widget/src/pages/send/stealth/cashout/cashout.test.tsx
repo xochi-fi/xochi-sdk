@@ -569,6 +569,24 @@ describe("cash out", () => {
     expect(riddler.requests.cashout).toHaveLength(1);
   });
 
+  it("offers it again at once after a 410 that says it was not sent, with no search", async () => {
+    const unsent = {
+      status: 410,
+      body: { error_category: "prepare_expired", details: { sent: false } },
+    };
+    const { riddler } = mount({
+      stub: { serveSubmit: (attempt) => (attempt === 0 ? unsent : undefined) },
+    });
+    await review();
+    await confirm("Hold to cash out", "Cash out");
+    expect(await screen.findByText("Your payment is still here.")).toBeTruthy();
+    expect(screen.queryByText("Don't cash out again.")).toBeNull();
+    press("Back");
+    await waitFor(() => expect(cashOutButton()).toBeTruthy());
+    expect(ranges()).toEqual([]);
+    expect(riddler.requests.cashout).toHaveLength(1);
+  });
+
   it("offers it again once a final block is past its end and no sale opened by then", async () => {
     const { until } = await signedThenGone();
     world.finalTime = until + 1;

@@ -533,6 +533,31 @@ describe("held cash-out", () => {
     expect(await sendCashout(quoted.quote, keys, deps)).toEqual({ status });
   });
 
+  it.each([
+    ["an open", open, false, "failed"],
+    ["a withdraw", withdraw, false, "expired"],
+    ["an open", open, true, "pending"],
+  ] as const)("reads a 410 on %s (%o) with sent: %s as %s", async (_name, action, sent, status) => {
+    const lost = { status: 503, body: { error_category: "claim_service_unavailable" } };
+    const gone = { status: 410, body: { error_category: "prepare_expired", details: { sent } } };
+    // Whatever an earlier answer left open, `sent: false` covers it.
+    const { deps } = setup({ serveSubmit: (attempt) => [lost, gone][attempt]! });
+    const quoted = await quoteCashout(row, action, keys, deps);
+    if (!quoted.ok) throw new Error("refused");
+    expect(await sendCashout(quoted.quote, keys, deps)).toEqual({ status });
+  });
+
+  it("reads a Withdraw over its ceiling as a high fee, and an open's costly gas as it is", async () => {
+    const at = async (action: typeof open | typeof withdraw) => {
+      const costly = refuse(503, "move_too_costly", { retryAfter: 60 });
+      const { prepares, deps } = refusing(costly);
+      const answer = await quoteCashout(row, action, keys, deps);
+      return [answer.ok || answer.refusal, prepares.length];
+    };
+    expect(await at(withdraw)).toEqual(["fee_too_high", 1]);
+    expect(await at(open)).toEqual(["move_too_costly", 1]);
+  });
+
   // Riddler checks an open again before it sends it, and says so only when nothing went out.
   it.each([
     [422, "cashout_not_enabled", open],

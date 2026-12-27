@@ -409,7 +409,10 @@ export async function quoteCashout(
   if (!answer.ok) {
     if (answer.refusal === null) return failed(answer.offline);
     // The amount left room for the reserve and the served fee limit: it is the fee that grew.
-    const fee = answer.refusal === "sale_invalid" && answer.field === "amount";
+    // A Withdraw over its ceiling is a `move_too_costly`: gas may fall, so it can be tried later.
+    const fee =
+      (answer.refusal === "sale_invalid" && answer.field === "amount") ||
+      (wanted.kind === "withdraw" && answer.refusal === "move_too_costly");
     return { ok: false, refusal: fee ? "fee_too_high" : answer.refusal, offline: false };
   }
   const { feeCap } = answer.data;
@@ -427,8 +430,9 @@ export async function quoteCashout(
 /**
  * Checks the whole op again, then signs exactly it with the held key and sends it.
  *
- * A 410 says nothing about whether the op was sent. A second open would be a second sale, so
- * an open stays pending until the chain settles it (`saleSettled`). A second Withdraw is
+ * A 410 says nothing about whether the op was sent, unless it says `sent: false`: an open has
+ * then failed, and a fresh one is safe. Otherwise a second open could be a second sale, so an
+ * open stays pending until the chain settles it (`saleSettled`). A second Withdraw is
  * harmless, and a buyer coming or leaving is enough for its 410: it is `expired`, for the
  * caller to prepare and sign again.
  */
@@ -448,7 +452,9 @@ export async function sendCashout(
   const authorization: Eip7702AuthorizationRequest | null = check.authorization;
   const { action } = quote;
   return submitSigned(quote.prepared, authorization, key, deps, undefined, {
-    onExpired: { status: action.kind === "open" ? "pending" : "expired" },
+    onExpired: (unsent) => ({
+      status: action.kind === "withdraw" ? "expired" : unsent ? "failed" : "pending",
+    }),
     ...(action.kind === "open" &&
       action.terms.market && { onUnavailable: { status: "rate_paused" } }),
   });

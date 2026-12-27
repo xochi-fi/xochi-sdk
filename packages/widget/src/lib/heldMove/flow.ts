@@ -73,7 +73,10 @@ const POLL_MS = 6_000;
  *   after a send) or a 429 says nothing about an earlier submit of the same hash.
  *   A sale at the live rate stops at that 503 instead (`onUnavailable`): its price is
  *   not back within a poll or two.
- * - 400, 401, 403 and 410 (`prepare_expired`) stop, and say nothing about an earlier submit.
+ * - A 410 with `details.sent: false` is final: Riddler counts every copy of the op it was
+ *   given, and says so only when none went out.
+ * - 400, 401, 403 and any other 410 (`prepare_expired`) stop, and say nothing about an
+ *   earlier submit.
  *   What a 410 means for a cash-out is `sendCashout`'s rule.
  * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
  *
@@ -187,8 +190,8 @@ export async function submitSigned(
   onSigned?: () => void,
   /** What to report in place of the rules above. */
   instead: {
-    /** On a 410. */
-    onExpired?: SendOutcome;
+    /** On a 410; `unsent` when it says that the op never went out. */
+    onExpired?: (unsent: boolean) => SendOutcome;
     /** On a 503 `temporarily_unavailable` while nothing can have been sent. */
     onUnavailable?: SendOutcome;
   } = {},
@@ -216,9 +219,10 @@ export async function submitSigned(
       if (status === 500 && answer.refusal === "internal_error") return { status: "failed" };
       if (status === 503 && answer.refusal && UNSENT.has(answer.refusal))
         return { status: "failed" };
-      if (status === 410 && instead.onExpired) return instead.onExpired;
+      const unsent = status === 410 && "unsent" in answer && answer.unsent === true;
+      if (status === 410 && instead.onExpired) return instead.onExpired(unsent);
       if (status !== undefined && STOPS.has(status))
-        return maybeSent ? { status: "pending" } : { status: "failed" };
+        return maybeSent && !unsent ? { status: "pending" } : { status: "failed" };
       if (status !== 503 && status !== 429) return { status: "pending" };
       if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
       else if (instead.onUnavailable && !maybeSent) return instead.onUnavailable;
