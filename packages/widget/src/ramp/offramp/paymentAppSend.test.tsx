@@ -110,10 +110,7 @@ async function deposited(port: TestOfframpPort) {
 
 const check = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
-  await waitFor(
-    () => expect(screen.queryByRole("button", { name: "Checking..." })).toBeNull(),
-    WAIT,
-  );
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Checking…" })).toBeNull(), WAIT);
 };
 
 beforeEach(() => {
@@ -549,6 +546,17 @@ describe("estimate and review", () => {
     await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
   });
 
+  it("closes the review when the new amount is over the cap", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.cap = "50000000";
+    await mount(port);
+    await chooseRail();
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "60" } });
+    screen.getByText("Limit: 50 USDC");
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Hold/ })).toBeNull();
+  });
+
   /** Revolut takes up to 30 USDC; Wise takes any amount here. */
   function revolutUpTo30(port: TestOfframpPort) {
     const evidence = port.maker.evidence.bind(port.maker);
@@ -823,39 +831,68 @@ describe("estimate and review", () => {
 });
 
 describe("a lapsed estimate", () => {
-  it("is read again in place, keeping the typed account, and never loops", async () => {
+  /** On Wise's review, with estimates that last 20 seconds and Peer's clock running. */
+  async function onReview() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    Object.defineProperty(port.maker.clock, "t", { get: () => Date.now() });
     const runtime = await port.runtime(TEST_ACCOUNT);
     const preview = vi.spyOn(runtime.client, "preview");
-    // Estimates lapse within a second or so; someone is at the page.
-    port.maker.ttlMs = 1_500;
     fireEvent.pointerDown(document.body);
     await mount(port);
     await chooseRail();
     enterPayee();
-    const input = within(screen.getByRole("group", { name: "Payout account" })).getByLabelText(
-      /Your own .* account/,
-    );
-    // The first lapse renews on its own; the renewed one lapses again at once,
-    // so the second waits for one click instead of looping.
-    await screen.findByRole("button", { name: "New estimate" }, WAIT);
-    // One automatic renewal at most, then it waits: nothing reads again by itself.
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    const renewed = preview.mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(preview.mock.calls.length).toBe(renewed);
+    // By the second: what a timer changes is rendered before the next one.
+    const pass = async (seconds: number) => {
+      for (let i = 0; i < seconds; i++) await act(() => vi.advanceTimersByTimeAsync(1_000));
+    };
+    return { port, preview, pass };
+  }
+
+  it("is read again in place once, keeping the typed account, and never loops", async () => {
+    const { port, preview, pass } = await onReview();
+    const account = () =>
+      within(screen.getByRole("region", { name: "Review cash-out" })).getByLabelText(
+        /Your own .* account/,
+      );
+    const input = account();
+    const { calls } = preview.mock;
+    const shown = calls.length;
+    // Peer goes quiet: each new estimate fails, some seconds after it was asked for.
+    const estimate = preview.getMockImplementation()!;
+    preview.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
+      throw new Error("capability_unavailable");
+    });
+    // The lapse renews on its own; without an estimate it then waits for a click.
+    await pass(60);
+    expect(calls).toHaveLength(shown + 1);
     screen.getByText("Expired");
     // Its offer lapsed with it: the logo is the estimate's.
     within(payoutApp()).getByRole("img", { name: "Wise" });
-    const renew = screen.getByRole("button", { name: "New estimate" });
-    const review = screen.getByRole("region", { name: "Review cash-out" });
     // The same review, the same input and its text: nothing was unmounted.
-    expect(within(review).getByLabelText(/Your own .* account/)).toBe(input);
+    expect(account()).toBe(input);
     expect(input).toHaveProperty("value", PAYEE);
-    fireEvent.click(renew);
-    within(payoutApp()).getByRole("img", { name: "Wise" });
-    await waitFor(() => expect(preview.mock.calls.length).toBe(renewed + 1), WAIT);
+    preview.mockImplementation(estimate);
+    fireEvent.click(screen.getByRole("button", { name: "New estimate" }));
+    await screen.findByText(/^Valid until/, {}, WAIT);
+    expect(calls).toHaveLength(shown + 2);
+    expect(account()).toBe(input);
     expect(port.signed).toEqual([]);
+  });
+
+  it("is left alone once nobody has touched the page for three minutes", async () => {
+    const { preview, pass } = await onReview();
+    const { calls } = preview.mock;
+    await pass(150);
+    // While someone is there, each lapse brings a new estimate.
+    expect(calls.length).toBeGreaterThan(4);
+    await pass(60);
+    const asked = calls.length;
+    await pass(120);
+    expect(calls).toHaveLength(asked);
+    screen.getByText("Expired");
+    screen.getByRole("button", { name: "New estimate" });
   });
 });
 
@@ -994,14 +1031,40 @@ describe("payment app setup", () => {
     await staysOpen();
   });
 
-  it("lists a ready app again once its offer expired behind another app's setup", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
-    const { ready } = port.maker;
-    vi.spyOn(port.maker, "readiness").mockImplementation(async (...args: unknown[]) => ({
+  function onlyRevolutNeedsSetup({ maker }: TestOfframpPort) {
+    const { ready } = maker;
+    vi.spyOn(maker, "readiness").mockImplementation(async (...args: unknown[]) => ({
       ...ready,
       sellerSetup: args[1] === "revolut" ? "required" : "ready",
     }));
+  }
+
+  it("drops the setup step when a new amount cannot be read, whatever the picker was reading", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    onlyRevolutNeedsSetup(port);
+    const { provider } = await port.runtime(TEST_ACCOUNT);
+    const setup = await chooseSetupRail(port);
+    const tag = setup.getByRole("textbox", { name: "Revolut tag" });
+    // Expired offers: the open picker reads them again, with the step left as it is.
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    port.maker.clock.t = Date.now();
+    const reads = vi.spyOn(provider, "capabilities").mockRejectedValue(new Error("offline"));
+    await openRampPicker("Payout app");
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1), WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(tag.isConnected).toBe(true);
+    // That read was for the old amount. The next one speaks for itself.
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "24" } });
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2), WAIT);
+    await waitFor(() => expect(tag.isConnected).toBe(false), WAIT);
+    expect(payout()).toBeUndefined();
+  });
+
+  it("lists a ready app again once its offer expired behind another app's setup", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    onlyRevolutNeedsSetup(port);
     const { provider } = await port.runtime(TEST_ACCOUNT);
     const reads = vi.spyOn(provider, "capabilities");
     const setup = await chooseSetupRail(port);
