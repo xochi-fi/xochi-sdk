@@ -20,7 +20,7 @@ import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT } from "../../test/waitBudget.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { findTokenBySymbol } from "./config.js";
-import { apiStub, renderTrade } from "./harness.js";
+import { apiStub, harnessReceipts, renderTrade } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 
 const { flags, host } = vi.hoisted(() => ({
@@ -37,6 +37,8 @@ vi.mock("../../config.js", async (importOriginal) => ({
 }));
 
 const BASE = 8453;
+const APPROVAL = `0x${"ab".repeat(32)}` as const;
+harnessReceipts.set(APPROVAL, "success");
 const ARBITRUM = 42161;
 const fromAsset = findTokenBySymbol(BASE, "USDC")!.address;
 const toAsset = findTokenBySymbol(ARBITRUM, "USDC")!.address;
@@ -90,6 +92,7 @@ const fixture = (
   routes: unknown[],
   spec = "0.15.0",
   advertised: unknown = { [ARBITRUM]: [PINNED] },
+  ordinary: Record<string, unknown> = {},
 ) => ({
   source: "live",
   capabilities: {
@@ -137,6 +140,7 @@ const fixture = (
             settlement: "inventory",
             quote: "firm",
             execute: true,
+            ...ordinary,
           }
         : legacy,
       ...routes,
@@ -145,9 +149,9 @@ const fixture = (
 });
 
 function RefreshCapabilities() {
-  const { retry, isLive } = useCapabilities();
+  const { retry, isLive, isFetching } = useCapabilities();
   return (
-    <button onClick={retry} data-live={isLive}>
+    <button onClick={retry} data-live={isLive} data-fetching={isFetching}>
       Reload capabilities
     </button>
   );
@@ -207,6 +211,8 @@ async function setup(
   }: { advertised?: unknown; chain?: number; connected?: boolean } = {},
 ) {
   let capabilities = fixture(rows, spec, advertised);
+  // What the next capabilities answer, and the next signature, wait for.
+  const held: { capabilities?: Promise<void>; wallet?: Promise<void> } = {};
   const quotes: Record<string, unknown>[] = [];
   const reads: string[] = [];
   const executions: unknown[] = [];
@@ -241,14 +247,19 @@ async function setup(
     },
     {
       onWalletRpc: (method) => walletMethods.push(method),
-      walletResults: { eth_signTypedData_v4: `0x${"11".repeat(65)}` },
+      walletResults: {
+        eth_signTypedData_v4: `0x${"11".repeat(65)}`,
+        eth_sendTransaction: APPROVAL,
+      },
     },
   );
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/api/capabilities")) reads.push(url);
     if (url.includes("/api/intent/quote")) quoteUrls.push(url);
-    return stub(input, init).then((response) => {
+    return stub(input, init).then(async (response) => {
+      if (url.includes("/api/capabilities")) await held.capabilities;
+      if (String(init?.body).includes("eth_signTypedData_v4")) await held.wallet;
       Object.defineProperty(response, "url", { value: url });
       return response;
     });
@@ -283,8 +294,12 @@ async function setup(
     reads,
     executions,
     walletMethods,
-    refresh: (next: unknown[]) => {
-      capabilities = fixture(next, spec);
+    held,
+    refresh: (
+      next: unknown[],
+      { windows = advertised, ordinary }: { windows?: unknown; ordinary?: Record<string, unknown> },
+    ) => {
+      capabilities = fixture(next, spec, windows, ordinary);
       fireEvent.click(screen.getByRole("button", { name: "Reload capabilities" }));
     },
   };
@@ -305,6 +320,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
   Object.assign(flags, { btcSol: false, longTail: false, eth: false });
   host.sellers = undefined;
   intentAPI.clearQuoteCache();
@@ -613,7 +629,8 @@ it.each([
 it("shows a firm floor in BTC base-unit precision and invalidates execution when authority changes", async () => {
   flags.btcSol = true;
   const route = payout(BTC, "BTC", "native");
-  const { quotes, refresh, executions } = await setup([route]);
+  const trade = await setup([route]);
+  const { quotes } = trade;
   const recipient = await chooseBitcoin();
   fireEvent.change(recipient, { target: { value: bitcoinRecipient } });
   fireEvent.change(pay(), { target: { value: "100" } });
@@ -628,10 +645,125 @@ it("shows a firm floor in BTC base-unit precision and invalidates execution when
   await waitFor(() => expect(submit().disabled).toBe(false), WAIT);
   fireEvent.click(submit());
   const confirm = await screen.findByRole("button", { name: "Confirm swap" }, WAIT);
-  refresh([{ ...route, execute: false }]);
+  await refreshTo(trade, [{ ...route, execute: false }]);
   fireEvent.click(confirm);
   await waitFor(() => expect(submit().disabled).toBe(true), WAIT);
-  expect(executions).toEqual([]);
+  expect(trade.walletMethods).not.toContain("eth_signTypedData_v4");
+  expect(trade.executions).toEqual([]);
+});
+
+const ordinaryQuote = (request: Record<string, unknown>) =>
+  firm(request, { expected_to_amount: "204900", delivery: "exact" });
+const anotherRoute = {
+  origin: { ...origin, asset_id: fromAsset },
+  destination: { kind: "chain", chain_id: ARBITRUM, token: "WETH", asset_id: weth },
+  privacy_modes: ["public"],
+  settlement: "inventory",
+  quote: "firm",
+  execute: true,
+};
+
+const deferred = () => {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  return { wait, release };
+};
+const reloadButton = () => screen.getByRole("button", { name: "Reload capabilities" });
+const confirmButton = () =>
+  screen.queryByRole<HTMLButtonElement>("button", { name: "Confirm swap" });
+
+/** A confirm sheet open on an ordinary firm route or on a MAGIC sale. */
+async function openReview(kind: "ordinary" | "MAGIC") {
+  flags.longTail = true;
+  const rows = kind === "MAGIC" ? [magicForWeth()] : [];
+  const trade = await setup(
+    rows,
+    kind === "MAGIC" ? wethSale : ordinaryQuote,
+    undefined,
+    "public",
+    { chain: kind === "MAGIC" ? ARBITRUM : BASE },
+  );
+  if (kind === "MAGIC") await chooseToken("MAGIC", "pay", true);
+  fireEvent.change(pay(), { target: { value: "0.1" } });
+  await waitFor(() => expect(submit().disabled).toBe(false), WAIT);
+  fireEvent.click(submit());
+  await screen.findByRole("button", { name: "Confirm swap" }, WAIT);
+  return { ...trade, rows };
+}
+
+/** Refresh to `next`, checking `during` while the answer is out. */
+async function refreshTo(
+  { held, refresh }: Pick<Awaited<ReturnType<typeof setup>>, "held" | "refresh">,
+  next: unknown[],
+  change: Parameters<typeof refresh>[1] = {},
+  during = () => {},
+) {
+  const answer = deferred();
+  held.capabilities = answer.wait;
+  refresh(next, change);
+  await waitFor(() => expect(reloadButton().dataset.fetching).toBe("true"), WAIT);
+  during();
+  await act(async () => answer.release());
+  await waitFor(() => expect(reloadButton().dataset.fetching).toBe("false"), WAIT);
+}
+
+it.each(["ordinary", "MAGIC"] as const)(
+  "keeps an open review through an unchanged refresh: %s",
+  async (kind) => {
+    const trade = await openReview(kind);
+    const quoted = trade.quotes.length;
+    const reviewable = () => expect(confirmButton()?.disabled).toBe(false);
+    await refreshTo(trade, trade.rows, {}, reviewable);
+    reviewable();
+    // Another route appearing is no change to this one.
+    await refreshTo(trade, [...trade.rows, anotherRoute], {}, reviewable);
+    reviewable();
+    expect(trade.quotes).toHaveLength(quoted);
+    fireEvent.click(confirmButton()!);
+    await waitFor(() => expect(trade.walletMethods).toContain("eth_signTypedData_v4"), WAIT);
+  },
+);
+
+it.each(["ordinary", "MAGIC"] as const)(
+  "keeps a signature through an unchanged refresh: %s",
+  async (kind) => {
+    const trade = await openReview(kind);
+    const prompt = deferred();
+    trade.held.wallet = prompt.wait;
+    fireEvent.click(confirmButton()!);
+    await waitFor(() => expect(trade.walletMethods).toContain("eth_signTypedData_v4"), WAIT);
+    await refreshTo(trade, trade.rows);
+    await act(async () => prompt.release());
+    await waitFor(() => expect(trade.executions).toHaveLength(1), WAIT);
+  },
+);
+
+it.each<[string, "ordinary" | "MAGIC", unknown[], Parameters<typeof refreshTo>[2]]>([
+  ["the route gone", "MAGIC", [], {}],
+  ["execution off", "MAGIC", [{ ...magicForWeth(), execute: false }], {}],
+  ["a preview instead", "MAGIC", [magicForWeth("preview")], {}],
+  [
+    "another pinned seller window",
+    "MAGIC",
+    [magicForWeth()],
+    { windows: { [ARBITRUM]: [{ ...PINNED, valid_until: PINNED.valid_until - 1 }] } },
+  ],
+  ["another settlement", "ordinary", [], { ordinary: { settlement: "quote_through" } }],
+  ["the mode gone", "ordinary", [], { ordinary: { privacy_modes: ["stealth"] } }],
+])("drops a signature when the refresh brings %s", async (_, kind, next, change) => {
+  const trade = await openReview(kind);
+  const prompt = deferred();
+  trade.held.wallet = prompt.wait;
+  fireEvent.click(confirmButton()!);
+  await waitFor(() => expect(trade.walletMethods).toContain("eth_signTypedData_v4"), WAIT);
+  const prompted = [...trade.walletMethods];
+  await refreshTo(trade, next, change);
+  await act(async () => {
+    prompt.release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+  expect(trade.walletMethods).toEqual(prompted);
+  expect(trade.executions).toEqual([]);
 });
 
 it("quotes ETH and WETH using their separate advertised asset IDs", async () => {

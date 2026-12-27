@@ -75,6 +75,10 @@ export interface ExpandedRoutePolicy {
   execute: boolean;
   fromAssetId: string;
   toAssetId: string;
+  /** The row's settlement method. */
+  settlement?: string;
+  /** The seller windows advertised for a firm long-tail row's origin chain. */
+  sellers?: unknown;
 }
 
 export type ResolvedRouteAvailability =
@@ -508,6 +512,11 @@ function expandedRoutePolicy(
     toAssetId,
     newCorridor: provider || newEthPayout || longTail,
     longTail,
+    settlement,
+    ...(longTail &&
+      quote === "firm" && {
+        sellers: (caps.raw.long_tail_sellers as Record<string, unknown>)[origin.chainId],
+      }),
   };
 }
 
