@@ -567,6 +567,30 @@ describe("estimate and review", () => {
     await approveInWallet(port, 2);
   });
 
+  it("closes the review when the balance falls below its amount, until it is back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ttlMs = 10 * 60_000;
+    Object.defineProperty(port.maker.clock, "t", { get: () => Date.now() });
+    let spendable = 100_000_000n;
+    port.spendable = async () => spendable;
+    await mount(port);
+    await chooseRail("80");
+    enterPayee();
+    const hold = () => screen.queryByRole("button", { name: "Hold to cash out" });
+    expect(hold()?.getAttribute("aria-disabled")).toBe("false");
+    spendable = 50_000_000n;
+    await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
+    await screen.findByText("Need 30 more", {}, WAIT);
+    await waitFor(() => expect(hold()).toBeNull(), WAIT);
+    spendable = 100_000_000n;
+    await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
+    // The review comes back with the account as typed.
+    await waitFor(() => expect(hold()?.getAttribute("aria-disabled")).toBe("false"), WAIT);
+    expect(payout()).toBe("You get ≈ 79.2");
+    expect(port.signed).toEqual([]);
+  });
+
   it("closes the review when the new amount is over the cap", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.cap = "50000000";

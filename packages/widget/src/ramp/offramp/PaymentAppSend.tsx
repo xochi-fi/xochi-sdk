@@ -525,8 +525,7 @@ function EditStep({
     setupFound ?? (kept && !kept.card.selectable && state.status !== "idle" ? kept : undefined);
   useEffect(() => {
     // No new estimate is coming for the old review, or setup opens in its place.
-    if ((repricing && (balanceNote || (checked && !chosen))) || (reviewing && setupFound))
-      flow.edit();
+    if (reviewing && (balanceNote || (repricing && checked && !chosen) || setupFound)) flow.edit();
     if (!checked || chosen || setupFound) return;
     // The app does not take the changed amount, others do: the user picks again
     // if they picked it, else another is preselected.
