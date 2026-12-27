@@ -249,7 +249,8 @@ The default receipt reader compares sender, chain, target, calldata and value
 against the unsigned plan and extracts the deposit ID from that escrow's confirmed
 creation event. Unknown receipts stay pending. Reload recovery independently checks
 the creation transaction/receipt. Deposit status reads compare chain balances and
-active intents with indexed verified fills and withdrawals. ProtocolViewerV4's
+active intents with indexed fills and withdrawals. A part the seller released by hand in
+Peer's app (`MANUALLY_RELEASED`) is a fill too, with no fiat amount. ProtocolViewerV4's
 available liquidity excludes unavailable reservations. Indexed balances and totals
 must agree exactly; disagreement or missing data yields `in_doubt`. The reader caps
 history at 1,000 rows and fails closed if truncated, rather than guessing a terminal

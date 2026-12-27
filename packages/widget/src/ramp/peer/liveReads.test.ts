@@ -3,6 +3,7 @@ import { createLivePeerOfframpProvider } from "./liveProvider.js";
 import type { UnsignedMakerSDK } from "./sdkMaker.js";
 import { peerPayeeHash } from "./payeeHash.js";
 import { createLiveMakerSDK } from "../offramp/port.js";
+import { canWithdraw } from "../offramp/model.js";
 import { describe, expect, it, vi } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import { currencyInfo, getContracts, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
@@ -555,6 +556,50 @@ describe("default public maker reads", () => {
       swept: "100000",
     });
   });
+  it("counts what the seller released by hand in Peer's app, with no fiat amount for it", async () => {
+    const { defaults, chain, indexer } = setup();
+    const byHand = {
+      intentHash,
+      amount: "10000000",
+      status: "MANUALLY_RELEASED",
+      releasedAmount: "10000000",
+      orchestratorAddress: config.orchestrator,
+    };
+    const proven = {
+      ...byHand,
+      intentHash: `0x${"6".repeat(64)}`,
+      amount: "15000000",
+      status: "FULFILLED",
+      releasedAmount: "15000000",
+      paymentAmount: "1488",
+      paymentCurrency: currencyInfo.USD.currencyCodeHash,
+    };
+    chain.remaining = 15000000n;
+    indexer.remaining = "15000000";
+    indexer.filled = "10000000";
+    indexer.intents = [byHand];
+    const open = await defaults.reads.deposit("123", wallet);
+    expect(open).toMatchObject({
+      remaining: "15000000",
+      unmatched: "15000000",
+      filled: "10000000",
+    });
+    expect(open).not.toHaveProperty("deliveredFiat");
+    // The rest proven as usual: the sums agree, and part of the fiat is not shown as all of it.
+    chain.remaining = 0n;
+    indexer.remaining = "0";
+    indexer.filled = "25000000";
+    indexer.closed = true;
+    for (const intents of [
+      [byHand, proven],
+      [proven, byHand],
+    ]) {
+      indexer.intents = intents;
+      const settled = await defaults.reads.deposit("123", wallet);
+      expect(settled).toMatchObject({ remaining: "0", filled: "25000000", closed: true });
+      expect(settled).not.toHaveProperty("deliveredFiat");
+    }
+  });
   it("refuses incoherent or unverified indexer facts", async () => {
     const s = setup();
     s.indexer.remaining = "1";
@@ -695,6 +740,30 @@ describe("default public maker reads", () => {
     expect((await resumed.orderStatus(preview.operation_id)).phase).toBe("awaiting_buyer");
     expect(plans).toBe(1);
     expect([...values.values()].join("")).not.toContain("synthetic-own-account");
+
+    // The seller releases a buyer's part by hand in Peer's app: the rest can be withdrawn.
+    const releasedByHand = (amount: string, remaining: string) => {
+      s.chain.remaining = BigInt(remaining);
+      Object.assign(s.indexer, { remaining, filled: amount });
+      s.indexer.intents = [
+        {
+          intentHash,
+          amount,
+          status: "MANUALLY_RELEASED",
+          releasedAmount: amount,
+          orchestratorAddress: config.orchestrator,
+        },
+      ];
+    };
+    releasedByHand("10000000", "15000000");
+    const partly = await resumed.orderStatus(preview.operation_id);
+    expect(partly.amounts).toMatchObject({ filled: "10000000", withdrawable: "15000000" });
+    expect(canWithdraw(partly.snapshot, partly.phase)).toBe(true);
+    // All of it: the order ends as paid.
+    releasedByHand("25000000", "0");
+    const all = await resumed.orderStatus(preview.operation_id);
+    expect(all.phase).toBe("delivered");
+    expect(all.snapshot).toMatchObject({ terminal: true, peer: { state: "completed" } });
   });
   it("asks again when a rate feed posts between the last read and the deposit", async () => {
     const s = setup();

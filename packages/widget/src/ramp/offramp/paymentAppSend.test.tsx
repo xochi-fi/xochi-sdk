@@ -1702,6 +1702,26 @@ describe("reload", () => {
     await screen.findByText("24.75 EUR paid", {}, WAIT);
   });
 
+  it("shows no paid figure for USDC released by hand, and offers the rest back", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await deposited(port);
+    const { facts } = port.maker;
+    // Peer has no fiat amount for a release by hand (liveReads.test.ts).
+    Object.assign(facts, { remaining: "15000000", unmatched: "15000000", filled: "10000000" });
+    await check();
+    await screen.findByText("10 of 25 paid · 15 to withdraw", {}, WAIT);
+    screen.getByText("Withdraw rest");
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).toContain("≈ 24.75 USD");
+    expect(order.textContent).not.toMatch(/USD paid|unconfirmed/);
+    Object.assign(facts, { remaining: "0", unmatched: "0", filled: "25000000", closed: true });
+    await check();
+    await screen.findByText("Paid", {}, WAIT);
+    expect(order.textContent).toContain("≈ 24.75 USD");
+    expect(order.textContent).not.toMatch(/USD paid|unconfirmed/);
+    screen.getByRole("button", { name: "New cash-out" });
+  });
+
   it("reconciles a deposit whose hash the page lost, only from the pasted hash", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.hasAllowance = true;

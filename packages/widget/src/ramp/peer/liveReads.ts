@@ -576,7 +576,11 @@ export function createDefaultMakerReads(options: {
           activeAmount += intent.amount;
         }
         if (activeAmount !== outstanding) broken();
-        const fulfilled = data.Intent.filter((i) => i.status === "FULFILLED");
+        // Paid with proof, or released by hand by the seller in Peer's app (no fiat
+        // amount): the index counts both as taken.
+        const fulfilled = data.Intent.filter(
+          (i) => i.status === "FULFILLED" || i.status === "MANUALLY_RELEASED",
+        );
         const filled = fulfilled.reduce((n, i) => {
           if (i.releasedAmount === null) broken();
           return n + BigInt(i.releasedAmount);

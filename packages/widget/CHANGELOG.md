@@ -27,6 +27,7 @@
 ### Fixed
 
 - Pressing "Hold to cash out" or "Hold to buy" while it was inactive, and lifting once it was active again, no longer confirms without the hold.
+- A cash-out whose USDC was released by hand in Peer's app shows what is paid and offers the rest to withdraw. It stayed at "Deposit unconfirmed. Don't deposit again."
 - A second cash-out to the same app in one session goes through. It failed right after the hold with "Deposit unconfirmed. Don't deposit again.", though nothing was deposited.
 - A price update that lands just before a EUR or GBP deposit asks for the new estimate. It ended the order.
 - Cash out refuses a Revolut or X Money payee from Peer that is not the account typed, before anything is signed.
