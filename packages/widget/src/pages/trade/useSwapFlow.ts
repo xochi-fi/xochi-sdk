@@ -163,6 +163,8 @@ export interface UseSwapFlowParams {
   amountBigInt: bigint;
   /** The amount is being dragged (`useSwapAmount`): nothing is submitted. */
   sliding: boolean;
+  /** It was let go, and its request has not left yet: the button's words stay. */
+  slideAsks: boolean;
   insufficientBalance: boolean;
   /** Origin balance; null while it is not known. */
   currentBalance: bigint | null;
@@ -259,6 +261,7 @@ export function useSwapFlow({
   amount,
   amountBigInt,
   sliding,
+  slideAsks,
   insufficientBalance,
   currentBalance,
   balanceFills,
@@ -1255,7 +1258,7 @@ export function useSwapFlow({
                   ? tagDestination
                     ? "Check the tag"
                     : "Check recipient address"
-                  : sliding
+                  : sliding || slideAsks
                     ? intent.quote
                       ? "Updating quote..."
                       : "Getting quote..."

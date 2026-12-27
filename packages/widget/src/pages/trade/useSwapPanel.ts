@@ -517,6 +517,7 @@ export function useSwapPanel(
     amount: amounts.amount,
     amountBigInt: amounts.amountBigInt,
     sliding: amounts.sliding,
+    slideAsks: amounts.slideAsks,
     insufficientBalance: amounts.insufficientBalance,
     currentBalance: amounts.currentBalance,
     balanceFills: amounts.slider.high > 0n,

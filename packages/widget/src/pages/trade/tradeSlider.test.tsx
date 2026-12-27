@@ -573,6 +573,45 @@ describe("Trade's amount slider", () => {
     expect(asked.slice(0, 2)).toEqual(["20000000", "60000000"]);
   });
 
+  it("keeps its button's words after a slide away from a decline, until it asks", async () => {
+    const { asked, gate } = venue({
+      answer: (r: Request) => (r.from_amount === "20000000" ? declined() : quoteFor(r)),
+    });
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await until(() => expect(button().textContent).toBe("Quote failed"));
+    press(20);
+    moveTo(10);
+    const held = button().textContent;
+    expect(held).toMatch(/quote\.\.\.$/);
+    gate.hold = new Promise(() => {});
+    lift(10);
+    for (; asked.length < 2; await settle(50)) {
+      expect(button().textContent).toBe(held);
+      expect(button().disabled).toBe(true);
+    }
+    expect(button().textContent).toBe("Getting quote...");
+  });
+
+  it("says a decline again after a scroll, or a drag back to it", async () => {
+    const { asked } = venue({ answer: declined });
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await until(() => expect(button().textContent).toBe("Quote failed"));
+    press(20);
+    moveTo(60);
+    scrolls();
+    await settle();
+    expect(button().textContent).toBe("Quote failed");
+    press(20);
+    moveTo(60);
+    moveTo(20);
+    lift(20);
+    await settle();
+    expect(button().textContent).toBe("Quote failed");
+    expect(asked).toEqual(["20000000"]);
+  });
+
   it("gives a flip's stand-in amount back on a scroll", async () => {
     venue({ "/api/capabilities": EXACT_OUTPUT });
     const panel = await renderPanel();
@@ -666,6 +705,8 @@ describe("Trade's amount slider", () => {
     fireEvent.change(slider(), { target: { value: slider().max } });
     expect(pay().value).toBe("1,234.56789");
     expect(slider().value).toBe(slider().max);
+    // A plain balance: the slider's end is its Max.
+    expect(document.querySelector(".cd-chip")).toBeNull();
   });
 
   it("is off with its thumb at 0 for an empty balance, and for one not read", async () => {

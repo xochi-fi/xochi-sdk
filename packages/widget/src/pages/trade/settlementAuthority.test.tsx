@@ -337,6 +337,7 @@ function FlowAuthorityProbe({
     amount: "5",
     amountBigInt,
     sliding: false,
+    slideAsks: false,
     insufficientBalance: false,
     currentBalance: 5_000_000n,
     balanceFills: true,

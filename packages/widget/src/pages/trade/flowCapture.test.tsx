@@ -130,6 +130,7 @@ function FlowProbe({
     amount: "5",
     amountBigInt: 5_000_000n,
     sliding: false,
+    slideAsks: false,
     insufficientBalance: false,
     currentBalance: 5_000_000n,
     balanceFills: true,
