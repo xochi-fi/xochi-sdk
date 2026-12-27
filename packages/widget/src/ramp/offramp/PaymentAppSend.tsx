@@ -40,7 +40,7 @@ import { HoldButton } from "../../components/HoldButton.js";
 import { userPresent } from "../../lib/userPresence.js";
 import { shortAmount } from "../../components/ActivityRow.js";
 import { AddressValue } from "../../components/AddressValue.js";
-import { IconButton, IconLink, RefreshIcon } from "../../components/Icons.js";
+import { IconButton, IconLink, PencilIcon, RefreshIcon } from "../../components/Icons.js";
 import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress } from "../../components/StepProgress.js";
 import { listLocalOfframps } from "./localOfframps.js";
@@ -287,7 +287,16 @@ function useLapsed(preview: OfframpQuote["preview"]): boolean {
   return stale;
 }
 
-function EstimateFacts({ quote, repricing }: { quote: OfframpQuote; repricing: boolean }) {
+function EstimateFacts({
+  quote,
+  repricing,
+  onChangeAccount,
+}: {
+  quote: OfframpQuote;
+  repricing: boolean;
+  /** Replaces the registered account; absent while the order is being confirmed. */
+  onChangeAccount?: () => void;
+}) {
   const { preview, registeredPayee } = quote;
   const stale = useLapsed(preview);
   const fiat = preview.receive.asset;
@@ -325,6 +334,16 @@ function EstimateFacts({ quote, repricing }: { quote: OfframpQuote; repricing: b
         <div>
           <dt>Payout account</dt>
           <dd>{registeredPayee}</dd>
+          <dd>
+            <IconButton
+              label="Use a different account"
+              className="cash-facts__edit"
+              disabled={!onChangeAccount}
+              onClick={onChangeAccount}
+            >
+              <PencilIcon />
+            </IconButton>
+          </dd>
         </div>
       )}
     </dl>
@@ -623,6 +642,15 @@ function EditStep({
     );
     refresh();
   }
+  function changeAccount(rail: string) {
+    flow.forgetRegistration(rail);
+    setRegistrations((map) => {
+      const next = new Map(map);
+      next.delete(rail);
+      return next;
+    });
+    flow.clearSetupNotice();
+  }
   const setupStep = !reviewing && !sellerStep && !registration?.refused ? setupChoice : undefined;
   const lost =
     selected !== undefined &&
@@ -823,7 +851,22 @@ function EditStep({
               Enter a valid amount
             </span>
           )}
-          {quote && <EstimateFacts quote={quote} repricing={repricing} />}
+          {quote && (
+            <EstimateFacts
+              quote={quote}
+              repricing={repricing}
+              onChangeAccount={
+                frozen
+                  ? undefined
+                  : () => {
+                      changeAccount(quote.offer.rail.id);
+                      // The app was ready with the old account: back to its setup.
+                      flow.edit();
+                      refresh();
+                    }
+              }
+            />
+          )}
           {setupStep && (
             <p className="send-note">
               {[
@@ -929,15 +972,7 @@ function EditStep({
           step={sellerStep}
           onConnecting={setConnecting}
           accountKey={registration.account}
-          onChangeAccount={() => {
-            flow.forgetRegistration(selected);
-            setRegistrations((map) => {
-              const next = new Map(map);
-              next.delete(selected);
-              return next;
-            });
-            flow.clearSetupNotice();
-          }}
+          onChangeAccount={() => changeAccount(selected)}
           onRecheck={() => {
             // A refused registration is retried: the Peer app may have finished it.
             if (registration.refused)

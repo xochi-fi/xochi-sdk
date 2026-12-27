@@ -150,6 +150,22 @@
   overflow-wrap: anywhere;
 }
 
+/* A small mark beside the account in a 44 px tap that costs the line no height.
+   The tap reaches 7 px under the line, short of the hold, and the rest above it. */
+.cash-facts .cash-facts__edit {
+  display: flex;
+  font-size: inherit;
+  box-sizing: border-box;
+  margin-block: calc(1.4em - 37px) -7px;
+  margin-inline-start: -14px;
+  padding-top: calc(30px - 1.4em);
+}
+
+.cash-facts__edit > .line-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .cash-meta__max {
   flex: none;
   min-width: 44px;

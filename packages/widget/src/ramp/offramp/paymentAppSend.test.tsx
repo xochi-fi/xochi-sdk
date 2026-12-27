@@ -1026,6 +1026,37 @@ describe("payment app setup", () => {
     expect(port.signed).toEqual([]);
   });
 
+  it("replaces the registered account from the review", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const { maker } = port;
+    maker.ready.sellerSetup = "required";
+    const setup = await chooseSetupRail(port);
+    const register = maker.registerOwnPayee.bind(maker);
+    maker.registerOwnPayee = async (...args) => {
+      const hash = await register(...args);
+      maker.ready.sellerSetup = "ready";
+      return hash;
+    };
+    Object.assign(maker, { forgetPayee: () => (maker.ready.sellerSetup = "required") });
+    const enter = (account: string) => {
+      const form = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+      fireEvent.change(form.getByRole("textbox"), { target: { value: account } });
+      fireEvent.click(form.getByRole("button", { name: "Register with Peer" }));
+    };
+    setup.getByRole("textbox", { name: "Revolut tag" });
+    enter("wrong-account-11");
+    await screen.findByText("wr••••11", {}, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Use a different account" }));
+    // No review, no hold: the wrong account is gone until another is registered.
+    expect(screen.queryByRole("button", { name: "Hold to cash out" })).toBeNull();
+    await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+    enter(PAYEE);
+    await screen.findByText("sy••••42", {}, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
+    await approveInWallet(port, 2);
+    expect(maker.registeredAccounts).toEqual(["wrong-account-11", PAYEE]);
+  });
+
   it("shows the payout before registering, with nothing to hold", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";
@@ -1295,7 +1326,8 @@ describe("payment app setup", () => {
       expect(screen.queryByRole("heading", { name: "Connect Revolut to Peer" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Connect Revolut" })).toBeNull();
       expect(screen.queryByRole("link", { name: "Open Peer app" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Use a different account" })).toBeNull();
+      // The review's own, and no second one.
+      screen.getByRole("button", { name: "Use a different account" });
       expect(screen.queryByRole("form", { name: "Set up Revolut with Peer" })).toBeNull();
     }
 
