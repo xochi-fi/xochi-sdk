@@ -215,6 +215,14 @@ describe("Trade's amount slider", () => {
     await renderTrade(<SwapPanel />, connected);
     type("20");
     await quoted("10");
+    // Held, back on the very amount the quote is for: still nothing to take.
+    press(20);
+    moveTo(60);
+    moveTo(20);
+    fireEvent.click(button());
+    expect(button().disabled).toBe(true);
+    lift(20);
+    expect(screen.queryByRole("dialog")).toBeNull();
     // A tap, a drag and a key.
     press(80);
     lift(80);
