@@ -16,6 +16,7 @@
   min-width: 0;
 }
 
+/* The payout moves to a second line only when the first cannot hold it. */
 .cash-line {
   flex-wrap: wrap;
   row-gap: 0;
@@ -105,33 +106,31 @@
 }
 
 /* The escrow address keeps its copy button beside it, under its own label. */
-.ramp-consent__terms .ramp-quote__escrow {
+.cash-meta__terms .ramp-quote__escrow {
   flex-wrap: wrap;
   margin: 0;
 }
 
-.ramp-consent__terms .ramp-quote__escrow dd {
+.cash-meta__terms .ramp-quote__escrow dd {
   flex-basis: 100%;
 }
 
+/* `Max` and the (i) bring their own space (44 px taps); the (i)'s mark ends
+   where the fields below do, which leaves every sentence its width at 344 px. */
 .cash-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   min-height: 44px;
+  margin-inline-end: -12px;
 }
 
 .cash-meta__facts {
+  flex: 1;
   min-width: 0;
 }
 
 .cash-meta__facts > .send-field__error {
   padding: 0;
-}
-
-.cash-meta__facts > .ramp-rail__name {
-  font-size: 0.875rem;
 }
 
 .cash-facts {
@@ -169,6 +168,10 @@
   cursor: pointer;
 }
 
+.info-popover__panel .cash-meta__accepts {
+  margin-bottom: 0.5rem;
+}
+
 .cash-meta__max:disabled {
   opacity: 0.5;
   cursor: default;
@@ -178,12 +181,6 @@
   display: inline-block;
   width: 4em;
   height: 0.8em;
-}
-
-@media (max-width: 420px) {
-  .cash-line--long > .cash-line__pay {
-    flex-basis: 100%;
-  }
 }
 
 /* The sheet: logo over name, four across. "Setup required" heads its group once. */

@@ -531,9 +531,9 @@ describe("estimate and review", () => {
     );
     await mount(port);
     await chooseRail();
-    expect(screen.getByText("Fees").nextElementSibling?.textContent).toBe("0.1 USDC (Peer fee)");
+    expect(screen.getByText("Peer fee").nextElementSibling?.textContent).toBe("0.1 USDC");
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
-    expect(screen.getByText("Fees").nextElementSibling?.textContent).toBe("");
+    expect(screen.getByText("Peer fee").nextElementSibling?.textContent).toBe("");
   });
 
   it("renews the figures for Max, within the cap", async () => {
@@ -662,8 +662,8 @@ describe("estimate and review", () => {
       "Turn on “Find me by Wisetag”",
     );
     // The disclosures open before anything is registered.
-    fireEvent.click(setup.getByRole("button", { name: "Terms" }));
-    expect(setup.getByRole("dialog", { name: "Terms" }).textContent).toMatch(
+    fireEvent.click(screen.getByRole("button", { name: "Terms" }));
+    expect(screen.getByRole("dialog", { name: "Terms" }).textContent).toMatch(
       /Your name is tied to this wallet.*Deposit to Peer escrow/,
     );
     // An email is no Wisetag: it cannot be registered.
@@ -696,20 +696,6 @@ describe("estimate and review", () => {
     expect(hold.getAttribute("aria-disabled")).toBe("true");
     enterPayee();
     expect(hold.getAttribute("aria-disabled")).toBe("false");
-  });
-
-  it("breaks the line at the fourth character, whatever the payout", async () => {
-    await mount(memoryOfframpPort({ account: TEST_ACCOUNT }));
-    const amount = screen.getByLabelText("USDC to cash out");
-    const long = () => section().querySelector(".cash-line--long") !== null;
-    for (const [value, broken] of [
-      ["", false],
-      ["100", false],
-      ["1000", true],
-    ] as const) {
-      fireEvent.change(amount, { target: { value } });
-      expect(long()).toBe(broken);
-    }
   });
 
   it("honors supported defaults and discards late discovery after changing currency", async () => {
@@ -755,27 +741,38 @@ describe("estimate and review", () => {
     await mount(port);
     await chooseRail();
     const review = screen.getByRole("region", { name: "Review cash-out" });
-    const text = review.textContent ?? "";
     expect(payoutApp().getAttribute("aria-label")).toContain("Wise");
     expect(payout()).toBe("You get ≈ 24.75");
     expect(section().textContent).toMatch(/Valid until \d/);
     // One (i): the terms, and where the USDC goes with the escrow's address.
     expect(screen.getAllByRole("button", { name: "Terms" })).toHaveLength(1);
-    fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
-    const terms = within(review).getByRole("dialog", { name: "Terms" });
+    const info = screen.getByRole("button", { name: "Terms" });
+    // On the second line, after what it shows and before the account.
+    expect(section().querySelector(".cash-meta")?.contains(info)).toBe(true);
+    fireEvent.click(info);
+    const terms = screen.getByRole("dialog", { name: "Terms" });
+    expect(terms.textContent).toMatch(/^Holding deposits to Peer and accepts the terms\./);
     expect(terms.textContent).toMatch(/Your name is tied to this wallet/);
     expect(terms.textContent).toMatch(/Deposit to Peer escrow/);
     within(terms).getByRole("button", { name: "Copy escrow address" });
-    const facts = within(review).getByRole("list");
+    const facts = within(terms).getByRole("list");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
     // No checkbox: holding confirms the account is the user's own and the terms.
     expect(screen.queryByRole("checkbox")).toBeNull();
     const hold = screen.getByRole("button", { name: "Hold to cash out" });
     expect(hold.getAttribute("aria-disabled")).toBe("true");
-    expect(text).toMatch(/Transfers, amounts and addresses are public\./);
+    // The hold still says what it accepts, and every fact, to a screen reader.
+    const described = (hold.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ");
+    expect(described).toMatch(/Holding deposits to Peer and accepts the terms\./);
+    expect(described).toMatch(
+      /Your own account only\..*Transfers, amounts and addresses are public\./,
+    );
+    expect(review.textContent).not.toMatch(/accepts the terms/);
     // Shortened on screen; the whole address is one tap away.
-    expect(review.innerHTML).toContain(port.escrow()!);
-    expect(text).toMatch(/Your own account only\./);
+    expect(terms.innerHTML).toContain(port.escrow()!);
 
     enterPayee();
     expect(review.textContent).not.toContain(PAYEE);
@@ -893,6 +890,67 @@ describe("payment app setup", () => {
     expect(port.signed).toEqual([]);
   });
 
+  it("shows the payout before registering, with nothing to hold", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.credential = "missing";
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const estimated = vi.spyOn(runtime.client, "preview");
+    const setup = await chooseSetupRail(port);
+    expect(payout()).toBe("You get ≈ 24.75");
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    // The old currency's figure goes at once.
+    expect(payout()).toBe("You get ");
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    // A figure, not an estimate: no floor, no expiry, no hold, and none was asked for.
+    expect(section().textContent).not.toMatch(/Minimum|Valid until|Expired/);
+    expect(screen.queryByRole("button", { name: "Hold to cash out" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    expect(estimated).not.toHaveBeenCalled();
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(payout()).toBe("You get ≈ 24.75");
+    expect(estimated).toHaveBeenCalledOnce();
+  });
+
+  it("shows no payout at setup when Peer's rate is refused", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    // What the live read does with a feed that is old, or moved too far (liveReads.test.ts).
+    vi.spyOn(port.maker, "evidence").mockImplementation(() => {
+      throw new Error("capability_unavailable");
+    });
+    const setup = await chooseSetupRail(port);
+    setup.getByRole("button", { name: "Register with Peer" });
+    expect(payout()).toBeUndefined();
+  });
+
+  it("keeps the setup payout current, and drops it once it cannot", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    fireEvent.pointerDown(document.body);
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.credential = "missing";
+    port.maker.ttlMs = 1_500;
+    const setup = await chooseSetupRail(port);
+    const tag = setup.getByRole("textbox", { name: "Revolut tag" });
+    fireEvent.change(tag, { target: { value: PAYEE } });
+    port.maker.rate = { numerator: "97", denominator: "100" };
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.25"), WAIT);
+    // Peer stops answering: the figure ages out, the form and what is typed stay.
+    vi.spyOn(port.maker, "evidence").mockImplementation(() => {
+      throw new Error("offline");
+    });
+    await waitFor(() => expect(payout()).toBeUndefined(), WAIT);
+    expect(tag).toHaveProperty("value", PAYEE);
+    expect(tag.isConnected).toBe(true);
+  });
+
   it("goes straight to the estimate when registration alone readies the rail", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";
@@ -923,9 +981,16 @@ describe("payment app setup", () => {
     fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
       target: { value: PAYEE },
     });
-    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const register = setup.getByRole("button", { name: "Register with Peer" });
+    register.focus();
+    fireEvent.click(register);
     const connect = await readyAction("button", "Connect Revolut");
     screen.getByRole("button", { name: "Terms" });
+    // The button says the step; its heading is read out, and takes the focus.
+    const heading = screen.getByRole("heading", { name: "Connect Revolut to Peer" });
+    expect(heading.className).toBe("sr-only");
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(payout()).toBe("You get ≈ 24.75");
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
 
     fireEvent.click(connect);

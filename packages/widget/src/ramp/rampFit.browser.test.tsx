@@ -132,4 +132,55 @@ describe.skipIf(!available)("Ramp fits its frame", () => {
     const size = await measure("buyReview", 390, 844 - 53 - 8 - 147);
     expect(size.scrollHeight, "scrolls down").toBeLessThanOrEqual(size.height);
   });
+
+  // The payout shares the amount's line whenever the two fit there, by width and
+  // not by a count of characters: only the shortest and the longest are known.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      [344, 360, 390].flatMap((width) =>
+        (
+          [
+            ["25", "≈ 23.32", true],
+            ["250", "≈ 233.28"],
+            ["9999", "≈ 9,330.37"],
+            ["25.50", "≈ 23.79"],
+            ["25000", "≈ 23,320.55"],
+            ["25000.50", "≈ 23,321.01", false],
+          ] as const
+        ).map(([amount, gets, one]) => ({ look, width, amount, gets, one })),
+      ),
+    ),
+  )("$look: $amount to $gets shares a line at $width px only if it fits", async (state) => {
+    const context = await browser.newContext({ viewport: { width: state.width, height: 700 } });
+    const page = await context.newPage();
+    await page.setContent(
+      `<!doctype html><html data-look="${state.look}" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${STATES.cashoutReviewMinimum}</body></html>`,
+    );
+    const seen = await page.evaluate(({ amount, gets }) => {
+      const line = document.querySelector(".cash-line")!;
+      const input = line.querySelector("input")!;
+      input.value = amount;
+      input.style.width = `calc(${amount.length}ch + 2px)`;
+      line.querySelector(".cash-line__get")!.textContent = gets;
+      const box = (selector: string) => line.querySelector(selector)!.getBoundingClientRect();
+      return {
+        one: box(".cash-line__pay").top === box(".cash-line__out").top,
+        fits:
+          box("input").right - box(".cash-line__pay").left + 8 + box(".cash-line__out").width <=
+          line.getBoundingClientRect().width,
+        spill:
+          Math.max(box(".cash-line__currency").right, box("input").right) -
+          line.getBoundingClientRect().right,
+        apart: box(".cash-line__currency").left - box(".cash-line__get").right,
+        sideways: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    }, state);
+    await context.close();
+    expect(seen.one).toBe(seen.fits);
+    if (state.one !== undefined) expect(seen.one).toBe(state.one);
+    expect(seen.spill, "past the card's edge").toBeLessThanOrEqual(0);
+    expect(seen.apart, "overlaps").toBeGreaterThanOrEqual(0);
+    expect(seen.sideways, "scrolls sideways").toBeLessThanOrEqual(0);
+  });
 });

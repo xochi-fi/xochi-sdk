@@ -11,9 +11,10 @@
 ### Changed
 
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If the app does not take the new amount, Cash out asks for another instead of picking one.
-- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. A fourth character in the amount moves the payout to a second line on a phone. The review no longer shows the rate, and its labels are read out instead of shown.
+- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.
-- What Cash out's first info button showed, the Peer escrow address included, is behind one info button on every step, beside the step's action (the hold, `Register with Peer`, `Connect Venmo`).
+- What Cash out's first info button showed, the Peer escrow address included, is behind one info button beside `Max`, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.
+- Cash out shows what an app pays before its account is registered. The figure is read again while the step is open, and cannot be held. A fee reads "Peer fee 0.25 USDC", and the connect step is its button alone, without a title.
 - A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
 - The payout app picker no longer repeats the estimate under each app.
 - Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.

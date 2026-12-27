@@ -111,6 +111,10 @@ unproven prerequisite remains `availability_unknown`. Buyer quotes cannot
 populate this port. These are trusted I/O dependencies, not caller-authored UI
 capabilities; do not bridge them or substitute static/cached data.
 
+`indicative` lists the payout of every offer whose evidence holds, those waiting
+for seller setup included, so setup can show it. `estimates` stays the available
+offers only: nothing in `indicative` may be previewed or confirmed.
+
 Maker preview is an **estimate, never a locked rate or guaranteed fill**. The
 result wrapper has `estimate: true`, and disclosure codes include
 `maker_estimate` and `asynchronous_partial_fills`. Cash proceeds round down and

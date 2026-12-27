@@ -27,7 +27,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentProps,
   type FormEvent,
 } from "react";
 import { useAccount, useConfig } from "wagmi";
@@ -35,7 +34,8 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { formatTokenAmount } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
-import { RampTerms } from "../availability/RampDisclosure.js";
+import { InfoPopover } from "../../components/InfoPopover.js";
+import { RampFacts, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { HoldButton } from "../../components/HoldButton.js";
 import { userPresent } from "../../lib/userPresence.js";
 import { shortAmount } from "../../components/ActivityRow.js";
@@ -71,7 +71,7 @@ import {
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { Chevron } from "../../components/Chevron.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
-import { useOfframpRails } from "./useOfframpRails.js";
+import { useOfframpRails, useSetupPayout } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
 import { minimumPayout } from "../peer/marketRate.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
@@ -156,6 +156,8 @@ function WalletPaymentAppSend({
     autoRenewed.current = false;
   }, [shownQuote]);
   const [app, setApp] = useState<string>();
+  /** The disclosures the hold names, behind the (i) beside `Max`. */
+  const termsId = useId();
   useEffect(() => {
     if (flow.view.kind !== "order") return;
     setReviewDraft(undefined);
@@ -198,6 +200,7 @@ function WalletPaymentAppSend({
           swapToBaseUsdcHref={swapToBaseUsdcHref}
           onFund={onFund}
           quote={shownQuote}
+          termsId={termsId}
           repricing={repricing}
           lapses={lapses}
         />
@@ -206,6 +209,7 @@ function WalletPaymentAppSend({
         <ReviewStep
           flow={flow}
           quote={flow.view.quote}
+          termsId={termsId}
           repricing={repricing}
           draft={
             reviewDraft?.rail === flow.view.quote.offer.rail.id
@@ -246,9 +250,6 @@ function WalletPaymentAppSend({
   );
 }
 
-/** The longest amount that shares its line with the payout on a phone, at any rate. */
-const ONE_LINE_AMOUNT = 3;
-
 /** A payout figure without its code: the currency control beside it says that. */
 function payout(
   money: OfframpQuote["preview"]["receive"],
@@ -260,9 +261,14 @@ function payout(
   return format(atomic, asset.currency, asset.decimals).replace(` ${asset.currency}`, "");
 }
 
-/** A figure being read again for another amount or currency. */
-function Pending() {
-  return <span className="skeleton cash-pending" />;
+/** A figure being read, as wide as the one it replaces (`like`). */
+function Pending({ like }: { like?: string }) {
+  return (
+    <span
+      className="skeleton cash-pending"
+      style={like === undefined ? undefined : { width: `${like.length}ch` }}
+    />
+  );
 }
 
 /** Whether an estimate has lapsed. Flips exactly at expiry: one timer, no ticking. */
@@ -295,23 +301,12 @@ function EstimateFacts({ quote, repricing }: { quote: OfframpQuote; repricing: b
           <dd>{repricing ? <Pending /> : payout(preview.receive, formatFiat, least)}</dd>
         </div>
       )}
-      {fees.length > 0 && (
-        <div>
-          <dt>Fees</dt>
-          <dd>
-            {repricing ? (
-              <Pending />
-            ) : (
-              fees
-                .map(
-                  (f) =>
-                    `${formatUsdc(f.money.atomic)} (${f.code === "peer_fee" ? "Peer fee" : f.code === "maker_fee" ? "Rate fee" : "Fee"})`,
-                )
-                .join(", ")
-            )}
-          </dd>
+      {fees.map(({ code, money }, i) => (
+        <div key={i}>
+          <dt>{code === "peer_fee" ? "Peer fee" : code === "maker_fee" ? "Rate fee" : "Fee"}</dt>
+          <dd>{repricing ? <Pending /> : formatUsdc(money.atomic)}</dd>
         </div>
-      )}
+      ))}
       <div>
         <dt className="sr-only">Estimate</dt>
         <dd role="status">
@@ -346,6 +341,7 @@ function EditStep({
   selected,
   setSelected,
   quote,
+  termsId,
   repricing,
   lapses,
 }: {
@@ -354,6 +350,7 @@ function EditStep({
   active: boolean;
   /** The estimate under review: its figures show here, its account and hold below. */
   quote?: OfframpQuote;
+  termsId: string;
   /** That review is still for the amount, currency or app just changed from. */
   repricing: boolean;
   /** Bumped when a shown estimate lapsed: read the rails again and re-estimate. */
@@ -422,6 +419,8 @@ function EditStep({
   >(new Map());
   const currencies = port.payoutCurrencies();
   const setupStatus = useRef<HTMLHeadingElement>(null);
+  /** The account Peer's connect page is open for. */
+  const [connecting, setConnecting] = useState<string>();
   const settingUp = flow.busy === "setup";
   /** The hold is confirming the shown estimate: its amount and app cannot change under it. */
   const frozen = settingUp || flow.busy === "confirming";
@@ -645,6 +644,52 @@ function EditStep({
           ? "Offers expired"
           : "No payout apps available";
 
+  const setupPayout = useSetupPayout({
+    port,
+    runtime: flow.runtime,
+    state,
+    offerId: checked ? setupChoice?.offer.offer_id : undefined,
+  });
+  const receives = quote?.preview.receive ?? setupPayout;
+  const gets = receives && payout(receives, formatEstimate);
+  /** The payout is on its way: its place is kept. */
+  const getting = quote
+    ? repricing
+    : setupChoice
+      ? state.status === "loading"
+      : chosen !== undefined && flow.busy === "estimating";
+
+  /** Before an app's own step: connect, or ask for an estimate that is not coming. */
+  const action =
+    !account && onConnectRequest ? (
+      <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
+        Connect wallet
+      </button>
+    ) : (
+      chosen &&
+      flow.busy !== "estimating" &&
+      // Only when the automatic estimate is not coming: after a failure,
+      // or once this read's estimate was asked for and never landed.
+      (flow.notice || estimatedFor.current === chosen.offer) && (
+        <button
+          type="button"
+          className="submit-btn send-cta"
+          disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
+          onClick={() => {
+            if (state.status !== "done") return;
+            estimatedFor.current = chosen.offer;
+            void flow.estimate(
+              chosen.offer,
+              state.intent,
+              () => currentEstimate.current === chosen.offer,
+            );
+          }}
+        >
+          {flow.notice ? "Try again" : "Get estimate"}
+        </button>
+      )
+    );
+
   function choices(items: typeof cards, close: () => void) {
     return items.map(({ card, offer }) => (
       <RailChoice
@@ -669,7 +714,7 @@ function EditStep({
 
   return (
     <>
-      <div className={`cash-line${amountText.length > ONE_LINE_AMOUNT ? " cash-line--long" : ""}`}>
+      <div className="cash-line">
         <span className="cash-line__pay">
           <TokenMark symbol="USDC" chainId={8453} />
           <input
@@ -719,10 +764,10 @@ function EditStep({
               choices={selectable.length ? (close) => choices(selectable, close) : undefined}
               setup={setup.length ? (close) => choices(setup, close) : undefined}
             />
-            {quote && (
+            {(gets !== undefined || getting) && (
               <span className="cash-line__get">
                 <span className="sr-only">You get </span>
-                {repricing ? <Pending /> : payout(quote.preview.receive, formatEstimate)}
+                {getting ? <Pending like={gets} /> : gets}
               </span>
             )}
             <span className="cash-line__currency">
@@ -769,11 +814,23 @@ function EditStep({
             </p>
           )}
           {sellerStep && registration && (
-            <h3
-              ref={setupStatus}
-              tabIndex={-1}
-              className="ramp-rail__name"
-            >{`Connect ${registration.name} to Peer`}</h3>
+            <>
+              {/* Where focus lands after registering; the button below says it on screen. */}
+              <h3
+                ref={setupStatus}
+                tabIndex={-1}
+                className="sr-only"
+              >{`Connect ${registration.name} to Peer`}</h3>
+              <p className="send-note" role="status">
+                {state.status === "loading"
+                  ? "Checking Peer…"
+                  : connecting === registration.account
+                    ? "Finish in Peer's window."
+                    : sellerStep === "connect"
+                      ? "Registered."
+                      : `Registered. Finish ${registration.name} setup in Peer.`}
+              </p>
+            </>
           )}
           {status && !reviewing && !setupStep && !sellerStep && (
             <p
@@ -821,6 +878,7 @@ function EditStep({
             Max
           </button>
         )}
+        <CashOutTerms id={termsId} reviewing={reviewing} />
       </div>
       {!account && swapToBaseUsdcHref && (
         <p className="send-note">
@@ -849,7 +907,7 @@ function EditStep({
           rail={selected}
           name={registration.name}
           step={sellerStep}
-          checking={state.status === "loading"}
+          onConnecting={setConnecting}
           accountKey={registration.account}
           onChangeAccount={() => {
             flow.forgetRegistration(selected);
@@ -873,39 +931,8 @@ function EditStep({
           Check again
         </button>
       )}
-      {!reviewing && !setupChoice && !sellerStep && (
-        <div className="ramp-bottom-action">
-          <CashOutTerms>
-            {!account && onConnectRequest ? (
-              <button type="button" className="submit-btn send-cta" onClick={onConnectRequest}>
-                Connect wallet
-              </button>
-            ) : (
-              chosen &&
-              flow.busy !== "estimating" &&
-              // Only when the automatic estimate is not coming: after a failure,
-              // or once this read's estimate was asked for and never landed.
-              (flow.notice || estimatedFor.current === chosen.offer) && (
-                <button
-                  type="button"
-                  className="submit-btn send-cta"
-                  disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
-                  onClick={() => {
-                    if (state.status !== "done") return;
-                    estimatedFor.current = chosen.offer;
-                    void flow.estimate(
-                      chosen.offer,
-                      state.intent,
-                      () => currentEstimate.current === chosen.offer,
-                    );
-                  }}
-                >
-                  {flow.notice ? "Try again" : "Get estimate"}
-                </button>
-              )
-            )}
-          </CashOutTerms>
-        </div>
+      {!reviewing && !setupChoice && !sellerStep && action && (
+        <div className="ramp-bottom-action">{action}</div>
       )}
     </>
   );
@@ -1024,33 +1051,31 @@ function PayeeField({
   );
 }
 
-/** The (i) beside a step's action: every fact, and where the USDC goes. */
-function CashOutTerms(
-  props: Pick<ComponentProps<typeof RampTerms>, "id" | "acceptsId" | "accepts" | "children">,
-) {
+/**
+ * The one (i) of every Cash out step: every fact, and where the USDC goes.
+ * Closed or open, the hold's description names what it accepts (`id`).
+ */
+function CashOutTerms({ id, reviewing }: { id: string; reviewing: boolean }) {
   const escrow = useOfframpPort().escrow();
   return (
-    <RampTerms
-      direction="offramp"
-      {...props}
-      details={
-        <>
-          <p>Deposit to Peer escrow</p>
-          {escrow && (
-            <dl className="ramp-quote__escrow">
-              <dt>Escrow address</dt>
-              <dd>
-                <AddressValue
-                  value={escrow}
-                  label="Escrow address"
-                  copyLabel="Copy escrow address"
-                />
-              </dd>
-            </dl>
-          )}
-        </>
-      }
-    />
+    <InfoPopover label="Terms" className="cash-meta__terms" extendsFrame>
+      {reviewing && (
+        <p id={`${id}-accepts`} className="cash-meta__accepts">
+          Holding deposits to Peer and accepts the terms.
+        </p>
+      )}
+      <p>{RAMP_PRIVACY_SUMMARY.offramp}</p>
+      <RampFacts direction="offramp" id={id} />
+      <p>Deposit to Peer escrow</p>
+      {escrow && (
+        <dl className="ramp-quote__escrow">
+          <dt>Escrow address</dt>
+          <dd>
+            <AddressValue value={escrow} label="Escrow address" copyLabel="Copy escrow address" />
+          </dd>
+        </dl>
+      )}
+    </InfoPopover>
   );
 }
 
@@ -1092,16 +1117,14 @@ function AccountSetup({
           {flow.setupNotice}
         </p>
       )}
-      <CashOutTerms>
-        <button
-          type="submit"
-          className="submit-btn send-cta"
-          disabled={payeeError(value, rail) !== undefined}
-          aria-disabled={flow.busy !== false}
-        >
-          {flow.busy === "setup" ? "Registering…" : "Register with Peer"}
-        </button>
-      </CashOutTerms>
+      <button
+        type="submit"
+        className="submit-btn send-cta"
+        disabled={payeeError(value, rail) !== undefined}
+        aria-disabled={flow.busy !== false}
+      >
+        {flow.busy === "setup" ? "Registering…" : "Register with Peer"}
+      </button>
     </form>
   );
 }
@@ -1120,7 +1143,7 @@ function SellerSetup({
   rail,
   name,
   step,
-  checking,
+  onConnecting,
   onRecheck,
   onChangeAccount,
   accountKey,
@@ -1129,13 +1152,13 @@ function SellerSetup({
   rail: string;
   name: string;
   step: "connect" | "peer_app";
-  checking: boolean;
+  /** Peer's page opened for this account, or closed. */
+  onConnecting: (account: string | undefined) => void;
   onRecheck: () => void;
   onChangeAccount: () => void;
   /** The registered account this step is for; a change makes older connects stale. */
   accountKey: string;
 }) {
-  const [connecting, setConnecting] = useState(false);
   const currentAccount = useRef<string | undefined>(accountKey);
   currentAccount.current = accountKey;
   useEffect(() => {
@@ -1162,53 +1185,42 @@ function SellerSetup({
   }, []);
   return (
     <div className="send-form ramp-account-setup">
-      <p className="send-note" role="status">
-        {checking
-          ? "Checking Peer…"
-          : connecting
-            ? "Finish in Peer's window."
-            : step === "connect"
-              ? "Registered."
-              : `Registered. Finish ${name} setup in Peer.`}
-      </p>
       {flow.setupNotice && (
         <p className="send-field__error" role="alert">
           {flow.setupNotice}
         </p>
       )}
-      <CashOutTerms>
-        {step === "connect" ? (
-          <button
-            type="button"
-            className="submit-btn send-cta"
-            aria-disabled={busy}
-            onClick={() => {
-              if (busy) return;
-              // Opens Peer's page inside this click (again, if the first one got
-              // lost behind this window); rechecks however it ends.
-              setConnecting(true);
-              const account = accountKey;
-              void flow.connectSeller(rail).then(() => {
-                setConnecting(false);
-                // A page opened for an account the user has since replaced reads nothing.
-                if (currentAccount.current === account) recheck.current();
-              });
-            }}
-          >
-            {`Connect ${name}`}
-          </button>
-        ) : (
-          <a
-            className="submit-btn send-cta"
-            href={PEER_APP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-disabled={busy}
-          >
-            Open Peer app
-          </a>
-        )}
-      </CashOutTerms>
+      {step === "connect" ? (
+        <button
+          type="button"
+          className="submit-btn send-cta"
+          aria-disabled={busy}
+          onClick={() => {
+            if (busy) return;
+            // Opens Peer's page inside this click (again, if the first one got
+            // lost behind this window); rechecks however it ends.
+            const account = accountKey;
+            onConnecting(account);
+            void flow.connectSeller(rail).then(() => {
+              onConnecting(undefined);
+              // A page opened for an account the user has since replaced reads nothing.
+              if (currentAccount.current === account) recheck.current();
+            });
+          }}
+        >
+          {`Connect ${name}`}
+        </button>
+      ) : (
+        <a
+          className="submit-btn send-cta"
+          href={PEER_APP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-disabled={busy}
+        >
+          Open Peer app
+        </a>
+      )}
       <button
         type="button"
         className="ramp-account-setup__change"
@@ -1229,6 +1241,7 @@ interface ReviewDraft {
 function ReviewStep({
   flow,
   quote,
+  termsId,
   repricing,
   draft,
   setDraft,
@@ -1237,6 +1250,7 @@ function ReviewStep({
 }: {
   flow: Flow;
   quote: OfframpQuote;
+  termsId: string;
   /** The amount or currency changed: this estimate is replaced in place, never confirmed. */
   repricing: boolean;
   draft: ReviewDraft;
@@ -1249,8 +1263,6 @@ function ReviewStep({
    */
   onLapsed: (asked: boolean) => boolean;
 }) {
-  const termsId = useId();
-  const acceptsId = useId();
   const stale = useLapsed(quote.preview);
   const { payee } = draft;
   const setPayee = (value: string) => setDraft({ ...draft, payee: value });
@@ -1284,37 +1296,31 @@ function ReviewStep({
 
       {stealthLinked && <p className="ramp-warning">Links your stealth payment to you</p>}
 
-      <CashOutTerms
-        id={termsId}
-        acceptsId={acceptsId}
-        accepts="Holding deposits to Peer and accepts the terms."
-      >
-        <div className="send-review__actions ramp-actions">
-          {(repricing ? flow.notice !== undefined : stale) ? (
-            // A lapsed estimate is never a dead end: the renewal under way, or
-            // one click for a new one when it did not come (or was not tried).
-            <button
-              type="button"
-              className="submit-btn send-cta"
-              disabled={flow.busy !== false}
-              onClick={() => onLapsed(true)}
-            >
-              {flow.busy === "estimating" ? "Getting estimate…" : "New estimate"}
-            </button>
-          ) : (
-            <HoldButton
-              label="Hold to cash out"
-              busy={flow.busy === "confirming"}
-              busyLabel="Confirming…"
-              disabled={!ready}
-              describedBy={`${acceptsId} ${termsId}`}
-              onConfirm={() => {
-                void flow.confirm(quote.registeredPayee ? undefined : payee);
-              }}
-            />
-          )}
-        </div>
-      </CashOutTerms>
+      <div className="send-review__actions ramp-actions">
+        {(repricing ? flow.notice !== undefined : stale) ? (
+          // A lapsed estimate is never a dead end: the renewal under way, or
+          // one click for a new one when it did not come (or was not tried).
+          <button
+            type="button"
+            className="submit-btn send-cta"
+            disabled={flow.busy !== false}
+            onClick={() => onLapsed(true)}
+          >
+            {flow.busy === "estimating" ? "Getting estimate…" : "New estimate"}
+          </button>
+        ) : (
+          <HoldButton
+            label="Hold to cash out"
+            busy={flow.busy === "confirming"}
+            busyLabel="Confirming…"
+            disabled={!ready}
+            describedBy={`${termsId}-accepts ${termsId}`}
+            onConfirm={() => {
+              void flow.confirm(quote.registeredPayee ? undefined : payee);
+            }}
+          />
+        )}
+      </div>
     </section>
   );
 }

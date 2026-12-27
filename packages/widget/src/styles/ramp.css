@@ -682,18 +682,6 @@ button.ramp-tile {
   gap: inherit;
 }
 
-/* No line to show before a hold: the (i) sits beside the action at every width. */
-.ramp-consent--beside {
-  flex-flow: row-reverse;
-  align-items: center;
-  gap: 4px;
-}
-
-.ramp-consent--beside > .submit-btn {
-  flex: 1;
-  min-width: 0;
-}
-
 .ramp-consent__row {
   display: flex;
   align-items: center;

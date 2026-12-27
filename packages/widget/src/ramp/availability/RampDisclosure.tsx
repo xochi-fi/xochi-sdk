@@ -28,7 +28,7 @@ export function RampFacts({
 
 export const RAMP_PRIVACY_SUMMARY = summaries;
 
-/** Buy's facts before any choice, behind one (i); Cash out's sit beside each step's action. */
+/** Buy's facts before any choice, behind one (i). Cash out has its own on every step. */
 export function RampDisclosure({ direction }: { direction: RampDirection }) {
   return (
     <section className="ramp-facts" aria-label="Disclosures">
@@ -54,51 +54,38 @@ export function RampTerms({
   acceptsId,
   accepts,
   short,
-  details,
   children,
 }: {
   direction: RampDirection;
   /** The list's id, named by the hold button's aria-describedby. */
-  id?: string;
+  id: string;
   /** The `accepts` line's id, named by the hold button's aria-describedby too. */
   acceptsId?: string;
-  /** What holding accepts, e.g. "Holding accepts the quote and terms."; absent before a hold. */
-  accepts?: string;
+  /** What holding accepts, e.g. "Holding accepts the quote and terms." */
+  accepts: string;
   /** The part a phone keeps on screen, e.g. "To 0x1234…5678". */
   short?: string;
-  /** What only this flow discloses, after the shared list. */
-  details?: ReactNode;
   /** The hold and any action beside it. */
   children?: ReactNode;
 }) {
   return (
-    <div className={`ramp-consent${accepts ? "" : " ramp-consent--beside"}`}>
+    <div className="ramp-consent">
       <div className="ramp-consent__row">
-        {accepts && (
-          <p id={acceptsId} className="send-note ramp-consent__accepts">
-            {accepts}
-          </p>
-        )}
+        <p id={acceptsId} className="send-note ramp-consent__accepts">
+          {accepts}
+        </p>
         {short !== undefined && (
           <p className="send-note ramp-consent__short" aria-hidden="true">
             {short}
           </p>
         )}
-        <InfoPopover
-          label="Terms"
-          className="ramp-consent__terms"
-          align="end"
-          extendsFrame={details !== undefined}
-        >
+        <InfoPopover label="Terms" className="ramp-consent__terms" align="end">
           {/* Shown only where the accepts line is not (phone.css). */}
-          {accepts && (
-            <p className="ramp-consent__accepts-copy" aria-hidden="true">
-              {accepts}
-            </p>
-          )}
+          <p className="ramp-consent__accepts-copy" aria-hidden="true">
+            {accepts}
+          </p>
           <p>{summaries[direction]}</p>
           <RampFacts direction={direction} id={id} />
-          {details}
         </InfoPopover>
       </div>
       {children}

@@ -106,7 +106,7 @@
     align-self: center;
   }
 
-  :root[data-look="candidate-d"] .ramp-consent > :is(.ramp-actions, .submit-btn) {
+  :root[data-look="candidate-d"] .ramp-consent > .ramp-actions {
     grid-area: actions;
   }
 
@@ -115,31 +115,19 @@
     bottom: calc(100% - 0.25rem);
   }
 
-  /* Cash out's review is shorter than its terms: they cover it from the top,
+  /* Cash out's card is shorter than its terms: they cover it from the top,
      left of their (i), so the button still closes them. */
   :root[data-look="candidate-d"] .ramp-rails:has(> .cash-line) {
     position: relative;
   }
 
-  /* No button to keep in view: the terms hang from the card here too. */
-  :root[data-look="candidate-d"] .cash-meta ~ .ramp-bottom-action:not(:has(.send-cta)) {
+  :root[data-look="candidate-d"] .cash-meta__terms {
     position: static;
   }
 
-  :root[data-look="candidate-d"]
-    .cash-meta
-    ~ :is(.send-review, .ramp-account-setup, .ramp-bottom-action)
-    .ramp-consent__terms {
-    position: static;
-  }
-
-  :root[data-look="candidate-d"]
-    .cash-meta
-    ~ :is(.send-review, .ramp-account-setup, .ramp-bottom-action)
-    .info-popover__panel {
+  :root[data-look="candidate-d"] .cash-meta__terms > .info-popover__panel {
     top: 0;
     right: 48px;
-    bottom: auto;
     left: 0;
     width: auto;
     max-width: none;

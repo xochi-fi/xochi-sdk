@@ -144,6 +144,7 @@ export function normalizePeerMakerEvidence(
         liveness_dependencies: ["peer", "peer_tee", "base"],
       },
     },
+    validUntil,
     pay: { asset: config.settlement, atomic: pay },
     receive: { asset: intent.fiat, atomic: receive },
     // Maker economics and protocol fees are not established by buyer quotes. No executable

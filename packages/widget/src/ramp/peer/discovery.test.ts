@@ -416,6 +416,11 @@ describe("maker evidence gate", () => {
         state: "setup_required",
         requirement_codes: ["maker_seller_credential"],
       });
+    // Only terms that hold for a seller who is not set up are worth showing.
+    expect(r.estimates).toEqual([]);
+    expect(r.indicative?.map(({ receive }) => receive.atomic)).toEqual(
+      kind === "missing" ? ["25250000"] : [],
+    );
   });
 });
 

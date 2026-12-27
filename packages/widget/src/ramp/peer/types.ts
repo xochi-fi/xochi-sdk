@@ -58,8 +58,13 @@ export interface PeerOfferEstimate {
   observedAt: string;
   validUntil: string;
 }
+/** What an offer pays now, account set up or not. Shown, never confirmed. */
+export type PeerIndicativePayout = Pick<PeerOfferEstimate, "offerId" | "receive" | "validUntil">;
 export interface PeerDiscoveryResult {
+  /** Available offers only: what may be reviewed. */
   estimates: PeerOfferEstimate[];
+  /** Cash out: offers with fresh terms, those waiting for account setup included. */
+  indicative?: PeerIndicativePayout[];
   offers: RampOffer[];
   availability: RampAvailability;
   code?: RampErrorCode;

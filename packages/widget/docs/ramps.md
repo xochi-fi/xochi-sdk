@@ -39,9 +39,10 @@ Trade/Buy (`onramp`) and Trade/Cash out (`offramp`) show live Peer rails
 through `fetchPeerCapabilities` (`src/ramp/availability/`). The critical facts
 (public Base settlement, what the fiat counterparty sees, the Peer/TEE
 dependency) are shown before any rail on Buy. Cash out shows them, with the
-Peer escrow's address, behind one (i) on every step, beside the step's action;
-its setup step says the account must be the user's own. Only an offer that `checkRampOffer` accepts at the current
-clock is a radio; every other state (`setup_required`, `temporarily_unavailable`
+Peer escrow's address, behind one (i) on every step, beside `Max`; its setup
+step says the account must be the user's own, and shows what the app pays now
+(`indicative`: a figure to read, never an estimate to hold). Only an offer that
+`checkRampOffer` accepts at the current clock is a radio; every other state (`setup_required`, `temporarily_unavailable`
 with `retry_after`, `not_supported`, `availability_unknown`, expired) stays
 readable as text with a next step. A timer re-reads the clock at the earliest
 `valid_until`, so an expired offer stops being selectable without a reload.
