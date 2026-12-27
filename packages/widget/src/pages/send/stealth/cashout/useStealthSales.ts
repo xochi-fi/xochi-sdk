@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
-import { isBaseUsdc } from "../../../../lib/heldMove/cashout.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
 import {
   createPrivatePeer,
@@ -10,6 +9,8 @@ import {
   type PrivatePeer,
   type SaleFacts,
 } from "../../../../ramp/offramp/privateSale.js";
+import { createTestnetPeer } from "../../../../ramp/offramp/testnetPeer.js";
+import { cashoutMarket, isCashoutUsdc } from "../../../../ramp/peer/cashoutMarket.js";
 import { heldId } from "../rows.js";
 
 /** A sale a held address has open on Peer; `facts` is null until its first read. */
@@ -105,10 +106,12 @@ export function useStealthSales({
   const peer = useMemo(() => {
     if (!enabled) return null;
     if (seam) return seam;
-    const publicClient = getPublicClient(config, { chainId: 8453 });
+    const { chainId } = cashoutMarket();
+    const publicClient = getPublicClient(config, { chainId });
+    const create = chainId === 84532 ? createTestnetPeer : createPrivatePeer;
     try {
       return publicClient
-        ? createPrivatePeer({
+        ? create({
             publicClient: publicClient as unknown as Parameters<
               typeof createPrivatePeer
             >[0]["publicClient"],
@@ -123,7 +126,7 @@ export function useStealthSales({
   const [unchecked, setUnchecked] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [signed, setSigned] = useState<readonly HeldPayment[]>([]);
-  const candidates = [...moved.filter(isBaseUsdc), ...signed];
+  const candidates = [...moved.filter(isCashoutUsdc), ...signed];
   const key = [...new Set(candidates.map(heldId))].sort().join(",");
   const latest = useRef(candidates);
   latest.current = candidates;

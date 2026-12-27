@@ -19,7 +19,7 @@ import { getContracts, getGatingServiceAddress } from "@zkp2p/sdk";
 import vectors from "../../ramp/peer/fixtures/peer-maker-calldata.json";
 import riddler from "./fixtures/held_cashout.json";
 import { peerConfiguration } from "../../ramp/peer/discovery.js";
-import { ORACLE_ADAPTER, RATE_FEEDS } from "../../ramp/peer/oracle.js";
+import { CASHOUT_MARKETS } from "../../ramp/peer/cashoutMarket.js";
 import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
 import { privateDestination, type HeldPayment } from "../restealth.js";
 import {
@@ -181,8 +181,8 @@ describe("Riddler's vectors", () => {
   } as const;
   const live = riddler.market;
   const market = {
-    ...RATE_FEEDS.EUR,
-    adapter: ORACLE_ADAPTER,
+    ...CASHOUT_MARKETS[8453].feeds.EUR,
+    adapter: CASHOUT_MARKETS[8453].adapter,
     spreadBps: live.sale.spreadBps,
     maxStaleness: live.sale.maxStaleness,
   };
@@ -444,8 +444,8 @@ describe("held cash-out", () => {
 
   it("stops a sale at the live rate when its price is gone, unless it may be out", async () => {
     const market = {
-      ...RATE_FEEDS.EUR,
-      adapter: ORACLE_ADAPTER,
+      ...CASHOUT_MARKETS[8453].feeds.EUR,
+      adapter: CASHOUT_MARKETS[8453].adapter,
       spreadBps: 0,
       maxStaleness: 10_800,
     };

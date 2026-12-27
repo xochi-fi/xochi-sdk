@@ -21,7 +21,8 @@ import {
   type Hex,
 } from "viem";
 import type { Eip7702AuthorizationRequest, StealthKeys } from "@xochi/signer";
-import { feedConfig, type RateFeed } from "../../ramp/peer/oracle.js";
+import { isCashoutUsdc, type RateFeed } from "../../ramp/peer/cashoutMarket.js";
+import { feedConfig } from "../../ramp/peer/oracle.js";
 import type { HeldPayment } from "../restealth.js";
 import type { CashoutTerms, WithdrawTerms } from "./capabilities.js";
 import type { HeldAnswer } from "./client.js";
@@ -30,14 +31,6 @@ import { heldPrivateKey } from "./keys.js";
 import { signChallenge } from "./proof.js";
 import { verifyHeldOp, type HeldCall, type HeldMoveCheck } from "./verify.js";
 import type { HeldCashoutRequest, HeldCode, HeldPrepared } from "./wire.js";
-
-export const CASHOUT_CHAIN = 8453;
-
-const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-
-/** Peer sells Base USDC only. */
-export const isBaseUsdc = ({ chainId, token }: Pick<HeldPayment, "chainId" | "token">) =>
-  chainId === CASHOUT_CHAIN && token.toLowerCase() === USDC;
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
@@ -110,7 +103,7 @@ export interface SaleTerms {
 
 export type CashoutAction =
   /**
-   * `reserve`: what must stay beside the fee. `block`: Base's height before the prepare; the
+   * `reserve`: what must stay beside the fee. `block`: the chain's height before the prepare; the
    * sale can only open after it.
    */
   | { kind: "open"; terms: SaleTerms; reserve: bigint; balance: bigint; block: bigint }
@@ -239,10 +232,10 @@ export function verifyCashout({ row, action, prepared }: CashoutQuote, pins: Pin
   return verifyHeldOp(
     prepared,
     {
-      chainId: CASHOUT_CHAIN,
+      chainId: row.chainId,
       heldAddress: row.address,
-      trustedDelegates: pins.trustedDelegates(CASHOUT_CHAIN),
-      paymasters: pins.paymasters(CASHOUT_CHAIN),
+      trustedDelegates: pins.trustedDelegates(row.chainId),
+      paymasters: pins.paymasters(row.chainId),
     },
     (paymaster) => cashoutCalls(row.token, action, prepared, paymaster),
   );
@@ -309,7 +302,7 @@ export const cashoutChallenge = (row: HeldPayment, action: CashoutAction, issued
     action.kind === "open" && action.terms.market
       ? "xochi-held-cashout-v2"
       : "xochi-held-cashout-v1",
-    String(CASHOUT_CHAIN),
+    String(row.chainId),
     row.address.toLowerCase(),
     row.token.toLowerCase(),
     action.kind,
@@ -373,7 +366,7 @@ export async function quoteCashout(
   deps: CashoutDeps,
   feeMaxNow?: () => Promise<bigint>,
 ): Promise<CashoutQuoteResult> {
-  if (!isBaseUsdc(row)) return failed();
+  if (!isCashoutUsdc(row)) return failed();
   let answer: HeldAnswer<HeldPrepared>;
   let action: CashoutAction;
   try {
@@ -381,13 +374,13 @@ export async function quoteCashout(
     if (wanted.kind === "open") {
       const [balance, block] = await Promise.all([
         deps.balance(row),
-        deps.blockNumber(CASHOUT_CHAIN),
+        deps.blockNumber(row.chainId),
       ]);
       action = { ...wanted, balance, block };
     } else action = wanted;
     const proofIssuedAt = Math.floor(deps.now() / 1000);
     const request: HeldCashoutRequest = {
-      chainId: CASHOUT_CHAIN,
+      chainId: row.chainId,
       heldAddress: row.address.toLowerCase(),
       token: row.token.toLowerCase(),
       ...requestBody(action),

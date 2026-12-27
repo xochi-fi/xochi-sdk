@@ -3,7 +3,7 @@
  * nothing here takes, knows or sends the connected wallet.
  *
  * - `terms` registers the typed payout name (only on Continue) and returns the sale's terms:
- *   the pinned escrow, gating service and guardian from Peer's SDK, the payout hash Peer
+ *   the pinned escrow and gating service (`cashoutMarket.ts`), no guardian, the payout hash Peer
  *   answered, and the rate. In USD that is fixed, from Peer's live sales; in EUR the escrow
  *   asks the pinned feed when a buyer comes, and the floor is a little under it now. No
  *   page asks for EUR yet (`saleCurrency` in StealthFundsSend). Peer publishes no formula for the hash of
@@ -16,14 +16,15 @@
  * attestation; neither is proven for a private address, so they are left out.
  */
 
-import { zeroAddress, type AbiEvent, type Address, type Hex, type PublicClient } from "viem";
 import {
-  APIError,
-  getContracts,
-  getGatingServiceAddress,
-  NetworkError,
-  resolveFiatCurrencyBytes32,
-} from "@zkp2p/sdk";
+  isAddressEqual,
+  zeroAddress,
+  type AbiEvent,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem";
+import { APIError, getContracts, NetworkError, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import { z } from "zod";
 import { PEER_ENVIRONMENT } from "../../config.js";
 import type { CashoutTerms } from "../../lib/heldMove/capabilities.js";
@@ -34,7 +35,8 @@ import {
   createMakerIndexer,
   type MakerPublicClient,
 } from "../peer/liveReads.js";
-import { feedRate, ORACLE_ADAPTER, RATE_FEEDS } from "../peer/oracle.js";
+import { cashoutMarket } from "../peer/cashoutMarket.js";
+import { feedRate } from "../peer/oracle.js";
 import { peerPayeeId, type MakerDepositFacts, type MakerPhase } from "../peer/offramp.js";
 import { buildRampIntent } from "../availability/model.js";
 import { createLiveMakerSDK } from "./port.js";
@@ -110,6 +112,35 @@ const openQuery = (offset: number) => `query OpenSales($escrow: String!) {
 /** Under the range every public Base RPC takes for one `eth_getLogs`. */
 const LOG_BLOCKS = 2_000n;
 
+/** The escrow's events `name` matching `args` in these blocks, both included. */
+export async function escrowEvents<Args>(
+  client: Pick<PublicClient, "getLogs">,
+  name: string,
+  args: Record<string, unknown>,
+  fromBlock: bigint,
+  toBlock: bigint,
+): Promise<Args[]> {
+  const event = getContracts(8453, PEER_ENVIRONMENT).abis.escrowV2?.find(
+    (entry) => entry.type === "event" && entry.name === name,
+  ) as AbiEvent | undefined;
+  const { escrow } = cashoutMarket();
+  if (!event || !escrow || fromBlock > toBlock) throw new Error("peer_in_doubt");
+  const found: Args[] = [];
+  for (let from = fromBlock; from <= toBlock; from += LOG_BLOCKS) {
+    const last = from + LOG_BLOCKS - 1n;
+    const logs = await client.getLogs({
+      address: escrow,
+      event,
+      args,
+      fromBlock: from,
+      toBlock: last < toBlock ? last : toBlock,
+      strict: true,
+    });
+    for (const log of logs as unknown as { args: Args }[]) found.push(log.args);
+  }
+  return found;
+}
+
 /** The deposits `address` opened in these blocks, both included, from the escrow's own events. */
 export async function openedDeposits(
   client: Pick<PublicClient, "getLogs">,
@@ -117,33 +148,21 @@ export async function openedDeposits(
   fromBlock: bigint,
   toBlock: bigint,
 ): Promise<string[]> {
-  const event = getContracts(8453, PEER_ENVIRONMENT).abis.escrowV2?.find(
-    (entry) => entry.type === "event" && entry.name === "DepositReceived",
-  ) as AbiEvent | undefined;
-  if (!event || fromBlock > toBlock) throw new Error("peer_in_doubt");
-  const escrow = peerConfiguration({ environment: PEER_ENVIRONMENT }).escrow as Address;
-  const ids = new Set<string>();
-  for (let from = fromBlock; from <= toBlock; from += LOG_BLOCKS) {
-    const last = from + LOG_BLOCKS - 1n;
-    const logs = await client.getLogs({
-      address: escrow,
-      event,
-      args: { depositor: address },
-      fromBlock: from,
-      toBlock: last < toBlock ? last : toBlock,
-      strict: true,
-    });
-    for (const { args } of logs as unknown as { args: { depositId: bigint } }[])
-      ids.add(args.depositId.toString());
-  }
-  return [...ids];
+  const opened = await escrowEvents<{ depositId: bigint }>(
+    client,
+    "DepositReceived",
+    { depositor: address },
+    fromBlock,
+    toBlock,
+  );
+  return [...new Set(opened.map(({ depositId }) => depositId.toString()))];
 }
 
 /**
  * No guardian: a buyer then holds a reserved part for an hour at most, where Peer's own
  * guardian can extend it to 5 days. The owner decides (Riddler item 720, question 2).
  */
-const NO_GUARDIAN = zeroAddress;
+export const NO_GUARDIAN = zeroAddress;
 
 /** A buyer of a sale at the live rate pays exactly that. */
 const SPREAD_BPS = 0;
@@ -168,8 +187,10 @@ export function createPrivatePeer(options: {
 }): PrivatePeer {
   const environment = options.environment ?? PEER_ENVIRONMENT;
   const config = peerConfiguration({ environment });
-  const escrow = config.escrow as Address;
-  const gatingService = getGatingServiceAddress(8453, environment);
+  const { chainId, escrow, gatingService, adapter, feeds } = cashoutMarket();
+  // Peer's reads below are of its SDK's escrow: the pin must be the same one.
+  if (chainId !== 8453 || !escrow || !isAddressEqual(escrow, config.escrow as Address))
+    throw new Error("capability_unavailable");
   const indexer = createMakerIndexer({
     environment,
     ...(options.fetch && { fetch: options.fetch }),
@@ -203,7 +224,7 @@ export function createPrivatePeer(options: {
         }),
         app,
       ),
-      feedRate(options.publicClient, RATE_FEEDS.USD, limits.usdFeedMaxStaleness),
+      feedRate(options.publicClient, feeds.USD, limits.usdFeedMaxStaleness),
     ]);
     const minConversionRate = BigInt(evidence.rate.numerator);
     if (!saneUsdRate(minConversionRate, reference, limits))
@@ -219,15 +240,15 @@ export function createPrivatePeer(options: {
 
   const marketEur = async (app: string, amount: bigint, limits: CashoutTerms): Promise<Price> => {
     const { euro } = limits;
-    if (!euro?.apps.includes(app)) throw new Error("capability_unavailable");
-    const rate = await feedRate(options.publicClient, RATE_FEEDS.EUR, euro.maxStaleness);
+    if (!feeds.EUR || !euro?.apps.includes(app)) throw new Error("capability_unavailable");
+    const rate = await feedRate(options.publicClient, feeds.EUR, euro.maxStaleness);
     return {
       rate,
       currency: resolveFiatCurrencyBytes32("EUR") as Hex,
       minConversionRate: (rate * BigInt(10_000 - euro.floorBelowBps)) / 10_000n,
       market: {
-        ...RATE_FEEDS.EUR,
-        adapter: ORACLE_ADAPTER,
+        ...feeds.EUR,
+        adapter,
         spreadBps: SPREAD_BPS,
         maxStaleness: euro.maxStaleness,
       },

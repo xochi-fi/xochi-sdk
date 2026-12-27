@@ -1,35 +1,11 @@
 /**
  * Live rates from the Chainlink feeds a Stealth cash-out uses (item 719), read as Peer's
- * escrow reads them: through its oracle adapter. Adapter and feeds are pinned here, never
- * taken from the server: a market sale signs them.
+ * escrow reads them: through the pinned oracle adapter (`cashoutMarket.ts`).
  */
 
-import {
-  encodeAbiParameters,
-  isAddressEqual,
-  parseAbi,
-  size,
-  slice,
-  type Address,
-  type Hex,
-} from "viem";
+import { encodeAbiParameters, isAddressEqual, parseAbi, size, slice, type Hex } from "viem";
+import { cashoutMarket, type RateFeed } from "./cashoutMarket.js";
 import type { MakerPublicClient } from "./liveReads.js";
-
-export interface RateFeed {
-  feed: Address;
-  invert: boolean;
-}
-
-/**
- * Peer's Chainlink adapter on Base, the one its SDK sells with (`getSpreadOracleConfig`) and
- * the only one Riddler takes. `getContracts` lists another with the same code.
- */
-export const ORACLE_ADAPTER: Address = "0xfc81D1b5841e697973AF3072fc8E03Af76cb39EF";
-/** Fiat per dollar or, for USD, dollars per USDC. */
-export const RATE_FEEDS = {
-  USD: { feed: "0x7e860098F58bBFC8648a4311b374B1D669a2bc6B", invert: false },
-  EUR: { feed: "0xc91D87E81faB8f93699ECf7Ee9B44D11e1D53F0F", invert: true },
-} as const satisfies Record<string, RateFeed>;
 
 const ABI = parseAbi([
   "function validateConfig(bytes config) view returns (bytes)",
@@ -53,7 +29,7 @@ export async function feedRate(
   maxAge: number,
   now: number = Date.now(),
 ): Promise<bigint> {
-  const read = { address: ORACLE_ADAPTER, abi: ABI } as const;
+  const read = { address: cashoutMarket().adapter, abi: ABI } as const;
   // `getRate` takes only the short form: feed, its decimals, invert.
   const config = await client.readContract({
     ...read,

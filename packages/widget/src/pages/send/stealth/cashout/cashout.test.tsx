@@ -25,7 +25,7 @@ import { privateDestination } from "../../../../lib/restealth.js";
 import { isDust } from "../../../../lib/stealthSent.js";
 import { createPrivatePeer } from "../../../../ramp/offramp/privateSale.js";
 import { peerConfiguration } from "../../../../ramp/peer/discovery.js";
-import { ORACLE_ADAPTER, RATE_FEEDS } from "../../../../ramp/peer/oracle.js";
+import { CASHOUT_MARKETS } from "../../../../ramp/peer/cashoutMarket.js";
 import { heldMoveStub, type StubOptions } from "../../../../test/heldMoveStub.js";
 import { StealthFundsSend, type StealthFundsSendProps } from "../../StealthFundsSend.js";
 import { CONFIRM_GUARD_MS } from "../HoldToSend.js";
@@ -168,7 +168,7 @@ class World {
       address: string;
       args: readonly unknown[];
     }) => {
-      if (address === ORACLE_ADAPTER) {
+      if (address === CASHOUT_MARKETS[8453].adapter) {
         const config = args[0] as Hex;
         if (functionName === "validateConfig") {
           const [feed, invert] = decodeAbiParameters(
@@ -177,7 +177,7 @@ class World {
           );
           return this.feedConfig ?? concat([feed, "0x08", invert ? "0x01" : "0x00"]);
         }
-        const euro = config === concat([RATE_FEEDS.EUR.feed, "0x08", "0x01"]);
+        const euro = config === concat([CASHOUT_MARKETS[8453].feeds.EUR.feed, "0x08", "0x01"]);
         const updated = BigInt(Math.floor(Date.now() / 1000) - this.feedAge);
         return [this.feedValid, this.feeds[euro ? "EUR" : "USD"], updated];
       }
@@ -686,7 +686,10 @@ describe("cash out", () => {
     ["too old", { feedAge: 90_100 }],
     ["from the future", { feedAge: -60 }],
     ["invalid", { feedValid: false }],
-    ["another feed's", { feedConfig: concat([RATE_FEEDS.EUR.feed, "0x08", "0x00"]) }],
+    [
+      "another feed's",
+      { feedConfig: concat([CASHOUT_MARKETS[8453].feeds.EUR.feed, "0x08", "0x00"]) },
+    ],
   ])("sells nothing on a USDC rate that is %s", async (_name, change) => {
     Object.assign(world, change);
     const { riddler } = mount();
@@ -708,8 +711,8 @@ describe("cash out", () => {
       intentMin: 1_000_000n,
       intentMax: 19_650_000n,
       market: {
-        adapter: ORACLE_ADAPTER,
-        ...RATE_FEEDS.EUR,
+        adapter: CASHOUT_MARKETS[8453].adapter,
+        ...CASHOUT_MARKETS[8453].feeds.EUR,
         spreadBps: 0,
         maxStaleness: 10_800,
       },
