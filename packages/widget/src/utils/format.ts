@@ -59,6 +59,15 @@ export function formatTokenAmount(
 }
 
 /**
+ * A wallet's balance beside an amount field: two decimals, cut and never
+ * rounded up. What that would show as 0 reads "<0.01".
+ */
+export function formatBalance(balance: bigint, decimals: number): string {
+  const text = formatTokenAmount(balance, decimals, 2);
+  return balance > 0n && text === "0" ? "<0.01" : text;
+}
+
+/**
  * Parse a human-readable token amount string to BigInt.
  *
  * @param input - User input string (e.g., "1.5", "0.001")

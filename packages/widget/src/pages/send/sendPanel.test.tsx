@@ -561,6 +561,15 @@ describe("send to an address", () => {
     expect(amount.value).toBe("5000");
   });
 
+  it("never calls a small balance 0, and still slides to all of it", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 4_321n });
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    expect(sendForm().getByText("Balance <0.01 USDC")).toBeTruthy();
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe("0.004321");
+  });
+
   it("puts the typed text back when a drag turns out to scroll", async () => {
     stubWallet();
     await openSend({ tokenBalance: 100_000_000n });

@@ -63,6 +63,21 @@ describe("an amount over the balance", () => {
     await waitFor(() => expect(payAmount().value).toBe(named), WAIT);
   });
 
+  it.each([
+    [4_000n, "<0.01"],
+    [9_999n, "<0.01"],
+    [10_000n, "0.01"],
+    [0n, "0"],
+  ])("states a balance of %s base units as %s", async (tokenBalance, shown) => {
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance });
+    const line = () =>
+      document.querySelector(candidateD() ? ".cd-balance" : ".balance-display")?.textContent;
+    await waitFor(
+      () => expect(line()?.replace(/\s*Max$/, "")).toBe(`Balance: ${shown} USDC`),
+      WAIT,
+    );
+  });
+
   it("never offers a zero balance as the way out", async () => {
     // "Use max (0 USDC)" would overwrite the typed amount with 0: a dead end.
     await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 0n });

@@ -12,7 +12,7 @@ import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { getExplorerTxUrl, type SelectableChainId } from "@xochi/client";
 import { usePrices } from "../../hooks/usePrices.js";
 import { usePublicBalances } from "../../hooks/usePublicBalances.js";
-import { formatTokenAmount } from "../../utils/format.js";
+import { formatBalance, formatTokenAmount } from "../../utils/format.js";
 import {
   chainName,
   checkAddressSend,
@@ -321,7 +321,7 @@ function WalletSendForm({
       <span className="send-field__hint">
         {errors.amount ??
           (token && balance !== null
-            ? `Balance ${formatTokenAmount(balance, token.decimals, 2)} ${token.symbol}`
+            ? `Balance ${formatBalance(balance, token.decimals)} ${token.symbol}`
             : "")}
       </span>
     );

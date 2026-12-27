@@ -39,7 +39,7 @@ import { InfoTip } from "../../components/InfoTip.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
 import { quoteRefreshSeconds } from "../../lib/quoteCountdown.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
-import { formatTokenAmount } from "../../utils/format.js";
+import { formatBalance, formatTokenAmount } from "../../utils/format.js";
 import type { Token } from "../../types/intent.js";
 import {
   CANTON_COIN_MAINNET,
@@ -618,7 +618,7 @@ export function SwapPanel({
   // wallet.
   const originBalanceLabel =
     currentBalance !== null
-      ? `${formatTokenAmount(currentBalance, fromToken.decimals, 2)} ${fromToken.symbol}`
+      ? `${formatBalance(currentBalance, fromToken.decimals)} ${fromToken.symbol}`
       : `-- ${fromToken.symbol}`;
 
   // One per field: the recipient and the refund address are filled independently
