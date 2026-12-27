@@ -214,6 +214,15 @@ it.each<[string, (q: any) => void, string]>([
     },
     "proceeds_below_payout",
   ],
+  [
+    "solver_fronted, whose orderId names another token under an inflated minimum",
+    (q) => {
+      q.executionOrder = "solver_fronted";
+      q.minSaleProceeds = { ...MIN_SALE_PROCEEDS, amount: "999000000000000000000" };
+      witness(q, { tokenOut: JUNK, minOut: "1" });
+    },
+    "execution_order_refused",
+  ],
 ])("refuses at ingest: %s (%s)", (_label, patch, reason) => {
   const s = session();
   const fx = s.quoteWith(served(patch));
@@ -316,6 +325,48 @@ it("holds the served proceeds decimals to the registry's", () => {
   );
   expect(s.intent.status).not.toBe("quoted");
   expect(JSON.stringify(fx)).toContain("min_proceeds_invalid:");
+});
+
+it("rechecks the execution order before the intent prompt, the approval and the pull prompt", () => {
+  const front = (s: Session) => {
+    const held = s.model.intent.quote!;
+    s.model = {
+      ...s.model,
+      intent: {
+        ...s.model.intent,
+        quote: { ...held, executionOrder: "solver_fronted" } as QuoteResponse,
+      },
+    };
+  };
+  const signIntent = (s: Session) => {
+    const { flow } = only(walletCalls(s.send({ type: "SignRequested" }), "signTypedData"));
+    return {
+      type: "SignReplied",
+      flow,
+      purpose: "intent",
+      result: { ok: true, signature: "0x1" },
+    } as const;
+  };
+  const beforeIntent = session();
+  beforeIntent.quoteWith(served());
+  front(beforeIntent);
+  const refused = beforeIntent.send({ type: "SignRequested" });
+  expect(walletCalls(refused, "signTypedData")).toEqual([]);
+  expect(JSON.stringify(refused)).toContain("execution_order_refused:");
+
+  const beforeApproval = session();
+  beforeApproval.quoteWith(served());
+  const signed = signIntent(beforeApproval);
+  front(beforeApproval);
+  expect(walletCalls(beforeApproval.send(signed), "ensureApproval")).toEqual([]);
+
+  const beforePull = session();
+  beforePull.quoteWith(served());
+  const { flow } = only(walletCalls(beforePull.send(signIntent(beforePull)), "ensureApproval"));
+  front(beforePull);
+  const approved = { ok: true, approved: true } as const;
+  const after = beforePull.send({ type: "ApprovalReplied", flow, result: approved });
+  expect(walletCalls(after, "signTypedData")).toEqual([]);
 });
 
 it("rechecks the terms before the pull prompt", () => {

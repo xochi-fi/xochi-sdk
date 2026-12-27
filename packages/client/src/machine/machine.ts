@@ -1,6 +1,5 @@
 import {
   NATIVE_ETH_ASSET_ID,
-  assertLongTailFirmQuote,
   signedPullRecord,
   type LongTailQuoteOptions,
   type LongTailSellerPins,
@@ -93,7 +92,12 @@ import {
   type DepositAttestationResult,
   type StoredDepositAttestation,
 } from "./deposit.js";
-import { checkSignableQuote, servedLongTailQuote, type EscrowPins } from "./quoteChecks.js";
+import {
+  assertAtomicLongTailQuote,
+  checkSignableQuote,
+  servedLongTailQuote,
+  type EscrowPins,
+} from "./quoteChecks.js";
 import { recipientEchoError } from "./recipientEcho.js";
 import { validatePayoutPin, validateSolverPin, type SolverPinConfig } from "./solverPin.js";
 import {
@@ -1861,7 +1865,7 @@ function longTailSellerAuthorized(m: Model, fx: Effect[], now: number): boolean 
   if (!holdsCurrentQuote(m) || !m.ctx.expandedRoute.execute || m.ctx.quoteAuthorized === false)
     return false;
   try {
-    assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
+    assertAtomicLongTailQuote(quote, longTailOptions(m, now));
     return true;
   } catch (error) {
     log(
@@ -2951,7 +2955,7 @@ function longTailTermsOf(
 ): VerifiedLongTailQuote | null {
   if (!flight.ctx.expandedRoute?.longTail || quote.preview) return null;
   try {
-    return assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
+    return assertAtomicLongTailQuote(quote, longTailOptions(m, now));
   } catch {
     return null;
   }
