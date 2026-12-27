@@ -735,10 +735,13 @@ it.each(["ordinary", "MAGIC"] as const)(
     await refreshTo(trade, trade.rows);
     await act(async () => prompt.release());
     await waitFor(() => expect(trade.executions).toHaveLength(1), WAIT);
+    // A sent order keeps its sheet, whatever the route does next.
+    await refreshTo(trade, [], { ordinary: { execute: false } });
+    expect(screen.queryByRole("dialog")).not.toBeNull();
   },
 );
 
-it.each<[string, "ordinary" | "MAGIC", unknown[], Parameters<typeof refreshTo>[2]]>([
+const CHANGES: [string, "ordinary" | "MAGIC", unknown[], Parameters<typeof refreshTo>[2]][] = [
   ["the route gone", "MAGIC", [], {}],
   ["execution off", "MAGIC", [{ ...magicForWeth(), execute: false }], {}],
   ["a preview instead", "MAGIC", [magicForWeth("preview")], {}],
@@ -750,7 +753,16 @@ it.each<[string, "ordinary" | "MAGIC", unknown[], Parameters<typeof refreshTo>[2
   ],
   ["another settlement", "ordinary", [], { ordinary: { settlement: "quote_through" } }],
   ["the mode gone", "ordinary", [], { ordinary: { privacy_modes: ["stealth"] } }],
-])("drops a signature when the refresh brings %s", async (_, kind, next, change) => {
+];
+
+it.each(CHANGES)("closes the review when the refresh brings %s", async (_, kind, next, change) => {
+  const trade = await openReview(kind);
+  await refreshTo(trade, next, change);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
+  expect(trade.walletMethods).not.toContain("eth_signTypedData_v4");
+});
+
+it.each(CHANGES)("drops a signature when the refresh brings %s", async (_, kind, next, change) => {
   const trade = await openReview(kind);
   const prompt = deferred();
   trade.held.wallet = prompt.wait;
@@ -764,6 +776,7 @@ it.each<[string, "ordinary" | "MAGIC", unknown[], Parameters<typeof refreshTo>[2
   });
   expect(trade.walletMethods).toEqual(prompted);
   expect(trade.executions).toEqual([]);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("quotes ETH and WETH using their separate advertised asset IDs", async () => {
