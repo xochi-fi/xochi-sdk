@@ -78,6 +78,19 @@ describe("an amount over the balance", () => {
     );
   });
 
+  it("states a small balance as <0.01 on the To side too, shown and read out", async () => {
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 4_000n });
+    const to = () =>
+      candidateD()
+        ? document.querySelectorAll(".cd-balance")[1]
+        : document.querySelector('.balance-display--static[aria-label^="Wallet holds"]');
+    await waitFor(() => {
+      expect(to()?.textContent).toContain("<0.01 USDC");
+      const read = candidateD() ? to()?.textContent : to()?.getAttribute("aria-label");
+      expect(read).toContain("Wallet holds <0.01 USDC on Arbitrum");
+    }, WAIT);
+  });
+
   it("never offers a zero balance as the way out", async () => {
     // "Use max (0 USDC)" would overwrite the typed amount with 0: a dead end.
     await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 0n });

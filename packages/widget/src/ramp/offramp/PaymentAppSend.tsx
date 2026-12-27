@@ -31,7 +31,7 @@ import {
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { formatTokenAmount } from "../../utils/format.js";
+import { formatBalance, formatTokenAmount } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { AmountSlider } from "../../components/AmountSlider.js";
@@ -1064,7 +1064,7 @@ function FundingChoices({
       <div className="fund__grid">
         {routes.map(
           ({ fromChainId, fromToken, toChainId, toToken, exactOutput, network, balance }) => {
-            const amount = formatTokenAmount(balance, fromToken.decimals, 2);
+            const amount = formatBalance(balance, fromToken.decimals);
             return (
               <button
                 key={fromChainId + fromToken.address}

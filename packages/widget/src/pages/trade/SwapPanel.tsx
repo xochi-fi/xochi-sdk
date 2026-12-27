@@ -39,7 +39,7 @@ import { InfoTip } from "../../components/InfoTip.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
 import { quoteRefreshSeconds } from "../../lib/quoteCountdown.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
-import { formatBalance, formatTokenAmount } from "../../utils/format.js";
+import { formatBalance } from "../../utils/format.js";
 import type { Token } from "../../types/intent.js";
 import {
   CANTON_COIN_MAINNET,
@@ -1432,12 +1432,12 @@ export function SwapPanel({
                           text={
                             destinationBalance === null
                               ? `-- ${toToken.symbol}`
-                              : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`
+                              : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`
                           }
                           label={
                             destinationBalance === null
                               ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                              : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+                              : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
                           }
                         />
                       )}
@@ -1487,13 +1487,13 @@ export function SwapPanel({
                         aria-label={
                           destinationBalance === null
                             ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                            : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+                            : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
                         }
                       >
                         Balance:{" "}
                         {destinationBalance === null
                           ? `-- ${toToken.symbol}`
-                          : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`}
+                          : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`}
                       </span>
                     )}
                 </div>
@@ -1793,7 +1793,7 @@ export function SwapPanel({
                   // normal (fresh address, first payment), so it is stated
                   // plainly and never styled as a problem.
                   <span className="recipient-field__hint">
-                    Holds {formatTokenAmount(recipientBalance.balance ?? 0n, toToken.decimals, 2)}{" "}
+                    Holds {formatBalance(recipientBalance.balance ?? 0n, toToken.decimals)}{" "}
                     {toToken.symbol}.
                   </span>
                 ) : (

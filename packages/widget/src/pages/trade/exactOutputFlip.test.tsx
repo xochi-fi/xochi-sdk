@@ -287,6 +287,21 @@ it("removes only the failed chain's funding choices after a refresh error", asyn
   expect(port.signed).toEqual([]);
 });
 
+it("states a small balance as <0.01 among Cash out's funding choices", async () => {
+  recordQuotes(EXACT_OUTPUT_CAPABILITIES);
+  const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+  port.spendable = async () => 0n;
+  await renderTrade(
+    <OfframpPortContext value={port}>
+      <Trade look={FULL_LOOK} embed={{ initialMode: "offramp" }} />
+    </OfframpPortContext>,
+    { connected: true, tokenBalance: 4_000n },
+  );
+  fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
+  const choice = { name: "Use <0.01 USDC on Arbitrum" };
+  expect((await screen.findByRole("button", choice, WAIT)).textContent).toContain("<0.01");
+});
+
 it.each([true, false])(
   "returns to the preserved Cash out draft after funding (exact output %s)",
   async (exact) => {
