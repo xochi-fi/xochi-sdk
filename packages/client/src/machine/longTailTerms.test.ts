@@ -55,7 +55,11 @@ function clock() {
   return { start, expiry: start + 60, pullDeadline: start + 120 };
 }
 
-function session(config: Partial<typeof CONFIG> = {}, stepwise = false) {
+function session(
+  config: Partial<typeof CONFIG> = {},
+  stepwise = false,
+  settlementPreference: "public" | "shielded" = "public",
+) {
   const { start, pullDeadline } = clock();
   return new Session(
     ctx(
@@ -68,6 +72,7 @@ function session(config: Partial<typeof CONFIG> = {}, stepwise = false) {
           fromAssetId: ctx().fromToken,
           toAssetId: ctx().toToken,
         },
+        settlementPreference,
       },
       { stepwise },
     ),
@@ -81,6 +86,16 @@ function session(config: Partial<typeof CONFIG> = {}, stepwise = false) {
     },
     start * 1000,
   );
+}
+
+/** The held trade, as if its Shielded quote had been accepted. */
+function shield(s: Session) {
+  const { ctx: held, quotedTrade } = s.model;
+  s.model = {
+    ...s.model,
+    ctx: { ...held, settlementPreference: "shielded" },
+    quotedTrade: quotedTrade!.replace('"public"', '"shielded"'),
+  };
 }
 
 function served(
@@ -327,17 +342,22 @@ it("holds the served proceeds decimals to the registry's", () => {
   expect(JSON.stringify(fx)).toContain("min_proceeds_invalid:");
 });
 
-it("rechecks the execution order before the intent prompt, the approval and the pull prompt", () => {
-  const front = (s: Session) => {
-    const held = s.model.intent.quote!;
-    s.model = {
-      ...s.model,
-      intent: {
-        ...s.model.intent,
-        quote: { ...held, executionOrder: "solver_fronted" } as QuoteResponse,
-      },
-    };
+/** The held quote, as if it had been accepted with another execution order. */
+const front = (s: Session) => {
+  const held = s.model.intent.quote!;
+  s.model = {
+    ...s.model,
+    intent: {
+      ...s.model.intent,
+      quote: { ...held, executionOrder: "solver_fronted" } as QuoteResponse,
+    },
   };
+};
+
+it.each([
+  ["execution order", front, "execution_order_refused:"],
+  ["Shielded mode", shield, "Refusing a Shielded long-tail sale"],
+])("rechecks the %s before the intent, approval and pull prompts", (_label, spoil, reason) => {
   const signIntent = (s: Session) => {
     const { flow } = only(walletCalls(s.send({ type: "SignRequested" }), "signTypedData"));
     return {
@@ -349,24 +369,34 @@ it("rechecks the execution order before the intent prompt, the approval and the 
   };
   const beforeIntent = session();
   beforeIntent.quoteWith(served());
-  front(beforeIntent);
+  spoil(beforeIntent);
   const refused = beforeIntent.send({ type: "SignRequested" });
   expect(walletCalls(refused, "signTypedData")).toEqual([]);
-  expect(JSON.stringify(refused)).toContain("execution_order_refused:");
+  expect(JSON.stringify(refused)).toContain(reason);
 
   const beforeApproval = session();
   beforeApproval.quoteWith(served());
   const signed = signIntent(beforeApproval);
-  front(beforeApproval);
+  spoil(beforeApproval);
   expect(walletCalls(beforeApproval.send(signed), "ensureApproval")).toEqual([]);
 
   const beforePull = session();
   beforePull.quoteWith(served());
   const { flow } = only(walletCalls(beforePull.send(signIntent(beforePull)), "ensureApproval"));
-  front(beforePull);
+  spoil(beforePull);
   const approved = { ok: true, approved: true } as const;
   const after = beforePull.send({ type: "ApprovalReplied", flow, result: approved });
   expect(walletCalls(after, "signTypedData")).toEqual([]);
+});
+
+it("asks no Shielded quote on a long-tail sale", () => {
+  const s = session({}, false, "shielded");
+  const fx = [
+    ...s.send({ type: "QuoteRequested", amount: "1000000" }),
+    ...s.send({ type: "TimerFired", timer: "debounce" }),
+  ];
+  expect(apiCalls(fx, "quote")).toEqual([]);
+  expect(JSON.stringify(fx)).toContain("Refusing a Shielded long-tail sale");
 });
 
 it("rechecks the terms before the pull prompt", () => {

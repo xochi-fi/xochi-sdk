@@ -1014,6 +1014,11 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     endAllocation(fx, opts, false);
     return patch(m, { error: "This route is not available right now." });
   }
+  if (shieldedLongTail(ctx)) {
+    log(fx, "error", `${LOG} ${SHIELDED_LONG_TAIL}`);
+    endAllocation(fx, opts, false);
+    return patch(m, { error: "This route is not available right now." });
+  }
   const access = quoteAccessDecision({
     connected: !!address,
     settlementPreference: ctx.settlementPreference,
@@ -1859,8 +1864,19 @@ function holdsSigningAuthority(m: Model, now: number): boolean {
   );
 }
 
+const SHIELDED_LONG_TAIL = "Refusing a Shielded long-tail sale";
+
+/** A long-tail row may list `shielded` (SPEC §6.1); this client does not place that order. */
+function shieldedLongTail(ctx: Context): boolean {
+  return ctx.expandedRoute?.longTail === true && ctx.settlementPreference === "shielded";
+}
+
 function longTailSellerAuthorized(m: Model, fx: Effect[], now: number): boolean {
   if (!m.ctx.expandedRoute?.longTail) return true;
+  if (shieldedLongTail(m.ctx)) {
+    log(fx, "error", `${LOG} ${SHIELDED_LONG_TAIL}`);
+    return false;
+  }
   const quote = m.intent.quote;
   if (!holdsCurrentQuote(m) || !m.ctx.expandedRoute.execute || m.ctx.quoteAuthorized === false)
     return false;

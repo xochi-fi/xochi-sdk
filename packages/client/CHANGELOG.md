@@ -21,6 +21,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 - A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
 - A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.
+- This client does not place Shielded long-tail orders: `shielded` on a long-tail route is refused before the quote request and before every wallet prompt. The route model still lists a row that offers it.
 
 ## [0.15.0] - 2026-12-24
 
