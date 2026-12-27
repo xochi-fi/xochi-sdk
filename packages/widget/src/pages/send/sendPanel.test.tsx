@@ -521,7 +521,10 @@ describe("send to an address", () => {
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("1", "sealed.eth");
     const form = sendForm();
-    expect(await form.findByText("Can't pay this address.", {}, WAIT)).toBeTruthy();
+    const refusal = await form.findByText("Can't pay this address.", {}, WAIT);
+    // Read out with the name it refuses.
+    const announced = refusal.closest('[aria-live="polite"]');
+    expect(announced?.textContent).toContain("sealed.eth");
     expect(form.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
     expect(form.queryByText(/can't receive Stealth yet/i)).toBeNull();
     // Nothing says how it would go: it goes nowhere.

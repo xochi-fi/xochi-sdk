@@ -469,6 +469,7 @@ function WalletSendForm({
                 ) : null}
               </div>
             )}
+            {refused && <p className="send-field__error">{STEALTH_SEND_COPY.cantPay}</p>}
             {(recipient || retry) && !refused && (
               <div className="send-mode">
                 <strong>
@@ -506,7 +507,6 @@ function WalletSendForm({
           )}
           {isZero && <p className="send-field__error">The zero address cannot receive funds</p>}
           {contract && <p className="send-field__error">This is a token contract, not a wallet</p>}
-          {refused && <p className="send-field__error">{STEALTH_SEND_COPY.cantPay}</p>}
           {!contract && !unreadable && recipient && !permitted && (
             <p className="send-note">Unavailable here. Try another recipient.</p>
           )}

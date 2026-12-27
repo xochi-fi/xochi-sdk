@@ -36,7 +36,7 @@
 
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - A balance under 0.01 reads "<0.01" beside Swap's From amount. It read 0.
-- Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did.
+- Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it.
 - Pressing "Hold to cash out" or "Hold to buy" while it was inactive, and lifting once it was active again, no longer confirms without the hold.
 - A cash-out whose USDC was released by hand in Peer's app shows what is paid and offers the rest to withdraw. It stayed at "Deposit unconfirmed. Don't deposit again."
 - A Cash out review closes when the balance falls below its amount, and comes back with the balance. The hold stayed active beside "Need 30 more".
