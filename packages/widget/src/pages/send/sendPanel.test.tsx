@@ -524,6 +524,9 @@ describe("send to an address", () => {
     expect(await form.findByText("Can't pay this address.", {}, WAIT)).toBeTruthy();
     expect(form.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
     expect(form.queryByText(/can't receive Stealth yet/i)).toBeNull();
+    // Nothing says how it would go: it goes nowhere.
+    expect(form.queryByText("Public")).toBeNull();
+    expect(form.queryByText("Recipient and amount visible")).toBeNull();
     expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
     // Enter in a field submits past the button.
     fireEvent.submit(screen.getByRole("form", { name: "Send" }));
@@ -1194,6 +1197,15 @@ describe("send with Stealth to someone else", () => {
       expect(form.getByLabelText("Amount")).toHaveProperty("value", "5");
       expect(form.getByText("Stealth", { exact: true })).toBeTruthy();
     }
+  });
+
+  it("shows no mode or arrival when it refuses a retried Stealth send", async () => {
+    await tryAgain("Stealth", "sealed.eth", "sealed.eth");
+    const form = sendForm();
+    expect(await form.findByText("Can't pay this address.", {}, WAIT)).toBeTruthy();
+    expect(form.queryByText("Stealth", { exact: true })).toBeNull();
+    expect(form.queryByText(/^Arrives on/)).toBeNull();
+    expect(form.queryByRole("combobox", { name: "Destination network" })).toBeNull();
   });
 
   it("closes the token picker when a retried send opens its quote", async () => {

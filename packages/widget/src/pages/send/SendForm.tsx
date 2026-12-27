@@ -169,6 +169,8 @@ function WalletSendForm({
     recipient?.address && token && recipient.address.toLowerCase() === token.address.toLowerCase();
   /** They have Stealth, but not one we can read: never their public address instead. */
   const unreadable = !!recipient?.stealthUnreadable;
+  /** No mode pays them, so none is shown beside the refusal. */
+  const refused = unreadable && !contract;
   const permitted = destinations.includes(privacy === "Stealth" ? "stealth" : "address");
   const stealthChains =
     privacy === "Stealth" && token
@@ -426,7 +428,7 @@ function WalletSendForm({
             {recipient && (
               <div className="send-recipient-row">
                 <RecipientChip recipient={recipient} />
-                {privacy === "Stealth" && stealthChains.length > 1 ? (
+                {!refused && privacy === "Stealth" && stealthChains.length > 1 ? (
                   <select
                     aria-label="Destination network"
                     className="send-field__control send-chip"
@@ -442,12 +444,12 @@ function WalletSendForm({
                       </option>
                     ))}
                   </select>
-                ) : destination !== undefined && destination !== draft.chainId ? (
+                ) : !refused && destination !== undefined && destination !== draft.chainId ? (
                   <span className="send-note">Arrives on {chainName(destination)}</span>
                 ) : null}
               </div>
             )}
-            {(recipient || retry) && (
+            {(recipient || retry) && !refused && (
               <div className="send-mode">
                 <strong>
                   {modeIcon(displayedMode)}
@@ -484,9 +486,7 @@ function WalletSendForm({
           )}
           {isZero && <p className="send-field__error">The zero address cannot receive funds</p>}
           {contract && <p className="send-field__error">This is a token contract, not a wallet</p>}
-          {!contract && unreadable && (
-            <p className="send-field__error">{STEALTH_SEND_COPY.cantPay}</p>
-          )}
+          {refused && <p className="send-field__error">{STEALTH_SEND_COPY.cantPay}</p>}
           {!contract && !unreadable && recipient && !permitted && (
             <p className="send-note">Unavailable here. Try another recipient.</p>
           )}
