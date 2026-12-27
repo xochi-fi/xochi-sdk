@@ -62,7 +62,8 @@ All releases are private test artifacts; see the README CAUTION for what they do
   `operations reconcile` is unchanged: it still refuses a spend or exit with no transaction hash.
 - README and `qualify/EVIDENCE.md`: `cosign verify-blob` requires the exact identity of
   `recipient-release.yml` at the release tag; the old pattern matched any workflow on any ref of
-  this repository.
+  this repository. The command blocks start with `set -e`, so a failed check stops them, and unpack
+  the verified package by name.
 
 ### Fixed
 

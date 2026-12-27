@@ -88,6 +88,8 @@ the signed tag only when it reports repository- or organization-owned enforcemen
 ## Round trip
 
 ```bash
+set -e
+# In a new terminal after `exec bash` (not a nested `bash`): a failed step closes the shell.
 # From the verified GitHub prerelease directory. Node 22.23.4 and npm 10.9.9 exactly.
 test "$(node --version)" = "v22.23.4"
 test "$(npm --version)" = "10.9.9"
@@ -109,7 +111,7 @@ RELEASE_DIR="$PWD"
 STAGE="$(mktemp -d)"
 CACHE="$(mktemp -d)"
 RECEIPT="$STAGE/closure-verification.json"
-tar -xzf ./xochi-recipient-*.tgz -C "$STAGE"
+tar -xzf "$PACKAGE" -C "$STAGE"
 test -f "$STAGE/package/package.json"
 test -f "$STAGE/package/npm-shrinkwrap.json"
 node "$STAGE/package/scripts/qualify-extracted-root.mjs" \
