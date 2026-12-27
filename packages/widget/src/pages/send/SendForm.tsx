@@ -297,6 +297,12 @@ function WalletSendForm({
       unavailable: "Lookup unavailable",
       invalid: "reason" in lookup ? lookup.reason.replace(/\.$/, "") : "Check the recipient",
     }[lookup.status];
+    // On the To line, unless the recipient has it.
+    const pasteRefusal = pasteError && (
+      <p className="send-note" role="status">
+        {pasteError}
+      </p>
+    );
     const firstTime =
       address &&
       recipient?.address &&
@@ -330,9 +336,10 @@ function WalletSendForm({
           <label className="send-field__label" htmlFor={`${id}-to`}>
             To
           </label>
-          {(pasteError || status) && (
+          {!recipient && pasteRefusal}
+          {!pasteError && status && (
             <p className="send-note" role="status">
-              {pasteError || status}
+              {status}
             </p>
           )}
           {lookup.status === "unavailable" && (
@@ -403,6 +410,7 @@ function WalletSendForm({
           </>
         )}
         <div className="send-details">
+          {recipient && pasteRefusal}
           {retry && !input && <p className="send-note">Paste the recipient again.</p>}
           {retryMismatch && (
             <p className="send-note">This recipient can't receive with {retry.mode}</p>

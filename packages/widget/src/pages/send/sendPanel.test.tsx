@@ -333,6 +333,29 @@ describe("send to an address", () => {
     expect(form.queryByText(help)).toBeNull();
   });
 
+  it("says a refused paste on the To line, and under the field once a recipient has that line", async () => {
+    stubWallet();
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      clipboard: { readText: () => Promise.reject(new Error("refused")) },
+    });
+    await openSend({ tokenBalance: 10_000_000n });
+    const line = () => sendForm().getByText("To").parentElement!;
+    fireEvent.click(sendForm().getByRole("button", { name: "Paste" }));
+    const refusal = await sendForm().findByText("Paste into To directly", {}, WAIT);
+    expect(line().contains(refusal)).toBe(true);
+
+    await fillAddressForm("1", RECIPIENT);
+    await sendForm().findByText("Public", {}, WAIT);
+    expect(sendForm().queryByText("Paste into To directly")).toBeNull();
+    fireEvent.click(sendForm().getByRole("button", { name: "Paste" }));
+    const beside = await sendForm().findByText("Paste into To directly", {}, WAIT);
+    expect(beside.getAttribute("role")).toBe("status");
+    expect(line().contains(beside)).toBe(false);
+    // The recipient stands: nothing was pasted over it.
+    expect(sendForm().getByText("Public")).toBeTruthy();
+  });
+
   it("keeps an address invalid for the chain out of review, asking the wallet nothing", async () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
