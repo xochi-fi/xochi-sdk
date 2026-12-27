@@ -827,13 +827,19 @@
 
 /* Send's: one row at every width, scrolled sideways past its end. No bar, which
    would take height: the cut chip and the fade say there is more. */
+.recent-recipients__scroll {
+  position: relative;
+  justify-self: stretch;
+  min-width: 0;
+}
+
 .recent-recipients__row {
   display: flex;
-  justify-self: stretch;
   min-width: 0;
   gap: 0.25rem;
   overflow: auto hidden;
   overscroll-behavior-inline: contain;
+  clip-path: inset(0 var(--recents-cut-end, 0) 0 var(--recents-cut-start, 0));
   scroll-padding-inline: 1.5rem;
   scrollbar-width: none;
 }
@@ -918,6 +924,62 @@
     animation: recents-fade linear both;
     animation-timeline: scroll(self inline);
   }
+}
+
+/* An arrow over each end with more, for a mouse with no sideways wheel. Touch swipes. */
+.recent-recipients__more {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .recent-recipients__more:not([hidden]) {
+    position: absolute;
+    inset-block: 0;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--inset-bg);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  /* The look's surfaces are translucent: no chip is drawn under an arrow. */
+  .recent-recipients__row:has(~ .recent-recipients__more--start:not([hidden], [data-spent])) {
+    --recents-cut-start: 1.5rem;
+  }
+
+  .recent-recipients__row:has(~ .recent-recipients__more--end:not([hidden], [data-spent])) {
+    --recents-cut-end: 1.5rem;
+  }
+
+  .recent-recipients__more--start {
+    left: 0;
+  }
+
+  .recent-recipients__more--end {
+    right: 0;
+  }
+
+  .recent-recipients__more:hover {
+    border-color: var(--line-strong);
+    color: var(--text-primary);
+  }
+
+  .recent-recipients__more[data-spent] {
+    opacity: 0;
+  }
+}
+
+.recent-recipients__more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .recent-recipients__pick small {

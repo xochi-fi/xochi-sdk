@@ -406,6 +406,54 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     expect(seen.shown, "focus brings the last chip into view").toBe(true);
   });
 
+  // The recording drops what is hidden, and jsdom lays nothing out: the arrows are
+  // added here. RecentRecipients.test.tsx holds when each shows.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      [true, false].map((mouse) => ({ look, mouse })),
+    ),
+  )("draws the recents' arrows for a mouse only: $look, mouse $mouse", async ({ look, mouse }) => {
+    const context = await browser.newContext({
+      viewport: { width: 460, height: 800 },
+      isMobile: !mouse,
+      hasTouch: !mouse,
+    });
+    const tab = await context.newPage();
+    const body = PAGES.find(({ name }) => name === "page:transferRecents")?.body ?? "";
+    await tab.setContent(
+      `<!doctype html><html data-look="${look}" data-embedded=""><head>` +
+        `<meta name="viewport" content="width=device-width"><style>${css}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const seen = await tab.evaluate(() => {
+      const section = document.querySelector<HTMLElement>(".recent-recipients")!;
+      const arrows = ["start", "end"].map((side) => {
+        const arrow = document.createElement("span");
+        arrow.className = `recent-recipients__more recent-recipients__more--${side}`;
+        arrow.hidden = true;
+        section.querySelector(".recent-recipients__scroll")!.append(arrow);
+        return arrow;
+      });
+      const drawn = () => arrows.map((arrow) => arrow.getBoundingClientRect().width > 0);
+      const hidden = { drawn: drawn(), height: section.getBoundingClientRect().height };
+      for (const arrow of arrows) arrow.hidden = false;
+      return {
+        hidden,
+        shown: { drawn: drawn(), height: section.getBoundingClientRect().height },
+        // A click at each end lands on the arrow, not on the chip under it.
+        hits: arrows.map((arrow) => {
+          const { left, width, top, height } = arrow.getBoundingClientRect();
+          return arrow.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }),
+      };
+    });
+    await context.close();
+    expect(seen.hidden.drawn).toEqual([false, false]);
+    expect(seen.shown.drawn).toEqual([mouse, mouse]);
+    expect(seen.shown.height).toBe(seen.hidden.height);
+    if (mouse) expect(seen.hits).toEqual([true, true]);
+  });
+
   // Send's form stays in the panel, hidden, while Receive shows: its three
   // notices must not tighten the panel under Receive.
   it("keeps Receive's own spacing after three notices in Send", async () => {
