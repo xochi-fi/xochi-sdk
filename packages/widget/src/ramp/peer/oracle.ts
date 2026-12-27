@@ -20,8 +20,11 @@ export interface RateFeed {
   invert: boolean;
 }
 
-/** Peer's Chainlink adapter on Base. */
-export const ORACLE_ADAPTER: Address = "0x53881a928abD61C095e5f30b63bc554872C3b2f1";
+/**
+ * Peer's Chainlink adapter on Base, the one its SDK sells with (`getSpreadOracleConfig`) and
+ * the only one Riddler takes. `getContracts` lists another with the same code.
+ */
+export const ORACLE_ADAPTER: Address = "0xfc81D1b5841e697973AF3072fc8E03Af76cb39EF";
 /** Fiat per dollar or, for USD, dollars per USDC. */
 export const RATE_FEEDS = {
   USD: { feed: "0x7e860098F58bBFC8648a4311b374B1D669a2bc6B", invert: false },
