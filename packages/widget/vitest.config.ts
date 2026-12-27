@@ -45,6 +45,7 @@ export const LOOK_SUITES = [
   "src/pages/trade/embedCodes.test.tsx",
   "src/pages/trade/amountFit.test.tsx",
   "src/pages/trade/insufficientBalance.test.tsx",
+  "src/pages/trade/tradeSlider.test.tsx",
   "src/pages/trade/mayHaveMoved.test.tsx",
   "src/pages/trade/notSentPanel.test.tsx",
   "src/pages/trade/settlementAuthority.test.tsx",

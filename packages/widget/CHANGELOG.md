@@ -10,11 +10,13 @@
 - Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance, which is now beside the "Amount" label.
+- Trade has the same slider under its amount, in place of `All` (`Max` in the classic look): from 0 to the balance, cut to six decimals. While it is held no quote is asked for and the last one stays, dimmed; letting go asks once. It is off at 0 for an empty or unknown balance, and absent without a wallet or with the amount locked by the host.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
 
 ### Changed
 
 - On a phone, Trade's To card is one row shorter: the balance stands beside the recipient, the dollar value and the quote's timer under the amount. A balance too long for its line loses the end of its symbol; it used to take a second line.
+- From's dollar value on Trade no longer disappears from 1,000 up when the whole balance was filled in.
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
 - Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum and the expiry (or what is missing) are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.

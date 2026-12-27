@@ -312,11 +312,11 @@ export function UsdNote({ value }: { value: number | null }) {
   );
 }
 
-/** One inline note: icon and words, never colour alone. */
+/** One inline note: icon and words, never colour alone. A hidden timer keeps its place. */
 export function FieldNote(
   props:
     | { kind: "limits" | "balance"; detail?: string | null }
-    | { kind: "timer"; seconds: number; total: number; short?: boolean },
+    | { kind: "timer"; seconds: number; total: number; short?: boolean; hidden?: boolean },
 ) {
   if (props.kind === "timer") {
     // Short beside the dollar value: the ring and the seconds (the name says it in full).
@@ -331,7 +331,12 @@ export function FieldNote(
         ? `New quote in ${props.seconds} ${props.seconds === 1 ? "second" : "seconds"}`
         : "Updating the quote";
     return (
-      <span className="cd-note cd-note--timer" role="timer" aria-label={spoken}>
+      <span
+        className="cd-note cd-note--timer"
+        role="timer"
+        aria-label={spoken}
+        style={props.hidden ? { visibility: "hidden" } : undefined}
+      >
         <TimerIcon fraction={props.total > 0 ? props.seconds / props.total : 0} />
         <span aria-hidden="true">{text}</span>
       </span>

@@ -51,11 +51,9 @@ describe("an amount over the balance", () => {
     const cta = await screen.findByRole("button", { name: /^Use max \(/ }, WAIT);
     expect((cta as HTMLButtonElement).disabled).toBe(false);
     // The balance reads as a balance, never as a bare amount.
-    // Classic's balance with its Max; Candidate D's balance line (All is a
-    // chip of its own).
     expect(
       document.querySelector(candidateD() ? ".cd-balance" : ".balance-display")?.textContent,
-    ).toMatch(candidateD() ? /^Balance: 2\.61 USDC$/ : /^Balance: 2\.61 USDC\s*Max$/);
+    ).toBe("Balance: 2.61 USDC");
     const named = /^Use max \((\S+) USDC\)$/.exec(cta.textContent ?? "")?.[1];
     expect(named).toBe("2.619999");
 
@@ -95,9 +93,8 @@ describe("an amount over the balance", () => {
 });
 
 describe("the balance row", () => {
-  it("states nothing while disconnected: no placeholder balance, no Max", async () => {
+  it("states nothing while disconnected: no placeholder balance", async () => {
     await renderTrade(<SwapPanel />);
     expect(document.querySelector(".balance-display")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Use max balance/ })).toBeNull();
   });
 });

@@ -534,7 +534,7 @@
   color: var(--cd-t2);
 }
 
-/* Notes, Balance, All and Max. */
+/* Notes, Balance and Max. */
 :root[data-look="candidate-d"] .cd-field__notes {
   display: flex;
   align-items: center;
@@ -600,6 +600,32 @@
 
 :root[data-look="candidate-d"] .cd-balance > svg {
   flex-shrink: 0;
+}
+
+/* From's slider: its 44 px touch row between the amount and the last row, which
+   nothing in it presses, so the flip button's box may reach over that row. */
+:root[data-look="candidate-d"] .cd-field > .amount-slider {
+  margin-block: -10px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot {
+  flex-wrap: nowrap;
+  min-height: 14px;
+  line-height: 14px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-note {
+  min-height: 14px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-field__notes {
+  flex: none;
+}
+
+/* Clear of the flip button, a 28 px square in the middle: a balance too long
+   loses the end of its symbol. */
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-field__end {
+  max-inline-size: calc(50% - 16px);
 }
 
 :root[data-look="candidate-d"] .cd-chip {

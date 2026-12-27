@@ -162,6 +162,8 @@ export interface UseSwapFlowParams {
   /** Amount facts and the restore write. */
   amount: string;
   amountBigInt: bigint;
+  /** The amount is being dragged (`useSwapAmount`): nothing is submitted. */
+  sliding: boolean;
   insufficientBalance: boolean;
   /** Origin balance, for the "Use max" CTA an over-balance amount gets. */
   currentBalance: bigint | null;
@@ -253,6 +255,7 @@ export function useSwapFlow({
   applyRoute,
   amount,
   amountBigInt,
+  sliding,
   insufficientBalance,
   currentBalance,
   excessiveSlippage,
@@ -935,6 +938,7 @@ export function useSwapFlow({
       setFlowOpen(true);
       return;
     }
+    if (sliding) return;
     if (!isConnected) {
       showToast(UI.CONNECT_PROMPT, "error");
       return;
@@ -1002,6 +1006,7 @@ export function useSwapFlow({
     }
     setFlowOpen(true);
   }, [
+    sliding,
     isConnected,
     flowReopenable,
     needsChainSwitch,
@@ -1231,7 +1236,7 @@ export function useSwapFlow({
         ? getStatusLabel(intent.status)
         : routeCheck.status === "unsupported"
           ? "Route not supported"
-          : orderOutOfBounds
+          : orderOutOfBounds && !sliding
             ? "Adjust amount"
             : settlementFix !== null && settlementFix !== "setup"
               ? SETTLEMENT_FIX_BUTTON[settlementFix]
@@ -1245,38 +1250,42 @@ export function useSwapFlow({
                   ? tagDestination
                     ? "Check the tag"
                     : "Check recipient address"
-                  : !amount || amountBigInt === 0n
-                    ? "Enter amount"
-                    : insufficientBalance
-                      ? (useMaxCta ??
-                        (currentBalance === null ? "Balance not loaded" : "Insufficient balance"))
-                      : excessiveSlippage
-                        ? "Amount too small"
-                        : needsChainSwitch
-                          ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
-                          : intent.canAllocateDepositRoute
-                            ? intent.error
-                              ? "Try reserving route again"
-                              : (namedSwapLabel ?? "Review & reserve route")
-                            : intent.error
-                              ? "Quote failed"
-                              : intent.canSign || settlementFix === "setup"
-                                ? quoteStale && intent.canSign
-                                  ? "Updating quote..."
-                                  : sendRecipientDisplay
-                                    ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${fromToken.symbol} with ${sendRecipientDisplay.mode}`
-                                    : tagDestination
-                                      ? "Review swap"
-                                      : (namedSwapLabel ??
-                                        (fromChainId !== toChainId &&
-                                        fromToken.symbol === toToken.symbol
-                                          ? `Bridge ${fromToken.symbol}`
-                                          : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
-                                : intent.quote?.quoteKind === "preview"
-                                  ? "Indicative quote only"
-                                  : intent.quote?.quoteKind === "firm"
-                                    ? "Execution unavailable"
-                                    : "Getting quote...";
+                  : sliding
+                    ? intent.quote
+                      ? "Updating quote..."
+                      : "Getting quote..."
+                    : !amount || amountBigInt === 0n
+                      ? "Enter amount"
+                      : insufficientBalance
+                        ? (useMaxCta ??
+                          (currentBalance === null ? "Balance not loaded" : "Insufficient balance"))
+                        : excessiveSlippage
+                          ? "Amount too small"
+                          : needsChainSwitch
+                            ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
+                            : intent.canAllocateDepositRoute
+                              ? intent.error
+                                ? "Try reserving route again"
+                                : (namedSwapLabel ?? "Review & reserve route")
+                              : intent.error
+                                ? "Quote failed"
+                                : intent.canSign || settlementFix === "setup"
+                                  ? quoteStale && intent.canSign
+                                    ? "Updating quote..."
+                                    : sendRecipientDisplay
+                                      ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${fromToken.symbol} with ${sendRecipientDisplay.mode}`
+                                      : tagDestination
+                                        ? "Review swap"
+                                        : (namedSwapLabel ??
+                                          (fromChainId !== toChainId &&
+                                          fromToken.symbol === toToken.symbol
+                                            ? `Bridge ${fromToken.symbol}`
+                                            : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
+                                  : intent.quote?.quoteKind === "preview"
+                                    ? "Indicative quote only"
+                                    : intent.quote?.quoteKind === "firm"
+                                      ? "Execution unavailable"
+                                      : "Getting quote...";
   const cta: SwapCta =
     typeof ctaChoice === "string" ? { label: ctaChoice, action: "submit" } : ctaChoice;
 

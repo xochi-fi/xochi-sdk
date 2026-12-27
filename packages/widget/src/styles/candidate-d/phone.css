@@ -204,12 +204,16 @@
     white-space: nowrap;
   }
 
+  :root[data-look="candidate-d"] .cd-field > .amount-slider {
+    margin-block: -4px;
+  }
+
   /* The To card's last row folds up: the balance beside the recipient, the
      dollar value and the timer under the amount, inside its 44 px row. */
   :root[data-look="candidate-d"] .cd-field--folds {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) fit-content(65%);
-    gap: 0 6px;
+    gap: 0 4px;
     padding-bottom: 4px;
   }
 

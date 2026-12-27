@@ -516,6 +516,7 @@ export function useSwapPanel(
     applyRoute: route.applyRoute,
     amount: amounts.amount,
     amountBigInt: amounts.amountBigInt,
+    sliding: amounts.sliding,
     insufficientBalance: amounts.insufficientBalance,
     currentBalance: amounts.currentBalance,
     excessiveSlippage: amounts.excessiveSlippage,
@@ -659,13 +660,15 @@ export function useSwapPanel(
   // it watches for is the route's legs and the amount group's amount, and the
   // line it puts down belongs to the settlement group.
   useEffect(() => {
-    gating.dismissShieldedNotice();
+    // Not under a drag: the line leaving would move the form.
+    if (!amounts.sliding) gating.dismissShieldedNotice();
   }, [
     route.fromChainId,
     route.toChainId,
     route.fromToken.address,
     route.toToken.address,
     amounts.amount,
+    amounts.sliding,
     gating.dismissShieldedNotice,
   ]);
 
@@ -832,6 +835,9 @@ export function useSwapPanel(
     fromChainId: route.fromChainId,
     toChainId: route.toChainId,
     amount: amounts.amount,
+    slider: amounts.slider,
+    sliding: amounts.sliding,
+    quoteOutslid: amounts.quoteOutslid,
     handleAmountChange: amounts.handleAmountChange,
     handlePreset: amounts.handlePreset,
     currentBalance: amounts.currentBalance,

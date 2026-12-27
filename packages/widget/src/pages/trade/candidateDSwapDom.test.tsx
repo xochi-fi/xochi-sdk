@@ -7,7 +7,7 @@
  * This test fails when the fixture no longer matches the markup; rewrite it
  * with `UPDATE_FIXTURES=1 npx vitest run src/pages/trade/candidateDSwapDom.test.tsx`.
  *
- * States: disconnected; quoted (timer, balances, All); over the balance;
+ * States: disconnected; quoted (timer, balances, slider); over the balance;
  * under the route's minimum; declined over the route's maximum (Max on To);
  * Stealth before its key set-up (the swap action asks for the key signature,
  * and the settlement caption carries the warning that goes with it).

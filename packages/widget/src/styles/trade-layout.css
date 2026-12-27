@@ -337,7 +337,7 @@
   outline-offset: 2px;
 }
 
-/* Max: the one action on the send side's balance, visible as a word. */
+/* Max on a held token (the token picker), visible as a word. */
 .balance-max {
   margin-left: 0.4rem;
   padding: 0.1rem 0.4rem;
@@ -805,6 +805,11 @@
   transition: opacity var(--duration-fast) var(--ease-smooth);
 }
 
+/* Under the amount slider the old quote's timer hides, and keeps its place. */
+.trade-card__receipt--outslid .quote-countdown {
+  visibility: hidden;
+}
+
 /* Below-the-minimum decline guidance (Phase 3): a headline, the served
    sentence, and one action. Styled as guidance, deliberately not as an
    error -- the form stays fully editable and nothing here is the user's
@@ -1173,10 +1178,9 @@
 }
 
 /* A balance as a statement, not an affordance: both trade legs show theirs in
-   the same slot and the same type, and neither is pressable. The send side's
-   one action is its own Max button (.balance-max), so the balance text takes no
-   pointer and no hover feedback -- text that looks pressable and does nothing
-   is a worse answer than plain text. */
+   the same slot and the same type, and neither is pressable, so the text takes
+   no pointer and no hover feedback -- text that looks pressable and does
+   nothing is a worse answer than plain text. */
 .balance-display--static {
   cursor: default;
 }
@@ -1184,15 +1188,6 @@
 .balance-display--static:hover {
   color: var(--text-muted);
   background: transparent;
-}
-
-/* The send side's balance hosts Max. No vertical padding and the button
-   centred, so the host is exactly Max's 30px and Max's edges are the header's
-   (see the .balance-max strip arithmetic in tap-targets.css). */
-.balance-display--with-max {
-  display: inline-flex;
-  align-items: center;
-  padding-block: 0;
 }
 
 /* Recipient address field (non-EVM destinations, e.g. Tron) */

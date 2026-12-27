@@ -76,6 +76,8 @@ import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
 import { HighFeeReviewCard, highFeeTerms } from "./HighFeeReviewCard.js";
 import { useSwapPanel } from "./useSwapPanel.js";
+import { useHeld } from "./useSwapAmount.js";
+import { AmountSlider } from "../../components/AmountSlider.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
 import { METATARZ_NETWORK, WIDGET_LOOK } from "../../config.js";
 import { METATARZ_INSTALL_URL, METATARZ_MAINNET } from "../send/metatarz.js";
@@ -205,6 +207,9 @@ export function SwapPanel({
     fromChainId,
     toChainId,
     amount,
+    slider,
+    sliding,
+    quoteOutslid,
     handleAmountChange,
     handlePreset,
     currentBalance,
@@ -493,7 +498,7 @@ export function SwapPanel({
   // keys: a first click arms the setup, a separate confirm click derives them
   // and continues into the review.
   const retryEditedAmount = retryStealthQuote && settlementFix === null ? retryStealthQuote : null;
-  const setupAction =
+  const setupOffered =
     !sendRecipient &&
     !swapRecipientIssue &&
     (settlementFix === "setup" || !!retryEditedAmount) &&
@@ -508,6 +513,8 @@ export function SwapPanel({
     !excessiveSlippage &&
     !recipientInvalid &&
     !refundInvalid;
+  // Held under a drag: its warning is a line of the form.
+  const setupAction = useHeld(setupOffered, sliding);
   // The set-up click asks for the Stealth key signature only where the wallet
   // may derive it: a third-party host's relayed wallet is refused before any
   // prompt, so it keeps the plain caption.
@@ -545,6 +552,22 @@ export function SwapPanel({
           !!stealthRecipient &&
           stealthRecipient.encoded === prefill?.stealthRecipient?.encoded));
   const payFit = useAmountFit(amount);
+  // Keyed by the token: a drag ends with the token it was for.
+  const paySlider = isConnected && !locked("amount") && (
+    <AmountSlider
+      key={`${fromChainId}:${fromToken.address}`}
+      low={0n}
+      high={slider.high}
+      text={amount}
+      amount={slider.amount}
+      // The field's own text for its own amount, typed digits included.
+      format={(value) => (value === slider.amount ? amount : slider.textOf(value))}
+      symbol={fromToken.symbol}
+      onAmount={slider.onAmount}
+      onCancel={slider.onCancel}
+      onDrag={slider.onDrag}
+    />
+  );
   // Max from the picker's "Your tokens": the pick commits first (and clears the
   // amount), then the form's own Max fills it against the new token's balance.
   const [pickerMaxTick, setPickerMaxTick] = useState(0);
@@ -583,7 +606,7 @@ export function SwapPanel({
   // Shielded shows only the payout of the quote in hand. A quote that omits it
   // reads "—" (unknown, not zero); with no quote the field is empty and reads
   // the same "0" placeholder as Public and Stealth.
-  const shieldedQuoteInHand = !quoteStale && sendQuoteMatches;
+  const shieldedQuoteInHand = (!quoteStale || quoteOutslid) && sendQuoteMatches;
   const receiveValue = zkMoneyDestination
     ? shieldedQuoteInHand && shownPayout
       ? shownPayout
@@ -667,6 +690,8 @@ export function SwapPanel({
   // flashes a receipt built from the declined quote's empty figures.
   const { receipt } = intent;
   const showReceipt = receipt.quote.kind === "ready";
+  const receiptRefreshing =
+    receipt.quote.kind === "ready" && (receipt.quote.refreshing || quoteOutslid);
   // The Trust row's view of the order on screen: the server's fee breakdown,
   // for the rate a proof would bring.
   // None while the quote is being replaced or is not the form's (`savings.ts`).
@@ -676,12 +701,11 @@ export function SwapPanel({
       : trustOrderOf({
           quote: intent.quote,
           ready: showReceipt,
-          refreshing: receipt.quote.kind === "ready" && receipt.quote.refreshing,
+          refreshing: receiptRefreshing,
           matches: sendQuoteMatches,
           chainId: fromChainId,
           trustScore,
         });
-  const receiptRefreshing = receipt.quote.kind === "ready" && receipt.quote.refreshing;
   const quoteErrorCategory =
     intent.quote?.errorCategory ||
     (typeof intent.error === "object" ? intent.error?.errorCategory : undefined);
@@ -785,7 +809,11 @@ export function SwapPanel({
     refreshIn ?? 0,
   );
   const showTimer =
-    candidateD && showReceipt && !receiptRefreshing && sendQuoteMatches && refreshIn !== null;
+    candidateD &&
+    showReceipt &&
+    (!receiptRefreshing || quoteOutslid) &&
+    sendQuoteMatches &&
+    refreshIn !== null;
   // A phone folds the To card's last row into the rows above it (phone.css),
   // where that row holds no action and no sentence, and the amount one line.
   const landsInClaim = intent.status === "completed" && flowDestination.type === "stealth";
@@ -1126,6 +1154,7 @@ export function SwapPanel({
                   />
                 )}
               </div>
+              {paySlider}
               <div className="cd-field__foot">
                 <span className="cd-field__notes">
                   {fromNote === "limits" ? (
@@ -1133,24 +1162,12 @@ export function SwapPanel({
                   ) : fromNote === "balance" ? (
                     <FieldNote kind="balance" />
                   ) : (
-                    <UsdNote value={usdOf(amount, fromToken.symbol)} />
+                    <UsdNote value={usdOf(amount.replaceAll(",", ""), fromToken.symbol)} />
                   )}
                 </span>
                 {isConnected && (
                   <span className="cd-field__end">
                     <BalanceLine text={originBalanceLabel} />
-                    {!locked("amount") && (
-                      <button
-                        type="button"
-                        className="cd-chip"
-                        onClick={() => handlePreset(100)}
-                        disabled={currentBalance === null || currentBalance === 0n}
-                        aria-label={`Use entire balance: ${originBalanceLabel}`}
-                        title="Use entire balance"
-                      >
-                        All
-                      </button>
-                    )}
                   </span>
                 )}
               </div>
@@ -1164,30 +1181,13 @@ export function SwapPanel({
                   </label>
                   <AmountRevealToggle fit={sendFit} controls="swap-pay-row" />
                 </span>
-                {/* A balance, labelled as one, so it never reads as an amount. Max
-                  is its own visible action beside it, with nothing to fill
-                  while the balance is unknown. With the amount locked there is
-                  nothing to max: the balance is plain text, like the receive
-                  side's. */}
-                {isConnected &&
-                  (locked("amount") ? (
-                    <span className="balance-display balance-display--static">
-                      Balance: {originBalanceLabel}
-                    </span>
-                  ) : (
-                    <span className="balance-display balance-display--static balance-display--with-max">
-                      Balance: {originBalanceLabel}
-                      <button
-                        type="button"
-                        className="balance-max"
-                        onClick={() => handlePreset(100)}
-                        disabled={currentBalance === null || currentBalance === 0n}
-                        aria-label={`Use max balance: ${originBalanceLabel}`}
-                      >
-                        Max
-                      </button>
-                    </span>
-                  ))}
+                {/* A balance, labelled as one, so it never reads as an amount:
+                  plain text, like the receive side's. */}
+                {isConnected && (
+                  <span className="balance-display balance-display--static">
+                    Balance: {originBalanceLabel}
+                  </span>
+                )}
               </div>
               <div
                 id="swap-pay-row"
@@ -1245,6 +1245,7 @@ export function SwapPanel({
                   />
                 )}
               </div>
+              {paySlider}
             </div>
           )}
 
@@ -1356,7 +1357,7 @@ export function SwapPanel({
                 {zkMoneyRecipientField}
                 <div
                   id="swap-receive-row"
-                  className={`cd-field__row ${intent.status === "quoting" ? "cd-field__row--quoting" : ""} ${receiveFit.expanded ? "cd-field__row--expanded" : ""}`}
+                  className={`cd-field__row ${intent.status === "quoting" || quoteOutslid ? "cd-field__row--quoting" : ""} ${receiveFit.expanded ? "cd-field__row--expanded" : ""}`}
                 >
                   <span className="amount-fit" style={receiveFit.style}>
                     <input
@@ -1422,7 +1423,13 @@ export function SwapPanel({
                     {landsInClaim ? (
                       <span className="cd-note cd-note--status">Lands in Claim once filled.</span>
                     ) : showTimer && refreshIn !== null ? (
-                      <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} short />
+                      <FieldNote
+                        kind="timer"
+                        seconds={refreshIn}
+                        total={timerTotal}
+                        short
+                        hidden={quoteOutslid}
+                      />
                     ) : null}
                   </span>
                   <span className="cd-field__end">
@@ -1576,7 +1583,7 @@ export function SwapPanel({
             {!candidateD && (
               <div
                 id="swap-receive-row"
-                className={`input-row ${intent.status === "quoting" ? "quoting" : ""} ${receiveFit.expanded ? "input-row--expanded" : ""}`}
+                className={`input-row ${intent.status === "quoting" || quoteOutslid ? "quoting" : ""} ${receiveFit.expanded ? "input-row--expanded" : ""}`}
               >
                 <span className="amount-fit" style={receiveFit.style}>
                   {/* Read-only, so a tap on a truncated figure reveals it; the
@@ -1841,7 +1848,7 @@ export function SwapPanel({
         {/* Quote details -- moves into a second column on wide viewports */}
         {sendQuoteMatches && intent.quote && showReceipt && (
           <div
-            className={`trade-card__receipt ${receiptRefreshing ? "trade-card__receipt--refreshing" : ""}`}
+            className={`trade-card__receipt ${receiptRefreshing ? "trade-card__receipt--refreshing" : ""} ${quoteOutslid ? "trade-card__receipt--outslid" : ""}`}
             aria-busy={receiptRefreshing}
           >
             <QuoteDetails
@@ -1988,7 +1995,7 @@ export function SwapPanel({
               reviewedTerms={reviewedTerms}
               acknowledge={intent.acknowledgeHighFee}
               signIn={intent.signInForHighFeeReview}
-              loading={intent.isLoading}
+              loading={intent.isLoading || sliding}
               dismiss={() => {
                 setDismissedHighFeeReview(highFeeReview);
                 intent.dismissHighFeeReview(highFeeReview);
@@ -2152,6 +2159,7 @@ export function SwapPanel({
               // settlement caption carries the warning that goes with it.
               aria-describedby={signsStealthKey ? settlementCaptionId : undefined}
               disabled={
+                (sliding && !flowReopenable) ||
                 (addingRobinhood && needsChainSwitch && fromChainId === robinhood.id) ||
                 (!!sendRecipient &&
                   isConnected &&
@@ -2215,17 +2223,19 @@ export function SwapPanel({
               }
             >
               {intent.isLoading && <span className="spinner spinner--small" />}
-              {setupAction && stealthSetupLoading
-                ? candidateD && signsStealthKey
-                  ? "Sign 1 of 2 in your wallet"
-                  : keyStatus === "locked"
-                    ? "Unlocking Stealth..."
-                    : "Setting up Stealth..."
-                : setupAction && retryEditedAmount
-                  ? "Get Stealth quote"
-                  : signsStealthKey && stealthSetupArmed
-                    ? STEALTH_SETUP_CONFIRM
-                    : cta.label}
+              {sliding
+                ? cta.label
+                : setupAction && stealthSetupLoading
+                  ? candidateD && signsStealthKey
+                    ? "Sign 1 of 2 in your wallet"
+                    : keyStatus === "locked"
+                      ? "Unlocking Stealth..."
+                      : "Setting up Stealth..."
+                  : setupAction && retryEditedAmount
+                    ? "Get Stealth quote"
+                    : signsStealthKey && stealthSetupArmed
+                      ? STEALTH_SETUP_CONFIRM
+                      : cta.label}
             </button>
           )}
           {!flowOpen &&

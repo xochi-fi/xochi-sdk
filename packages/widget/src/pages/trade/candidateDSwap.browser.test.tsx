@@ -99,6 +99,7 @@ const CONTROLS = [
   ".cd-recipient",
   "button.cd-token",
   ".cd-chip",
+  ".amount-slider input",
   ".swap-btn",
   ".cd-field .amount-reveal",
   ".info-btn, .header-actions button",
@@ -336,4 +337,29 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(to.overlaps).toBe(0);
     expect(to.outside).toBe(0);
   });
+
+  it.each([288, 344, 440])(
+    "keeps a seven-digit balance on one line, clear of the flip (%i px)",
+    async (width) => {
+      const long = (FORMS.exceeds ?? "").replaceAll("2.61 USDC", "1,234,567.89 wstETH");
+      const { tab, context } = await open(width, "dim", long);
+      const from = await tab.evaluate(() => {
+        const rect = (selector: string) =>
+          document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+        const flip = rect(".swap-btn");
+        const middle = flip.left + flip.width / 2;
+        return {
+          foot: rect(".cd-field__foot").height,
+          note: rect(".cd-field .cd-note").right - (middle - 14),
+          balance: middle + 14 - rect(".cd-field .cd-balance").left,
+          slider: rect(".amount-slider input").bottom - flip.top,
+        };
+      });
+      await context.close();
+      expect(from.foot).toBeLessThanOrEqual(14);
+      expect(from.balance).toBeLessThanOrEqual(0);
+      if (width > 288) expect(from.note).toBeLessThanOrEqual(0);
+      expect(from.slider).toBeLessThanOrEqual(0);
+    },
+  );
 });

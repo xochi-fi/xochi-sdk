@@ -151,6 +151,12 @@ export interface UseIntentReturn {
   signInForHighFeeReview: (review: HighFeeReview) => Promise<boolean>;
   /** The review card closed without an acknowledgement: input-driven re-quotes resume. */
   dismissHighFeeReview: (review: HighFeeReview) => void;
+  /**
+   * An amount is being dragged: until it is let go no quote is asked for, lands
+   * or expires, so the one on screen stays. What came due meanwhile happens
+   * then; ask for the amount let go of first, and none of it is for an older one.
+   */
+  holdQuotes: (held: boolean) => void;
   liquidityHintUsd?: number;
   intentSupportCode?: string;
   /** Plain-language refund explanation; non-null only on a `refunded` status. */
@@ -363,14 +369,32 @@ interface Runtime {
    * hold until expiry, so the same trade is not re-quoted until the user acts.
    */
   holdsHighFeeReview: (amount: string, side: AmountSide) => boolean;
+  /** See `UseIntentReturn.holdQuotes`. */
+  holdQuotes: (held: boolean) => void;
   dispatch: (body: MsgBody) => void;
   /** A promise for one explicit allocation, settled when the machine reports it. */
   allocate: () => Promise<boolean>;
   stop: () => void;
 }
 
+/** What asks for, applies or ends a quote without the user (`holdQuotes`). */
+const movesQuote = (body: MsgBody): boolean =>
+  body.type === "TimerFired"
+    ? body.timer === "debounce" || body.timer === "refresh" || body.timer === "expiry"
+    : body.type === "QuoteReplied" ||
+      body.type === "SessionReplied" ||
+      body.type === "VisibilityChanged";
+
+interface QueuedMsg {
+  body: MsgBody;
+  supportCode?: string;
+  review?: HighFeeReviewReply;
+}
+
 function createRuntime(initial: Model): Runtime {
-  const queue: { body: MsgBody; supportCode?: string; review?: HighFeeReviewReply }[] = [];
+  const queue: QueuedMsg[] = [];
+  /** What came due while quotes are held; null while they are not. */
+  let due: QueuedMsg[] | null = null;
   let draining = false;
   const timers = new Map<TimerName, ArmedTimer>();
   const allocations = new Map<string, (ok: boolean) => void>();
@@ -390,6 +414,7 @@ function createRuntime(initial: Model): Runtime {
   let dismissed: HighFeeReview | null = null;
 
   const clearTimer = (timer: TimerName): void => {
+    due &&= due.filter(({ body }) => body.type !== "TimerFired" || body.timer !== timer);
     const armed = timers.get(timer);
     if (!armed) return;
     // Paired, not interchangeable: fake timers refuse an interval cleared with
@@ -404,6 +429,13 @@ function createRuntime(initial: Model): Runtime {
 
   const dispatch = (body: MsgBody, supportCode?: string, review?: HighFeeReviewReply): void => {
     if (!rt.live) return;
+    if (due && movesQuote(body)) {
+      // A repeating timer comes due once.
+      if (body.type === "TimerFired")
+        due = due.filter((held) => held.body.type !== body.type || held.body.timer !== body.timer);
+      due.push({ body, supportCode, review });
+      return;
+    }
     queue.push({ body, supportCode, review });
     // An effect can answer synchronously (a skipped session check); queue it
     // behind the message being processed rather than re-enter `update`.
@@ -924,6 +956,15 @@ function createRuntime(initial: Model): Runtime {
         side === rt.model.amountSide
       );
     },
+    holdQuotes: (held) => {
+      if (held) {
+        due ??= [];
+        return;
+      }
+      const waiting = due ?? [];
+      due = null;
+      for (const { body, supportCode, review } of waiting) dispatch(body, supportCode, review);
+    },
     intentFailure: null,
     bindings: null,
     dispatch,
@@ -1261,6 +1302,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     acknowledgeHighFee: rt.acknowledgeHighFee,
     signInForHighFeeReview: rt.signInForHighFeeReview,
     dismissHighFeeReview: rt.dismissHighFeeReview,
+    holdQuotes: rt.holdQuotes,
     liquidityHintUsd: currentQuoteFailure ? state.quote?.liquidityHintUsd : undefined,
     intentSupportCode:
       state.status === "failed" &&

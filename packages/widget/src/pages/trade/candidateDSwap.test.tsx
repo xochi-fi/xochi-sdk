@@ -320,20 +320,17 @@ describe("Candidate D swap card", () => {
     expect(buttons[0]?.querySelector("img.cd-token__badge")).not.toBeNull();
   });
 
-  it("fills the whole balance from All", async () => {
+  it("fills the whole balance from the slider's right end", async () => {
     vi.stubGlobal("fetch", quoted());
     await renderTrade(<SwapPanel look="candidate-d" />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
-    const all = await screen.findByRole(
-      "button",
-      { name: "Use entire balance: 125.43 USDC" },
-      WAIT,
-    );
+    const slider = await screen.findByRole<HTMLInputElement>("slider", {}, WAIT);
     expect(document.querySelector(".cd-balance")?.textContent).toBe("Balance: 125.43 USDC");
-    fireEvent.click(all);
-    await waitFor(() => expect(payAmount().value).toBe("125.43"), WAIT);
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(payAmount().value).toBe("125.43");
+    expect(document.querySelector(".cd-chip")).toBeNull();
   });
 
   it("notes and announces an amount over the balance", async () => {
