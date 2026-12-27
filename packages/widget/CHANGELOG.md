@@ -8,7 +8,7 @@
 - Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
 - Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a link, a phone number with spaces or a name is refused as "Invalid characters".
 - Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
-- Cash out has a slider under its amount, in place of `Max`: from the app's lowest amount to the smallest of the balance, the app's highest and the cash-out limit. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over the app's lowest amount.
+- Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance, which is now beside the "Amount" label.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
 

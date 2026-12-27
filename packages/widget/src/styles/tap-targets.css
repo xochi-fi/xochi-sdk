@@ -77,7 +77,6 @@
   min-height: 30px;
 }
 
-.balance-display:not(.balance-display--static)::before,
 .balance-max::before {
   content: "";
   position: absolute;

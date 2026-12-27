@@ -756,10 +756,6 @@
     width: 100%;
   }
 
-  .send-input--amount > .send-secondary {
-    padding-inline: 0.45rem;
-  }
-
   .send-receive__value {
     grid-template-columns: minmax(0, 1fr);
   }
