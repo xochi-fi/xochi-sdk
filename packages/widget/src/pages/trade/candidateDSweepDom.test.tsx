@@ -136,6 +136,7 @@ const PAGES = [
   "transferStealthPaste",
   "transferRetryAsk",
   "transferRetryAddress",
+  "transferRetryInvited",
   "sendQuote",
   "claim",
   "activity",
@@ -751,6 +752,18 @@ describe("Candidate D sweep pages", () => {
     fireEvent.click(form.getByRole("button", { name: "Paste" }));
     await form.findByText("Paste into To directly", {}, WAIT);
     check("transferRetryAddress");
+  });
+
+  it("matches Transfer's retried Stealth send to a long name, invited, with a refused Paste", async () => {
+    vi.stubGlobal("fetch", stealthOnEveryChain());
+    const form = await retrySend(LONG_NAME, LONG_NAME);
+    await form.findByText("This recipient can't receive with Stealth", {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Invite a friend" }));
+    await form.findByText("Could not copy invite", {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Paste" }));
+    await form.findByText("Paste into To directly", {}, WAIT);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferRetryInvited");
   });
 
   it("matches Transfer's send quote", async () => {

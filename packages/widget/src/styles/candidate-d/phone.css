@@ -379,6 +379,11 @@
     order: 2;
   }
 
+  /* Without its hint the invite would hang over the network to arrive on: beside it. */
+  :root[data-look="candidate-d"] .send-details:has(select.send-chip) .send-invite > button {
+    order: 0;
+  }
+
   /* The network to arrive on: 44 px to tap, 2 px of it over the lines around it. */
   :root[data-look="candidate-d"] .send-recipient-row > select.send-chip {
     position: relative;

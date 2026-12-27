@@ -441,6 +441,7 @@ function WalletSendForm({
         <div className="send-details">
           {recipient && pasteRefusal}
           {retry && !input && <p className="send-note">Paste the recipient again.</p>}
+          {/* It says all of it: no route and no Stealth would repeat it. */}
           {retryMismatch && !unreadable && (
             <p className="send-note">This recipient can't receive with {retry.mode}</p>
           )}
@@ -512,12 +513,17 @@ function WalletSendForm({
           {!contract && !unreadable && recipient && !permitted && (
             <p className="send-note">Unavailable here. Try another recipient.</p>
           )}
-          {!contract && !unreadable && recipient && permitted && !canRoute && (
+          {!contract && !unreadable && !retryMismatch && recipient && permitted && !canRoute && (
             <p className="send-note">No {privacy} route. Try another token or network.</p>
           )}
-          {canInvite && (
+          {canInvite && !retryMismatch && (
             <p className="send-note send-invite">
               <span>Can't receive Stealth yet</span>
+              <StealthInvite key={input} />
+            </p>
+          )}
+          {canInvite && retryMismatch && (
+            <p className="send-note send-invite">
               <StealthInvite key={input} />
             </p>
           )}

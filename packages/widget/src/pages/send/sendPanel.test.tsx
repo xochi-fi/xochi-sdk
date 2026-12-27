@@ -1231,6 +1231,20 @@ describe("send with Stealth to someone else", () => {
     expect(form.queryByRole("combobox", { name: "Destination network" })).toBeNull();
   });
 
+  it.each(["Stealth", "Shielded"] as const)(
+    "says once that a retried %s send's recipient can't take it",
+    async (mode) => {
+      await tryAgain(mode, "moves.eth", "moves.eth");
+      const form = sendForm();
+      const said = `This recipient can't receive with ${mode}`;
+      expect(await form.findByText(said, {}, WAIT)).toBeTruthy();
+      expect(form.queryByText(/route\. Try another token/)).toBeNull();
+      expect(form.queryByText(/can't receive Stealth yet/i)).toBeNull();
+      expect(form.getByRole("button", { name: "Invite a friend" })).toBeTruthy();
+      expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    },
+  );
+
   it("closes the token picker when a retried send opens its quote", async () => {
     let answer = () => {};
     slowLookup.answer = new Promise((resolve) => (answer = resolve));

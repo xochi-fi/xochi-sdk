@@ -194,6 +194,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:transferStealthPaste",
         "page:transferRetryAsk",
         "page:transferRetryAddress",
+        "page:transferRetryInvited",
         "page:sendQuote",
         "page:claim",
         "page:activity",
