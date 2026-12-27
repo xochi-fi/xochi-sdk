@@ -7,11 +7,7 @@ import {
   type VerifiedLongTailQuote,
 } from "@xochi/signer";
 import type { ExpandedRoutePolicy } from "../routeModel.js";
-import {
-  TRUSTED_LONG_TAIL_SELLERS,
-  longTailSellerPinsFor,
-  trustedLongTailSellerPins,
-} from "../shared/longTailSellers.js";
+import { sellerPins } from "../longTailPins.js";
 import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/longTailProceeds.js";
 import { getTokenInfoForChain } from "../shared/tokens.js";
 /**
@@ -2959,19 +2955,4 @@ function longTailTermsOf(
   } catch {
     return null;
   }
-}
-
-/**
- * Host seller pins narrowed to the shipped allowlist for the host's venue
- * deployment; a host can drop windows, never add one, and a deployment it does
- * not name (or one not listed) trusts nobody.
- */
-function sellerPins(config: {
-  longTailSellers?: LongTailSellerPins | undefined;
-  longTailDeployment?: string | undefined;
-}): LongTailSellerPins {
-  return trustedLongTailSellerPins(
-    config.longTailSellers,
-    longTailSellerPinsFor(config.longTailDeployment, "riddler", TRUSTED_LONG_TAIL_SELLERS),
-  );
 }

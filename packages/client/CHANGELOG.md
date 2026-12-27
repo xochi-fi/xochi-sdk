@@ -4,6 +4,18 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- The route model offers a firm long-tail sale paid in WETH, public or Stealth (item 664), under `expandedRoutes.longTail` alone; ETH payouts and WETH bought any other way still need `expandedRoutes.eth`. `RouteModelOptions` takes the machine's `longTailSellers` and `longTailDeployment`.
+
+### Fixed
+
+- A Tron-origin quote taken from a 0.15 matrix goes out as it does from a 0.14 one: the route model attaches no `ExpandedRoutePolicy` to a firm row with a deposit-funded origin, so the request is not marked `spec_version=0.15`, which the Worker refuses there.
+
+### Changed
+
+- A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row must be public, or public and Stealth: one naming `shielded`, or without `public`, is dropped. A long-tail preview is public only.
+
 ## [0.15.0] - 2026-12-24
 
 Requires `@xochi/signer` ^0.18.0.

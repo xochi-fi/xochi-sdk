@@ -23,11 +23,18 @@ import {
 } from "./shared/chains.js";
 import { validateAddressForVm } from "./shared/vmValidation.js";
 import type { TokenInfo } from "./shared/tokens.js";
+import { advertisedLongTailSellersPinned } from "./shared/longTailSellers.js";
+import { sellerPins, type LongTailSellerConfig } from "./longTailPins.js";
 export interface RouteToken extends TokenInfo {
   chainId: ExtendedChainId;
   logoUri?: string;
 }
-export interface RouteModelOptions {
+/**
+ * `longTailSellers` and `longTailDeployment` are the machine's own settings: a
+ * firm long-tail row is offered only when every seller window advertised for
+ * its origin chain is inside those pins, so without them none is.
+ */
+export interface RouteModelOptions extends LongTailSellerConfig {
   /**
    * The caller's launch gate per chain and role, applied after the matrix
    * offers a chain. Canton MainNet (`CANTON_MAINNET_CHAIN_ID`) is asked about
@@ -268,8 +275,8 @@ function validatedTokensByChain(
 
 /**
  * The route's privacy modes this client trusts: Stealth only to a trusted
- * Stealth chain, and a Canton destination public only (SPEC.md §3.3), whatever
- * the route advertises.
+ * Stealth chain, and a Canton destination (SPEC.md §3.3) or a long-tail preview
+ * public only, whatever the route advertises.
  */
 function trustedPrivacyModes(
   route: CapabilityRoute,
@@ -278,7 +285,10 @@ function trustedPrivacyModes(
   if (route.destination.kind === "zk_money") {
     return route.privacyModes.filter((mode) => mode === "public" || mode === "shielded");
   }
-  if (isCantonDestinationChainId(route.destination.chainId)) {
+  if (
+    isCantonDestinationChainId(route.destination.chainId) ||
+    (route.rollout?.settlement === "liquidate_then_pay" && route.rollout.quote === "preview")
+  ) {
     return route.privacyModes.includes("public") ? ["public"] : [];
   }
   const destinationChainId = route.destination.chainId;
@@ -375,10 +385,12 @@ function expandedTerms(route: CapabilityRoute) {
     fromAssetId.trim() === "" ||
     typeof toAssetId !== "string" ||
     toAssetId.trim() === "" ||
-    // SPEC 0.18 §6.1: only a provider_route row is public-only; a liquidate_then_pay row
-    // carries the deploy's offered modes. Both stay exact-input only.
+    // A provider_route row is public-only; a liquidate_then_pay row is public, or public
+    // and stealth. Both stay exact-input only.
     (settlement === "provider_route" &&
       (route.privacyModes.length !== 1 || route.privacyModes[0] !== "public")) ||
+    (settlement === "liquidate_then_pay" &&
+      (!route.privacyModes.includes("public") || route.privacyModes.includes("shielded"))) ||
     ((settlement === "provider_route" || settlement === "liquidate_then_pay") &&
       (!Array.isArray(swapKinds) || swapKinds.length !== 1 || swapKinds[0] !== "exact_input"))
   )
@@ -454,24 +466,28 @@ function expandedRoutePolicy(
   const advertisedPull = caps.tokens.find(
     (token) => token.symbol === origin.symbol && token.addresses[origin.chainId] !== undefined,
   )?.pullMethods[origin.chainId]?.method;
+  const longTail = settlement === "liquidate_then_pay";
+  // WETH a long-tail sale pays out is under the long-tail switch alone.
   const newEthPayout =
-    destination.symbol === "ETH" || (destination.symbol === "WETH" && origin.symbol !== "WETH");
-  const longTailWethPreview =
-    destination.symbol === "WETH" && settlement === "liquidate_then_pay" && quote === "preview";
+    destination.symbol === "ETH" ||
+    (destination.symbol === "WETH" && origin.symbol !== "WETH" && !longTail);
   if (
     (isChainId(origin.chainId) && capabilityVmType(caps, origin.chainId) !== "evm") ||
     (isChainId(destination.chainId) && capabilityVmType(caps, destination.chainId) !== "evm") ||
-    ((provider || settlement === "liquidate_then_pay" || newEthPayout) &&
-      !isChainId(origin.chainId)) ||
-    (tail && settlement !== "liquidate_then_pay") ||
+    ((provider || longTail || newEthPayout) && !isChainId(origin.chainId)) ||
+    (tail && !longTail) ||
     provider !== (settlement === "provider_route") ||
     (settlement === "provider_route" && options.expandedRoutes?.btcSol !== true) ||
-    (settlement === "liquidate_then_pay" &&
+    (longTail &&
       (options.expandedRoutes?.longTail !== true ||
-        (advertisedPull !== undefined && advertisedPull !== "permit2"))) ||
-    (newEthPayout &&
-      (options.expandedRoutes?.eth !== true ||
-        (settlement !== "inventory" && !longTailWethPreview))) ||
+        (advertisedPull !== undefined && advertisedPull !== "permit2") ||
+        (quote !== "preview" &&
+          !advertisedLongTailSellersPinned(
+            caps.raw.long_tail_sellers,
+            origin.chainId,
+            sellerPins(options),
+          )))) ||
+    (newEthPayout && (options.expandedRoutes?.eth !== true || settlement !== "inventory")) ||
     !sameAssetId(origin.chainId, origin.address, fromAssetId) ||
     !sameAssetId(destination.chainId, destination.address, toAssetId)
   )
@@ -488,8 +504,8 @@ function expandedRoutePolicy(
     execute,
     fromAssetId,
     toAssetId,
-    newCorridor: provider || newEthPayout || settlement === "liquidate_then_pay",
-    longTail: settlement === "liquidate_then_pay",
+    newCorridor: provider || newEthPayout || longTail,
+    longTail,
   };
 }
 
@@ -689,7 +705,12 @@ export function resolveRouteModel(
     return {
       status: "available",
       privacyModes,
-      ...(expanded === undefined ? {} : { expanded }),
+      // A deposit-funded origin has no signed firm order to require, so its
+      // executable row is quoted exactly as an unnegotiated one.
+      ...(expanded === undefined ||
+      (!isChainId(origin.chainId) && expanded.quote === "firm" && expanded.execute)
+        ? {}
+        : { expanded }),
       exactOutput,
     };
   };
