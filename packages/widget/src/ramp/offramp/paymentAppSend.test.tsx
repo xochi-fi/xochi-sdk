@@ -830,6 +830,24 @@ describe("estimate and review", () => {
   });
 });
 
+describe("a refused estimate", () => {
+  it("comes with one click on Try again after the rate moved", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const { client } = await port.runtime(TEST_ACCOUNT);
+    const estimate = client.preview.bind(client);
+    // The rate moves between the read of the apps and the estimate.
+    vi.spyOn(client, "preview").mockImplementationOnce((...args) => {
+      port.maker.rate = { numerator: "9899", denominator: "10000" };
+      return estimate(...args);
+    });
+    await mount(port, undefined, "EUR");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }, WAIT));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("a lapsed estimate", () => {
   /** On Wise's review, with estimates that last 20 seconds and Peer's clock running. */
   async function onReview() {

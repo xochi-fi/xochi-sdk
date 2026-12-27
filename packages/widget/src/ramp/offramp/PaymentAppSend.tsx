@@ -687,13 +687,9 @@ function EditStep({
           className="submit-btn send-cta"
           disabled={overCap !== undefined || state.status !== "done" || flow.busy !== false}
           onClick={() => {
-            if (state.status !== "done") return;
-            estimatedFor.current = chosen.offer;
-            void flow.estimate(
-              chosen.offer,
-              state.intent,
-              () => currentEstimate.current === chosen.offer,
-            );
+            // The offer itself may be out of date: read again, then estimate the new one.
+            flow.edit();
+            refresh();
           }}
         >
           {flow.notice ? "Try again" : "Get estimate"}
