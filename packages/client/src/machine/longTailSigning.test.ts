@@ -13,8 +13,8 @@ import {
 import { SIMPLE_ACCOUNT_FACTORY } from "../shared/stealth.js";
 import { findTokenBySymbol } from "../shared/tokens.js";
 
-// The shipped allowlist is empty, so these tests pin the sellers their host
-// config names. A host's own `longTailSellers` can only narrow the allowlist.
+// The shipped allowlist pins no seller on Base (8453), so these tests pin the
+// sellers their host config names. A host's own `longTailSellers` can only narrow the allowlist.
 vi.mock("../shared/longTailSellers.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../shared/longTailSellers.js")>();
   return {

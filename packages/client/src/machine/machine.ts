@@ -220,8 +220,7 @@ export interface MachineConfig {
   /**
    * Narrows the pinned long-tail seller allowlist (`TRUSTED_LONG_TAIL_SELLERS`)
    * for this host: a window here that the allowlist does not cover is dropped,
-   * never trusted. Absent, the allowlist applies as shipped (empty: no firm
-   * long-tail quote is signable).
+   * never trusted. Absent, the allowlist applies as shipped.
    */
   longTailSellers?: LongTailSellerPins;
   /**
@@ -1017,7 +1016,8 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     isDepositOrigin: depositOrigin,
     allocateDepositRoute: !!opts.allocate,
   });
-  if (access === "needs_wallet" || (!address && ctx.expandedRoute?.quote === "firm")) {
+  const firmCorridor = ctx.expandedRoute?.quote === "firm" && ctx.expandedRoute.newCorridor;
+  if (access === "needs_wallet" || (!address && firmCorridor)) {
     endAllocation(fx, opts, false);
     return patch(m, { error: "Connect a wallet to quote this route" });
   }

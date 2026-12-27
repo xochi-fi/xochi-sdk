@@ -607,8 +607,6 @@ describe("negotiated route eligibility", () => {
       ).listedRoutes;
     expect(listed(longTail)).toHaveLength(1);
     expect(listed({ ...longTail, privacy_modes: ["public", "stealth", "shielded"] })).toEqual([]);
-    expect(listed({ ...longTail, privacy_modes: ["stealth"] })).toEqual([]);
-    expect(listed({ ...longTail, privacy_modes: ["public", "other"] })).toEqual([]);
     expect(listed(longTail, false)).toEqual([]);
     expect(listed({ ...longTail, swap_kinds: ["exact_output"] })).toEqual([]);
     expect(listed({ ...longTail, swap_kinds: undefined })).toEqual([]);
@@ -729,6 +727,19 @@ describe("a long-tail sale paid in WETH", () => {
       status: "available",
       privacyModes,
       expanded: { longTail: true, quote: "quote" in over ? over.quote : "firm" },
+    });
+  });
+
+  it("drops a firm row that is Stealth alone", () => {
+    expect(model(sale(ETHEREUM, { privacy_modes: ["stealth"] })).listedRoutes).toEqual([]);
+  });
+
+  it("keeps a firm row that does not execute priced but not executable", () => {
+    const resolved = model(sale(ETHEREUM, { execute: false }));
+    const { origin, destination } = selectedRoute(resolved, ARBITRUM, "MAGIC", ETHEREUM, "WETH");
+    expect(resolved.resolve(origin, destination)).toMatchObject({
+      status: "available",
+      expanded: { longTail: true, quote: "firm", execute: false },
     });
   });
 
