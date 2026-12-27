@@ -622,7 +622,8 @@
 }
 
 :root[data-look="candidate-d"] .amount-slider + .cd-field__foot {
-  flex-wrap: nowrap;
+  flex-wrap: wrap-reverse;
+  row-gap: 4px;
   min-height: 14px;
   line-height: 14px;
 }
@@ -631,14 +632,46 @@
   min-height: 14px;
 }
 
+/* Clear of the flip button, a 28 px square in the middle. The balance's part
+   counts the digits only, so its symbol takes what is left and is cut first;
+   digits too long for their half take a line of their own,
+   above the notes' line, which stays beside the flip without a note. */
 :root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-field__notes {
-  flex: none;
+  flex: 0 0 calc(50% + 8px);
+  min-height: 14px;
 }
 
-/* Clear of the flip button, a 28 px square in the middle: a balance too long
-   loses the end of its symbol. */
 :root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-field__end {
-  max-inline-size: calc(50% - 16px);
+  flex: 1 0 auto;
+  margin-right: -7px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance {
+  flex: 1 0 auto;
+  gap: 0;
+  justify-content: flex-end;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance > svg {
+  margin-right: 4px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance > span {
+  display: contents;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance__symbol {
+  flex: 1 1 0;
+  width: 0;
+  max-width: max-content;
+}
+
+/* The card's padding, less 7 px of it before a line is added. */
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance::after {
+  content: "";
+  flex: 1000 1 0;
+  width: 0;
+  max-width: 7px;
 }
 
 :root[data-look="candidate-d"] .cd-chip {

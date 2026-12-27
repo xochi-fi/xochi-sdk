@@ -338,27 +338,37 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(to.outside).toBe(0);
   });
 
-  it.each([288, 344, 440])(
-    "shows a long balance's every digit, both cards (%i px)",
-    async (width) => {
-      const long = (FORMS.setup ?? "").replaceAll("125.43", "1,234,567.89");
-      expect(long).not.toBe(FORMS.setup);
-      const { tab, context } = await open(width, "dim", long);
-      const cut = await tab.evaluate(() =>
-        Array.from(document.querySelectorAll<HTMLElement>(".cd-balance__digits"), (digits) => {
-          const card = digits.closest(".cd-field")?.getBoundingClientRect() ?? new DOMRect();
-          const box = digits.getBoundingClientRect();
-          return (
-            digits.scrollWidth > digits.clientWidth + 1 ||
-            box.right > card.right ||
-            box.left < card.left
-          );
-        }),
-      );
-      await context.close();
-      expect(cut).toEqual([false, false]);
-    },
-  );
+  it.each(
+    ["1,234,567.89", "1,234,567,890.12", "1,234,567,890,123.45"].flatMap((balance) =>
+      [288, 344, 440].map((width) => [balance, width] as const),
+    ),
+  )("shows every digit of %s, both cards (%i px)", async (balance, width) => {
+    let long = (FORMS.setup ?? "").replaceAll("125.43", balance);
+    expect(long).not.toBe(FORMS.setup);
+    // The panel unfolds To's last row for digits with no room above it (useToFold).
+    if (balance.length > 12) long = long.replaceAll("cd-field--folds", "");
+    const { tab, context } = await open(width, "dim", long);
+    const cut = await tab.evaluate(() => {
+      const flip = document.querySelector(".swap-btn")?.getBoundingClientRect() ?? new DOMRect();
+      // The square drawn in the 44 px box.
+      const [left, right, top] = [flip.left + 8, flip.right - 8, flip.top + 8];
+      return Array.from(document.querySelectorAll<HTMLElement>(".cd-balance__digits"), (digits) => {
+        const card = digits.closest(".cd-field")?.getBoundingClientRect() ?? new DOMRect();
+        const box = digits.getBoundingClientRect();
+        const coin = digits.closest(".cd-balance")?.querySelector("svg");
+        const start = coin?.getBoundingClientRect().left ?? 0;
+        return {
+          cut: digits.scrollWidth > digits.clientWidth + 1,
+          outside: box.right > card.right || start < card.left,
+          underFlip:
+            box.bottom > top && box.top < flip.bottom - 8 && start < right && box.right > left,
+        };
+      });
+    });
+    await context.close();
+    const whole = { cut: false, outside: false, underFlip: false };
+    expect(cut).toEqual([whole, whole]);
+  });
 
   it.each([288, 344, 440])(
     "keeps a seven-digit balance on one line, clear of the flip (%i px)",
