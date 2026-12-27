@@ -131,7 +131,8 @@ import {
   getWalletToken,
   hasWalletSession,
 } from "../lib/walletSession.js";
-import { getTokenInfoForChain, isChainId } from "@xochi/client";
+import { isChainId } from "@xochi/client";
+import { getTokenInfoForChain } from "../lib/tokenInfo.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
 import {
@@ -722,12 +723,16 @@ export function Trade({
       }
       retryNonce.current += 1;
       const fromDefaultDestination = chainId === DEFAULT_TO_CHAIN_ID;
+      const toChainId = fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID;
+      // A long-tail token sells into WETH only.
+      const saleToken = fromToken.longTail && findTokenBySymbol(toChainId, "WETH");
       setRetryPrefill({
         nonce: retryNonce.current,
         fromChainId: chainId,
-        toChainId: fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID,
+        toChainId,
         fromToken: fromToken.address,
-        toToken: (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN).address,
+        toToken: (saleToken || (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN))
+          .address,
         fromAmount: "0",
       });
       selectNavigation({ tab: "trade", mode: "swap" });

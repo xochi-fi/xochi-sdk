@@ -38,7 +38,8 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } fr
 import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useTrustScore } from "../../hooks/useTrustScore.js";
-import { DEFAULT_SLIPPAGE_BPS, getTokenInfoForChain } from "@xochi/client";
+import { DEFAULT_SLIPPAGE_BPS } from "@xochi/client";
+import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { flipCarry, legKey, type AmountEntry, type EntryPayout } from "./flipCarry.js";
 import type { SettlementType } from "../../types/index.js";

@@ -5,8 +5,15 @@
  * lookup logic is unit-testable without a wallet/provider.
  */
 
-import { SUPPORTED_CHAIN_IDS, TOKENS, isChainId, type ChainId } from "@xochi/client";
+import {
+  SUPPORTED_CHAIN_IDS,
+  TOKENS,
+  findTokenByAddress,
+  isChainId,
+  type ChainId,
+} from "@xochi/client";
 import type { SolverCapabilities } from "@xochi/signer";
+import { tokenListed } from "./tokenInfo.js";
 
 /** A single token balance on a single chain (raw, native units). */
 export interface PublicBalance {
@@ -50,7 +57,7 @@ export function publicBalanceTokens(
 ): PublicBalanceToken[] {
   const tokens = new Map<string, PublicBalanceToken>();
   for (const chainId of SUPPORTED_CHAIN_IDS) {
-    for (const token of TOKENS[chainId]) {
+    for (const token of TOKENS[chainId].filter(tokenListed)) {
       tokens.set(`${chainId}:${token.address.toLowerCase()}`, { chainId, ...token });
     }
   }
@@ -67,7 +74,7 @@ export function publicBalanceTokens(
       const chainId = Number(id);
       if (!isChainId(chainId) || !/^0x[0-9a-fA-F]{40}$/.test(address)) continue;
       const tokenKey = `${chainId}:${address.toLowerCase()}`;
-      if (!tokens.has(tokenKey)) {
+      if (!tokens.has(tokenKey) && tokenListed(findTokenByAddress(chainId, address))) {
         tokens.set(tokenKey, {
           chainId,
           address,

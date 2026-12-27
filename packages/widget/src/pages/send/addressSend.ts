@@ -20,7 +20,9 @@ import type { Token } from "../../types/intent.js";
 const SEND_TOKENS: Readonly<Record<number, readonly Token[]>> = Object.fromEntries(
   Object.entries(CLIENT_TOKENS).map(([chainId, tokens]) => [
     Number(chainId),
-    tokens.map((token) => ({ ...token, chainId: Number(chainId) as Token["chainId"] })),
+    tokens
+      .filter((token) => !token.longTail)
+      .map((token) => ({ ...token, chainId: Number(chainId) as Token["chainId"] })),
   ]),
 );
 

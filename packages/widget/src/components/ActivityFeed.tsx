@@ -11,12 +11,12 @@ import { formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
-  getTokenInfoForChain,
   isCantonDestinationChainId,
   isTerminalIntentStatus,
   isTronChainId,
   verifyStoredDeposit,
 } from "@xochi/client";
+import { getTokenInfoForChain } from "../lib/tokenInfo.js";
 import { swapExplorerLinks } from "../lib/explorerLinks.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { getAztecTokenInfo } from "../lib/aztecTokens.js";

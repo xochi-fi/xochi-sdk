@@ -59,11 +59,8 @@ import {
   type SweepLiveBalance,
   type UserOperationV08,
 } from "@xochi/signer";
-import {
-  getTokenInfoForChain,
-  TRUSTED_7702_DELEGATES,
-  type ClaimErrorCategory,
-} from "@xochi/client";
+import { TRUSTED_7702_DELEGATES, type ClaimErrorCategory } from "@xochi/client";
+import { getTokenInfoForChain } from "../lib/tokenInfo.js";
 import { bytesToHex, erc20Abi, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";

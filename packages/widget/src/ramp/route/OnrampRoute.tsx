@@ -5,7 +5,6 @@ import { formatUnits } from "viem";
 import {
   createRampClient,
   createXochiRampLeg,
-  getTokenInfoForChain,
   isChainId,
   stealthDestinationChains,
   type RampAction,
@@ -14,6 +13,7 @@ import {
   type RampProvider,
   type RampSnapshot,
 } from "@xochi/client";
+import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
 import {
   CLAIM_IN_XOCHI_APP,
   useClaimInXochiApp,

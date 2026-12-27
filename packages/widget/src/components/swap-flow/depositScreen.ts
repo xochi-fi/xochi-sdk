@@ -38,11 +38,8 @@
  * partially-attested screen, which is the failure mode this module removes.
  */
 
-import {
-  getTokenInfoForChain,
-  isCantonDestinationChainId,
-  isSelectableChainId,
-} from "@xochi/client";
+import { isCantonDestinationChainId, isSelectableChainId } from "@xochi/client";
+import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
 import type { SelectableChainId } from "@xochi/client";
 import { formatTokenAmount } from "../../utils/format.js";
 import type { DepositAttestationFields } from "@xochi/client";

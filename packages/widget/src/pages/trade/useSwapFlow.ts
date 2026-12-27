@@ -48,9 +48,9 @@ import {
   EXTENDED_CHAIN_NAMES,
   MAX_PRICE_IMPACT_PERCENT,
   NOT_EXECUTED_SUBSTATUS,
-  getTokenInfoForChain,
   type SelectableChainId,
 } from "@xochi/client";
+import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
 import { findTokenBySymbol } from "./config.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";

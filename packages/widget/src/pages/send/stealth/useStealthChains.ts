@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
 import type { PublicClient } from "viem";
-import { getTokenInfoForChain } from "@xochi/client";
+import { getTokenInfoForChain } from "../../../lib/tokenInfo.js";
 import { ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { pendingReads } from "../../../lib/heldMove/deps.js";
 import type { TokenInfo } from "./rows.js";

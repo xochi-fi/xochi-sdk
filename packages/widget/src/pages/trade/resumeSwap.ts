@@ -15,11 +15,8 @@
  * pickDefaultToken). See xochi#339.
  */
 
-import {
-  getTokenInfoForChain,
-  isCantonDestinationChainId,
-  type SelectableChainId,
-} from "@xochi/client";
+import { isCantonDestinationChainId, type SelectableChainId } from "@xochi/client";
+import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
 import { formatTokenAmount, parseTokenAmount } from "../../utils/format.js";
 import { findTokenBySymbol } from "./config.js";
 import type { Token } from "../../types/intent.js";

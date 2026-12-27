@@ -15,7 +15,8 @@
  */
 
 import { useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
-import { CHAIN_NAMES, getTokenInfoForChain } from "@xochi/client";
+import { CHAIN_NAMES } from "@xochi/client";
+import { getTokenInfoForChain } from "../lib/tokenInfo.js";
 import { announcedPayout, ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
 import type { ChainId } from "../types/intent.js";

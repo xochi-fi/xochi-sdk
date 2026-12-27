@@ -7,7 +7,8 @@
  * rows do not carry). Nothing here is sent anywhere.
  */
 
-import { CHAIN_NAMES, TOKENS, getTokenInfoForChain, type ChainId } from "@xochi/client";
+import { CHAIN_NAMES, TOKENS, type ChainId } from "@xochi/client";
+import { getTokenInfoForChain } from "./tokenInfo.js";
 import { formatTokenAmount } from "../utils/format.js";
 
 /** One claimable settlement row, reduced to what the summary reads. */

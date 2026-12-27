@@ -11,7 +11,7 @@ import { TOKENS } from "./tokens.js";
  * every leg). Adding a token to TOKENS forces a ruling: dollar stablecoin
  * (STABLE_SYMBOLS), non-USD fiat (a currency tag in currency.ts), or here.
  */
-const KNOWN_VOLATILE: readonly string[] = ["WETH", "RAXOL"];
+const KNOWN_VOLATILE: readonly string[] = ["WETH", "RAXOL", "MAGIC"];
 
 describe("token fee-class coverage", () => {
   it("classifies every TOKENS symbol explicitly", () => {

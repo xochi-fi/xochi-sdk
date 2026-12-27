@@ -1,5 +1,5 @@
 import { announcedPayout } from "@xochi/signer";
-import { getTokenInfoForChain } from "@xochi/client";
+import { getTokenInfoForChain } from "./tokenInfo.js";
 import { formatTokenAmount } from "../utils/format.js";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 

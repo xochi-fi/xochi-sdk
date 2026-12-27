@@ -7,7 +7,7 @@
  * order details" and the report.
  */
 
-import { getTokenInfoForChain } from "@xochi/client";
+import { getTokenInfoForChain } from "./tokenInfo.js";
 import type { IntentStatus } from "../types/intent.js";
 import type { SwapActivityItem } from "../types/activity.js";
 
