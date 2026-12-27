@@ -59,10 +59,10 @@
 #   - npmjs.com trusted publisher requires environment `npm-publish`, so a
 #     workflow without it gets no credential;
 #   - GitHub environment `npm-publish` accepts deployments only from tags
-#     matching the approved package patterns below (widget-v* and
-#     recipient-core-v* require separate settings approval);
+#     matching the approved package patterns below (recipient-core-v* still
+#     requires separate settings approval, here and in the ruleset);
 #   - GitHub tag ruleset "release tags" lets only repository admins create,
-#     move or delete those tags.
+#     move or delete those tags, and recipient-release.yml's recipient-v*.
 #
 # `npm publish -w @xochi/sdk` (workspace packages) or `npm publish` from
 # `packages/recipient-core` by hand still runs the same package gates

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-27
+
 ### Added
 
 - Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
