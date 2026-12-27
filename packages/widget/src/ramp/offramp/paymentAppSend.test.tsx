@@ -436,7 +436,7 @@ describe("estimate and review", () => {
     expect(section().textContent).not.toContain("24.75");
     expect(hold.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(hold);
-    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
     expect(port.maker.registeredAccounts).toEqual([]);
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
     expect(hold.getAttribute("aria-disabled")).toBe("false");
@@ -576,7 +576,7 @@ describe("estimate and review", () => {
     slideTo(slider().max);
     expect(line().value).toBe("50");
     expect(section().textContent).not.toContain("24.75");
-    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
   });
 
   it("signs nothing for a press that began before the new estimate landed", async () => {
@@ -620,7 +620,7 @@ describe("estimate and review", () => {
     await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
     // The review comes back with the account as typed.
     await waitFor(() => expect(hold()?.getAttribute("aria-disabled")).toBe("false"), WAIT);
-    expect(payout()).toBe("You get ≈ 79.2");
+    expect(payout()).toBe("You get ≈ 79.20");
     expect(port.signed).toEqual([]);
   });
 
@@ -681,7 +681,7 @@ describe("estimate and review", () => {
       await tick(50);
       expect(held()).toBe("true");
       await act(async () => estimate.resolve());
-      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.40"), WAIT);
       expect(held()).toBe("false");
       expect(reads).toHaveBeenCalledTimes(ONE_READ);
       expect((reads.mock.calls[0]?.[0] as RampIntent).exact.money.atomic).toBe("60000000");
@@ -700,7 +700,7 @@ describe("estimate and review", () => {
       }
       expect(reads).not.toHaveBeenCalled();
       fireEvent.pointerUp(window, { clientX: 50 });
-      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.40"), WAIT);
       expect(reads).toHaveBeenCalledTimes(ONE_READ);
       expect(balance).not.toHaveBeenCalled();
     });
@@ -712,7 +712,7 @@ describe("estimate and review", () => {
       fireEvent.pointerDown(slider(), { clientX: 108, button: 0 });
       fireEvent.pointerUp(window, { clientX: 108 });
       expect(line().value).toBe("50");
-      await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
     });
 
     it("puts the typed text back when a drag turns out to scroll", async () => {
@@ -736,7 +736,7 @@ describe("estimate and review", () => {
       await tick(80);
       expect(reads).not.toHaveBeenCalled();
       fireEvent.pointerUp(window, { clientX: 50 });
-      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.40"), WAIT);
     });
 
     it("reads once after the last arrow key, as typing does", async () => {
@@ -934,7 +934,7 @@ describe("estimate and review", () => {
     await waitFor(() => within(payoutApp()).getByRole("img", { name: "Revolut" }), WAIT);
     fireEvent.change(amount, { target: { value: "250" } });
     await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
-    await waitFor(() => expect(payout()).toBe("You get ≈ 247.5"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 247.50"), WAIT);
     expect(screen.queryByText("Choose a payout app.")).toBeNull();
   });
 
@@ -950,7 +950,7 @@ describe("estimate and review", () => {
       WAIT,
     );
     fireEvent.change(amount, { target: { value: "20" } });
-    await waitFor(() => expect(payout()).toBe("You get ≈ 19.8"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 19.80"), WAIT);
     within(payoutApp()).getByRole("img", { name: "Revolut" });
   });
 
@@ -1629,7 +1629,7 @@ describe("payment app setup", () => {
       await waitFor(() => expect(reads).toHaveBeenCalledOnce(), WAIT);
       reviewAlone();
       await land();
-      await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
       reviewAlone();
     });
 

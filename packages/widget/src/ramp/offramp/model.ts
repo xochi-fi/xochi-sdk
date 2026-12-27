@@ -37,9 +37,10 @@ export function usdcDecimal(atomic: string): string {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
-/** An approximate fiat amount, always marked so it never reads as exact. */
+/** An approximate fiat amount, always marked so it never reads as exact. Cents
+ *  have two digits; a whole amount has none. */
 export function formatEstimate(atomic: string, currency: string, decimals: number): string {
-  return `≈ ${formatFiat(atomic, currency, decimals)}`;
+  return `≈ ${formatFiat(atomic, currency, decimals).replace(/\.\d(?= )/, "$&0")}`;
 }
 
 /** Rounded down to cents. */

@@ -176,6 +176,17 @@ describe("progress", () => {
     ).toMatchObject({ step: 2, label: "10 of 25 paid", fraction: 0.4 });
   });
   it.each([
+    ["3900000", "3.90"],
+    ["5000000", "5"],
+    // Under a cent over: still whole.
+    ["5009999", "5"],
+    ["4660000", "4.66"],
+    ["1234500000", "1,234.50"],
+  ])("gives an estimate's cents two digits, a whole one none: %s", (atomic, figure) => {
+    for (const currency of ["USD", "EUR", "GBP"])
+      expect(formatEstimate(atomic, currency, 6)).toBe(`≈ ${figure} ${currency}`);
+  });
+  it.each([
     ["EUR", "Now ≈ 20 EUR. Minimum 19.8. Nothing sent."],
     ["GBP", "Now ≈ 20 GBP. Minimum 19.8. Nothing sent."],
     ["USD", "Now ≈ 20 USD. Nothing sent."],
