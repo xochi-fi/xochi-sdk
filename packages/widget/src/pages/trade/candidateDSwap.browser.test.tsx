@@ -339,6 +339,28 @@ describe.skipIf(!available)("Candidate D swap card", () => {
   });
 
   it.each([288, 344, 440])(
+    "shows a long balance's every digit, both cards (%i px)",
+    async (width) => {
+      const long = (FORMS.setup ?? "").replaceAll("125.43", "1,234,567.89");
+      expect(long).not.toBe(FORMS.setup);
+      const { tab, context } = await open(width, "dim", long);
+      const cut = await tab.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>(".cd-balance__digits"), (digits) => {
+          const card = digits.closest(".cd-field")?.getBoundingClientRect() ?? new DOMRect();
+          const box = digits.getBoundingClientRect();
+          return (
+            digits.scrollWidth > digits.clientWidth + 1 ||
+            box.right > card.right ||
+            box.left < card.left
+          );
+        }),
+      );
+      await context.close();
+      expect(cut).toEqual([false, false]);
+    },
+  );
+
+  it.each([288, 344, 440])(
     "keeps a seven-digit balance on one line, clear of the flip (%i px)",
     async (width) => {
       const long = (FORMS.exceeds ?? "").replaceAll("2.61 USDC", "1,234,567.89 wstETH");

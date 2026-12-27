@@ -208,6 +208,13 @@
     margin-block: -4px;
   }
 
+  /* 4 px closer, folded or not: a seven-digit balance beside "New Stealth
+     address" at 344 px (useToFold.ts). */
+  :root[data-look="candidate-d"] .cd-field .cd-recipient {
+    gap: 3px;
+    padding-left: 2px;
+  }
+
   /* The To card's last row folds up: the balance beside the recipient, the
      dollar value and the timer under the amount, inside its 44 px row. */
   :root[data-look="candidate-d"] .cd-field--folds {

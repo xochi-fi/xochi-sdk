@@ -371,16 +371,19 @@ const CoinsIcon = () => (
 
 /**
  * "Balance: X SYM", with its coin icon. `label`, when given, is what assistive
- * tech reads instead (e.g. which chain the balance is on).
+ * tech reads instead (e.g. which chain the balance is on). Too long for its
+ * line it loses its symbol, never a digit.
  */
 export function BalanceLine({ text, label }: { text: string; label?: string }) {
+  const end = text.lastIndexOf(" ");
   return (
     <span className="cd-balance">
       <CoinsIcon />
       <span aria-hidden={label === undefined ? undefined : true}>
         {/* A phone shows the coin and the amount; the word is still read. */}
         <span className="cd-balance__word">Balance: </span>
-        {text}
+        <span className="cd-balance__digits">{text.slice(0, end)}</span>
+        <span className="cd-balance__symbol">{text.slice(end)}</span>
       </span>
       {label !== undefined && <span className="sr-only">{label}</span>}
     </span>
