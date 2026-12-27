@@ -13,7 +13,7 @@
   - No second cash-out is offered while an unanswered first one can still land: a finalized Base block past its end, and no sale in the escrow's events up to it, settle that. The sale it opened is found from the same events when Peer's index lags.
   - Off until the solver's `/capabilities` sets `heldCashout` with `heldCashoutTerms` (its apps, smallest and largest sale, buyers per sale, rate band, fee limit and the amount left behind); `heldCashoutWithdraw` with `heldCashoutWithdrawTerms` (its fee limit) keeps withdrawals on when new sales are off. No limit is kept here: both are read again, past the HTTP cache, before a sale or a withdrawal is quoted (`useCapabilities().readNow`). A fee a little over the limit last read makes it read them once more before refusing.
   - A USD rate must lie in the server's band around what Chainlink's USDC/USD feed says, read through Peer's adapter (`src/ramp/peer/oracle.ts`).
-  - Sales in EUR at the live rate are built and checked (`rateMode: "market"`, ownership proof v2, pinned adapter and feed), but no screen offers them yet.
+  - Sales in EUR at the live rate are built and checked (`rateMode: "market"`, ownership proof v2, pinned adapter and feed), with their screens (the rate now, the floor, "Rate set at sale." and "Rate paused."), but nothing offers EUR yet (`saleCurrency` in `StealthFundsSend`).
 
 ### Changed
 

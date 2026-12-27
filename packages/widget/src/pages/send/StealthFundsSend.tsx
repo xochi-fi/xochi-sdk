@@ -17,6 +17,7 @@ import {
 } from "./stealth/cashout/useStealthSales.js";
 import { ManageSale, OpenSale, type CashoutFlowDeps } from "./stealth/cashout/CashoutFlow.js";
 import { canCashOut, saleRow } from "./stealth/cashout/saleRows.js";
+import type { SaleCurrency } from "../../ramp/offramp/privateSale.js";
 import { heldId, stealthRows, type SendableRow } from "./stealth/rows.js";
 import { sendStatus, useSendMarks, type SendMarks } from "./stealth/sendMarks.js";
 import { StealthList } from "./stealth/StealthList.js";
@@ -65,6 +66,11 @@ export interface StealthFundsSendProps {
   readFlags?: () => Promise<HeldMoveFlags>;
   /** Test seam: the held-move transport (defaults to the Worker). */
   heldPost?: HeldPost;
+  /**
+   * What a cash-out sells for: USD unless set. No page sets it, which keeps EUR hidden until
+   * item 717's currency choice can.
+   */
+  saleCurrency?: SaleCurrency;
 }
 
 type Screen =
@@ -89,6 +95,7 @@ export function StealthFundsSend({
   flags = HELD_MOVE_OFF,
   readFlags,
   heldPost,
+  saleCurrency,
 }: StealthFundsSendProps) {
   const { isConnected, address } = useAccount();
   const recipients = useRecipientDeps();
@@ -267,6 +274,7 @@ export function StealthFundsSend({
         key={screen.row.id}
         row={screen.row}
         deps={cashoutDeps}
+        {...(saleCurrency && { currency: saleCurrency })}
         focus={navigated.current}
         onBack={close}
         onOpened={(sale) => setScreen({ kind: "sale", sale })}

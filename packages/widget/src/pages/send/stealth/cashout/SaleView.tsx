@@ -71,6 +71,11 @@ export function SaleView({
         </h2>
       </div>
       <StepProgress name={COPY.cashOut} steps={CASH_OUT_STEPS} {...saleProgress(facts)} />
+      {returnable && !stopped && facts.ratePaused && (
+        <p className="stealth-send__note" role="status">
+          {COPY.ratePaused}
+        </p>
+      )}
       {withdraw.status === "working" && (
         <div
           className="stealth-send__progress"

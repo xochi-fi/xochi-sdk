@@ -13,8 +13,17 @@ import type { SendableRow } from "../rows.js";
 export type CashoutState =
   | { status: "editing" | "working" }
   | { status: "refused"; words: string; retry: boolean }
-  /** `stays` is left at the address; `gets` is the least the sale can bring, as shown ("≈ 19.98 USD"). */
-  | { status: "ready"; fee: bigint; stays: bigint; gets: string };
+  /**
+   * `stays` is left at the address; `gets` is what the sale brings, as shown ("≈ 19.98 USD").
+   * At the live rate that is only today's value: `market` has the rate now and the floor.
+   */
+  | {
+      status: "ready";
+      fee: bigint;
+      stays: bigint;
+      gets: string;
+      market?: { rate: string; min: string };
+    };
 
 export function CashoutView({
   row,
@@ -102,6 +111,12 @@ export function CashoutView({
       )}
       {state.status === "ready" && (
         <dl className="stealth-send__facts">
+          {state.market && (
+            <div>
+              <dt>{COPY.market}</dt>
+              <dd>{state.market.rate}</dd>
+            </div>
+          )}
           <div>
             <dt>{COPY.fee}</dt>
             <dd>
@@ -118,7 +133,16 @@ export function CashoutView({
             <dt>{COPY.youGet}</dt>
             <dd>{state.gets}</dd>
           </div>
+          {state.market && (
+            <div>
+              <dt>{COPY.min}</dt>
+              <dd>{state.market.min}</dd>
+            </div>
+          )}
         </dl>
+      )}
+      {state.status === "ready" && state.market && (
+        <p className="stealth-send__note">{COPY.rateAtSale}</p>
       )}
       {app !== null && (
         <div id={`${id}-warn`} className="stealth-send__warn">

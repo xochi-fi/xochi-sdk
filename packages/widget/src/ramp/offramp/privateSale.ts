@@ -6,7 +6,7 @@
  *   the pinned escrow, gating service and guardian from Peer's SDK, the payout hash Peer
  *   answered, and the rate. In USD that is fixed, from Peer's live sales; in EUR the escrow
  *   asks the pinned feed when a buyer comes, and the floor is a little under it now. No
- *   screen asks for EUR yet. Peer publishes no formula for the hash of
+ *   page asks for EUR yet (`saleCurrency` in StealthFundsSend). Peer publishes no formula for the hash of
  *   every app, so a hash is trusted as Peer's answer for that name.
  * - `openSales` downloads every open sale and matches our addresses here: asking Peer for
  *   them by address would tell it they belong together.
@@ -48,7 +48,13 @@ export const PRIVATE_SALE_APPS: Readonly<Record<string, string>> = {
 
 export type SaleCurrency = "USD" | "EUR";
 
-export type SaleFacts = MakerDepositFacts;
+export type SaleFacts = MakerDepositFacts & {
+  /** Sold at the live rate while the feed has none: no buyer can come. */
+  ratePaused?: boolean;
+};
+
+/** A sale's terms, and the fiat a USDC is worth now, times 1e18. */
+export type PricedSale = SaleTerms & { rate: bigint };
 
 export interface OpenSale {
   address: string;
@@ -74,7 +80,7 @@ export interface PrivatePeer {
     amount: bigint,
     limits: CashoutTerms,
     currency?: SaleCurrency,
-  ): Promise<SaleTerms>;
+  ): Promise<PricedSale>;
   /** The deposit a landed op opened for `address`. */
   opened(address: Address, txHash: Hex): Promise<string>;
   facts(sale: OpenSale): Promise<SaleFacts>;
@@ -151,8 +157,8 @@ const saneUsdRate = (rate: bigint, reference: bigint, limits: CashoutTerms) =>
   rate * 10_000n <= reference * BigInt(10_000 + limits.maxAboveReferenceBps);
 
 type Price = Pick<
-  SaleTerms,
-  "currency" | "minConversionRate" | "market" | "intentMin" | "intentMax"
+  PricedSale,
+  "rate" | "currency" | "minConversionRate" | "market" | "intentMin" | "intentMax"
 >;
 
 export function createPrivatePeer(options: {
@@ -204,6 +210,7 @@ export function createPrivatePeer(options: {
       throw new Error("capability_unavailable");
     const live = { min: BigInt(evidence.bounds.minimum), max: BigInt(evidence.bounds.maximum) };
     return {
+      rate: minConversionRate,
       currency: config.currencyHash as Hex,
       minConversionRate,
       ...intentRange(amount, live, limits),
@@ -215,6 +222,7 @@ export function createPrivatePeer(options: {
     if (!euro?.apps.includes(app)) throw new Error("capability_unavailable");
     const rate = await feedRate(options.publicClient, RATE_FEEDS.EUR, euro.maxStaleness);
     return {
+      rate,
       currency: resolveFiatCurrencyBytes32("EUR") as Hex,
       minConversionRate: (rate * BigInt(10_000 - euro.floorBelowBps)) / 10_000n,
       market: {
@@ -225,6 +233,34 @@ export function createPrivatePeer(options: {
       },
       ...intentRange(amount, { min: limits.minAmount, max: amount }, limits),
     };
+  };
+
+  const escrowRead = (functionName: string, args: readonly unknown[]) =>
+    options.publicClient.readContract({
+      address: escrow,
+      abi: getContracts(8453, environment).abis.escrowV2!,
+      functionName,
+      args,
+    });
+  /** What each sale is sold in. Only its depositor could change that, and ours never does. */
+  const soldIn = new Map<string, readonly [id: bigint, method: Hex, currency: Hex]>();
+  /** The escrow's rate is 0 while the feed's answer is too old. Unread is not paused. */
+  const ratePaused = async (depositId: string): Promise<boolean> => {
+    try {
+      let sold = soldIn.get(depositId);
+      if (!sold) {
+        const id = BigInt(depositId);
+        const [method] = (await escrowRead("getDepositPaymentMethods", [id])) as Hex[];
+        const [currency] = (await escrowRead("getDepositCurrencies", [id, method])) as Hex[];
+        if (!method || !currency) return false;
+        sold = [id, method, currency];
+        soldIn.set(depositId, sold);
+      }
+      if (sold[2].toLowerCase() === config.currencyHash.toLowerCase()) return false;
+      return (await escrowRead("getEffectiveRate", sold)) === 0n;
+    } catch {
+      return false;
+    }
   };
 
   return {
@@ -260,7 +296,13 @@ export function createPrivatePeer(options: {
       };
     },
     opened: (address, txHash) => reads(address).createdDeposit(txHash),
-    facts: ({ address, depositId }) => reads(address).reads.deposit(depositId, address),
+    async facts({ address, depositId }) {
+      const [facts, paused] = await Promise.all([
+        reads(address).reads.deposit(depositId, address),
+        ratePaused(depositId),
+      ]);
+      return paused ? { ...facts, ratePaused: true } : facts;
+    },
     async openSales(addresses) {
       const own = new Set(addresses.map((address) => address.toLowerCase()));
       if (own.size === 0) return [];

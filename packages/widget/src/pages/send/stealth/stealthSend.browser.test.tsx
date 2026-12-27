@@ -21,6 +21,7 @@ import type { StealthRecipient } from "../stealthRecipient.js";
 import { STEALTH_SEND_COPY as COPY } from "./copy.js";
 import { CashoutStatus, type CashoutScreen } from "./cashout/CashoutStatus.js";
 import { CashoutView, type CashoutState } from "./cashout/CashoutView.js";
+import type { SaleFacts } from "../../../ramp/offramp/privateSale.js";
 import { SALE_USDC, type SaleRow } from "./cashout/saleRows.js";
 import { SaleView, type WithdrawState } from "./cashout/SaleView.js";
 import type { ReadyQuote } from "./quote.js";
@@ -145,10 +146,15 @@ const status = (screen: Parameters<typeof StealthSendStatus>[0]["screen"]) => (
   <StealthSendStatus screen={screen} onBack={noop} onRetry={noop} />
 );
 
-const cashout = (state: CashoutState, app: string | null = "revolut", name = "alice") => (
+const cashout = (
+  state: CashoutState,
+  app: string | null = "revolut",
+  name = "alice",
+  apps = ["revolut", "zelle", "chime"],
+) => (
   <CashoutView
     row={rows[0] as SendableRow}
-    apps={["revolut", "zelle", "chime"]}
+    apps={apps}
     app={app}
     name={name}
     state={state}
@@ -184,7 +190,7 @@ const saleFacts = (unmatched: string, filled = "0", activeIntents = 0) => ({
   closed: false,
 });
 const sale = (
-  facts: ReturnType<typeof saleFacts> | null,
+  facts: SaleFacts | null,
   withdraw: WithdrawState = { status: "idle" },
   canWithdraw = true,
 ) => (
@@ -295,9 +301,28 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
     name: "23-cash-out-hold",
     markup: cashout({ status: "ready", fee: 13_700n, stays: 336_300n, gets: "≈ 19.65 USD" }),
   },
+  {
+    name: "23b-cash-out-eur",
+    markup: cashout(
+      {
+        status: "ready",
+        fee: 13_700n,
+        stays: 336_300n,
+        gets: "≈ 18.36 EUR",
+        market: { rate: "0.9344 EUR", min: "17.44 EUR" },
+      },
+      "revolut",
+      "alice",
+      ["revolut"],
+    ),
+  },
   { name: "24-cashing-out", markup: cashing({}) },
   { name: "24b-not-cashed-out", markup: cashing({ kind: "failed", feeTaken: 0n }) },
   { name: "25-sale", markup: sale(saleFacts("19650000")) },
+  {
+    name: "25f-sale-rate-paused",
+    markup: sale({ ...saleFacts("19650000"), ratePaused: true }),
+  },
   { name: "25b-sale-opening", markup: sale(null) },
   { name: "25c-sale-buyer-paying", markup: sale(saleFacts("0", "0", 1)) },
   { name: "25d-sale-partly-paid", markup: sale(saleFacts("9650000", "10000000")) },

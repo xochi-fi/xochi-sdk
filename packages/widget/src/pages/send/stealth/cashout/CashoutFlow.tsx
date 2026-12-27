@@ -16,7 +16,13 @@ import { sentRecordFor } from "../../../../lib/heldMove/pending.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
 import { clearSent, isSent, markSent, sentRecord } from "../../../../lib/stealthSent.js";
 import { canaryCapError, formatEstimate, payeeError } from "../../../../ramp/offramp/model.js";
-import { PayoutNameRefused, saleSold, SaleTooSmall } from "../../../../ramp/offramp/privateSale.js";
+import {
+  PayoutNameRefused,
+  saleSold,
+  SaleTooSmall,
+  type SaleCurrency,
+} from "../../../../ramp/offramp/privateSale.js";
+import { formatTokenAmount } from "../../../../utils/format.js";
 import { passing, refusalWords, STEALTH_SEND_COPY as COPY, type QuoteRefusal } from "../copy.js";
 import { heldId, type SendableRow } from "../rows.js";
 import type { SendMarks } from "../sendMarks.js";
@@ -80,11 +86,13 @@ const RECEIPT_TRIES = 5;
 export function OpenSale({
   row,
   deps,
+  currency = "USD",
   focus,
   onBack,
   onOpened,
 }: FlowProps & {
   row: Extract<SendableRow, { kind: "held" }>;
+  currency?: SaleCurrency;
   onOpened: (sale: Pick<StealthSale, "row" | "depositId">) => void;
 }) {
   const [app, setApp] = useState<string | null>(null);
@@ -121,14 +129,21 @@ export function OpenSale({
       const [balance, flags] = await Promise.all([held.balance(row.held), readFlags()]);
       let offered = flags.cashoutTerms;
       for (let last = false; ; last = true) {
-        if (!saleApps(offered).includes(app) || !offered)
+        if (!saleApps(offered, currency).includes(app) || !offered)
           return settle(refusedState("cashout_not_enabled"));
         const amount = sellable(balance, offered);
         if (amount > offered.maxAmount) return settle(refusedState("amount_over_cap"));
         if (amount < offered.minAmount) return settle(refusedState("amount_below_minimum"));
         const capped = canaryCapError(amount.toString(), OFFRAMP_CANARY_CAP_ATOMIC);
         if (capped) return settle({ status: "refused", words: capped, retry: false });
-        const terms = await sales.peer.terms(row.held.address as Hex, app, name, amount, offered);
+        const { rate, ...terms } = await sales.peer.terms(
+          row.held.address as Hex,
+          app,
+          name,
+          amount,
+          offered,
+          currency,
+        );
         if (attempt.current !== mine) return;
         const wanted = { kind: "open", terms, reserve: offered.reserve } as const;
         const answer = await quoteCashout(row.held, wanted, keys, held);
@@ -143,13 +158,19 @@ export function OpenSale({
         }
         if (!answer.ok) return settle(refusedState(refusalOf(answer)));
         const { feeCap } = answer.quote.prepared;
-        const gets = (amount * terms.minConversionRate) / 10n ** 18n;
+        const at = (perUsdc: bigint) => (amount * perUsdc) / 10n ** 18n;
         return settle(
           {
             status: "ready",
             fee: feeCap,
             stays: balance - amount - feeCap,
-            gets: formatEstimate(gets.toString(), "USD", 6),
+            gets: formatEstimate(at(rate).toString(), currency, 6),
+            ...(terms.market && {
+              market: {
+                rate: `${formatTokenAmount(rate, 18, 4)} ${currency}`,
+                min: `${formatTokenAmount(at(terms.minConversionRate), 6, 2)} ${currency}`,
+              },
+            }),
           },
           answer.quote,
         );
@@ -237,7 +258,7 @@ export function OpenSale({
   return (
     <CashoutView
       row={row}
-      apps={saleApps(deps.terms)}
+      apps={saleApps(deps.terms, currency)}
       app={app}
       name={name}
       state={state}

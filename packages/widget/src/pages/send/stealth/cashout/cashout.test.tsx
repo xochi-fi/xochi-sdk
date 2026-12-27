@@ -94,6 +94,8 @@ class World {
   feeds = { USD: 10n ** 18n, EUR: 934_230_000_000_000_001n };
   feedAge = 60;
   feedValid = true;
+  /** The open sale's currency, and the escrow's rate for it (0 while the feed is stale). */
+  soldIn = config.currencyHash;
   /** What the adapter makes of a feed's config, when not the right thing. */
   feedConfig: Hex | null = null;
   refuseName = false;
@@ -194,6 +196,8 @@ class World {
         getDeposit: viewer
           ? { depositId: 123n, availableLiquidity: tuple.remainingDeposits, deposit: tuple }
           : tuple,
+        getDepositPaymentMethods: [config.rails.revolut!.paymentMethodHash],
+        getDepositCurrencies: [this.soldIn],
         getDepositPaymentMethodActive: true,
         getDepositCurrencyListed: true,
         getEffectiveRate: this.rate,
@@ -304,7 +308,8 @@ function Page({
   flags,
   readFlags,
   heldPost,
-}: Pick<StealthFundsSendProps, "claim" | "flags" | "readFlags" | "heldPost">) {
+  saleCurrency,
+}: Pick<StealthFundsSendProps, "claim" | "flags" | "readFlags" | "heldPost" | "saleCurrency">) {
   const marks = useSendMarks();
   const sales = useStealthSales({
     authority: claim.authority,
@@ -320,6 +325,7 @@ function Page({
       scanning={false}
       flags={flags}
       {...(readFlags && { readFlags })}
+      {...(saleCurrency && { saleCurrency })}
       heldPost={heldPost}
       sales={sales}
       marks={marks}
@@ -332,11 +338,13 @@ function mount({
   rows = { held: [held], moved: [] as HeldPayment[] },
   flags = ON,
   readFlags,
+  saleCurrency,
 }: {
   stub?: Partial<StubOptions>;
   rows?: { held: HeldPayment[]; moved: HeldPayment[] };
   flags?: HeldMoveFlags;
   readFlags?: () => Promise<HeldMoveFlags>;
+  saleCurrency?: "EUR";
 } = {}) {
   const riddler = heldMoveStub({
     balance: held.amount,
@@ -366,7 +374,13 @@ function mount({
     discardPayout: vi.fn(),
   } as unknown as StealthFundsSendProps["claim"];
   const view = render(
-    <Page claim={claim} flags={flags} {...(readFlags && { readFlags })} heldPost={riddler.post} />,
+    <Page
+      claim={claim}
+      flags={flags}
+      {...(readFlags && { readFlags })}
+      {...(saleCurrency && { saleCurrency })}
+      heldPost={riddler.post}
+    />,
   );
   return { riddler, view };
 }
@@ -684,12 +698,49 @@ describe("cash out", () => {
   it("offers no EUR on screen, whatever the server sells", async () => {
     const { riddler, view } = mount();
     await review();
-    expect(view.container.textContent).not.toMatch(/EUR|€/);
+    expect(view.container.textContent).not.toMatch(/EUR|€|Market|Min|Rate/);
     expect(riddler.requests.cashout).toHaveLength(1);
     expect(riddler.requests.cashout[0]).not.toHaveProperty("sale.rateMode");
     cleanup();
     mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, apps: [] } } });
     expect(screen.queryByRole("button", { name: /^Cash out/ })).toBeNull();
+  });
+
+  it("reviews a sale in EUR with the rate now, the floor and when the rate is set", async () => {
+    const { riddler, view } = mount({ saleCurrency: "EUR" });
+    press("Cash out 20 USDC, Base");
+    expect(screen.queryByRole("button", { name: "Zelle" })).toBeNull();
+    press("Back");
+    await review();
+    const facts = [...view.container.querySelectorAll("dl > div")].map((fact) =>
+      [...fact.children].map((part) => part.textContent),
+    );
+    expect(facts).toEqual([
+      ["Market", "0.9342 EUR"],
+      ["Fee", "0.01 USDC"],
+      ["Stays here", "0.34 USDC"],
+      ["You get", "≈ 18.35 EUR"],
+      ["Min", "17.43 EUR"],
+    ]);
+    expect(screen.getByText("Rate set at sale.")).toBeTruthy();
+    expect(riddler.requests.cashout).toMatchObject([
+      { sale: { rateMode: "market", minConversionRate: "887518500000000000" } },
+    ]);
+  });
+
+  it.each([
+    ["a stale feed", 0n, true, true],
+    ["a live feed", 934n * 10n ** 15n, true, false],
+    ["a sale in USD", 0n, false, false],
+  ])("shows an open sale with %s", async (_name, rate, euro, paused) => {
+    world.open();
+    world.rate = rate;
+    if (euro) world.soldIn = `0x${"e0".repeat(32)}`;
+    mount({ rows: { held: [], moved: [{ ...held, amount: 0n }] } });
+    fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
+    expect(screen.queryByText("Rate paused.") !== null).toBe(paused);
+    // Withdrawing never needs the rate.
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
   });
 
   it("sells a little less when the fee limit rose since it was read", async () => {
