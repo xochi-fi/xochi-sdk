@@ -33,7 +33,13 @@ import { WAIT, testBudget } from "../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 12 }) });
 
-type State = "cashoutReview" | "cashoutSetup" | "cashoutConnect" | "cashoutOrder";
+type State =
+  | "cashoutReview"
+  | "cashoutReviewMinimum"
+  | "cashoutSetup"
+  | "cashoutSetupWise"
+  | "cashoutConnect"
+  | "cashoutOrder";
 
 const FIXTURE = join(import.meta.dirname, "../test/fixtures/ramp-fit-dom.json");
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Partial<Record<State, string>>;
@@ -125,6 +131,16 @@ it("captures Cash out's review with its hold", async () => {
   check("cashoutReview");
 });
 
+it("captures Cash out's longest review: a Wisetag hint and a minimum", async () => {
+  await cashOut(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] }));
+  fireEvent.change(await screen.findByLabelText("Receive in", {}, WAIT), {
+    target: { value: "GBP" },
+  });
+  await screen.findByText("Minimum", {}, WAIT);
+  await screen.findByText(/^≈ /, {}, WAIT);
+  check("cashoutReviewMinimum");
+});
+
 it("captures Cash out's account setup and its Seller Autopilot step", async () => {
   const port = memoryOfframpPort({ account: TEST_ACCOUNT });
   port.maker.ready.sellerSetup = "required";
@@ -147,6 +163,16 @@ it("captures Cash out's account setup and its Seller Autopilot step", async () =
   );
   await waitFor(() => expect(screen.queryByText("Checking Peer…")).toBeNull(), WAIT);
   check("cashoutConnect");
+});
+
+it("captures Cash out's Wise setup", async () => {
+  const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+  port.maker.ready.sellerSetup = "required";
+  await cashOut(port);
+  const apps = await openRampPicker("Payout app");
+  fireEvent.click(await within(apps).findByRole("button", { name: "Wise" }, WAIT));
+  await screen.findByRole("form", { name: "Set up Wise with Peer" }, WAIT);
+  check("cashoutSetupWise");
 });
 
 it("captures an open cash-out with its deposit receipt", async () => {

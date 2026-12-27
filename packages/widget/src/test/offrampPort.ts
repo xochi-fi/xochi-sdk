@@ -30,7 +30,7 @@ import {
   type PeerMakerIO,
 } from "../ramp/peer/index.js";
 import type { ProtectedMakerMapping } from "../ramp/peer/protectedMapping.js";
-import type { OfframpPort, OfframpRuntime } from "../ramp/offramp/port.js";
+import { payoutCurrencies, type OfframpPort, type OfframpRuntime } from "../ramp/offramp/port.js";
 
 const config = peerConfiguration();
 
@@ -40,10 +40,14 @@ const config = peerConfiguration();
  * staging has its own deployment). Nothing else in the recording names a
  * deployment.
  */
-function served(): typeof recorded {
+function served(currency = "USD"): typeof recorded {
   const raw = structuredClone(recorded);
   // Read now, not at import: a suite may configure the environment after.
   raw.responseObject.orchestratorAddress = peerConfiguration().orchestrator.toLowerCase();
+  // Peer answers in the requested currency; the recorded economics are USD's.
+  raw.responseObject.fiat.currencyCode = currency;
+  for (const { bestQuote } of raw.responseObject.platformQuotes)
+    if (bestQuote) bestQuote.intent.fiatCurrencyCode = currency;
   return raw;
 }
 /** Synthetic numeric deposit ID (the protected mapping admits only canonical integers). */
@@ -92,6 +96,8 @@ export class MemoryMaker implements PeerMakerIO {
   deposits = 0;
   /** The amount the last prepared deposit plan holds. */
   preparedAmount = "0";
+  /** The currency that plan lists, as `rebuild` decodes it. */
+  preparedCurrency = "USD";
   facts: { -readonly [K in keyof MakerDepositFacts]: MakerDepositFacts[K] } = {
     remaining: "0",
     unmatched: "0",
@@ -125,9 +131,14 @@ export class MemoryMaker implements PeerMakerIO {
       (BigInt(mapping.legRevision) % 2n === 1n && !pendingWithdrawalHash)
     )
       return { state: "pending" as const };
-    const total =
-      BigInt(this.facts.remaining) + BigInt(this.facts.filled) + BigInt(this.facts.withdrawn);
-    return { state: "confirmed" as const, depositId: SYNTHETIC_DEPOSIT_ID, amount: String(total) };
+    const { remaining, filled, withdrawn, swept = "0" } = this.facts;
+    const total = BigInt(remaining) + BigInt(filled) + BigInt(withdrawn) + BigInt(swept);
+    return {
+      state: "confirmed" as const,
+      depositId: SYNTHETIC_DEPOSIT_ID,
+      amount: String(total),
+      currency: this.preparedCurrency,
+    };
   }
   async readiness() {
     return { ...this.ready };
@@ -155,9 +166,10 @@ export class MemoryMaker implements PeerMakerIO {
   async prepareApproval() {
     return tx("0x095ea7b3");
   }
-  async prepareDeposit(input: { amount: string }) {
+  async prepareDeposit(input: { intent: RampIntent; amount: string }) {
     this.depositPlans++;
     this.preparedAmount = input.amount;
+    this.preparedCurrency = input.intent.fiat.currency;
     return tx("0x0c0ffee0");
   }
   async reconcile(hash: string) {
@@ -238,8 +250,8 @@ export function memoryOfframpPort(options: {
         user: account,
         now,
         reads: {
-          bestByPlatform: async () => {
-            const raw = served();
+          bestByPlatform: async ({ fiatCurrency }) => {
+            const raw = served(fiatCurrency);
             raw.responseObject.quoteExpiresAt = new Date(now() + maker.ttlMs).toISOString();
             for (const p of raw.responseObject.platformQuotes)
               if (p.bestQuote) p.bestQuote.intent.toAddress = account;
@@ -258,6 +270,7 @@ export function memoryOfframpPort(options: {
   }
 
   const port: TestOfframpPort = {
+    payoutCurrencies,
     maker,
     storage,
     signed: [],

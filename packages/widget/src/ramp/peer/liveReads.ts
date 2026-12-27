@@ -23,6 +23,8 @@ import type {
   MakerReconciliation,
   PeerMakerIO,
 } from "./offramp.js";
+import { readMarketRate } from "./marketRate.js";
+import { IDENTITY_RAILS, paysOut } from "./payouts.js";
 import type { MakerExecutionTerms } from "./sdkMaker.js";
 import type { ProtectedMakerMapping } from "./protectedMapping.js";
 import type { PeerDiscoveryOptions } from "./types.js";
@@ -110,26 +112,12 @@ const zero = "0x0000000000000000000000000000000000000000";
 function broken(): never {
   throw new Error("capability_unavailable");
 }
+/** The least one buyer may take, in USDC atomic units: 1 USDC. */
+const SMALLEST_PURCHASE = 1_000_000n;
 const DEPOSIT_QUERY = `query MakerDeposit($id: String!) {
  Deposit_by_pk(id: $id) { depositId chainId escrowAddress depositor token remainingDeposits outstandingIntentAmount totalAmountTaken totalWithdrawn blockNumber status }
  Intent(where: {depositId: {_eq: $id}}, limit: 1001) { intentHash amount status releasedAmount orchestratorAddress paymentAmount paymentCurrency }
  DepositFundActivity(where: {depositId: {_eq: $id}}, limit: 1001) { activityType amount blockNumber }
-}`;
-const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, $currency: String!) {
- Deposit(where: {
-   chainId: {_eq: 8453}
-   escrowAddress: {_ilike: $escrow}
-   paymentMethods: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}
-   currencies: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}
- }, order_by: {depositId: asc}, limit: 32) {
-   id depositId chainId escrowAddress
-   paymentMethods(where: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}}, limit: 1) {
-     depositId depositIdOnContract paymentMethodHash active
-   }
-   currencies(where: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}}, limit: 1) {
-     depositId depositIdOnContract paymentMethodHash currencyCode
-   }
- }
 }`;
 /**
  * Rails whose maker deposits Peer refuses until Seller Autopilot is connected
@@ -137,8 +125,6 @@ const TEMPLATE_QUERY = `query MakerTemplate($escrow: String!, $method: String!, 
  * makes them ready.
  */
 export const SELLER_AUTOPILOT_RAILS: readonly string[] = ["venmo", "cashapp", "paypal", "xmoney"];
-/** Rails Peer gates on an identity attestation this transport cannot produce. */
-const IDENTITY_RAILS: readonly string[] = ["wise", "paypal", "alipay"];
 
 const sellerCredentialBody = z.object({
   responseObject: z.object({ status: z.enum(["active", "inactive", "missing"]) }),
@@ -312,14 +298,14 @@ export function createDefaultMakerReads(options: {
   const escrowRead = (name: string, args: readonly unknown[], height: bigint) =>
     read(escrow, escrowAbi, name, args, height);
   async function terms(intent: RampIntent, rail: string): Promise<MakerExecutionTerms> {
+    const { currency } = intent.fiat;
     try {
       if (
         intent.direction !== "offramp" ||
         intent.route ||
         intent.region !== undefined ||
-        intent.fiat.currency !== "USD" ||
         !same(intent.recipient, options.wallet) ||
-        !Object.hasOwn(config.rails, rail)
+        !paysOut(config.rails, rail, currency)
       )
         broken();
       const height = await block();
@@ -341,71 +327,14 @@ export function createDefaultMakerReads(options: {
         balance <= 0n
       )
         broken();
-      const method = config.rails[rail].paymentMethodHash;
-      const currency = config.currencyHash;
-      const relation = z.object({
-        depositId: z.string(),
-        depositIdOnContract: uint,
-        paymentMethodHash: hex32,
-      });
-      const data = z
-        .object({
-          Deposit: z
-            .array(
-              indexedDeposit.pick({ depositId: true, chainId: true, escrowAddress: true }).extend({
-                id: z.string(),
-                paymentMethods: z.array(relation.extend({ active: z.literal(true) })).max(1),
-                currencies: z.array(relation.extend({ currencyCode: hex32 })).max(1),
-              }),
-            )
-            .max(32),
-        })
-        .parse(
-          await query(TEMPLATE_QUERY, {
-            escrow: escrow.toLowerCase(),
-            method: method.toLowerCase(),
-            currency: currency.toLowerCase(),
-          }),
-        );
-      const candidates = data.Deposit.filter((deposit) => {
-        const matches = (row: z.infer<typeof relation>) =>
-          row.depositId === deposit.id &&
-          row.depositIdOnContract === deposit.depositId &&
-          same(row.paymentMethodHash, method);
-        return (
-          same(deposit.escrowAddress, escrow) &&
-          deposit.id === indexerDepositId(escrow, deposit.depositId) &&
-          deposit.paymentMethods.some(matches) &&
-          deposit.currencies.some((row) => matches(row) && same(row.currencyCode, currency))
-        );
-      });
-      // Use the earliest matching protocol ID for bounds and a spot rate observation.
-      const ids = candidates.map((candidate) => BigInt(candidate.depositId));
-      if (!ids.length) broken();
-      const id = ids.reduce((earliest, current) => (current < earliest ? current : earliest));
-      const [raw, active, listed, rate] = await Promise.all([
-        escrowRead("getDeposit", [id], height),
-        escrowRead("getDepositPaymentMethodActive", [id, method], height),
-        escrowRead("getDepositCurrencyListed", [id, method, config.currencyHash], height),
-        escrowRead("getEffectiveRate", [id, method, config.currencyHash], height),
-      ]);
-      const source = tupleDeposit.parse(raw);
-      if (
-        !same(source.token, config.settlement.asset_id) ||
-        active !== true ||
-        listed !== true ||
-        typeof rate !== "bigint" ||
-        rate <= 0n
-      )
-        broken();
-      // Live template intent ranges deliberately narrow our new order policy, not a claim
-      // about platform-wide bounds. The actual prepared deposit is simulated before handoff.
-      const maximum =
-        source.intentAmountRange.max < balance ? source.intentAmountRange.max : balance;
-      if (source.intentAmountRange.min <= 0n || maximum < source.intentAmountRange.min) broken();
+      const rate = await readMarketRate(client, currency, height);
+      const exact = BigInt(intent.exact.money.atomic);
+      const amount =
+        intent.exact.side === "crypto" ? exact : (exact * 10n ** 18n + rate - 1n) / rate;
+      if (amount <= 0n || amount > balance) broken();
       return {
-        minimum: atomic(source.intentAmountRange.min),
-        maximum: atomic(maximum),
+        minimum: atomic(amount < SMALLEST_PURCHASE ? amount : SMALLEST_PURCHASE),
+        maximum: atomic(amount),
         conversionRate: atomic(rate),
         validUntil: new Date(now() + 20_000).toISOString(),
       };
@@ -468,6 +397,15 @@ export function createDefaultMakerReads(options: {
     }
     if (found.length !== 1) broken();
     return found[0];
+  }
+  /** The one currency this widget's `createDeposit` lists; undefined for any other shape. */
+  function createdCurrency(params: unknown): string | undefined {
+    const listed = z
+      .object({ currencies: z.tuple([z.tuple([z.object({ code: hex32 })])]) })
+      .safeParse(params);
+    return listed.success
+      ? getCurrencyCodeFromHash(listed.data.currencies[0][0].code.toLowerCase())
+      : undefined;
   }
   async function sellerReadiness(rail: string): Promise<MakerReadiness> {
     const payeeHash = options.registered(rail);
@@ -638,18 +576,28 @@ export function createDefaultMakerReads(options: {
           activeAmount += intent.amount;
         }
         if (activeAmount !== outstanding) broken();
-        const fulfilled = data.Intent.filter((i) => i.status === "FULFILLED");
+        // Paid with proof, or released by hand by the seller in Peer's app (no fiat
+        // amount): the index counts both as taken.
+        const fulfilled = data.Intent.filter(
+          (i) => i.status === "FULFILLED" || i.status === "MANUALLY_RELEASED",
+        );
         const filled = fulfilled.reduce((n, i) => {
           if (i.releasedAmount === null) broken();
           return n + BigInt(i.releasedAmount);
         }, 0n);
-        const withdrawn = data.DepositFundActivity.filter(
-          (a) => a.activityType === "WITHDRAWN" || a.activityType === "CLOSED",
-        ).reduce((n, a) => {
-          if (BigInt(a.blockNumber) > height) broken();
-          return n + BigInt(a.amount);
-        }, 0n);
-        if (filled !== BigInt(index.totalAmountTaken) || withdrawn !== BigInt(index.totalWithdrawn))
+        const total = (type: string) =>
+          data.DepositFundActivity.filter((a) => a.activityType === type).reduce((n, a) => {
+            if (BigInt(a.blockNumber) > height) broken();
+            return n + BigInt(a.amount);
+          }, 0n);
+        const withdrawn = total("WITHDRAWN");
+        // A closing amount went to Peer, not the owner: the leftover of a deposit
+        // created without `retainOnEmpty`. The index counts it as withdrawn.
+        const swept = total("CLOSED");
+        if (
+          filled !== BigInt(index.totalAmountTaken) ||
+          withdrawn + swept !== BigInt(index.totalWithdrawn)
+        )
           broken();
         // Use the indexer's normalized PaymentVerified fields only. Optional receipt
         // metadata never changes whether the deposit or a withdrawal can proceed.
@@ -700,6 +648,7 @@ export function createDefaultMakerReads(options: {
           unmatched: atomic(unmatched),
           filled: atomic(filled),
           withdrawn: atomic(withdrawn),
+          ...(swept > 0n ? { swept: atomic(swept) } : {}),
           activeIntents: active.length,
           closed: index.status !== "ACTIVE",
         };
@@ -716,7 +665,7 @@ export function createDefaultMakerReads(options: {
       observed_at: new Date(now()).toISOString(),
       valid_until: value.validUntil,
       rail,
-      currency: "USD",
+      currency: intent.fiat.currency,
       chain_id: "eip155:8453",
       asset_id: config.settlement.asset_id,
       decimals: 6,
@@ -784,11 +733,12 @@ export function createDefaultMakerReads(options: {
         const { tx, result } = await receipt(mapping.creationTxHash, options.wallet);
         if (!tx.to || !same(tx.to, escrow) || tx.value !== 0n || result.status !== "success")
           return { state: "pending" as const };
-        if (decodeFunctionData({ abi: escrowAbi, data: tx.input }).functionName !== "createDeposit")
-          broken();
+        const call = decodeFunctionData({ abi: escrowAbi, data: tx.input });
+        if (call.functionName !== "createDeposit") broken();
         const creation = creationId(result.logs, options.wallet);
         if (mapping.depositId !== null && mapping.depositId !== creation.depositId) broken();
-        return { state: "confirmed" as const, ...creation };
+        const currency = createdCurrency(call.args?.[0]);
+        return { state: "confirmed" as const, ...creation, ...(currency ? { currency } : {}) };
       } catch {
         checkPeerAbort(options.signal);
         return { state: "pending" as const };

@@ -23,6 +23,7 @@ import {
 } from "./protectedMapping.js";
 import { boundedPeerRead, checkPeerAbort, fetchPeerCapabilities } from "./discovery.js";
 import { previewPeerOffer, renewPeerEstimate } from "./preview.js";
+import { IDENTITY_RAILS } from "./payouts.js";
 import type { PeerDiscoveryOptions, PeerDiscoveryResult } from "./types.js";
 
 export type MakerPhase = "awaiting_buyer" | "matched" | "delivering" | "delivered" | "returned";
@@ -76,7 +77,10 @@ export interface MakerDepositFacts {
   readonly unmatched: string;
   /** Gross USDC debited by verified fills, including protocol fees; never pending fiat. */
   readonly filled: string;
+  /** Returned to the owner. */
   readonly withdrawn: string;
+  /** A leftover Peer's escrow kept when it closed the deposit. */
+  readonly swept?: string;
   readonly activeIntents: number;
   readonly closed: boolean;
 }
@@ -90,7 +94,11 @@ export interface PeerMakerIO {
     mapping: ProtectedMakerMapping,
     pendingWithdrawalHash?: string,
     signal?: AbortSignal,
-  ): Promise<{ state: "pending" } | { state: "confirmed"; depositId: string; amount: string }>;
+  ): Promise<
+    | { state: "pending" }
+    /** `currency`: the one the creation calldata lists; absent when it does not name one. */
+    | { state: "confirmed"; depositId: string; amount: string; currency?: string }
+  >;
 
   readiness(intent: RampIntent, rail: string, signal?: AbortSignal): Promise<MakerReadiness>;
   /** POST /v2/makers/create, via SDK registerPayeeDetails. Own account only. */
@@ -224,12 +232,24 @@ const BARE_HANDLE_RAILS = new Set(["revolut", "xmoney"]);
  * Revolut: `/v2/makers/create` answers `@name` with "Revolut profile not found"
  * and `/v2/makers/validate` refuses `NAME`, while the Revolut app shows the tag
  * as `@name`. X Money: Peer's connect step hashes the username without `@` and
- * lowercased, so any other form registers a hash it never matches. PayPal: its
- * seller credential hashes the lowercased email. Other rails pass through trimmed.
+ * lowercased, so any other form registers a hash it never matches. Wise: the
+ * Wisetag without `@`, as Peer's offramp docs say, case kept; empty (so never
+ * sent) when what is left has whitespace, `/` or another `@`: an email, a link or
+ * a name. PayPal: its seller credential hashes the lowercased email. Chime: the
+ * ChimeSign lowercased with its `$` (`/v2/makers/validate` refuses it bare or with
+ * capitals). Other rails pass through trimmed.
  */
 export function peerPayeeId(rail: string, account: string): string {
   const trimmed = account.trim();
   if (BARE_HANDLE_RAILS.has(rail)) return trimmed.replace(/^@/, "").toLowerCase();
+  if (rail === "wise") {
+    const tag = trimmed.replace(/^@+/, "").trim();
+    return /[\s/@]/.test(tag) ? "" : tag;
+  }
+  if (rail === "chime") {
+    const sign = trimmed.replace(/^\$+/, "").trim();
+    return sign && `$${sign.toLowerCase()}`;
+  }
   return rail === "paypal" ? trimmed.toLowerCase() : trimmed;
 }
 function factsValid(facts: MakerDepositFacts, total: string): boolean {
@@ -240,7 +260,7 @@ function factsValid(facts: MakerDepositFacts, total: string): boolean {
     const withdrawn = BigInt(atomic(facts.withdrawn));
     return (
       remaining >= unmatched &&
-      remaining + filled + withdrawn === BigInt(total) &&
+      remaining + filled + withdrawn + BigInt(atomic(facts.swept ?? "0")) === BigInt(total) &&
       Number.isSafeInteger(facts.activeIntents) &&
       facts.activeIntents >= 0 &&
       (!facts.closed || remaining === 0n)
@@ -405,7 +425,8 @@ export function createPeerOfframpProvider(options: {
       kind: "intent",
       direction: "offramp",
       exact: { side: "crypto", money: { asset: config.settlement, atomic: amount } },
-      fiat: { kind: "fiat", currency: "USD", decimals: 6 },
+      // Without a currency the order still recovers; only a non-USD paid amount is not shown.
+      fiat: { kind: "fiat", currency: rebuilt.currency ?? "USD", decimals: 6 },
       crypto: config.settlement,
       recipient: options.discovery.user!,
     };
@@ -458,7 +479,7 @@ export function createPeerOfframpProvider(options: {
       return {
         ...result,
         requiresIdentityAttestation:
-          result.requiresIdentityAttestation || ["wise", "paypal", "alipay"].includes(rail),
+          result.requiresIdentityAttestation || IDENTITY_RAILS.includes(rail),
       };
     } catch {
       checkPeerAbort(signal);
@@ -481,6 +502,16 @@ export function createPeerOfframpProvider(options: {
     actions: RampAction[],
     failure?: RampSnapshot["peer"]["failure_code"],
   ): RampSnapshot {
+    // A failure is recoverable only while USDC is at stake (a deposit, a wallet
+    // step handed out) or a recovery action exists. A refusal before any deposit
+    // is final: nothing moved, and a new cash-out starts over.
+    const recoverable =
+      !["completed", "refunded"].includes(state) &&
+      (state !== "failed" ||
+        actions.includes("recover_peer") ||
+        e.depositId !== undefined ||
+        e.claimed !== undefined);
+    const terminal = ["completed", "refunded", "failed"].includes(state) && !recoverable;
     e.snapshot = {
       ...e.snapshot,
       // An odd provider revision durably marks a withdrawal wallet handoff. After
@@ -494,20 +525,14 @@ export function createPeerOfframpProvider(options: {
       peer: {
         name: "peer",
         state,
-        // A failure is recoverable only while USDC is at stake (a deposit, a wallet
-        // step handed out) or a recovery action exists. A refusal before any deposit
-        // is final: nothing moved, and a new cash-out starts over.
-        recoverable:
-          !["completed", "refunded"].includes(state) &&
-          (state !== "failed" ||
-            actions.includes("recover_peer") ||
-            e.depositId !== undefined ||
-            e.claimed !== undefined),
+        recoverable,
         ...(failure ? { failure_code: failure } : {}),
         ...(state === "completed" &&
         e.amounts &&
         BigInt(e.amounts.filled) > 0n &&
-        BigInt(e.amounts.withdrawn) > 0n
+        BigInt(e.amounts.withdrawn) > 0n &&
+        // Less when Peer kept the leftover (`swept`): the rest was not all returned.
+        BigInt(e.amounts.filled) + BigInt(e.amounts.withdrawn) === BigInt(e.amounts.deposited)
           ? {
               partial_result: {
                 settlement: "base_usdc" as const,
@@ -517,9 +542,11 @@ export function createPeerOfframpProvider(options: {
             }
           : {}),
       },
-      allowed_actions: actions,
+      // The ramp client refuses an ended snapshot that offers actions, or a final failure
+      // that is not ended: it would report the order in doubt, as if a deposit were out.
+      allowed_actions: terminal ? [] : actions,
       updated_at: new Date(now()).toISOString(),
-      terminal: ["completed", "refunded"].includes(state),
+      terminal,
     };
     persist(e);
     return copy(e.snapshot);
@@ -596,10 +623,9 @@ export function createPeerOfframpProvider(options: {
       if (result.state === "confirmed" && action === "create_deposit") {
         if (!result.depositId) return update(e, "in_doubt", ["check_status"], "peer_in_doubt");
         e.depositId = result.depositId;
-        // The actual payment handle is no longer needed after successful registration/deposit.
+        // This order is done with the handle; the registration stays for the next one.
         delete e.ownAccount;
         delete e.payeeHash;
-        registrations.delete(e.offer.rail.id);
       }
       delete e.claimed;
       delete e.hash;
@@ -927,43 +953,50 @@ export function createPeerOfframpProvider(options: {
           if (!e.approved) fail();
           try {
             await fresh(e, signal);
+            if (!e.ownAccount) fail("setup_required");
+            if (
+              !(await boundedPeerRead(
+                (bound) => io.allowance(e.intent.recipient, e.preview.pay.atomic, bound),
+                signal,
+              ))
+            ) {
+              e.plan = validatePlan(
+                await io.prepareApproval(e.preview.pay.atomic),
+                "approve_usdc",
+                e.preview.expires_at,
+              );
+            } else {
+              checkPeerAbort(signal);
+              if (!e.ownAccount) fail("setup_required");
+              e.payeeHash ??= await io.registerOwnPayee(e.offer.rail.id, e.ownAccount);
+              checkPeerAbort(signal);
+              let deposit: MakerPreparedTransaction;
+              try {
+                deposit = await io.prepareDeposit(
+                  {
+                    intent: e.intent,
+                    rail: e.offer.rail.id,
+                    amount: e.preview.pay.atomic,
+                    payeeHash: e.payeeHash,
+                    capabilityRevision: e.preview.capability_revision,
+                  },
+                  signal,
+                );
+              } catch (error) {
+                checkPeerAbort(signal);
+                if (error instanceof MakerSetupRequired) throw error;
+                // The terms may have moved since the read above (a rate feed posts at
+                // any time): read them once more, so a change waits for the user.
+                await fresh(e, signal);
+                throw error;
+              }
+              e.plan = validatePlan(deposit, "create_deposit", e.preview.expires_at);
+            }
           } catch (error) {
             // Changed terms park the order: nothing to sign until the user confirms them.
             if (error instanceof MakerEstimateChanged)
               return update(e, "action_required", ["interact", "check_status"]);
             throw error;
-          }
-          if (!e.ownAccount) fail("setup_required");
-          if (
-            !(await boundedPeerRead(
-              (bound) => io.allowance(e.intent.recipient, e.preview.pay.atomic, bound),
-              signal,
-            ))
-          ) {
-            e.plan = validatePlan(
-              await io.prepareApproval(e.preview.pay.atomic),
-              "approve_usdc",
-              e.preview.expires_at,
-            );
-          } else {
-            checkPeerAbort(signal);
-            if (!e.ownAccount) fail("setup_required");
-            e.payeeHash ??= await io.registerOwnPayee(e.offer.rail.id, e.ownAccount);
-            checkPeerAbort(signal);
-            e.plan = validatePlan(
-              await io.prepareDeposit(
-                {
-                  intent: e.intent,
-                  rail: e.offer.rail.id,
-                  amount: e.preview.pay.atomic,
-                  payeeHash: e.payeeHash,
-                  capabilityRevision: e.preview.capability_revision,
-                },
-                signal,
-              ),
-              "create_deposit",
-              e.preview.expires_at,
-            );
           }
           checkPeerAbort(signal);
           return update(e, "action_required", ["check_status"]);
@@ -1003,10 +1036,11 @@ export function createPeerOfframpProvider(options: {
           account.length > 256 ||
           e.depositId ||
           e.approved ||
-          e.claimed ||
-          e.payeeHash
+          e.claimed
         )
           fail();
+        // A kept registration may have named the payee already: its hash is that account's alone.
+        if (e.ownAccount !== account) delete e.payeeHash;
         e.ownAccount = account;
       });
     },

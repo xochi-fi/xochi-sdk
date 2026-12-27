@@ -58,8 +58,13 @@ export interface PeerOfferEstimate {
   observedAt: string;
   validUntil: string;
 }
+/** What an offer paid when read, account set up or not. Shown, never confirmed. */
+export type PeerIndicativePayout = Pick<PeerOfferEstimate, "offerId" | "receive">;
 export interface PeerDiscoveryResult {
+  /** Available offers only: what may be reviewed. */
   estimates: PeerOfferEstimate[];
+  /** Cash out: offers whose terms held when read, those waiting for account setup included. */
+  indicative?: PeerIndicativePayout[];
   offers: RampOffer[];
   availability: RampAvailability;
   code?: RampErrorCode;
@@ -70,6 +75,5 @@ export interface PeerConfiguration {
   settlement: RampSettlement;
   orchestrator: string;
   escrow: string;
-  currencyHash: string;
-  rails: Readonly<Record<string, { paymentMethodHash: string }>>;
+  rails: Readonly<Record<string, { paymentMethodHash: string; currencies?: readonly string[] }>>;
 }

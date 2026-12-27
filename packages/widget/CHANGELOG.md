@@ -2,6 +2,50 @@
 
 ## [Unreleased]
 
+### Added
+
+- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
+- Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
+- Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a link, a phone number with spaces or a name is refused as "Invalid characters".
+- Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
+
+### Changed
+
+- Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
+- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
+- The payout app picker shows logos over names, four across.
+- What Cash out's first info button showed, the Peer escrow address included, is behind one info button beside `Max`, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.
+- Cash out shows what an app pays before its account is registered. The figure stands until the amount, app or currency changes, and cannot be held. A fee reads "Peer fee 0.25 USDC", and the connect step is its button alone, without a title.
+- A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
+- The payout app picker no longer repeats the estimate under each app.
+- Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
+- Cash out sells at the market rate with no premium, the same on every app: USD at 1, EUR and GBP from the Chainlink feed Peer's contract reads. It used to copy the rate and the limits of another seller's deposit, which held Revolut to 1 USDC. One buyer can now take from 1 USDC up to the whole order.
+- EUR and GBP cash-outs follow the market until a buyer starts, never more than 1% below the rate shown; the review shows that floor as "Minimum". A feed over 24 hours old, or more than 3% away from its reading a day earlier, is refused before signing.
+- The Cash out review has a pencil beside the payout account, to use a different one. It is off while the hold confirms.
+- When a EUR or GBP estimate changes after the hold, the order card states the new floor too: "Now ≈ 23 EUR. Minimum 22.77. Nothing sent."
+- USD payout apps are named one by one: Revolut, Venmo, Cash App, Zelle, X Money, Wise and Chime. An app added by an update of `@zkp2p/sdk` no longer opens by itself, and one not named (PayPal) is left out of the picker.
+- What a buyer leaves of a cash-out, 0.1 USDC or less included, stays the user's to withdraw. Peer used to keep it.
+
+### Fixed
+
+- Pressing "Hold to cash out" or "Hold to buy" while it was inactive, and lifting once it was active again, no longer confirms without the hold.
+- A cash-out whose USDC was released by hand in Peer's app shows what is paid and offers the rest to withdraw. It stayed at "Deposit unconfirmed. Don't deposit again."
+- A Cash out review closes when the balance falls below its amount, and comes back with the balance. The hold stayed active beside "Need 30 more".
+- A second cash-out to the same app in one session goes through. It failed right after the hold with "Deposit unconfirmed. Don't deposit again.", though nothing was deposited.
+- A price update that lands just before a EUR or GBP deposit asks for the new estimate. It ended the order.
+- Cash out refuses a Revolut or X Money payee from Peer that is not the account typed, before anything is signed.
+- "Try again" after a refused Cash out estimate reads the offers again. It repeated the old offer, which kept failing once the rate had moved.
+- The next cash-out to the same app goes through after the wallet reconnects or switches and comes back. It failed with "Peer declined. Nothing sent." until a reload.
+- A cash-out Peer refuses before any deposit says "Not deposited", never "Deposit unconfirmed".
+- A ready payout app no longer leaves the Cash out picker while another app's setup is open. Its offer expires after 20 seconds; opening the picker then reads the offers again.
+- Cash out no longer shows the connect step (`Open Peer app`, `Use a different account`) beside the review of an account registered in the same session while its estimate is read again.
+- Changing the Cash out amount or app while an estimate is being read closes the old estimate. It could stay, and the hold then deposited the old amount while the line showed another.
+- A cash-out whose last 0.1 USDC or less went to Peer no longer says the rest was returned; it says how much was paid. It is also saved as finished, so a reload does not reopen it.
+
+### Removed
+
+- `PeerConfiguration.currencyHash` (returned by `peerConfiguration()`), which was always USD's. Use `resolveFiatCurrencyBytes32(code)` from `@zkp2p/sdk`.
+
 ## [0.20.5] - 2026-12-26
 
 ### Fixed

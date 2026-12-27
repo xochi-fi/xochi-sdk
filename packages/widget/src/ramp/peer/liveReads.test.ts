@@ -1,13 +1,19 @@
 import recorded from "./fixtures/usd-best-by-platform.json";
 import { createLivePeerOfframpProvider } from "./liveProvider.js";
 import type { UnsignedMakerSDK } from "./sdkMaker.js";
-import { describe, expect, it } from "vitest";
+import { peerPayeeHash } from "./payeeHash.js";
+import { createLiveMakerSDK } from "../offramp/port.js";
+import { canWithdraw } from "../offramp/model.js";
+import { describe, expect, it, vi } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
-import { currencyInfo, getContracts } from "@zkp2p/sdk";
+import { currencyInfo, getContracts, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import {
   encodeAbiParameters,
   encodeEventTopics,
+  decodeFunctionData,
   encodeFunctionData,
+  encodeFunctionResult,
+  parseAbi,
   type AbiEvent,
   type Hex,
 } from "viem";
@@ -37,7 +43,9 @@ const intent: RampIntent = {
   recipient: wallet,
 };
 const range = { min: 1000000n, max: 100000000n };
-function creation() {
+function creation(
+  currencies: { code: string; minConversionRate: bigint; oracleRateConfig: object }[][] = [],
+) {
   const data = encodeFunctionData({
     abi: escrowAbi,
     functionName: "createDeposit",
@@ -48,7 +56,7 @@ function creation() {
         intentAmountRange: range,
         paymentMethods: [],
         paymentMethodData: [],
-        currencies: [],
+        currencies,
         delegate: zero,
         intentGuardian: zero,
         retainOnEmpty: false,
@@ -72,15 +80,24 @@ function creation() {
   };
   return { data, log };
 }
+const NOW = Date.parse("2026-11-16T00:00:00Z");
+const LATEST_ROUND = (7n << 64n) + 500n;
+const feedAbi = parseAbi([
+  "function getRoundData(uint80) view returns (uint80, int256, uint256, uint256, uint80)",
+]);
 /** Real in-memory implementation of the viem read interface, with no network or mocking library. */
 class MemoryPublicChain {
   chainId = 8453;
   height = 100n;
   paused = false;
-  stale = false;
-  adapter = zero;
-  rate = 1000000000000000000n;
-  observedDepositIds: bigint[] = [];
+  clockFails = false;
+  /** Feed answers, newest first: USD per unit of fiat (8 decimals) and hours old at `NOW`. */
+  rounds: [answer: bigint, hoursAgo: number][] = [
+    [107168500n, 1],
+    [107000000n, 20],
+    [106900000n, 26],
+  ];
+  balance = 25000000n;
   owner = wallet;
   remaining = 25000000n;
   outstanding = 0n;
@@ -99,6 +116,11 @@ class MemoryPublicChain {
     transactionHash: txHash,
     logs: [creation().log],
   };
+  private round(back: number): readonly [bigint, bigint, bigint, bigint, bigint] {
+    const [answer, hours] = this.rounds[back];
+    const at = BigInt(NOW / 1000 - hours * 3600);
+    return [LATEST_ROUND - BigInt(back), answer, at, at, LATEST_ROUND - BigInt(back)];
+  }
   client: MakerPublicClient = {
     withSignal: () => this.client,
     getChainId: async () => this.chainId,
@@ -107,13 +129,17 @@ class MemoryPublicChain {
       functionName: string;
       address: string;
       args?: readonly unknown[];
+      blockNumber?: bigint;
     }) => {
       this.reads.push(args.functionName);
+      const feedRead = ["getCurrentBlockTimestamp", "latestRoundData", "aggregate3"];
+      if (feedRead.includes(args.functionName) && args.blockNumber !== this.height)
+        throw new Error("[synthetic-wrong-block]");
       switch (args.functionName) {
         case "paused":
           return this.paused;
         case "balanceOf":
-          return 25000000n;
+          return this.balance;
         case "allowance":
           return 25000000n;
         case "getDeposit":
@@ -136,17 +162,26 @@ class MemoryPublicChain {
             outstandingIntentAmount: this.outstanding,
             intentAmountRange: range,
           };
-        case "getDepositPaymentMethodActive":
-        case "getDepositCurrencyListed":
-          return true;
-        case "getEffectiveRate":
-          if (this.stale) throw new Error("[synthetic-stale-feed]");
-          this.observedDepositIds.push(BigInt(String(args.args?.[0])));
-          return this.rate;
-        case "getDepositOracleRateConfig":
-          return { adapter: this.adapter, adapterConfig: "0x", spreadBps: 0, maxStaleness: 3600 };
-        case "getDepositCurrencyMinRate":
-          return 1000000000000000000n;
+        case "getCurrentBlockTimestamp":
+          if (this.clockFails) throw new Error("[synthetic-clock-read]");
+          return BigInt(NOW / 1000);
+        case "latestRoundData":
+          return this.round(0);
+        case "aggregate3":
+          return (args.args?.[0] as { callData: Hex }[]).map(({ callData }) => {
+            const { args: call } = decodeFunctionData({ abi: feedAbi, data: callData });
+            const back = Number(LATEST_ROUND - BigInt(String(call?.[0])));
+            return back < this.rounds.length
+              ? {
+                  success: true,
+                  returnData: encodeFunctionResult({
+                    abi: feedAbi,
+                    functionName: "getRoundData",
+                    result: this.round(back),
+                  }),
+                }
+              : { success: false, returnData: "0x" };
+          });
         case "getDepositIntentHashes":
           return this.active;
         case "getIntent":
@@ -158,26 +193,6 @@ class MemoryPublicChain {
     getTransaction: async () => this.tx,
     getTransactionReceipt: async () => this.receipt,
     call: (async () => ({ data: "0x" })) as MakerPublicClient["call"],
-  };
-}
-function templateDeposit(
-  depositId: string,
-  escrowAddress = config.escrow.toLowerCase(),
-  rail = "revolut",
-) {
-  const id = `${escrowAddress}_${depositId}`;
-  const relation = {
-    depositId: id,
-    depositIdOnContract: depositId,
-    paymentMethodHash: config.rails[rail].paymentMethodHash,
-  };
-  return {
-    id,
-    depositId,
-    escrowAddress,
-    chainId: 8453,
-    paymentMethods: [{ ...relation, active: true }],
-    currencies: [{ ...relation, currencyCode: config.currencyHash }],
   };
 }
 class MemoryPublicIndexer {
@@ -197,32 +212,12 @@ class MemoryPublicIndexer {
     paymentCurrency?: string;
     orchestratorAddress: string;
   }[] = [];
-  templates = [templateDeposit("123")];
-  templateResponse?: typeof this.templates;
-  templateQuery?: { query: string; variables: Record<string, string> };
   activities: { activityType: string; amount: string; blockNumber: string }[] = [];
   fetch: typeof fetch = async (_url, init) => {
     this.calls++;
     if (this.status === 429)
       return new Response("", { status: 429, headers: { "Retry-After": "2" } });
     const body = JSON.parse(String(init?.body));
-    if (body.query.includes("MakerTemplate")) {
-      this.templateQuery = body;
-      const { escrow, method, currency } = body.variables;
-      const eligible = this.templates
-        .filter((row) => row.chainId === 8453 && row.escrowAddress === escrow)
-        .map((row) => ({
-          ...row,
-          paymentMethods: row.paymentMethods.filter(
-            (p) => p.active && p.paymentMethodHash === method,
-          ),
-          currencies: row.currencies.filter(
-            (c) => c.paymentMethodHash === method && c.currencyCode === currency,
-          ),
-        }))
-        .filter((row) => row.paymentMethods.length && row.currencies.length);
-      return Response.json({ data: { Deposit: this.templateResponse ?? eligible.slice(0, 32) } });
-    }
     const data =
       body.variables.id === `${config.escrow.toLowerCase()}_123`
         ? {
@@ -249,7 +244,7 @@ class MemoryPublicIndexer {
 function setup() {
   const chain = new MemoryPublicChain(),
     indexer = new MemoryPublicIndexer();
-  let now = Date.parse("2026-11-16T00:00:00Z");
+  let now = NOW;
   const defaults = createDefaultMakerReads({
     publicClient: chain.client,
     wallet,
@@ -320,99 +315,168 @@ describe("default public maker reads", () => {
     expect(rpcSignal?.aborted).toBe(true);
   });
 
-  it("reads live balance, rail/range, protocol pause and effective oracle price", async () => {
+  const inCurrency = (currency: string, atomicUsdc = "25000000"): RampIntent => ({
+    ...intent,
+    fiat: { ...intent.fiat, currency },
+    exact: { side: "crypto", money: { asset: config.settlement, atomic: atomic(atomicUsdc) } },
+  });
+
+  it.each([
+    ["revolut", "USD", "1000000000000000000"],
+    ["wise", "USD", "1000000000000000000"],
+    ["revolut", "EUR", "933110009004511587"],
+    ["revolut", "GBP", "933110009004511587"],
+    ["wise", "EUR", "933110009004511587"],
+    ["wise", "GBP", "933110009004511587"],
+  ])(
+    "prices %s %s at the market rate, with no other deposit read",
+    async (rail, currency, rate) => {
+      const { chain, defaults, indexer } = setup();
+      await expect(defaults.executionTerms(inCurrency(currency), rail)).resolves.toMatchObject({
+        minimum: "1000000",
+        maximum: "25000000",
+        conversionRate: rate,
+      });
+      expect(indexer.calls).toBe(0);
+      expect(chain.reads).not.toContain("getDeposit");
+      expect(chain.reads.includes("latestRoundData")).toBe(currency !== "USD");
+    },
+  );
+
+  it("takes its limits from the amount entered, up to the balance", async () => {
     const { chain, defaults } = setup();
-    const terms = await defaults.executionTerms(intent, "revolut");
-    expect(terms).toMatchObject({
+    await expect(
+      defaults.executionTerms(inCurrency("USD", "400000"), "revolut"),
+    ).resolves.toMatchObject({ minimum: "400000", maximum: "400000" });
+    const euros: RampIntent = {
+      ...inCurrency("EUR"),
+      exact: {
+        side: "fiat",
+        money: { asset: { ...intent.fiat, currency: "EUR" }, atomic: atomic("10000000") },
+      },
+    };
+    await expect(defaults.executionTerms(euros, "wise")).resolves.toMatchObject({
       minimum: "1000000",
-      maximum: "25000000",
-      conversionRate: "1000000000000000000",
+      maximum: "10716850",
     });
-    expect((await defaults.makerEvidence(intent, "revolut")).credential).toBe("verified");
-    expect(chain.reads).toContain("getDepositCurrencyListed");
-    expect(chain.reads).toContain("getEffectiveRate");
-    expect(await defaults.reads.allowance(wallet, "25000000")).toBe(true);
+    chain.balance = 24999999n;
+    await expect(defaults.executionTerms(intent, "revolut")).rejects.toThrow(
+      "capability_unavailable",
+    );
   });
-  it("keeps third-party oracle settings out of maker execution terms", async () => {
+
+  it.each<[string, [bigint, number][], boolean]>([
+    [
+      "24 hours old",
+      [
+        [107168500n, 24],
+        [106900000n, 48],
+      ],
+      true,
+    ],
+    [
+      "over 24 hours old",
+      [
+        [107168500n, 24.01],
+        [106900000n, 49],
+      ],
+      false,
+    ],
+    [
+      "up 3% in a day",
+      [
+        [103000000n, 1],
+        [100000000n, 25],
+      ],
+      true,
+    ],
+    [
+      "up more than 3% in a day",
+      [
+        [103000001n, 1],
+        [100000000n, 25],
+      ],
+      false,
+    ],
+    [
+      "down more than 3% in a day",
+      [
+        [96999999n, 1],
+        [100000000n, 25],
+      ],
+      false,
+    ],
+    [
+      "without a day-old reading",
+      [
+        [107168500n, 1],
+        [107168500n, 24],
+      ],
+      false,
+    ],
+    [
+      "with no answer",
+      [
+        [0n, 1],
+        [107168500n, 25],
+      ],
+      false,
+    ],
+  ])("a feed %s", async (_, rounds, accepted) => {
     const { chain, defaults } = setup();
-    chain.adapter = "0x0000000000000000000000000000000000000001";
-    const terms = await defaults.executionTerms(intent, "revolut");
-    expect(terms.conversionRate).toBe("1000000000000000000");
-    expect(terms).not.toHaveProperty("oracle");
-    expect(chain.reads).not.toContain("getDepositOracleRateConfig");
-    expect(chain.reads).not.toContain("getDepositCurrencyMinRate");
+    chain.rounds = rounds;
+    const terms = defaults.executionTerms(inCurrency("EUR"), "revolut");
+    if (accepted) await expect(terms).resolves.toHaveProperty("conversionRate");
+    else await expect(terms).rejects.toThrow("capability_unavailable");
+    // USD is fixed: no feed can stop it.
+    await expect(defaults.executionTerms(intent, "revolut")).resolves.toHaveProperty(
+      "conversionRate",
+    );
   });
-  it("uses the earliest numeric protocol deposit ID and binds rate changes to a new revision", async () => {
-    const { chain, defaults, indexer } = setup();
-    indexer.templates = ["123", "9", "100"].map((id) => templateDeposit(id));
-    const observed = await defaults.executionTerms(intent, "revolut");
-    indexer.templates.reverse();
-    expect(await defaults.executionTerms(intent, "revolut")).toEqual(observed);
-    chain.rate -= 1n;
-    const changed = await defaults.executionTerms(intent, "revolut");
-    expect(changed.capabilityRevision).not.toBe(observed.capabilityRevision);
-    expect(chain.observedDepositIds).toEqual([9n, 9n, 9n]);
-  });
-  it("scopes Base escrow and joins active method and currency on each deposit before the cap", async () => {
-    const { chain, defaults, indexer } = setup();
-    const wrongEscrow = "0xc8cd114c6274ef1066840337e7678bc9731bea68";
-    const currencyOnly = templateDeposit("40");
-    currencyOnly.paymentMethods[0].active = false;
-    const methodOnly = templateDeposit("41");
-    methodOnly.currencies[0].paymentMethodHash = config.rails.wise.paymentMethodHash;
-    const wrongCurrency = templateDeposit("42");
-    wrongCurrency.currencies[0].currencyCode = `0x${"0".repeat(64)}`;
-    const wrongChain = { ...templateDeposit("43"), chainId: 1 };
-    indexer.templates = [
-      ...Array.from({ length: 33 }, (_, i) => templateDeposit(String(i), wrongEscrow)),
-      currencyOnly,
-      methodOnly,
-      wrongCurrency,
-      wrongChain,
-      templateDeposit("44"),
+
+  it("ages the feed by the block's clock, not the device's", async () => {
+    const { chain, defaults, advance } = setup();
+    chain.rounds = [
+      [107168500n, 25],
+      [106900000n, 49],
     ];
-
-    await expect(defaults.executionTerms(intent, "revolut")).resolves.toMatchObject({
-      conversionRate: "1000000000000000000",
-    });
-    expect(chain.observedDepositIds).toEqual([44n]);
-    expect(indexer.templateQuery?.variables).toEqual({
-      escrow: config.escrow.toLowerCase(),
-      method: config.rails.revolut.paymentMethodHash,
-      currency: config.currencyHash,
-    });
-    expect(indexer.templateQuery?.query.replace(/\s+/g, " ")).toContain(
-      "Deposit(where: { chainId: {_eq: 8453} escrowAddress: {_ilike: $escrow} " +
-        "paymentMethods: {paymentMethodHash: {_ilike: $method}, active: {_eq: true}} " +
-        "currencies: {paymentMethodHash: {_ilike: $method}, currencyCode: {_ilike: $currency}} " +
-        "}, order_by: {depositId: asc}, limit: 32)",
+    advance(-2 * 86_400_000);
+    await expect(defaults.executionTerms(inCurrency("EUR"), "revolut")).rejects.toThrow(
+      "capability_unavailable",
     );
   });
 
-  it("rejects template evidence with a foreign key or currency outside the request", async () => {
+  it("refuses the rate when the block's clock cannot be read", async () => {
+    const { chain, defaults } = setup();
+    chain.clockFails = true;
+    await expect(defaults.executionTerms(inCurrency("EUR"), "revolut")).rejects.toThrow(
+      "capability_unavailable",
+    );
+  });
+
+  it("asks for another review when the rate moves", async () => {
+    const { chain, defaults } = setup();
+    const shown = await defaults.executionTerms(inCurrency("EUR"), "revolut");
+    expect(await defaults.executionTerms(inCurrency("EUR"), "revolut")).toEqual(shown);
+    chain.rounds[0] = [107168501n, 1];
+    const moved = await defaults.executionTerms(inCurrency("EUR"), "revolut");
+    expect(moved.capabilityRevision).not.toBe(shown.capabilityRevision);
+  });
+
+  it.each([
+    ["venmo", "EUR"],
+    // In the SDK's catalog for USD, but not named in PAYOUTS.
+    ["paypal", "USD"],
+  ])("refuses %s in %s before any read", async (rail, currency) => {
     const { chain, defaults, indexer } = setup();
-    const wrongKey = templateDeposit("2");
-    wrongKey.currencies[0].depositId = templateDeposit("3").id;
-    const wrongCurrency = templateDeposit("3");
-    wrongCurrency.currencies[0].currencyCode = `0x${"0".repeat(64)}`;
-    const wrongEscrow = templateDeposit("4", "0xc8cd114c6274ef1066840337e7678bc9731bea68");
-    const wrongId = templateDeposit("5");
-    wrongId.id = `8453_${wrongId.id}`;
-    indexer.templateResponse = [wrongKey, wrongCurrency, wrongEscrow, wrongId];
-
-    await expect(defaults.reads.readiness(intent, "revolut")).rejects.toThrow(
+    await expect(defaults.makerEvidence(inCurrency(currency), rail)).rejects.toThrow(
       "capability_unavailable",
     );
-    expect(chain.observedDepositIds).toEqual([]);
+    expect([chain.reads.length, indexer.calls]).toEqual([0, 0]);
   });
 
-  it("fails closed for stale oracle, protocol pause, wrong chain and constrained region", async () => {
+  it("fails closed for protocol pause, wrong chain and constrained region", async () => {
     const s = setup();
-    s.chain.stale = true;
-    await expect(s.defaults.executionTerms(intent, "revolut")).rejects.toThrow(
-      "capability_unavailable",
-    );
-    s.chain.stale = false;
     s.chain.paused = true;
     await expect(s.defaults.executionTerms(intent, "revolut")).rejects.toThrow(
       "capability_unavailable",
@@ -427,6 +491,7 @@ describe("default public maker reads", () => {
       "capability_unavailable",
     );
   });
+
   it("rebuilds active intents, verified fills and withdrawals from agreeing chain/indexer data", async () => {
     const { defaults, chain, indexer } = setup();
     expect(await defaults.reads.deposit("123", wallet)).toMatchObject({
@@ -481,6 +546,59 @@ describe("default public maker reads", () => {
       filled: "10000000",
       withdrawn: "15000000",
     });
+    // The same total with its last part kept by Peer: closed with an amount.
+    indexer.activities = [
+      { activityType: "WITHDRAWN", amount: "14900000", blockNumber: "98" },
+      { activityType: "CLOSED", amount: "100000", blockNumber: "99" },
+    ];
+    expect(await defaults.reads.deposit("123", wallet)).toMatchObject({
+      withdrawn: "14900000",
+      swept: "100000",
+    });
+  });
+  it("counts what the seller released by hand in Peer's app, with no fiat amount for it", async () => {
+    const { defaults, chain, indexer } = setup();
+    const byHand = {
+      intentHash,
+      amount: "10000000",
+      status: "MANUALLY_RELEASED",
+      releasedAmount: "10000000",
+      orchestratorAddress: config.orchestrator,
+    };
+    const proven = {
+      ...byHand,
+      intentHash: `0x${"6".repeat(64)}`,
+      amount: "15000000",
+      status: "FULFILLED",
+      releasedAmount: "15000000",
+      paymentAmount: "1488",
+      paymentCurrency: currencyInfo.USD.currencyCodeHash,
+    };
+    chain.remaining = 15000000n;
+    indexer.remaining = "15000000";
+    indexer.filled = "10000000";
+    indexer.intents = [byHand];
+    const open = await defaults.reads.deposit("123", wallet);
+    expect(open).toMatchObject({
+      remaining: "15000000",
+      unmatched: "15000000",
+      filled: "10000000",
+    });
+    expect(open).not.toHaveProperty("deliveredFiat");
+    // The rest proven as usual: the sums agree, and part of the fiat is not shown as all of it.
+    chain.remaining = 0n;
+    indexer.remaining = "0";
+    indexer.filled = "25000000";
+    indexer.closed = true;
+    for (const intents of [
+      [byHand, proven],
+      [proven, byHand],
+    ]) {
+      indexer.intents = intents;
+      const settled = await defaults.reads.deposit("123", wallet);
+      expect(settled).toMatchObject({ remaining: "0", filled: "25000000", closed: true });
+      expect(settled).not.toHaveProperty("deliveredFiat");
+    }
   });
   it("refuses incoherent or unverified indexer facts", async () => {
     const s = setup();
@@ -517,24 +635,26 @@ describe("default public maker reads", () => {
       depositId: "123",
       amount: "25000000",
     });
+    const listing = {
+      minConversionRate: 1n,
+      oracleRateConfig: { adapter: zero, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
+    };
+    chain.tx.input = creation([[{ ...listing, code: resolveFiatCurrencyBytes32("EUR") }]]).data;
+    expect(await defaults.rebuild(mapping)).toMatchObject({ depositId: "123", currency: "EUR" });
     expect(await defaults.rebuild({ ...mapping, depositId: "456" })).toEqual({ state: "pending" });
     expect(await defaults.rebuild({ ...mapping, legRevision: "3" })).toEqual({ state: "pending" });
   });
-  it("honors indexer Retry-After without retries, sleeps or stale cached authorization", async () => {
+  it("honors indexer Retry-After without retries, sleeps or stale cached facts", async () => {
     const s = setup();
     s.indexer.status = 429;
-    await expect(s.defaults.executionTerms(intent, "revolut")).rejects.toThrow(
-      "capability_unavailable",
-    );
+    await expect(s.defaults.reads.deposit("123", wallet)).rejects.toThrow("peer_in_doubt");
     expect(s.indexer.calls).toBe(1);
     s.indexer.status = 200;
     s.advance(1999);
-    await expect(s.defaults.executionTerms(intent, "revolut")).rejects.toThrow(
-      "capability_unavailable",
-    );
+    await expect(s.defaults.reads.deposit("123", wallet)).rejects.toThrow("peer_in_doubt");
     expect(s.indexer.calls).toBe(1);
     s.advance(1);
-    expect((await s.defaults.executionTerms(intent, "revolut")).maximum).toBe("25000000");
+    expect((await s.defaults.reads.deposit("123", wallet)).remaining).toBe("25000000");
     expect(s.indexer.calls).toBe(2);
   });
   it("does not expose a raw indexer response/error", async () => {
@@ -557,9 +677,8 @@ describe("default public maker reads", () => {
     };
     let plans = 0;
     const sdk: UnsignedMakerSDK = {
-      registerPayeeDetails: async () => ({
-        depositDetails: [],
-        hashedOnchainIds: [`0x${"3".repeat(64)}`],
+      registerPayeeDetails: async ({ payeeData }) => ({
+        hashedOnchainIds: [peerPayeeHash(payeeData[0].offchainId)],
       }),
       prepareCreateDeposit: async () => {
         plans++;
@@ -621,6 +740,103 @@ describe("default public maker reads", () => {
     expect((await resumed.orderStatus(preview.operation_id)).phase).toBe("awaiting_buyer");
     expect(plans).toBe(1);
     expect([...values.values()].join("")).not.toContain("synthetic-own-account");
+
+    // The seller releases a buyer's part by hand in Peer's app: the rest can be withdrawn.
+    const releasedByHand = (amount: string, remaining: string) => {
+      s.chain.remaining = BigInt(remaining);
+      Object.assign(s.indexer, { remaining, filled: amount });
+      s.indexer.intents = [
+        {
+          intentHash,
+          amount,
+          status: "MANUALLY_RELEASED",
+          releasedAmount: amount,
+          orchestratorAddress: config.orchestrator,
+        },
+      ];
+    };
+    releasedByHand("10000000", "15000000");
+    const partly = await resumed.orderStatus(preview.operation_id);
+    expect(partly.amounts).toMatchObject({ filled: "10000000", withdrawable: "15000000" });
+    expect(canWithdraw(partly.snapshot, partly.phase)).toBe(true);
+    // All of it: the order ends as paid.
+    releasedByHand("25000000", "0");
+    const all = await resumed.orderStatus(preview.operation_id);
+    expect(all.phase).toBe("delivered");
+    expect(all.snapshot).toMatchObject({ terminal: true, peer: { state: "completed" } });
+  });
+  it("asks again when a rate feed posts between the last read and the deposit", async () => {
+    const s = setup();
+    const values = new Map<string, string>();
+    const euros = async () => {
+      const raw = structuredClone(recorded);
+      raw.responseObject.fiat.currencyCode = "EUR";
+      return raw;
+    };
+    let deposits = 0;
+    const sdk = createLiveMakerSDK(wallet, { request: vi.fn() }, "production");
+    const provider = createLivePeerOfframpProvider({
+      publicClient: s.chain.client,
+      sdk: {
+        ...sdk,
+        registerPayeeDetails: async ({ payeeData }) => ({
+          hashedOnchainIds: [peerPayeeHash(payeeData[0].offchainId)],
+        }),
+        prepareCreateDeposit: async () => {
+          deposits++;
+          return {
+            prepared: { chainId: 8453, to: config.escrow as Hex, data: creation().data, value: 0n },
+          };
+        },
+      },
+      wallet,
+      fetch: s.indexer.fetch,
+      now: () => Date.parse(recorded.responseObject.quoteExpiresAt) - 10000,
+      storage: {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => void values.set(key, value),
+        removeItem: (key) => void values.delete(key),
+      },
+      discoveryReads: { bestByPlatform: euros, quote: euros },
+    });
+    await provider.setupOwnAccount("revolut", "alice", "own_account");
+    const eur = { ...intent, fiat: { ...intent.fiat, currency: "EUR" } };
+    const offer = provider
+      .normalizeCapabilities(await provider.capabilities(eur), eur)
+      .find((o) => o.rail.id === "revolut")!;
+    const preview = await provider.preview(eur, offer);
+    const id = preview.operation_id;
+    let { revision } = await provider.approve(preview, {
+      expected_revision: "0",
+      idempotency_key: "feed_approve",
+    });
+    // One ordinary post, 0.01% away, right after the order's last read of the rate.
+    const read = s.chain.client.readContract;
+    let posted = false;
+    s.chain.client.readContract = (async (args: { functionName: string }) => {
+      const answer = await read(args as Parameters<typeof read>[0]);
+      if (args.functionName === "allowance" && !posted) {
+        posted = true;
+        s.chain.rounds.unshift([107179200n, 0]);
+      }
+      return answer;
+    }) as typeof read;
+    const parked = await provider.interact(id, {
+      expected_revision: revision,
+      idempotency_key: "feed_moved",
+    });
+    expect(posted).toBe(true);
+    expect(parked.peer.state).toBe("action_required");
+    expect(deposits).toBe(0);
+    const { estimate } = await provider.orderStatus(id);
+    expect(estimate?.receive.atomic).not.toBe(preview.receive.atomic);
+
+    // Confirmed, the same order goes on to its deposit.
+    await provider.acceptEstimate(id, estimate!.capability_revision);
+    ({ revision } = (await provider.orderStatus(id)).snapshot);
+    await provider.interact(id, { expected_revision: revision, idempotency_key: "feed_deposit" });
+    expect((await provider.takeUnsignedPlan(id)).action).toBe("create_deposit");
+    expect(deposits).toBe(1);
   });
   it("reads Seller Autopilot from Peer's public status, never from registration alone", async () => {
     const hash = `0x${"cd".repeat(32)}`;
@@ -628,10 +844,6 @@ describe("default public maker reads", () => {
     let status: "active" | "missing" | "fail" = "missing";
     const chain = new MemoryPublicChain(),
       indexer = new MemoryPublicIndexer();
-    indexer.templates = [
-      templateDeposit("123", undefined, "venmo"),
-      templateDeposit("124", undefined, "revolut"),
-    ];
     const reads = createDefaultMakerReads({
       publicClient: chain.client,
       wallet,
@@ -663,16 +875,10 @@ describe("default public maker reads", () => {
   });
   it("does not infer Autopilot or identity eligibility from successful payee registration", async () => {
     const s = setup();
-    s.indexer.templates = [
-      templateDeposit("123", undefined, "venmo"),
-      templateDeposit("124", undefined, "paypal"),
-    ];
     expect((await s.defaults.reads.readiness(intent, "venmo")).sellerSetup).not.toBe("ready");
-    // An identity rail this transport cannot attest is unavailable, not a setup step.
-    expect(await s.defaults.reads.readiness(intent, "paypal")).toMatchObject({
-      requiresIdentityAttestation: true,
-      identityAttested: false,
-      identitySetupAvailable: false,
-    });
+    // PayPal needs an attestation this transport cannot make, and is not a named payout app.
+    await expect(s.defaults.reads.readiness(intent, "paypal")).rejects.toThrow(
+      "capability_unavailable",
+    );
   });
 });

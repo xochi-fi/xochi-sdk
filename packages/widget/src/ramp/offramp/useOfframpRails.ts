@@ -8,9 +8,10 @@
  * a stale offer stops being selectable in place.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RampIntent, RampOffer, RampSettlement } from "@xochi/client";
 import type { PeerDiscoveryResult, PeerOfferEstimate } from "../peer/index.js";
+import type { PeerIndicativePayout } from "../peer/types.js";
 import { buildRampIntent, nextExpiry } from "../availability/model.js";
 import type { OfframpPort, OfframpRuntime } from "./port.js";
 
@@ -22,6 +23,8 @@ export type OfframpRailsState =
       intent: RampIntent;
       offers: readonly RampOffer[];
       estimates: readonly PeerOfferEstimate[];
+      /** What offers paid at this read, for display only: never an estimate to review. */
+      indicative: readonly PeerIndicativePayout[];
       availability: PeerDiscoveryResult["availability"];
     };
 
@@ -43,15 +46,19 @@ export function useOfframpRails(input: {
   const [state, setState] = useState<OfframpRailsState>({ status: "idle" });
   const [nonce, setNonce] = useState(0);
   const [now, setNow] = useState(() => port.now());
+  /** The next read replaces the shown one only when it brings offers. */
+  const quiet = useRef(false);
 
   useEffect(() => {
+    const keep = quiet.current;
+    quiet.current = false;
     if (!enabled || !runtime || !settlement || !account || amount === undefined) {
       setState({ status: "idle" });
       return;
     }
     let stale = false;
     const controller = new AbortController();
-    setState({ status: "loading" });
+    if (!keep) setState({ status: "loading" });
     const intent = buildRampIntent({
       direction: "offramp",
       amount,
@@ -77,12 +84,20 @@ export function useOfframpRails(input: {
             intent,
             offers,
             estimates: (raw.estimates ?? []).filter((e) => live.has(e.offerId)),
+            indicative: raw.indicative ?? [],
             availability: raw.availability ?? UNREACHABLE,
           };
         } catch {
-          next = { status: "done", intent, offers: [], estimates: [], availability: UNREACHABLE };
+          next = {
+            status: "done",
+            intent,
+            offers: [],
+            estimates: [],
+            indicative: [],
+            availability: UNREACHABLE,
+          };
         }
-        if (stale) return;
+        if (stale || (keep && next.status === "done" && next.offers.length === 0)) return;
         setNow(port.now());
         setState(next);
       })();
@@ -109,5 +124,10 @@ export function useOfframpRails(input: {
     setState((current) => (current.status === "idle" ? current : { status: "loading" }));
     setNonce((n) => n + 1);
   }, []);
-  return { state, now, refresh };
+  /** Reads again with everything on screen left as it is until the answer lands. */
+  const renew = useCallback(() => {
+    quiet.current = true;
+    setNonce((n) => n + 1);
+  }, []);
+  return { state, now, refresh, renew };
 }

@@ -53,11 +53,6 @@
     white-space: nowrap;
   }
 
-  /* "Rate 1:0.99  Valid until 12:00 PM": the picker names the app, "≈" the estimate. */
-  :root[data-look="candidate-d"] :is(.ramp-quote__app, .ramp-quote__estimate > dt) {
-    display: none;
-  }
-
   /* What holding accepts: read with the hold, shown in its (i) beside it; on
      screen only where the USDC goes ("To 0x1234…5678", Buy). */
   :root[data-look="candidate-d"] .ramp-consent {
@@ -120,6 +115,24 @@
     bottom: calc(100% - 0.25rem);
   }
 
+  /* Cash out's card is shorter than its terms: they cover it from the top,
+     left of their (i), so the button still closes them. */
+  :root[data-look="candidate-d"] .ramp-rails:has(> .cash-line) {
+    position: relative;
+  }
+
+  :root[data-look="candidate-d"] .cash-meta__terms {
+    position: static;
+  }
+
+  :root[data-look="candidate-d"] .cash-meta__terms > .info-popover__panel {
+    top: 0;
+    right: 48px;
+    left: 0;
+    width: auto;
+    max-width: none;
+  }
+
   :root[data-look="candidate-d"] .ramp-consent__accepts-copy {
     display: block;
   }
@@ -139,11 +152,6 @@
   :root[data-look="candidate-d"] .move-card__actions > .send-secondary {
     order: -1;
     padding-inline: 12px;
-  }
-
-  /* Cash out setup: the app's name on one line. */
-  :root[data-look="candidate-d"] .ramp-account-setup .ramp-rail__name {
-    font-size: 14px;
   }
 
   /* Cash out funding: tighter tiles. */
