@@ -345,8 +345,17 @@ describe.skipIf(!available)("Candidate D swap card", () => {
   )("shows every digit of %s, both cards (%i px)", async (balance, width) => {
     let long = (FORMS.setup ?? "").replaceAll("125.43", balance);
     expect(long).not.toBe(FORMS.setup);
-    // The panel unfolds To's last row for digits with no room above it (useToFold).
-    if (balance.length > 12) long = long.replaceAll("cd-field--folds", "");
+    // Where the panel puts what has no room (useCardFold).
+    if (balance.length > 12) {
+      const past = balance.length > 16 || width < 344;
+      long = long
+        .replaceAll("cd-field--folds", "cd-field--folds cd-field--balance-below")
+        .replace(
+          'class="cd-field"',
+          `class="cd-field cd-field--tucks${past ? " cd-field--long-balance" : ""}"`,
+        );
+      expect(long).toContain("cd-field--tucks");
+    }
     const { tab, context } = await open(width, "dim", long);
     const cut = await tab.evaluate(() => {
       const flip = document.querySelector(".swap-btn")?.getBoundingClientRect() ?? new DOMRect();

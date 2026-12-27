@@ -75,7 +75,7 @@ import { SwapFlowModal } from "../../components/SwapFlowModal.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
 import { HighFeeReviewCard, highFeeTerms } from "./HighFeeReviewCard.js";
-import { useToFold } from "./useToFold.js";
+import { fromFold, toFold, useCardFold } from "./useCardFold.js";
 import { useSwapPanel } from "./useSwapPanel.js";
 import { useHeld } from "./useSwapAmount.js";
 import { AmountSlider } from "../../components/AmountSlider.js";
@@ -816,10 +816,10 @@ export function SwapPanel({
     sendQuoteMatches &&
     refreshIn !== null;
   // A phone folds the To card's last row into the rows above it (phone.css),
-  // where that row holds no action and no sentence, the amount one line, and
-  // the rest has room there.
+  // where that row holds no action and no sentence, and the amount one line.
   const landsInClaim = intent.status === "completed" && flowDestination.type === "stealth";
-  const toFold = useToFold(
+  const toCard = useCardFold(
+    toFold,
     destinationBalance,
     toToken,
     toLabel,
@@ -830,8 +830,16 @@ export function SwapPanel({
     showTimer,
     receiveFit.truncated,
   );
-  const toFolds =
-    !sendRecipient && !maxRetryOffered && !landsInClaim && !receiveFit.expanded && toFold.fits;
+  const toFolds = !sendRecipient && !maxRetryOffered && !landsInClaim && !receiveFit.expanded;
+  const fromCard = useCardFold(
+    fromFold,
+    currentBalance,
+    fromToken,
+    isConnected,
+    fromNote,
+    amount,
+    livePrices,
+  );
   // What the existing live region says about the notes (the timer is a
   // role="timer" and never announced per tick). Under the minimum, the
   // "Amount out of range" status below already says it: not twice.
@@ -1094,7 +1102,10 @@ export function SwapPanel({
 
           {/* From input */}
           {candidateD ? (
-            <div className="cd-field">
+            <div
+              ref={fromCard.ref}
+              className={["cd-field", sendFit.expanded ? "" : fromCard.className].join(" ").trim()}
+            >
               <div className="cd-field__head">
                 <span className="cd-field__lead">
                   <label className="cd-field__label" htmlFor="swap-pay-amount">
@@ -1329,7 +1340,7 @@ export function SwapPanel({
           {/* To input */}
           <div className="input-group">
             {candidateD && (
-              <div ref={toFold.ref} className={`cd-field ${toFolds ? "cd-field--folds" : ""}`}>
+              <div ref={toCard.ref} className={`cd-field ${toFolds ? toCard.className : ""}`}>
                 <div className="cd-field__head">
                   <span className="cd-field__lead">
                     <label className="cd-field__label" htmlFor="swap-receive-amount">

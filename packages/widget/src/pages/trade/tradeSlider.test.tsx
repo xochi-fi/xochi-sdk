@@ -767,25 +767,23 @@ describe("one Max at a time, for an amount over the balance and the route's most
   });
 });
 
-it.runIf(candidateD())(
-  "keeps the To card's last row where its balance has no room above",
-  async () => {
-    venue();
-    const box = Element.prototype.getBoundingClientRect;
-    let digits = 40;
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      if (this.matches(".cd-balance__digits")) return new DOMRect(0, 0, digits, 14);
-      if (this.matches(".cd-field__row")) return new DOMRect(0, 0, 300, 44);
-      if (this.matches(".cd-recipient-wrap")) return new DOMRect(200, 0, 100, 24);
-      return box.call(this);
-    });
-    await renderTrade(<SwapPanel />, connected);
-    expect(document.querySelectorAll(".cd-field--folds")).toHaveLength(1);
-    cleanup();
-    digits = 250;
-    await renderTrade(<SwapPanel />, connected);
-    expect(document.querySelectorAll(".cd-field--folds")).toHaveLength(0);
-  },
-);
+it.runIf(candidateD())("keeps the To card's balance below where it has no room above", async () => {
+  venue();
+  const box = Element.prototype.getBoundingClientRect;
+  let digits = 40;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.matches(".cd-balance__digits")) return new DOMRect(0, 0, digits, 14);
+    if (this.matches(".cd-field__row")) return new DOMRect(0, 0, 300, 44);
+    if (this.matches(".cd-recipient-wrap")) return new DOMRect(200, 0, 100, 24);
+    return box.call(this);
+  });
+  await renderTrade(<SwapPanel />, connected);
+  expect(document.querySelectorAll(".cd-field--folds")).toHaveLength(1);
+  expect(document.querySelector(".cd-field--balance-below")).toBeNull();
+  cleanup();
+  digits = 250;
+  await renderTrade(<SwapPanel />, connected);
+  expect(document.querySelectorAll(".cd-field--balance-below")).toHaveLength(1);
+});

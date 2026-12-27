@@ -209,7 +209,7 @@
   }
 
   /* 4 px closer, folded or not: a seven-digit balance beside "New Stealth
-     address" at 344 px (useToFold.ts). */
+     address" at 344 px (useCardFold.ts). */
   :root[data-look="candidate-d"] .cd-field .cd-recipient {
     gap: 3px;
     padding-left: 2px;
@@ -275,6 +275,83 @@
 
   :root[data-look="candidate-d"] .cd-field--folds .cd-note {
     min-height: 14px;
+  }
+
+  /* What has no room up there: 14 px lines under the amount's row, the timer
+     beside a balance that is one of them (useCardFold.ts). */
+  :root[data-look="candidate-d"] .cd-field--notes-below .cd-field__notes {
+    grid-row: 4;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--notes-below .amount-input {
+    padding-bottom: 0;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--balance-below .cd-field__end {
+    grid-area: 4 / 1 / auto / -1;
+    justify-self: end;
+    min-height: 14px;
+    margin-bottom: 0;
+    line-height: 14px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--balance-below:not(.cd-field--notes-below) {
+    & .cd-field__notes {
+      display: contents;
+    }
+
+    & .cd-note {
+      grid-area: 3 / 1 / auto / -1;
+      align-self: end;
+      justify-self: start;
+      pointer-events: none;
+    }
+
+    & .cd-note--timer {
+      grid-row: 4;
+    }
+  }
+
+  :root[data-look="candidate-d"] .cd-field--balance-below.cd-field--notes-below .cd-field__end {
+    grid-row: 5;
+  }
+
+  /* From's note under the amount, where the flip button would cover it. */
+  :root[data-look="candidate-d"] .cd-field--tucks {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A balance past the middle clears the flip button's square. */
+  :root[data-look="candidate-d"] .cd-field--long-balance {
+    padding-bottom: 14px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks > .cd-field__foot {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks > .cd-field__row,
+  :root[data-look="candidate-d"] .cd-field--tucks .cd-field__notes {
+    grid-area: 2 / 1;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks .cd-field__notes {
+    align-self: end;
+    justify-self: start;
+    pointer-events: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks .cd-field__end {
+    margin-left: calc(50% + 16px);
+  }
+
+  :root[data-look="candidate-d"] .cd-field--long-balance .cd-field__end {
+    margin-left: 0;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks .amount-input {
+    padding-bottom: 16px;
   }
 
   /* Shielded: "To" on zk.money's own line, not on one above it. */
