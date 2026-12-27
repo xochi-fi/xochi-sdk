@@ -100,7 +100,8 @@ enforcement. Tag creation and release publication remain separately authorized a
 The release manifest records installation method `extracted-root-npm-ci-v1`, exact Node and npm
 versions, package/SBOM/shrinkwrap digests, lockfile version, cache package count, installed package
 count, and the closure-verification result. A `recipient-v*-test.*` tag can create only a signed
-GitHub prerelease; `private: true` and the workflow contain no `npm publish` step. WSL consumes the
+GitHub prerelease, and only from a commit on main; `private: true` and the workflow contain no
+`npm publish` step. WSL consumes the
 Linux artifact. Record the exact CI run and both platform verdicts on the PR.
 
 F1-F2 are automated by `qualify/freeze-fork.sh`: it starts Anvil from a read-only mainnet fork,

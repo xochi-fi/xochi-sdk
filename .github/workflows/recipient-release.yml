@@ -22,6 +22,20 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # Full history, so the tagged commit can be checked against main.
+          fetch-depth: 0
+
+      # First, so nothing off main is built; every later job needs this one.
+      # Same gate as release.yml, whose header says what a tag's own workflow cannot guard.
+      - name: Tagged commit is on main
+        run: |
+          # Full ref: a tag named origin/main would win over the short name.
+          git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "tagged commit $GITHUB_SHA is not on main; refusing to release" >&2
+            exit 1
+          fi
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
