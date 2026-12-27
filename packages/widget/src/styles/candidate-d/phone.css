@@ -386,22 +386,6 @@
     margin-block: -2px;
   }
 
-  /* The name stands on the To line already: here it gives way to the notice
-     (26 characters with the space, and one over), and is read in full. */
-  :root[data-look="candidate-d"] .send-details .send-invite__cant {
-    min-width: 0;
-    max-width: 100%;
-    white-space: nowrap;
-  }
-
-  :root[data-look="candidate-d"] .send-details .send-invite__who {
-    display: inline-block;
-    max-width: calc(100% - 27ch);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: bottom;
-  }
-
   /* The largest balances: one line too. */
   :root[data-look="candidate-d"] .send-form--recipient > .send-amount-head > .send-field__hint {
     min-width: 0;

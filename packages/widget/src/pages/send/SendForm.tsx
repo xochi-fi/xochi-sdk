@@ -517,10 +517,7 @@ function WalletSendForm({
           )}
           {canInvite && (
             <p className="send-note send-invite">
-              <span className="send-invite__cant">
-                <span className="send-invite__who">{recipient.name ?? "This wallet"}</span> can't
-                receive Stealth yet
-              </span>
+              <span>Can't receive Stealth yet</span>
               <StealthInvite key={input} />
             </p>
           )}
