@@ -523,6 +523,28 @@ describe("estimate and review", () => {
     expect(payoutApp().getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("keeps the registered account while the hold is confirming", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    const { client } = await port.runtime(TEST_ACCOUNT);
+    vi.spyOn(client, "approve").mockReturnValue(new Promise<never>(() => {}));
+    await mount(port);
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    await openRampPicker("Payout app");
+    fireEvent.click(await screen.findByRole("button", { name: "Revolut" }, WAIT));
+    const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+    fireEvent.change(setup.getByRole("textbox"), { target: { value: PAYEE } });
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const hold = await screen.findByRole("button", { name: "Hold to cash out" }, WAIT);
+    await waitFor(() => expect(hold.getAttribute("aria-disabled")).toBe("false"), WAIT);
+    const change = screen.getByRole("button", { name: "Use a different account" });
+    expect(change).toHaveProperty("disabled", false);
+    fireEvent.click(hold);
+    screen.getByRole("button", { name: "Confirming…" });
+    expect(change).toHaveProperty("disabled", true);
+  });
+
   it("shows a fee the estimate carries", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     const evidence = port.maker.evidence.bind(port.maker);
