@@ -43,6 +43,7 @@ import { WIDGET_LOOK } from "../../config.js";
 import { stealthSendDestinations } from "./stealthSend.js";
 import { ScanRecipient } from "./ScanRecipient.js";
 import { RecentRecipients } from "./RecentRecipients.js";
+import { STEALTH_SEND_COPY } from "./stealth/copy.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
@@ -166,6 +167,8 @@ function WalletSendForm({
   const isZero = recipient?.address === "0x0000000000000000000000000000000000000000";
   const contract =
     recipient?.address && token && recipient.address.toLowerCase() === token.address.toLowerCase();
+  /** They have Stealth, but not one we can read: never their public address instead. */
+  const unreadable = !!recipient?.stealthUnreadable;
   const permitted = destinations.includes(privacy === "Stealth" ? "stealth" : "address");
   const stealthChains =
     privacy === "Stealth" && token
@@ -245,6 +248,7 @@ function WalletSendForm({
       networkMismatch ||
       retryMismatch ||
       contract ||
+      unreadable ||
       !permitted ||
       !canRoute ||
       !token ||
@@ -368,7 +372,9 @@ function WalletSendForm({
               e.preventDefault();
               onInput(e.clipboardData.getData("text").trim());
             }}
-            aria-invalid={isZero || contract || lookup.status === "invalid" ? true : undefined}
+            aria-invalid={
+              isZero || contract || unreadable || lookup.status === "invalid" ? true : undefined
+            }
           />
           <button
             type="button"
@@ -413,7 +419,7 @@ function WalletSendForm({
         <div className="send-details">
           {recipient && pasteRefusal}
           {retry && !input && <p className="send-note">Paste the recipient again.</p>}
-          {retryMismatch && (
+          {retryMismatch && !unreadable && (
             <p className="send-note">This recipient can't receive with {retry.mode}</p>
           )}
           <div className="send-recipient-announcement" aria-live="polite">
@@ -478,13 +484,17 @@ function WalletSendForm({
           )}
           {isZero && <p className="send-field__error">The zero address cannot receive funds</p>}
           {contract && <p className="send-field__error">This is a token contract, not a wallet</p>}
-          {!contract && recipient && !permitted && (
+          {!contract && unreadable && (
+            <p className="send-field__error">{STEALTH_SEND_COPY.cantPay}</p>
+          )}
+          {!contract && !unreadable && recipient && !permitted && (
             <p className="send-note">Unavailable here. Try another recipient.</p>
           )}
-          {!contract && recipient && permitted && !canRoute && (
+          {!contract && !unreadable && recipient && permitted && !canRoute && (
             <p className="send-note">No {privacy} route. Try another token or network.</p>
           )}
           {!contract &&
+            !unreadable &&
             recipient?.address &&
             recipient.kind !== "address" &&
             !recipient.gatewayAddress &&
@@ -498,7 +508,7 @@ function WalletSendForm({
                 <StealthInvite key={input} />
               </p>
             )}
-          {!contract && firstTime && (
+          {!contract && !unreadable && firstTime && (
             <p className="send-note send-first-time">First time sending here</p>
           )}
         </div>
@@ -558,6 +568,7 @@ function WalletSendForm({
           disabled={
             isConnected &&
             (!!contract ||
+              unreadable ||
               !!networkMismatch ||
               !!retryMismatch ||
               isZero ||

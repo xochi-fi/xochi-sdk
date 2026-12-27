@@ -79,6 +79,18 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
           },
         };
       }
+      if (input === "sealed.eth") {
+        return {
+          status: "resolved",
+          recipient: {
+            kind: "ens",
+            input,
+            name: input,
+            address: RECIPIENT,
+            stealthUnreadable: true,
+          },
+        };
+      }
       if (input === "moves.eth") {
         const chainId = args[3];
         await slowLookup.answer;
@@ -499,6 +511,21 @@ describe("send to an address", () => {
     await panel.findByText("Enter a recipient name or address", {}, WAIT);
     expect(panel.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
     expect(panel.queryByText("Shielded")).toBeNull();
+    expect(prompts(calls)).toEqual([]);
+  });
+
+  it("never sends in public to a name whose Stealth address can't be read", async () => {
+    const calls = stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("1", "sealed.eth");
+    const form = sendForm();
+    expect(await form.findByText("Can't pay this address.", {}, WAIT)).toBeTruthy();
+    expect(form.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
+    expect(form.queryByText(/can't receive Stealth yet/i)).toBeNull();
+    expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    // Enter in a field submits past the button.
+    fireEvent.submit(screen.getByRole("form", { name: "Send" }));
+    expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
     expect(prompts(calls)).toEqual([]);
   });
 
