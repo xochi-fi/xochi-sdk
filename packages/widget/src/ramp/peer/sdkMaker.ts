@@ -20,9 +20,13 @@ import {
   type MakerPreparedTransaction,
 } from "./offramp.js";
 import { followingRate } from "./marketRate.js";
+import { peerPayeeHash } from "./payeeHash.js";
 import { IDENTITY_RAILS, paysOut } from "./payouts.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 import { PEER_ENVIRONMENT } from "../../config.js";
+
+/** Apps whose payee is known to be the hash of the account as sent (README "Payee hash"). */
+const HASHED_AS_SENT: readonly string[] = ["revolut", "xmoney"];
 
 /** Only unsigned SDK methods are admitted; no wallet client, key, send or signature method. */
 export interface UnsignedMakerSDK {
@@ -153,12 +157,15 @@ export function createSDKMakerIO(options: {
           processorNames: [rail],
           payeeData: [{ offchainId: ownAccount }],
         });
+        const [hash] = registered.hashedOnchainIds;
         if (
           registered.hashedOnchainIds.length !== 1 ||
-          !/^0x[0-9a-fA-F]{64}$/.test(registered.hashedOnchainIds[0])
+          !/^0x[0-9a-fA-F]{64}$/.test(hash) ||
+          // The deposit pays whoever this hash names: check it where the rule is known.
+          (HASHED_AS_SENT.includes(rail) && hash.toLowerCase() !== peerPayeeHash(ownAccount))
         )
           throw new Error("provider_declined");
-        return registered.hashedOnchainIds[0];
+        return hash;
       }, true);
     },
     async prepareApproval(amount): Promise<MakerPreparedTransaction> {

@@ -632,9 +632,8 @@ describe("default public maker reads", () => {
     };
     let plans = 0;
     const sdk: UnsignedMakerSDK = {
-      registerPayeeDetails: async () => ({
-        depositDetails: [],
-        hashedOnchainIds: [`0x${"3".repeat(64)}`],
+      registerPayeeDetails: async ({ payeeData }) => ({
+        hashedOnchainIds: [peerPayeeHash(payeeData[0].offchainId)],
       }),
       prepareCreateDeposit: async () => {
         plans++;

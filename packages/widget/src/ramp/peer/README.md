@@ -179,7 +179,15 @@ Wisetag" off) and an email. PayPal: the email lowercased, as its seller credenti
 hashes it. Chime: the ChimeSign lowercased with its leading `$`, added when missing
 (`/v2/makers/validate` refuses it bare or with capitals). Peer takes nearly anything
 after the `$`, so `payeeError` refuses spaces, `@` and anything but printable ASCII.
-Other rails: as typed, trimmed. Approval encodes an exact Base USDC ERC-20 allowance
+Other rails: as typed, trimmed.
+
+Payee hash: a deposit pays whoever its payee hash names, and Peer returns that hash
+at registration. For Revolut and X Money it must equal `peerPayeeHash` of the account
+as sent, or nothing is prepared. For Wise, Chime, Cash App and Zelle the rule is
+unverified, so Peer is trusted for the hash until a known registration confirms it;
+also for Venmo, whose hash covers a numeric id the widget never sees.
+
+Approval encodes an exact Base USDC ERC-20 allowance
 for the environment's escrow. Partial withdrawal uses `removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
 terms (purchase limits and an 18-decimal market rate) must come from the trusted
 read layer, with an explicit expiry. No catalog limit or buyer rate authorizes a

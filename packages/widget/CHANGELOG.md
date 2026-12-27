@@ -27,6 +27,7 @@
 
 - A second cash-out to the same app in one session goes through. It failed right after the hold with "Deposit unconfirmed. Don't deposit again.", though nothing was deposited.
 - A price update that lands just before a EUR or GBP deposit asks for the new estimate. It ended the order.
+- Cash out refuses a Revolut or X Money payee from Peer that is not the account typed, before anything is signed.
 - A cash-out Peer refuses before any deposit says "Not deposited", never "Deposit unconfirmed".
 - A ready payout app no longer leaves the Cash out picker while another app's setup is open. Its offer expires after 20 seconds; opening the picker then reads the offers again.
 - Cash out no longer shows the connect step (`Open Peer app`, `Use a different account`) beside the review of an account registered in the same session while its estimate is read again.

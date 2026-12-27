@@ -7,6 +7,7 @@ import vectors from "./fixtures/peer-maker-calldata.json";
 import { peerConfiguration } from "./discovery.js";
 import { createSDKMakerIO, type MakerExecutionTerms, type UnsignedMakerSDK } from "./sdkMaker.js";
 import { MakerSetupRequired, MakerWithdrawalBlocked } from "./offramp.js";
+import { peerPayeeHash } from "./payeeHash.js";
 const config = peerConfiguration();
 const now = Date.parse("2026-11-16T00:00:00Z");
 const wallet = "0x000000000000000000000000000000000000dEaD";
@@ -31,11 +32,15 @@ class MemorySDK implements UnsignedMakerSDK {
   partial: string[] = [];
   full = 0;
   refusal?: string;
-  async registerPayeeDetails() {
+  /** What Peer answers; absent, the hash of the account it was sent. */
+  answer?: string;
+  async registerPayeeDetails({
+    payeeData,
+  }: Parameters<UnsignedMakerSDK["registerPayeeDetails"]>[0]) {
     this.registered++;
     if (this.refusal)
       throw Object.assign(new Error("[synthetic-redacted-error]"), { code: this.refusal });
-    return { depositDetails: [], hashedOnchainIds: [`0x${"3".repeat(64)}`] };
+    return { hashedOnchainIds: [this.answer ?? peerPayeeHash(payeeData[0].offchainId)] };
   }
   async prepareCreateDeposit(input: Parameters<UnsignedMakerSDK["prepareCreateDeposit"]>[0]) {
     this.deposits.push(input);
@@ -100,7 +105,7 @@ describe("SDK maker preparation port", () => {
       const request = vi.fn(async () => {
         throw new Error("Unexpected RPC request");
       });
-      const hash = `0x${"3".repeat(64)}`;
+      const hash = peerPayeeHash("@Synthetic-Account");
       const fetch = vi.fn<typeof globalThis.fetch>(async () =>
         Response.json({ success: true, responseObject: { hashedOnchainId: hash } }),
       );
@@ -159,6 +164,16 @@ describe("SDK maker preparation port", () => {
     expect(decoded.functionName).toBe("approve");
     expect(decoded.args).toEqual([config.escrow, 2000000n]);
   });
+  it.each(["revolut", "xmoney"])(
+    "refuses a %s payee that is not the typed account",
+    async (rail) => {
+      const { io, sdk } = setup(new MemorySDK());
+      sdk.answer = peerPayeeHash("someone-else");
+      await expect(io.registerOwnPayee(rail, "alice")).rejects.toThrow("provider_declined");
+      sdk.answer = peerPayeeHash("alice").toUpperCase().replace("0X", "0x");
+      await expect(io.registerOwnPayee(rail, "alice")).resolves.toBe(sdk.answer);
+    },
+  );
   it("registers privately and uses only SDK unsigned prepare methods", async () => {
     const { io, sdk } = setup(new MemorySDK());
     const payeeHash = await io.registerOwnPayee("revolut", "[synthetic-own-account]");
