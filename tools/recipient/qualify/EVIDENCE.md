@@ -124,17 +124,20 @@ therefore accepts only a real externally generated proof bundle and never fabric
 The following is the exact staged-artifact sequence for an authorized operator. Run it from the
 verified GitHub prerelease directory on encrypted storage. Secrets come from the operator vault,
 not issue comments or shell history. The first block fails before recipient or
-production access if release qualification is incomplete.
+production access if release qualification is incomplete: `set -e` closes the shell at the first
+failed step. Paste it into a new terminal after `exec bash`; under a nested `bash`, the lines after
+a failure can run in the outer shell.
 
 ```bash
+set -e
 test "$(node --version)" = "v22.23.4"
 test "$(npm --version)" = "10.9.9"
 shasum -a 256 -c SHA256SUMS
-cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity-regexp 'github.com/xochi-fi/xochi-sdk' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 PACKAGE=./xochi-recipient-0.1.0-test.4.tgz
 EXPECTED_TAG=recipient-v0.1.0-test.4
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/xochi-fi/xochi-sdk/.github/workflows/recipient-release.yml@refs/tags/$EXPECTED_TAG" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 test -f "$PACKAGE"
 gh attestation verify "$PACKAGE" \
   --repo xochi-fi/xochi-sdk \
@@ -145,7 +148,7 @@ RELEASE_DIR="$PWD"
 STAGE="$(mktemp -d)"
 CACHE="$(mktemp -d)"
 RECEIPT="$STAGE/closure-verification.json"
-tar -xzf ./xochi-recipient-*.tgz -C "$STAGE"
+tar -xzf "$PACKAGE" -C "$STAGE"
 test -f "$STAGE/package/package.json"
 test -f "$STAGE/package/npm-shrinkwrap.json"
 node "$STAGE/package/scripts/qualify-extracted-root.mjs" \
@@ -167,11 +170,16 @@ BROADCASTER="$(op read 'op://<vault>/<recipient>/broadcaster-artifact-path')"
 : "${XOCHI_RECIPIENT_PASSPHRASE:?required}" "${XOCHI_JWT:?required}"
 : "${DATA:?required}" "${NODE:?required}" "${L1:?required}" "${ARTIFACT:?required}"
 : "${CLAIM_JSON:?required}" "${SOURCE_WALLET:?required}" "${BACKUP_A:?required}" "${BACKUP_B:?required}"
-test -r "$ARTIFACT" && test -r "$CLAIM_JSON" && test -r "$BROADCASTER"
+test -r "$ARTIFACT"
+test -r "$CLAIM_JSON"
+test -r "$BROADCASTER"
 test "$BACKUP_A" != "$BACKUP_B"
-test ! -e "$BACKUP_A" && test ! -e "$BACKUP_B"
-test -d "$(dirname "$BACKUP_A")" && test -w "$(dirname "$BACKUP_A")"
-test -d "$(dirname "$BACKUP_B")" && test -w "$(dirname "$BACKUP_B")"
+test ! -e "$BACKUP_A"
+test ! -e "$BACKUP_B"
+test -d "$(dirname "$BACKUP_A")"
+test -w "$(dirname "$BACKUP_A")"
+test -d "$(dirname "$BACKUP_B")"
+test -w "$(dirname "$BACKUP_B")"
 install -d -m 700 "$DATA"
 
 node dist/cli.js init --data-dir "$DATA"
