@@ -10,6 +10,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getContracts } from "@zkp2p/sdk";
 import {
+  concat,
+  decodeAbiParameters,
   encodeAbiParameters,
   encodeEventTopics,
   type AbiEvent,
@@ -21,7 +23,9 @@ import type { HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
 import { privateDestination } from "../../../../lib/restealth.js";
 import { isDust } from "../../../../lib/stealthSent.js";
+import { createPrivatePeer } from "../../../../ramp/offramp/privateSale.js";
 import { peerConfiguration } from "../../../../ramp/peer/discovery.js";
+import { ORACLE_ADAPTER, RATE_FEEDS } from "../../../../ramp/peer/oracle.js";
 import { heldMoveStub, type StubOptions } from "../../../../test/heldMoveStub.js";
 import { StealthFundsSend, type StealthFundsSendProps } from "../../StealthFundsSend.js";
 import { CONFIRM_GUARD_MS } from "../HoldToSend.js";
@@ -73,6 +77,8 @@ const ON: HeldMoveFlags = {
     maxParts: 20,
     maxBelowReferenceBps: 200,
     maxAboveReferenceBps: 2000,
+    usdFeedMaxStaleness: 90_000,
+    euro: { apps: ["revolut"], floorBelowBps: 500, maxStaleness: 10_800 },
     maxFeeBps: 500,
     openMaxFee: 250_000n,
   },
@@ -84,6 +90,12 @@ class World {
   balance = held.amount;
   sale: { remaining: bigint; outstanding: bigint; withdrawn: bigint } | null = null;
   rate = 10n ** 18n;
+  /** Chainlink through Peer's adapter: what a USDC and a dollar are worth, and how old. */
+  feeds = { USD: 10n ** 18n, EUR: 934_230_000_000_000_001n };
+  feedAge = 60;
+  feedValid = true;
+  /** What the adapter makes of a feed's config, when not the right thing. */
+  feedConfig: Hex | null = null;
   refuseName = false;
   indexDown = false;
   /** Peer's list of open sales does not have ours yet. */
@@ -145,7 +157,28 @@ class World {
         ],
       };
     },
-    readContract: async ({ functionName, address }: { functionName: string; address: string }) => {
+    readContract: async ({
+      functionName,
+      address,
+      args,
+    }: {
+      functionName: string;
+      address: string;
+      args: readonly unknown[];
+    }) => {
+      if (address === ORACLE_ADAPTER) {
+        const config = args[0] as Hex;
+        if (functionName === "validateConfig") {
+          const [feed, invert] = decodeAbiParameters(
+            [{ type: "address" }, { type: "bool" }],
+            config,
+          );
+          return this.feedConfig ?? concat([feed, "0x08", invert ? "0x01" : "0x00"]);
+        }
+        const euro = config === concat([RATE_FEEDS.EUR.feed, "0x08", "0x01"]);
+        const updated = BigInt(Math.floor(Date.now() / 1000) - this.feedAge);
+        return [this.feedValid, this.feeds[euro ? "EUR" : "USD"], updated];
+      }
       const tuple = {
         depositor: held.address,
         token: USDC,
@@ -601,6 +634,78 @@ describe("cash out", () => {
     view.unmount();
     mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, ...wider } } });
     await review();
+  });
+
+  it("centres the band on what a USDC is worth, not on a dollar", async () => {
+    world.rate = 978n * 10n ** 15n;
+    world.feeds.USD = 995n * 10n ** 15n;
+    mount();
+    await review();
+  });
+
+  it.each([
+    ["too old", { feedAge: 90_100 }],
+    ["from the future", { feedAge: -60 }],
+    ["invalid", { feedValid: false }],
+    ["another feed's", { feedConfig: concat([RATE_FEEDS.EUR.feed, "0x08", "0x00"]) }],
+  ])("sells nothing on a USDC rate that is %s", async (_name, change) => {
+    Object.assign(world, change);
+    const { riddler } = mount();
+    press("Cash out 20 USDC, Base");
+    press("Revolut");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
+    press("Continue");
+    expect(await screen.findByText("Try later.")).toBeTruthy();
+    expect(riddler.requests.cashout).toEqual([]);
+  });
+
+  it("prices a sale in EUR at the live rate on the pinned feed, with a floor under it", async () => {
+    const peer = createPrivatePeer({ publicClient: world.client as never });
+    const at = (limits = ON.cashoutTerms!, app = "revolut") =>
+      peer.terms(held.address as Address, app, "alice", 19_650_000n, limits, "EUR");
+    expect(await at()).toMatchObject({
+      currency: "0xfff16d60be267153303bbfa66e593fb8d06e24ea5ef24b6acca5224c2ca6b907",
+      minConversionRate: 887_518_500_000_000_000n,
+      intentMin: 1_000_000n,
+      intentMax: 19_650_000n,
+      market: {
+        adapter: ORACLE_ADAPTER,
+        ...RATE_FEEDS.EUR,
+        spreadBps: 0,
+        maxStaleness: 10_800,
+      },
+    });
+    await expect(at({ ...ON.cashoutTerms!, euro: null })).rejects.toThrow();
+    await expect(at(ON.cashoutTerms!, "zelle")).rejects.toThrow();
+    world.feedAge = 10_900;
+    await expect(at()).rejects.toThrow();
+  });
+
+  it("offers no EUR on screen, whatever the server sells", async () => {
+    const { riddler, view } = mount();
+    await review();
+    expect(view.container.textContent).not.toMatch(/EUR|€/);
+    expect(riddler.requests.cashout).toHaveLength(1);
+    expect(riddler.requests.cashout[0]).not.toHaveProperty("sale.rateMode");
+    cleanup();
+    mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, apps: [] } } });
+    expect(screen.queryByRole("button", { name: /^Cash out/ })).toBeNull();
+  });
+
+  it("sells a little less when the fee limit rose since it was read", async () => {
+    const at = (openMaxFee: bigint) => ({
+      ...ON,
+      cashoutTerms: { ...ON.cashoutTerms!, openMaxFee },
+    });
+    const reads = [at(250_000n), at(250_100n)];
+    const readFlags = vi.fn(async () => reads.shift() ?? at(250_100n));
+    const { riddler } = mount({ readFlags, stub: { feeCap: 250_050n } });
+    await review();
+    expect(riddler.requests.cashout).toMatchObject([
+      { sale: { amount: "19650000" } },
+      { sale: { amount: "19649900" } },
+    ]);
+    expect(readFlags).toHaveBeenCalledTimes(2);
   });
 
   it("quotes a sale by the limits of now, not those the page loaded with", async () => {

@@ -4,7 +4,9 @@
  *
  * - `terms` registers the typed payout name (only on Continue) and returns the sale's terms:
  *   the pinned escrow, gating service and guardian from Peer's SDK, the payout hash Peer
- *   answered, and the live rate as the floor. Peer publishes no formula for the hash of
+ *   answered, and the rate. In USD that is fixed, from Peer's live sales; in EUR the escrow
+ *   asks the pinned feed when a buyer comes, and the floor is a little under it now. No
+ *   screen asks for EUR yet. Peer publishes no formula for the hash of
  *   every app, so a hash is trusted as Peer's answer for that name.
  * - `openSales` downloads every open sale and matches our addresses here: asking Peer for
  *   them by address would tell it they belong together.
@@ -15,7 +17,13 @@
  */
 
 import { zeroAddress, type AbiEvent, type Address, type Hex, type PublicClient } from "viem";
-import { APIError, getContracts, getGatingServiceAddress, NetworkError } from "@zkp2p/sdk";
+import {
+  APIError,
+  getContracts,
+  getGatingServiceAddress,
+  NetworkError,
+  resolveFiatCurrencyBytes32,
+} from "@zkp2p/sdk";
 import { z } from "zod";
 import { PEER_ENVIRONMENT } from "../../config.js";
 import type { CashoutTerms } from "../../lib/heldMove/capabilities.js";
@@ -26,6 +34,7 @@ import {
   createMakerIndexer,
   type MakerPublicClient,
 } from "../peer/liveReads.js";
+import { feedRate, ORACLE_ADAPTER, RATE_FEEDS } from "../peer/oracle.js";
 import { peerPayeeId, type MakerDepositFacts, type MakerPhase } from "../peer/offramp.js";
 import { buildRampIntent } from "../availability/model.js";
 import { createLiveMakerSDK } from "./port.js";
@@ -36,6 +45,8 @@ export const PRIVATE_SALE_APPS: Readonly<Record<string, string>> = {
   zelle: "Zelle email",
   chime: "Chime sign",
 };
+
+export type SaleCurrency = "USD" | "EUR";
 
 export type SaleFacts = MakerDepositFacts;
 
@@ -62,6 +73,7 @@ export interface PrivatePeer {
     name: string,
     amount: bigint,
     limits: CashoutTerms,
+    currency?: SaleCurrency,
   ): Promise<SaleTerms>;
   /** The deposit a landed op opened for `address`. */
   opened(address: Address, txHash: Hex): Promise<string>;
@@ -127,14 +139,21 @@ export async function openedDeposits(
  */
 const NO_GUARDIAN = zeroAddress;
 
-const ONE = 10n ** 18n;
+/** A buyer of a sale at the live rate pays exactly that. */
+const SPREAD_BPS = 0;
+
 /**
  * The rate is read from another seller's live deposit, which anyone can post, so it must lie
- * in Riddler's band around a dollar per USDC, its reference for USD.
+ * in Riddler's band around its reference for USD: what a USDC is worth on Chainlink's feed.
  */
-const saneUsdRate = (rate: bigint, limits: CashoutTerms) =>
-  rate * 10_000n >= ONE * BigInt(10_000 - limits.maxBelowReferenceBps) &&
-  rate * 10_000n <= ONE * BigInt(10_000 + limits.maxAboveReferenceBps);
+const saneUsdRate = (rate: bigint, reference: bigint, limits: CashoutTerms) =>
+  rate * 10_000n >= reference * BigInt(10_000 - limits.maxBelowReferenceBps) &&
+  rate * 10_000n <= reference * BigInt(10_000 + limits.maxAboveReferenceBps);
+
+type Price = Pick<
+  SaleTerms,
+  "currency" | "minConversionRate" | "market" | "intentMin" | "intentMax"
+>;
 
 export function createPrivatePeer(options: {
   publicClient: MakerPublicClient & { request: (...args: never[]) => unknown };
@@ -161,13 +180,14 @@ export function createPrivatePeer(options: {
       registered,
     });
 
-  return {
-    escrow,
-    async terms(address, app, name, amount, limits) {
-      const method = config.rails[app]?.paymentMethodHash;
-      if (!Object.hasOwn(PRIVATE_SALE_APPS, app) || !method)
-        throw new Error("capability_unavailable");
-      const evidence = await reads(address).makerEvidence(
+  const fixedUsd = async (
+    address: Address,
+    app: string,
+    amount: bigint,
+    limits: CashoutTerms,
+  ): Promise<Price> => {
+    const [evidence, reference] = await Promise.all([
+      reads(address).makerEvidence(
         buildRampIntent({
           direction: "offramp",
           amount: amount.toString(),
@@ -176,15 +196,47 @@ export function createPrivatePeer(options: {
           settlement: config.settlement,
         }),
         app,
-      );
-      const minConversionRate = BigInt(evidence.rate.numerator);
-      if (!saneUsdRate(minConversionRate, limits)) throw new Error("capability_unavailable");
-      const range = intentRange(
-        amount,
-        { min: BigInt(evidence.bounds.minimum), max: BigInt(evidence.bounds.maximum) },
-        limits,
-      );
-      if (amount < range.intentMin) throw new SaleTooSmall();
+      ),
+      feedRate(options.publicClient, RATE_FEEDS.USD, limits.usdFeedMaxStaleness),
+    ]);
+    const minConversionRate = BigInt(evidence.rate.numerator);
+    if (!saneUsdRate(minConversionRate, reference, limits))
+      throw new Error("capability_unavailable");
+    const live = { min: BigInt(evidence.bounds.minimum), max: BigInt(evidence.bounds.maximum) };
+    return {
+      currency: config.currencyHash as Hex,
+      minConversionRate,
+      ...intentRange(amount, live, limits),
+    };
+  };
+
+  const marketEur = async (app: string, amount: bigint, limits: CashoutTerms): Promise<Price> => {
+    const { euro } = limits;
+    if (!euro?.apps.includes(app)) throw new Error("capability_unavailable");
+    const rate = await feedRate(options.publicClient, RATE_FEEDS.EUR, euro.maxStaleness);
+    return {
+      currency: resolveFiatCurrencyBytes32("EUR") as Hex,
+      minConversionRate: (rate * BigInt(10_000 - euro.floorBelowBps)) / 10_000n,
+      market: {
+        ...RATE_FEEDS.EUR,
+        adapter: ORACLE_ADAPTER,
+        spreadBps: SPREAD_BPS,
+        maxStaleness: euro.maxStaleness,
+      },
+      ...intentRange(amount, { min: limits.minAmount, max: amount }, limits),
+    };
+  };
+
+  return {
+    escrow,
+    async terms(address, app, name, amount, limits, currency = "USD") {
+      const method = config.rails[app]?.paymentMethodHash;
+      if (!Object.hasOwn(PRIVATE_SALE_APPS, app) || !method)
+        throw new Error("capability_unavailable");
+      const price = await (currency === "EUR"
+        ? marketEur(app, amount, limits)
+        : fixedUsd(address, app, amount, limits));
+      if (amount < price.intentMin) throw new SaleTooSmall();
       const sdk = createLiveMakerSDK(address, options.publicClient, environment);
       const { hashedOnchainIds } = await sdk
         .registerPayeeDetails({
@@ -202,10 +254,8 @@ export function createPrivatePeer(options: {
         paymentMethod: method as Hex,
         payeeDetails: payeeDetails as Hex,
         gatingService,
-        currency: config.currencyHash as Hex,
         amount,
-        minConversionRate,
-        ...range,
+        ...price,
         intentGuardian: NO_GUARDIAN,
       };
     },

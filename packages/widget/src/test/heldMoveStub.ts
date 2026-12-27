@@ -4,7 +4,15 @@
  * tamper with `serve` to check every refusal path.
  */
 
-import { encodeFunctionData, erc20Abi, parseAbi, type Abi, type Address, type Hex } from "viem";
+import {
+  encodeAbiParameters,
+  encodeFunctionData,
+  erc20Abi,
+  parseAbi,
+  type Abi,
+  type Address,
+  type Hex,
+} from "viem";
 import { getContracts } from "@zkp2p/sdk";
 import {
   computeUserOpHash,
@@ -97,7 +105,18 @@ function cashoutCallsFor(request: HeldCashoutRequest, feeCap: bigint): Call[] {
           {
             code: sale.currency,
             minConversionRate: BigInt(sale.minConversionRate),
-            oracleRateConfig: { adapter: ZERO, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
+            oracleRateConfig:
+              sale.rateMode === "market"
+                ? {
+                    adapter: sale.oracleAdapter,
+                    adapterConfig: encodeAbiParameters(
+                      [{ type: "address" }, { type: "bool" }],
+                      [sale.oracleFeed as Address, sale.oracleInvert!],
+                    ),
+                    spreadBps: sale.spreadBps,
+                    maxStaleness: sale.maxStaleness,
+                  }
+                : { adapter: ZERO, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
           },
         ],
       ],

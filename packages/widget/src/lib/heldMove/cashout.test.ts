@@ -19,6 +19,7 @@ import { getContracts, getGatingServiceAddress } from "@zkp2p/sdk";
 import vectors from "../../ramp/peer/fixtures/peer-maker-calldata.json";
 import riddler from "./fixtures/held_cashout.json";
 import { peerConfiguration } from "../../ramp/peer/discovery.js";
+import { ORACLE_ADAPTER, RATE_FEEDS } from "../../ramp/peer/oracle.js";
 import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
 import { privateDestination, type HeldPayment } from "../restealth.js";
 import {
@@ -31,6 +32,7 @@ import {
   sendCashout,
   verifyCashout,
   withdrawFeeMax,
+  type CashoutAction,
   type SaleTerms,
 } from "./cashout.js";
 import { createHeldMoveClient } from "./client.js";
@@ -177,6 +179,97 @@ describe("Riddler's vectors", () => {
       feeMax: BigInt(riddler.executeBatch.feeCap),
     },
   } as const;
+  const live = riddler.market;
+  const market = {
+    ...RATE_FEEDS.EUR,
+    adapter: ORACLE_ADAPTER,
+    spreadBps: live.sale.spreadBps,
+    maxStaleness: live.sale.maxStaleness,
+  };
+  const marketOpen = (change: Partial<typeof market> = {}) => ({
+    ...action.open,
+    terms: {
+      ...action.open.terms,
+      paymentMethod: live.sale.paymentMethod as Hex,
+      payeeDetails: live.sale.payeeDetails as Hex,
+      currency: live.sale.currency as Hex,
+      amount: BigInt(live.sale.amount),
+      minConversionRate: BigInt(live.sale.minConversionRate),
+      intentMin: BigInt(live.sale.intentMin),
+      intentMax: BigInt(live.sale.intentMax),
+      market: { ...market, ...change },
+    },
+  });
+  /** A whole op of Riddler's, checked as if it had just been served. */
+  const checked = (wanted: CashoutAction, callData: string) => {
+    const { paymaster, feeCap } = riddler.executeBatch;
+    const userOperation = {
+      sender: riddler.heldAddress,
+      nonce: "0x0",
+      callData,
+      callGasLimit: "0x1",
+      verificationGasLimit: "0x1",
+      preVerificationGas: "0x1",
+      maxFeePerGas: "0x1",
+      maxPriorityFeePerGas: "0x1",
+      signature: "0x",
+      paymaster,
+      paymasterVerificationGasLimit: "0x1",
+      paymasterPostOpGasLimit: "0x1",
+      paymasterData: "0x",
+    } as UserOperationV08;
+    const prepared = {
+      userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 8453),
+      chainId: 8453,
+      entryPoint: ENTRYPOINT_V08_ADDRESS,
+      userOperation: { ...userOperation },
+      mode: "self_pay" as const,
+      amountOut: BigInt(sale.amount),
+      feeCap: BigInt(feeCap),
+      validUntil: riddler.issuedAt + 600,
+    };
+    return verifyCashout({ row: held, action: wanted, prepared }, setup().deps);
+  };
+
+  it("proves a market sale with the same bytes, on the pinned adapter and feed", async () => {
+    const { text, digest, signature, details } = live.open;
+    expect(cashoutChallenge(held, marketOpen(), riddler.issuedAt)).toBe(text);
+    expect(text).toContain(details);
+    expect(keccak256(stringToBytes(text))).toBe(digest);
+    expect(await signChallenge(riddler.privateKey as Hex, text)).toBe(signature);
+    const { spreadBps } = live.negativeSpread;
+    expect(cashoutChallenge(held, marketOpen({ spreadBps }), riddler.issuedAt)).toContain(
+      live.negativeSpread.details,
+    );
+  });
+
+  it("asks for a market sale in the same fields", async () => {
+    const { stub, deps } = setup();
+    const { terms: sold, reserve } = marketOpen();
+    const wanted = { kind: "open" as const, terms: sold, reserve };
+    await quoteCashout(row, wanted, keys, { ...deps, balance: async () => held.amount });
+    expect(stub.requests.cashout).toMatchObject([{ action: "open" }]);
+    expect((stub.requests.cashout[0] as { sale: unknown }).sale).toEqual(live.sale);
+  });
+
+  it("accepts exactly a market sale's whole op", () => {
+    expect(createDepositData(riddler.token, marketOpen().terms)).toBe(live.createDeposit);
+    expect(checked(marketOpen(), live.executeBatch)).toEqual({ ok: true, authorization: null });
+    for (const change of [
+      { adapter: EVIL },
+      { feed: EVIL },
+      { invert: false },
+      { spreadBps: 0 },
+      { maxStaleness: market.maxStaleness + 1 },
+    ] as Partial<typeof market>[])
+      expect(checked(marketOpen(change), live.executeBatch), JSON.stringify(change)).toEqual({
+        ok: false,
+        reason: "op does something else",
+      });
+    // Neither kind passes for the other.
+    const { market: _live, ...fixed } = marketOpen().terms;
+    expect(checked({ ...action.open, terms: fixed }, live.executeBatch).ok).toBe(false);
+  });
 
   it.each(["open", "withdraw"] as const)("proves an %s with the same bytes", async (kind) => {
     const { text, digest, signature } = riddler[kind];
@@ -200,46 +293,20 @@ describe("Riddler's vectors", () => {
   });
 
   it.each(["open", "withdraw"] as const)("accepts exactly its whole %s op", (kind) => {
-    const { paymaster, feeCap } = riddler.executeBatch;
-    const checked = (callData: string) => {
-      const userOperation = {
-        sender: riddler.heldAddress,
-        nonce: "0x0",
-        callData,
-        callGasLimit: "0x1",
-        verificationGasLimit: "0x1",
-        preVerificationGas: "0x1",
-        maxFeePerGas: "0x1",
-        maxPriorityFeePerGas: "0x1",
-        signature: "0x",
-        paymaster,
-        paymasterVerificationGasLimit: "0x1",
-        paymasterPostOpGasLimit: "0x1",
-        paymasterData: "0x",
-      } as UserOperationV08;
-      const prepared = {
-        userOpHash: computeUserOpHash(userOperation, ENTRYPOINT_V08_ADDRESS, 8453),
-        chainId: 8453,
-        entryPoint: ENTRYPOINT_V08_ADDRESS,
-        userOperation: { ...userOperation },
-        mode: "self_pay" as const,
-        amountOut: BigInt(sale.amount),
-        feeCap: BigInt(feeCap),
-        validUntil: riddler.issuedAt + 600,
-      };
-      return verifyCashout({ row: held, action: action[kind], prepared }, setup().deps);
-    };
     const { args } = decodeFunctionData({
       abi: ACCOUNT_ABI,
       data: riddler.executeBatch[kind] as Hex,
     });
-    expect(checked(riddler.executeBatch[kind])).toEqual({ ok: true, authorization: null });
+    expect(checked(action[kind], riddler.executeBatch[kind])).toEqual({
+      ok: true,
+      authorization: null,
+    });
     const more = encodeFunctionData({
       abi: ACCOUNT_ABI,
       functionName: "executeBatch",
       args: [[...args[0], args[0][0]!]],
     });
-    expect(checked(more)).toEqual({ ok: false, reason: "op does something else" });
+    expect(checked(action[kind], more)).toEqual({ ok: false, reason: "op does something else" });
   });
 });
 
@@ -469,6 +536,17 @@ describe("held cash-out", () => {
     const quoted = await at(most);
     if (!quoted.ok) throw new Error("refused");
     expect(await at(most + 1n)).toMatchObject({ ok: false, refusal: "fee_too_high" });
+    // The limit is read again before a fee over it is refused.
+    const now = (limit: bigint) =>
+      quoteCashout(
+        row,
+        { ...withdraw, feeMax },
+        keys,
+        setup({ feeCap: most + 1n }).deps,
+        async () => limit,
+      );
+    expect(await now(most + 1n)).toMatchObject({ ok: true });
+    expect(await now(most)).toMatchObject({ ok: false, refusal: "fee_too_high" });
     const lower = { ...quoted.quote, action: { ...withdraw, feeMax: most - 1n } };
     expect(verifyCashout(lower, setup().deps).ok).toBe(false);
   });

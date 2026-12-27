@@ -5,11 +5,12 @@
  * `P''` is the depositor, so an unsold sale returns only to it. Every call is rebuilt here
  * from the terms the screen shows and compared byte for byte: the approve to the pinned
  * paymaster for exactly `feeCap`, the approve to Peer's escrow for exactly the amount sold,
- * and `createDeposit` with one payout hash, app, currency and minimum rate, no deposit
- * delegate and no attribution suffix (a referral code would publicly mark the sale as ours).
+ * and `createDeposit` with one payout hash, app, currency and minimum rate, the pinned price
+ * feed or none, no deposit delegate and no attribution suffix (a referral code would publicly mark the sale as ours).
  */
 
 import {
+  concat,
   encodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
@@ -20,6 +21,7 @@ import {
   type Hex,
 } from "viem";
 import type { Eip7702AuthorizationRequest, StealthKeys } from "@xochi/signer";
+import { feedConfig, type RateFeed } from "../../ramp/peer/oracle.js";
 import type { HeldPayment } from "../restealth.js";
 import type { CashoutTerms, WithdrawTerms } from "./capabilities.js";
 import type { HeldAnswer } from "./client.js";
@@ -81,7 +83,15 @@ const ESCROW_ABI = parseAbi([
   "function withdrawDeposit(uint256 depositId)",
 ]);
 
-/** A sale as shown and signed. Escrow, gating service and guardian are pins. */
+/** A sale at the live rate: the escrow asks the feed when each buyer comes. */
+export interface MarketRate extends RateFeed {
+  adapter: Address;
+  spreadBps: number;
+  /** No new buyer can come while the feed's answer is older, in seconds. */
+  maxStaleness: number;
+}
+
+/** A sale as shown and signed. Escrow, gating service, guardian, adapter and feed are pins. */
 export interface SaleTerms {
   escrow: Address;
   paymentMethod: Hex;
@@ -94,6 +104,8 @@ export interface SaleTerms {
   intentMin: bigint;
   intentMax: bigint;
   intentGuardian: Address;
+  /** Absent for a fixed rate, `minConversionRate`; else that is the least a buyer pays. */
+  market?: MarketRate;
 }
 
 export type CashoutAction =
@@ -158,12 +170,14 @@ export const createDepositData = (token: string, terms: SaleTerms): Hex =>
             {
               code: terms.currency,
               minConversionRate: terms.minConversionRate,
-              oracleRateConfig: {
-                adapter: zeroAddress,
-                adapterConfig: "0x",
-                spreadBps: 0,
-                maxStaleness: 0,
-              },
+              oracleRateConfig: terms.market
+                ? {
+                    adapter: terms.market.adapter,
+                    adapterConfig: feedConfig(terms.market),
+                    spreadBps: terms.market.spreadBps,
+                    maxStaleness: terms.market.maxStaleness,
+                  }
+                : { adapter: zeroAddress, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
             },
           ],
         ],
@@ -234,43 +248,67 @@ export function verifyCashout({ row, action, prepared }: CashoutQuote, pins: Pin
   );
 }
 
+const MARKET_MODE = 1;
+
 /** What the ownership proof binds of the action: the deposit, or a hash of every sale term. */
 function details(action: CashoutAction): string {
   if (action.kind === "withdraw") return `${action.escrow.toLowerCase()}:${action.depositId}`;
   const { terms } = action;
-  return keccak256(
-    encodeAbiParameters(
-      [
-        { type: "address" },
-        { type: "bytes32" },
-        { type: "bytes32" },
-        { type: "address" },
-        { type: "bytes32" },
-        { type: "uint256" },
-        { type: "uint256" },
-        { type: "uint256" },
-        { type: "uint256" },
-        { type: "address" },
-      ],
-      [
-        terms.escrow,
-        terms.paymentMethod,
-        terms.payeeDetails,
-        terms.gatingService,
-        terms.currency,
-        terms.amount,
-        terms.minConversionRate,
-        terms.intentMin,
-        terms.intentMax,
-        terms.intentGuardian,
-      ],
-    ),
+  const { market } = terms;
+  const sale = encodeAbiParameters(
+    [
+      { type: "address" },
+      { type: "bytes32" },
+      { type: "bytes32" },
+      { type: "address" },
+      { type: "bytes32" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "address" },
+    ],
+    [
+      terms.escrow,
+      terms.paymentMethod,
+      terms.payeeDetails,
+      terms.gatingService,
+      terms.currency,
+      terms.amount,
+      terms.minConversionRate,
+      terms.intentMin,
+      terms.intentMax,
+      terms.intentGuardian,
+    ],
   );
+  if (!market) return keccak256(sale);
+  // Every value is static, so the two encodings joined are the encoding of all sixteen.
+  const live = encodeAbiParameters(
+    [
+      { type: "uint8" },
+      { type: "int16" },
+      { type: "uint32" },
+      { type: "address" },
+      { type: "address" },
+      { type: "bool" },
+    ],
+    [
+      MARKET_MODE,
+      market.spreadBps,
+      market.maxStaleness,
+      market.adapter,
+      market.feed,
+      market.invert,
+    ],
+  );
+  return keccak256(concat([sale, live]));
 }
 
 export const cashoutChallenge = (row: HeldPayment, action: CashoutAction, issuedAt: number) =>
   [
-    "xochi-held-cashout-v1",
+    action.kind === "open" && action.terms.market
+      ? "xochi-held-cashout-v2"
+      : "xochi-held-cashout-v1",
     String(CASHOUT_CHAIN),
     row.address.toLowerCase(),
     row.token.toLowerCase(),
@@ -287,6 +325,7 @@ function requestBody(action: CashoutAction) {
       depositId: action.depositId.toString(),
     };
   const { terms } = action;
+  const { market } = terms;
   return {
     action: "open" as const,
     sale: {
@@ -300,6 +339,14 @@ function requestBody(action: CashoutAction) {
       intentMin: terms.intentMin.toString(),
       intentMax: terms.intentMax.toString(),
       intentGuardian: terms.intentGuardian.toLowerCase(),
+      ...(market && {
+        rateMode: "market" as const,
+        spreadBps: market.spreadBps,
+        maxStaleness: market.maxStaleness,
+        oracleAdapter: market.adapter.toLowerCase(),
+        oracleFeed: market.feed.toLowerCase(),
+        oracleInvert: market.invert,
+      }),
     },
   };
 }
@@ -314,6 +361,10 @@ const LONGEST_WAIT = 10;
 
 const failed = (offline = false): CashoutQuoteResult => ({ ok: false, refusal: null, offline });
 
+/**
+ * `feeMaxNow` reads a Withdraw's `feeMax` again: Riddler's limits follow its price of USDC,
+ * so a fee a hair over the last one read may be within them now.
+ */
 export async function quoteCashout(
   row: HeldPayment,
   wanted:
@@ -321,6 +372,7 @@ export async function quoteCashout(
     | Extract<CashoutAction, { kind: "withdraw" }>,
   keys: StealthKeys,
   deps: CashoutDeps,
+  feeMaxNow?: () => Promise<bigint>,
 ): Promise<CashoutQuoteResult> {
   if (!isBaseUsdc(row)) return failed();
   let answer: HeldAnswer<HeldPrepared>;
@@ -360,8 +412,14 @@ export async function quoteCashout(
     const fee = answer.refusal === "sale_invalid" && answer.field === "amount";
     return { ok: false, refusal: fee ? "fee_too_high" : answer.refusal, offline: false };
   }
-  if (action.kind === "withdraw" && answer.data.feeCap > action.feeMax)
-    return { ok: false, refusal: "fee_too_high", offline: false };
+  const { feeCap } = answer.data;
+  if (action.kind === "withdraw" && feeCap > action.feeMax && feeMaxNow)
+    action = { ...action, feeMax: await feeMaxNow().catch(() => 0n) };
+  const room =
+    action.kind === "withdraw"
+      ? action.feeMax
+      : action.balance - action.terms.amount - action.reserve;
+  if (feeCap > room) return { ok: false, refusal: "fee_too_high", offline: false };
   const quote = { row, action, prepared: answer.data };
   return verifyCashout(quote, deps).ok ? { ok: true, quote } : failed();
 }

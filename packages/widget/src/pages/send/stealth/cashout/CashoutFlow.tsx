@@ -118,33 +118,42 @@ export function OpenSale({
     setQuote(null);
     setState({ status: "working" });
     try {
-      const [balance, { cashoutTerms: offered }] = await Promise.all([
-        held.balance(row.held),
-        readFlags(),
-      ]);
-      if (!saleApps(offered).includes(app) || !offered)
-        return settle(refusedState("cashout_not_enabled"));
-      const amount = sellable(balance, offered);
-      if (amount > offered.maxAmount) return settle(refusedState("amount_over_cap"));
-      if (amount < offered.minAmount) return settle(refusedState("amount_below_minimum"));
-      const capped = canaryCapError(amount.toString(), OFFRAMP_CANARY_CAP_ATOMIC);
-      if (capped) return settle({ status: "refused", words: capped, retry: false });
-      const terms = await sales.peer.terms(row.held.address as Hex, app, name, amount, offered);
-      if (attempt.current !== mine) return;
-      const wanted = { kind: "open", terms, reserve: offered.reserve } as const;
-      const answer = await quoteCashout(row.held, wanted, keys, held);
-      if (!answer.ok) return settle(refusedState(refusalOf(answer)));
-      const { feeCap } = answer.quote.prepared;
-      const gets = (amount * terms.minConversionRate) / 10n ** 18n;
-      settle(
-        {
-          status: "ready",
-          fee: feeCap,
-          stays: balance - amount - feeCap,
-          gets: formatEstimate(gets.toString(), "USD", 6),
-        },
-        answer.quote,
-      );
+      const [balance, flags] = await Promise.all([held.balance(row.held), readFlags()]);
+      let offered = flags.cashoutTerms;
+      for (let last = false; ; last = true) {
+        if (!saleApps(offered).includes(app) || !offered)
+          return settle(refusedState("cashout_not_enabled"));
+        const amount = sellable(balance, offered);
+        if (amount > offered.maxAmount) return settle(refusedState("amount_over_cap"));
+        if (amount < offered.minAmount) return settle(refusedState("amount_below_minimum"));
+        const capped = canaryCapError(amount.toString(), OFFRAMP_CANARY_CAP_ATOMIC);
+        if (capped) return settle({ status: "refused", words: capped, retry: false });
+        const terms = await sales.peer.terms(row.held.address as Hex, app, name, amount, offered);
+        if (attempt.current !== mine) return;
+        const wanted = { kind: "open", terms, reserve: offered.reserve } as const;
+        const answer = await quoteCashout(row.held, wanted, keys, held);
+        if (attempt.current !== mine) return;
+        if (!answer.ok && answer.refusal === "fee_too_high" && !last) {
+          // The fee limit follows Riddler's price of USDC: sell less if it now leaves more.
+          const now = (await readFlags()).cashoutTerms;
+          if (now && sellable(balance, now) < amount) {
+            offered = now;
+            continue;
+          }
+        }
+        if (!answer.ok) return settle(refusedState(refusalOf(answer)));
+        const { feeCap } = answer.quote.prepared;
+        const gets = (amount * terms.minConversionRate) / 10n ** 18n;
+        return settle(
+          {
+            status: "ready",
+            fee: feeCap,
+            stays: balance - amount - feeCap,
+            gets: formatEstimate(gets.toString(), "USD", 6),
+          },
+          answer.quote,
+        );
+      }
     } catch (error) {
       settle(
         error instanceof PayoutNameRefused
@@ -287,7 +296,10 @@ export function ManageSale({
       depositId: BigInt(depositId),
       feeMax: withdrawFeeMax(returnable, flags.withdrawTerms),
     } as const;
-    const answer = await quoteCashout(row, wanted, keys, held);
+    const answer = await quoteCashout(row, wanted, keys, held, async () => {
+      const now = (await readFlags()).withdrawTerms;
+      return now ? withdrawFeeMax(returnable, now) : 0n;
+    });
     if (!answer.ok) return setWithdraw(refusedState(refusalOf(answer)));
     const fee = answer.quote.prepared.feeCap;
     setQuote(answer.quote);

@@ -21,12 +21,29 @@ const units = z
   .regex(/^\d{1,78}$/u)
   .transform((value) => BigInt(value));
 
-/** Dollars as USDC base units, one for one. Riddler uses its own price, a hair off that. */
+/** Dollars as USDC base units, one for one. */
 const dollars = z
   .string()
   .regex(/^\d{1,12}(\.\d{1,6})?$/u)
   .transform((value) => parseUnits(value, 6));
 const share = z.number().int().min(0).max(9_999);
+const seconds = z
+  .number()
+  .int()
+  .positive()
+  .max(2 ** 32 - 1);
+
+/** A currency sold at the live rate: how far under it the floor goes, and the feed's age. */
+const marketSchema = z.object({
+  floor: z.object({ defaultBelowBps: share }),
+  maxStaleness: z.object({ default: seconds }),
+});
+
+/**
+ * Each fee limit comes in dollars and in base units at Riddler's own USDC price, which it
+ * checks a fee by. The units are null while it has no price: it then takes USDC for a dollar.
+ */
+const feeUnits = units.nullable();
 
 const termsSchema = z
   .object({
@@ -37,25 +54,47 @@ const termsSchema = z
     maxParts: z.number().int().positive(),
     maxBelowReferenceBps: share,
     maxAboveReferenceBps: z.number().int().nonnegative(),
+    usdFeedMaxStaleness: seconds,
+    rateModes: z.record(z.string(), z.array(z.string())),
+    market: marketSchema.nullable().catch(null),
     openMaxFeeUsd: dollars,
+    openMaxFee: feeUnits,
     maxFeeBps: share,
   })
-  .transform(({ apps, openMaxFeeUsd, ...limits }) => ({
-    ...limits,
-    openMaxFee: openMaxFeeUsd,
-    apps: Object.keys(apps).filter((app) => apps[app]!.includes("USD")),
-  }));
+  .transform(({ apps, rateModes, market, openMaxFeeUsd, openMaxFee, ...limits }) => {
+    const sold = (currency: string, mode: string) =>
+      Object.keys(apps).filter(
+        (app) => apps[app]!.includes(currency) && rateModes[currency]?.includes(mode),
+      );
+    return {
+      ...limits,
+      openMaxFee: openMaxFee ?? openMaxFeeUsd,
+      apps: sold("USD", "fixed"),
+      euro: market && {
+        apps: sold("EUR", "market"),
+        floorBelowBps: market.floor.defaultBelowBps,
+        maxStaleness: market.maxStaleness.default,
+      },
+    };
+  });
 
 const withdrawTermsSchema = z
-  .object({ maxFeeUsd: dollars, feeFloorUsd: dollars, maxFeeBps: share, reserve: units })
-  .transform(({ maxFeeUsd: maxFee, feeFloorUsd: feeFloor, ...rest }) => ({
+  .object({
+    maxFeeUsd: dollars,
+    maxFee: feeUnits,
+    feeFloorUsd: dollars,
+    feeFloor: feeUnits,
+    maxFeeBps: share,
+    reserve: units,
+  })
+  .transform(({ maxFeeUsd, maxFee, feeFloorUsd, feeFloor, ...rest }) => ({
     ...rest,
-    maxFee,
-    feeFloor,
+    maxFee: maxFee ?? maxFeeUsd,
+    feeFloor: feeFloor ?? feeFloorUsd,
   }));
 
 export interface CashoutTerms {
-  /** The apps it takes sales to in USD, the one currency offered here. */
+  /** The apps it takes sales to in USD at a fixed rate, the one kind offered on screen. */
   apps: readonly string[];
   /** The least a sale, or one buyer's part of it, may be, in USDC base units. */
   minAmount: bigint;
@@ -68,9 +107,21 @@ export interface CashoutTerms {
   /** How far under and over the reference rate a sale may ask, in basis points. */
   maxBelowReferenceBps: number;
   maxAboveReferenceBps: number;
+  /** The oldest answer of the USDC/USD feed, that reference, to go by, in seconds. */
+  usdFeedMaxStaleness: number;
+  /** Sales in EUR at the live rate; null while there are none. */
+  euro: EuroTerms | null;
   /** What opening may cost: this share of the balance, in basis points, at most `openMaxFee`. */
   maxFeeBps: number;
   openMaxFee: bigint;
+}
+
+export interface EuroTerms {
+  apps: readonly string[];
+  /** How far under the live rate the least a buyer pays is set, in basis points. */
+  floorBelowBps: number;
+  /** Buyers can come while the feed's answer is at most this old, in seconds. */
+  maxStaleness: number;
 }
 
 /**
