@@ -994,6 +994,73 @@ describe("payment app setup", () => {
     await staysOpen();
   });
 
+  describe("once a registered account is under review", () => {
+    /** Registers Revolut and reaches its review. The next read of Peer waits for `land`. */
+    async function registered(port: TestOfframpPort) {
+      port.maker.ready.sellerSetup = "required";
+      port.maker.connectableRails = ["revolut"];
+      const setup = await chooseSetupRail(port);
+      fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+        target: { value: PAYEE },
+      });
+      port.maker.ready.sellerSetup = "ready";
+      fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+      await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+      const { provider } = await port.runtime(TEST_ACCOUNT);
+      const read = provider.capabilities.bind(provider);
+      const landed = Promise.withResolvers<void>();
+      const reads = vi.spyOn(provider, "capabilities").mockImplementationOnce(async (...args) => {
+        await landed.promise;
+        return read(...args);
+      });
+      return { reads, land: () => act(async () => landed.resolve()) };
+    }
+    function reviewAlone() {
+      screen.getByRole("region", { name: "Review cash-out" });
+      expect(section().textContent).not.toMatch(/Checking Peer|Registered\./);
+      expect(screen.queryByRole("heading", { name: "Connect Revolut to Peer" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Connect Revolut" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Open Peer app" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Use a different account" })).toBeNull();
+      expect(screen.queryByRole("form", { name: "Set up Revolut with Peer" })).toBeNull();
+    }
+
+    it("shows no connect step while a new amount is read", async () => {
+      const { reads, land } = await registered(memoryOfframpPort({ account: TEST_ACCOUNT }));
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+      reviewAlone();
+      await waitFor(() => expect(reads).toHaveBeenCalledOnce(), WAIT);
+      reviewAlone();
+      await land();
+      await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+      reviewAlone();
+    });
+
+    it("shows no connect step while its estimate renews", async () => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.maker.ttlMs = 1_500;
+      fireEvent.pointerDown(document.body);
+      const { reads, land } = await registered(port);
+      // Nothing is touched: the estimate lapses and is read again on its own.
+      await waitFor(() => expect(reads).toHaveBeenCalledOnce(), WAIT);
+      reviewAlone();
+      port.maker.ttlMs = 20_000;
+      await land();
+      await screen.findByText(/^Valid until/, {}, WAIT);
+      reviewAlone();
+    });
+
+    it("opens the connect step in its place when Peer asks for it again", async () => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const { land } = await registered(port);
+      port.maker.ready.sellerSetup = "required";
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+      await land();
+      await readyAction("button", "Connect Revolut");
+      expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    });
+  });
+
   it("goes straight to the estimate when registration alone readies the rail", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";

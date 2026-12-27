@@ -546,9 +546,14 @@ function EditStep({
   }, [active, chosen?.offer]);
   const registration = selected !== undefined ? registrations.get(selected) : undefined;
   // Registered, yet Peer still gates the rail: Seller Autopilot is the step left.
-  // It stays on screen while Peer is read again, so nothing else flashes up.
+  // It stays on screen while Peer is read again, so nothing else flashes up. A
+  // review means the account is ready: a read under it opens no step.
   const sellerStep =
-    selected !== undefined && registration && !chosen && (setupChoice || state.status === "loading")
+    !reviewing &&
+    selected !== undefined &&
+    registration &&
+    !chosen &&
+    (setupChoice || state.status === "loading")
       ? registration.refused
         ? "peer_app"
         : (flow.sellerSetup(selected) ?? "peer_app")
@@ -615,7 +620,7 @@ function EditStep({
     );
     refresh();
   }
-  const setupStep = !sellerStep && !registration?.refused ? setupChoice : undefined;
+  const setupStep = !reviewing && !sellerStep && !registration?.refused ? setupChoice : undefined;
   const lost =
     selected !== undefined &&
     !chosen &&
