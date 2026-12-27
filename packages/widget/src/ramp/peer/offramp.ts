@@ -953,43 +953,50 @@ export function createPeerOfframpProvider(options: {
           if (!e.approved) fail();
           try {
             await fresh(e, signal);
+            if (!e.ownAccount) fail("setup_required");
+            if (
+              !(await boundedPeerRead(
+                (bound) => io.allowance(e.intent.recipient, e.preview.pay.atomic, bound),
+                signal,
+              ))
+            ) {
+              e.plan = validatePlan(
+                await io.prepareApproval(e.preview.pay.atomic),
+                "approve_usdc",
+                e.preview.expires_at,
+              );
+            } else {
+              checkPeerAbort(signal);
+              if (!e.ownAccount) fail("setup_required");
+              e.payeeHash ??= await io.registerOwnPayee(e.offer.rail.id, e.ownAccount);
+              checkPeerAbort(signal);
+              let deposit: MakerPreparedTransaction;
+              try {
+                deposit = await io.prepareDeposit(
+                  {
+                    intent: e.intent,
+                    rail: e.offer.rail.id,
+                    amount: e.preview.pay.atomic,
+                    payeeHash: e.payeeHash,
+                    capabilityRevision: e.preview.capability_revision,
+                  },
+                  signal,
+                );
+              } catch (error) {
+                checkPeerAbort(signal);
+                if (error instanceof MakerSetupRequired) throw error;
+                // The terms may have moved since the read above (a rate feed posts at
+                // any time): read them once more, so a change waits for the user.
+                await fresh(e, signal);
+                throw error;
+              }
+              e.plan = validatePlan(deposit, "create_deposit", e.preview.expires_at);
+            }
           } catch (error) {
             // Changed terms park the order: nothing to sign until the user confirms them.
             if (error instanceof MakerEstimateChanged)
               return update(e, "action_required", ["interact", "check_status"]);
             throw error;
-          }
-          if (!e.ownAccount) fail("setup_required");
-          if (
-            !(await boundedPeerRead(
-              (bound) => io.allowance(e.intent.recipient, e.preview.pay.atomic, bound),
-              signal,
-            ))
-          ) {
-            e.plan = validatePlan(
-              await io.prepareApproval(e.preview.pay.atomic),
-              "approve_usdc",
-              e.preview.expires_at,
-            );
-          } else {
-            checkPeerAbort(signal);
-            if (!e.ownAccount) fail("setup_required");
-            e.payeeHash ??= await io.registerOwnPayee(e.offer.rail.id, e.ownAccount);
-            checkPeerAbort(signal);
-            e.plan = validatePlan(
-              await io.prepareDeposit(
-                {
-                  intent: e.intent,
-                  rail: e.offer.rail.id,
-                  amount: e.preview.pay.atomic,
-                  payeeHash: e.payeeHash,
-                  capabilityRevision: e.preview.capability_revision,
-                },
-                signal,
-              ),
-              "create_deposit",
-              e.preview.expires_at,
-            );
           }
           checkPeerAbort(signal);
           return update(e, "action_required", ["check_status"]);

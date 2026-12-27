@@ -1,7 +1,9 @@
 import recorded from "./fixtures/usd-best-by-platform.json";
 import { createLivePeerOfframpProvider } from "./liveProvider.js";
 import type { UnsignedMakerSDK } from "./sdkMaker.js";
-import { describe, expect, it } from "vitest";
+import { peerPayeeHash } from "./payeeHash.js";
+import { createLiveMakerSDK } from "../offramp/port.js";
+import { describe, expect, it, vi } from "vitest";
 import { atomic, type RampIntent } from "@xochi/client";
 import { currencyInfo, getContracts, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import {
@@ -694,6 +696,79 @@ describe("default public maker reads", () => {
     expect((await resumed.orderStatus(preview.operation_id)).phase).toBe("awaiting_buyer");
     expect(plans).toBe(1);
     expect([...values.values()].join("")).not.toContain("synthetic-own-account");
+  });
+  it("asks again when a rate feed posts between the last read and the deposit", async () => {
+    const s = setup();
+    const values = new Map<string, string>();
+    const euros = async () => {
+      const raw = structuredClone(recorded);
+      raw.responseObject.fiat.currencyCode = "EUR";
+      return raw;
+    };
+    let deposits = 0;
+    const sdk = createLiveMakerSDK(wallet, { request: vi.fn() }, "production");
+    const provider = createLivePeerOfframpProvider({
+      publicClient: s.chain.client,
+      sdk: {
+        ...sdk,
+        registerPayeeDetails: async ({ payeeData }) => ({
+          hashedOnchainIds: [peerPayeeHash(payeeData[0].offchainId)],
+        }),
+        prepareCreateDeposit: async () => {
+          deposits++;
+          return {
+            prepared: { chainId: 8453, to: config.escrow as Hex, data: creation().data, value: 0n },
+          };
+        },
+      },
+      wallet,
+      fetch: s.indexer.fetch,
+      now: () => Date.parse(recorded.responseObject.quoteExpiresAt) - 10000,
+      storage: {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => void values.set(key, value),
+        removeItem: (key) => void values.delete(key),
+      },
+      discoveryReads: { bestByPlatform: euros, quote: euros },
+    });
+    await provider.setupOwnAccount("revolut", "alice", "own_account");
+    const eur = { ...intent, fiat: { ...intent.fiat, currency: "EUR" } };
+    const offer = provider
+      .normalizeCapabilities(await provider.capabilities(eur), eur)
+      .find((o) => o.rail.id === "revolut")!;
+    const preview = await provider.preview(eur, offer);
+    const id = preview.operation_id;
+    let { revision } = await provider.approve(preview, {
+      expected_revision: "0",
+      idempotency_key: "feed_approve",
+    });
+    // One ordinary post, 0.01% away, right after the order's last read of the rate.
+    const read = s.chain.client.readContract;
+    let posted = false;
+    s.chain.client.readContract = (async (args: { functionName: string }) => {
+      const answer = await read(args as Parameters<typeof read>[0]);
+      if (args.functionName === "allowance" && !posted) {
+        posted = true;
+        s.chain.rounds.unshift([107179200n, 0]);
+      }
+      return answer;
+    }) as typeof read;
+    const parked = await provider.interact(id, {
+      expected_revision: revision,
+      idempotency_key: "feed_moved",
+    });
+    expect(posted).toBe(true);
+    expect(parked.peer.state).toBe("action_required");
+    expect(deposits).toBe(0);
+    const { estimate } = await provider.orderStatus(id);
+    expect(estimate?.receive.atomic).not.toBe(preview.receive.atomic);
+
+    // Confirmed, the same order goes on to its deposit.
+    await provider.acceptEstimate(id, estimate!.capability_revision);
+    ({ revision } = (await provider.orderStatus(id)).snapshot);
+    await provider.interact(id, { expected_revision: revision, idempotency_key: "feed_deposit" });
+    expect((await provider.takeUnsignedPlan(id)).action).toBe("create_deposit");
+    expect(deposits).toBe(1);
   });
   it("reads Seller Autopilot from Peer's public status, never from registration alone", async () => {
     const hash = `0x${"cd".repeat(32)}`;
