@@ -551,6 +551,8 @@ function WalletSendForm({
         </div>
         {slides && (
           <AmountSlider
+            // A pick ends a drag: its ends were the last token's.
+            key={`${token.chainId}:${token.address}`}
             low={0n}
             high={balance}
             text={draft.amount}
