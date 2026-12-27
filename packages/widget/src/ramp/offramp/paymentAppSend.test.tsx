@@ -546,6 +546,27 @@ describe("estimate and review", () => {
     await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
   });
 
+  it("signs nothing for a press that began before the new estimate landed", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail();
+    enterPayee();
+    const hold = screen.getByRole("button", { name: "Hold to cash out" });
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "60" } });
+    expect(hold.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
+    await waitFor(() => expect(hold.getAttribute("aria-disabled")).toBe("false"), WAIT);
+    expect(hold.isConnected).toBe(true);
+    fireEvent.pointerUp(hold, { pointerId: 1 });
+    fireEvent.click(hold);
+    expect(hold.textContent).toBe("Hold to cash out");
+    expect(port.maker.registeredAccounts).toEqual([]);
+    expect(port.signed).toEqual([]);
+    // Assistive technology's own click on the active button goes on.
+    fireEvent.click(hold);
+    await approveInWallet(port, 2);
+  });
+
   it("closes the review when the new amount is over the cap", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.cap = "50000000";

@@ -718,6 +718,41 @@ it("replaces a lapsed quote in place while its offer is valid and someone is her
   expect(h.counts().signals).toBe(0);
 });
 
+it("buys nothing for a press that began while a lapsed quote was read again", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(new Date("2026-11-16T12:00:00.000Z"));
+  const h = await buyerHarness(Date.now(), undefined, 30_000);
+  runtimes.push(h.runtime);
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const quote = h.runtime.provider.preview.bind(h.runtime.provider);
+  let land!: () => void;
+  const landed = new Promise<void>((resolve) => (land = resolve));
+  vi.spyOn(h.runtime.provider, "preview").mockImplementationOnce(async (...args) => {
+    await landed;
+    return quote(...args);
+  });
+  const ready = vi.spyOn(h.runtime, "checkReadiness");
+  fireEvent.pointerDown(document.body);
+  await act(() => vi.advanceTimersByTimeAsync(20_001));
+  const hold = screen.getByRole("button", { name: "Hold to buy" });
+  expect(hold.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
+  await act(async () => {
+    land();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(hold.getAttribute("aria-disabled")).toBe("false");
+  expect(hold.isConnected).toBe(true);
+  fireEvent.pointerUp(hold, { pointerId: 1 });
+  await act(async () => {
+    fireEvent.click(hold);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(ready).not.toHaveBeenCalled();
+  expect(h.counts().signals).toBe(0);
+});
+
 it("keeps the shown quote when the rails renew the same offer", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);

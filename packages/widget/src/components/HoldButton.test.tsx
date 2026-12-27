@@ -59,6 +59,30 @@ it("confirms a click no key or pointer started (assistive technology), and says 
   );
 });
 
+it("never confirms a press that began while inactive, however long it lasts", () => {
+  const onConfirm = vi.fn();
+  const view = (disabled: boolean) => (
+    <HoldButton label="Hold to buy" disabled={disabled} onConfirm={onConfirm} />
+  );
+  const { rerender } = render(view(true));
+  const button = screen.getByRole("button");
+  fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
+  rerender(view(false));
+  act(() => vi.advanceTimersByTime(HOLD_MS));
+  fireEvent.pointerUp(button, { pointerId: 1 });
+  fireEvent.click(button);
+  expect(onConfirm).not.toHaveBeenCalled();
+  // Assistive technology still confirms, also after a press the browser cancelled.
+  fireEvent.click(button);
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+  rerender(view(true));
+  fireEvent.pointerDown(button, { button: 0, pointerId: 2 });
+  fireEvent.pointerCancel(button, { pointerId: 2 });
+  rerender(view(false));
+  fireEvent.click(button);
+  expect(onConfirm).toHaveBeenCalledTimes(2);
+});
+
 it("does nothing while disabled or busy, and stops a hold that becomes busy", () => {
   const disabled = setup({ disabled: true });
   fireEvent.click(disabled.button);

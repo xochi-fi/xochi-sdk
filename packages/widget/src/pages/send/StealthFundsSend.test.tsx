@@ -855,6 +855,23 @@ describe("own wallet", () => {
     );
   });
 
+  it("sends nothing for a press that began before the quote", async () => {
+    resolve.mockResolvedValue(named(WALLET, WALLET));
+    const { riddler } = mount();
+    openSend();
+    fireEvent.click(screen.getByRole("button", { name: "My wallet" }));
+    // Until the quote there is no hold, only an inactive Send.
+    expect(screen.queryByRole("button", { name: "Hold to send" })).toBeNull();
+    expect(sendButton()).toHaveProperty("disabled", true);
+    fireEvent.pointerDown(sendButton(), { button: 0, pointerId: 1 });
+    const hold = await screen.findByRole("button", { name: "Hold to send" });
+    fireEvent.pointerUp(hold, { pointerId: 1 });
+    fireEvent.click(hold);
+    // At most the confirm step, which asks for its own click.
+    screen.getByRole("button", { name: "Send" });
+    expect(riddler.requests.submit).toHaveLength(0);
+  });
+
   it("sends on a full hold and cancels when let go early", async () => {
     const { riddler } = await toMyWallet();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
