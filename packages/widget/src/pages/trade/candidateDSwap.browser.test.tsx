@@ -349,10 +349,10 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     if (balance.length > 12) {
       const past = balance.length > 16 || width < 344;
       long = long
-        .replaceAll("cd-field--folds", "cd-field--folds cd-field--balance-below")
+        .replaceAll("cd-field--folds", "cd-field--folds cd-field--balance-below cd-field--wordless")
         .replace(
           'class="cd-field"',
-          `class="cd-field cd-field--tucks${past ? " cd-field--long-balance" : ""}"`,
+          `class="cd-field cd-field--wordless cd-field--tucks${past ? " cd-field--long-balance" : ""}"`,
         );
       expect(long).toContain("cd-field--tucks");
     }
@@ -374,9 +374,14 @@ describe.skipIf(!available)("Candidate D swap card", () => {
         };
       });
     });
+    const foot = await tab.evaluate(
+      () => document.querySelector(".cd-field__foot")?.getBoundingClientRect().height,
+    );
     await context.close();
     const whole = { cut: false, outside: false, underFlip: false };
     expect(cut).toEqual([whole, whole]);
+    // One line where the card is wide: "Balance:" goes before that.
+    if (width === 440) expect(foot).toBeLessThanOrEqual(14);
   });
 
   it.each([288, 344, 440])(

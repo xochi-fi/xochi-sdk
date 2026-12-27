@@ -156,6 +156,6 @@
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn:has(+ .widget-report) {
-    margin-top: 6px;
+    margin-top: 4px;
   }
 }

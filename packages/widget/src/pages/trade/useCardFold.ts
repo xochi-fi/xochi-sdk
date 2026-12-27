@@ -1,7 +1,8 @@
 /**
  * What of a From or To card's last row has room in the rows above it on a
- * phone, as the classes phone.css lays out. The balance's digits always stay
- * whole, whatever becomes of its symbol.
+ * phone, as the classes phone.css lays out, and whether a wider frame's one
+ * line has room for the word "Balance:" (`cd-field--wordless`, swap.css). The
+ * balance's digits always stay whole, whatever becomes of its symbol.
  *
  * Measured from what is as wide in one layout as in another, so the answer
  * never changes itself.
@@ -11,13 +12,28 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /** Between the label, the balance and the recipient, and after the coin (phone.css). */
 const GAP = 4;
-/** Between the dollar value and the timer. */
+/** Between the dollar value and the timer: on a phone, and wider. */
 const NOTES_GAP = 6;
+const WIDE_NOTES_GAP = 10;
+/** The timer at "60s", so counting down to "9s" moves nothing. */
+const TIMER = 38.4;
 /** Text a fraction of a pixel over still clears its neighbour's own padding. */
 const SLACK = 0.5;
 
 const box = (card: Element, selector: string): DOMRect =>
   card.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+/**
+ * How wide a part of the balance is when shown whole. It may be cut or only
+ * read out, so this counts its characters: the font is monospaced, and the
+ * digits always stand at their own width.
+ */
+const whole = (card: Element, part: string): number => {
+  const digits = card.querySelector(".cd-balance__digits");
+  const count = digits?.textContent?.length ?? 0;
+  const text = card.querySelector(part)?.textContent?.length ?? 0;
+  return digits && count ? (digits.getBoundingClientRect().width / count) * text : 0;
+};
+const word = (card: Element): number => whole(card, ".cd-balance__word");
 const besideToken = (card: Element): number => {
   const row = box(card, ".cd-field__row");
   return (box(card, ".cd-token").left || row.right) - row.left + SLACK;
@@ -34,10 +50,23 @@ export function toFold(card: Element): string {
   const coin = box(card, ".cd-balance > svg").width;
   const start = box(card, ".cd-field__lead").right + coin + 3 * GAP;
   const balanceUp = digits === 0 || start + digits <= recipient + SLACK;
-  const [usd, timer] = [box(card, ".cd-note--usd").width, box(card, ".cd-note--timer").width];
+  const usd = box(card, ".cd-note--usd").width;
+  const shown = box(card, ".cd-note--timer").width;
+  const timer = shown && Math.max(shown, TIMER);
   const notes = usd + timer + (usd && timer ? NOTES_GAP : 0);
   const notesUp = (balanceUp ? notes : usd) <= besideToken(card);
-  return `cd-field--folds${balanceUp ? "" : " cd-field--balance-below"}${notesUp ? "" : " cd-field--notes-below"}`;
+  // The foot's 8 px gap, the coin and its 4 px.
+  const least = usd + timer + (usd && timer ? WIDE_NOTES_GAP : 0) + 8 + coin + GAP + digits;
+  const wide = least + word(card) + whole(card, ".cd-balance__symbol");
+  const { width } = box(card, ".cd-field__row");
+  return [
+    "cd-field--folds",
+    balanceUp ? "" : "cd-field--balance-below",
+    notesUp ? "" : "cd-field--notes-below",
+    wide > width && least <= width ? "cd-field--wordless" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
@@ -50,9 +79,16 @@ export function fromFold(card: Element): string {
   if (half === 0) return "";
   const note = box(card, ".cd-note").width;
   // 8 px past the middle, the foot's 8 px gap, the coin and its 4 px, less 7 px of padding.
-  const long = 25 + box(card, ".cd-balance__digits").width > half + SLACK;
-  if (!(long || note > half - 14) || note > besideToken(card)) return "";
-  return `cd-field--tucks${long ? " cd-field--long-balance" : ""}`;
+  const digits = 25 + box(card, ".cd-balance__digits").width;
+  const long = digits > half + SLACK;
+  const tucks = (long || note > half - 14) && note <= besideToken(card);
+  return [
+    tucks ? "cd-field--tucks" : "",
+    tucks && long ? "cd-field--long-balance" : "",
+    digits + word(card) > half + SLACK ? "cd-field--wordless" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function useCardFold(

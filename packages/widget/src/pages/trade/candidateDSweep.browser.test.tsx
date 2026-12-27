@@ -284,12 +284,13 @@ describe.skipIf(!available)("Candidate D sweep", () => {
       `url(data:font/woff2;base64,${readFileSync(resolve(SRC, "styles", file), "base64")})`,
   );
   it.each([
-    ["swapQuoted", 1280, 629],
+    // Less 26 px for the Rate row it has where no market price is known.
+    ["swapQuoted", 1280, 603],
     ["swapQuotedTall", 1280, 629],
     ["swapDeclined", 1280, 629],
     ["swapUnderMinimum", 1280, 629],
     ["swapShielded", 1280, 629],
-    ["swapQuoted", 460, 629],
+    ["swapQuoted", 460, 603],
     ["swapQuotedTall", 460, 629],
     ["swapDeclined", 460, 629],
     ["swapUnderMinimum", 460, 629],

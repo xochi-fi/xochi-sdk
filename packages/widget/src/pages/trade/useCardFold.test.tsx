@@ -7,6 +7,9 @@ import { fromFold, toFold } from "./useCardFold.js";
 
 afterEach(() => document.body.replaceChildren());
 
+/** Said of a wider frame's line only: its own test, below. */
+const WORDLESS = / ?cd-field--wordless/;
+
 /** A card of [left, width] boxes in a 280 px row, its token 156 px in. */
 function card(boxes: Record<string, [number, number]>): Element {
   const all: Record<string, [number, number]> = {
@@ -45,7 +48,7 @@ it.each([
     "cd-note--usd": [0, usd],
     "cd-note--timer": [0, 38],
   });
-  expect(toFold(to)).toBe(classes);
+  expect(toFold(to).replace(WORDLESS, "")).toBe(classes);
 });
 
 it.each([
@@ -55,5 +58,27 @@ it.each([
   ["no room under the amount", 116, 157, ""],
 ])("moves From's note up under the amount: %s", (_, digits, note, classes) => {
   const from = card({ "cd-balance__digits": [0, digits], "cd-note": [0, note] });
-  expect(fromFold(from)).toBe(classes);
+  expect(fromFold(from).replace(WORDLESS, "")).toBe(classes);
+});
+
+// To: 8 px, the coin and 4 px before the balance. Ten digits, so a letter is a tenth of them.
+it.each([
+  ["To, with room for it", toFold, 100, 66, false],
+  ["To, without", toFold, 100, 67, true],
+  ["From, with room for it", fromFold, 60, 30, false],
+  ["From, without", fromFold, 61, 30, true],
+])("drops the word Balance from a full line: %s", (_, fold, digits, usd, dropped) => {
+  const field = card({
+    "cd-recipient-wrap": [124, 156],
+    "cd-balance__digits": [0, digits],
+    "cd-note--usd": [0, usd],
+    "cd-balance__word": [0, 1],
+  });
+  const text = (name: string, value: string) => {
+    const part = field.querySelector(`.${name}`);
+    if (part) part.textContent = value;
+  };
+  text("cd-balance__digits", "1234567.89");
+  text("cd-balance__word", "Balance: ");
+  expect(fold(field).includes("cd-field--wordless")).toBe(dropped);
 });

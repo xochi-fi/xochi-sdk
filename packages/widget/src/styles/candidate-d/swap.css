@@ -615,6 +615,31 @@
   flex-shrink: 0;
 }
 
+/* Where "Balance:" would send the balance to a second line, the coin says it
+   alone, as on a phone; the word is still read (useCardFold.ts). */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .cd-field--wordless .cd-balance__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--wordless > .cd-field__row + .cd-field__foot {
+    flex-wrap: nowrap;
+  }
+
+  :root[data-look="candidate-d"]
+    .cd-field--wordless
+    > .cd-field__row
+    + .cd-field__foot
+    .cd-field__notes {
+    flex: none;
+  }
+}
+
 /* From's slider: its 44 px touch row between the amount and the last row, which
    nothing in it presses, so the flip button's box may reach over that row. */
 :root[data-look="candidate-d"] .cd-field > .amount-slider {
