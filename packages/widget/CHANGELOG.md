@@ -9,14 +9,14 @@
 - Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a link, a phone number with spaces or a name is refused as "Invalid characters".
 - Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
-- Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance, which is now beside the "Amount" label.
+- Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
 
 ### Changed
 
 - Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
 - Send shows what the recipient lookup says ("Looking up…", "Not found", "Lookup unavailable" with `Retry`) on the "To" line, in place of rows of its own.
-- Candidate D: every state of Send from the wallet fits a 344 x 542 frame, the slider and the main button included. The resolved recipient is on the "To" line, notices share lines, and recent recipients are one row. "Invite a friend" is an underlined action, as "Send with Stealth" is.
+- Candidate D: Send from the wallet fits a 344 x 542 frame, the slider and the main button included. The resolved recipient is on the "To" line, a long name is cut with "…" and read in full, and recent recipients are one row. One form is still taller: a Stealth send tried again to a name without Stealth, after "Invite a friend" or a refused Paste (13 px over) or with a destination to choose (29 px over). Its main button stays in view. "Invite a friend" is an underlined action, as "Send with Stealth" is.
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
 - Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum and the expiry (or what is missing) are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.

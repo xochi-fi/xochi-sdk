@@ -249,9 +249,9 @@
 }
 
 @media (max-width: 400px) {
-  /* Transfer: the same form, 6 px between its rows. */
+  /* Transfer: the same form, 6 px between its rows, less under several notices. */
   :root[data-look="candidate-d"] .launch-screen > .widget-panel .send-form--recipient {
-    gap: 6px;
+    gap: var(--send-row, 6px);
   }
 
   :root[data-look="candidate-d"] .send-form--recipient > .send-cta {
@@ -273,7 +273,7 @@
   :root[data-look="candidate-d"] .send-details {
     flex-flow: row wrap;
     align-items: center;
-    gap: 1px 6px;
+    gap: var(--send-line-gap, 1px) 6px;
   }
 
   :root[data-look="candidate-d"]
@@ -294,23 +294,35 @@
   :root[data-look="candidate-d"] .send-details :is(.send-note, .send-invite, .send-field__error) {
     padding: 0;
     font-size: 11px;
-    line-height: 15px;
+    line-height: var(--send-line, 15px);
     letter-spacing: -0.01em;
   }
 
-  /* Two notices or more: the rows close up, and the slider's 44 px row still
-     clears its neighbours. */
+  /* Two notices or more: the rows close up. Three, or an answer to the invite or
+     to Paste among them: the card does too. The slider's 44 px row always
+     clears its neighbours: it overhangs by exactly the gap. */
   :root[data-look="candidate-d"]
     .launch-screen
-    > .widget-panel
-    .send-form--recipient:has(.send-details .send-note ~ .send-note) {
-    gap: 4px;
+    > .widget-panel:has(.send-details .send-note ~ .send-note) {
+    --send-row: 4px;
   }
 
   :root[data-look="candidate-d"]
-    .send-form--recipient:has(.send-details .send-note ~ .send-note)
-    > .amount-slider {
-    margin-block: -4px;
+    .launch-screen
+    > .widget-panel:is(
+      :has(.send-details > .send-note ~ .send-note ~ .send-note),
+      :has(.send-details > .send-note):has(.send-mode .send-note ~ .send-note),
+      :has(.send-details .send-invite > [role="status"])
+    ) {
+    --send-row: 2px;
+    --send-line: 14px;
+    --send-line-gap: 0px;
+    gap: 4px;
+    padding-block: 4px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient > .amount-slider {
+    margin-block: calc(-1 * var(--send-row, 6px));
   }
 
   :root[data-look="candidate-d"] .send-form--recipient > .send-amount-head {
@@ -324,27 +336,67 @@
     line-height: 15px;
   }
 
-  /* The mode reads first, then "Arrives on"; the one action closes the notes.
-     It keeps its 44 px target: it overhangs the notes, which take no tap. */
-  :root[data-look="candidate-d"] .send-mode strong {
+  /* The mode and what it shows first; then each notice on a line of its own, but
+     for "First time sending here", which the one action follows; last, what the
+     action answered. The action keeps its 44 px target: it overhangs the notes,
+     which take no tap. */
+  :root[data-look="candidate-d"]
+    .send-details
+    :is(.send-note:not(.send-first-time), .send-field__error, .send-invite > span) {
+    flex-basis: 100%;
+  }
+
+  :root[data-look="candidate-d"] .send-details > .send-note[role="status"] {
+    order: -3;
+  }
+
+  :root[data-look="candidate-d"] .send-details .send-mode strong {
     order: -2;
   }
 
-  :root[data-look="candidate-d"] .send-mode .send-note {
+  :root[data-look="candidate-d"] .send-details .send-mode .send-note {
+    flex-basis: auto;
     order: -1;
-  }
-
-  :root[data-look="candidate-d"]
-    .send-details
-    :is(.send-recipient-row > .send-note, .send-mode__action, .send-invite > button) {
-    order: 1;
   }
 
   :root[data-look="candidate-d"]
     .send-details:has(.send-mode .send-note + .send-note)
     .send-recipient-row
     > .send-note {
+    flex-basis: auto;
     order: -1;
+  }
+
+  :root[data-look="candidate-d"] .send-details :is(.send-mode__action, .send-invite > button) {
+    order: 1;
+  }
+
+  :root[data-look="candidate-d"] .send-details .send-invite > [role="status"] {
+    order: 2;
+  }
+
+  /* The name stands on the To line already: here it gives way to the notice
+     (26 characters with the space, and one over), and is read in full. */
+  :root[data-look="candidate-d"] .send-details .send-invite__cant {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .send-details .send-invite__who {
+    display: inline-block;
+    max-width: calc(100% - 27ch);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+
+  /* The largest balances: one line too. */
+  :root[data-look="candidate-d"] .send-form--recipient > .send-amount-head > .send-field__hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   :root[data-look="candidate-d"] .send-details :is(.send-mode__action, .send-invite > button) {

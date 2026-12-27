@@ -405,7 +405,7 @@ describe("send to an address", () => {
     const amount = sendForm().getByLabelText<HTMLInputElement>("Amount");
     const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
     expect(sendForm().queryByRole("button", { name: "Max" })).toBeNull();
-    sendForm().getByText("Balance 1,234.567891 USDC");
+    sendForm().getByText("Balance 1,234.56 USDC");
     fireEvent.change(slider, { target: { value: slider.max } });
     expect(amount.value).toBe("1,234.567891");
     fireEvent.change(slider, { target: { value: "1" } });

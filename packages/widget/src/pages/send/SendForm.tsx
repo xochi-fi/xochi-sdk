@@ -312,11 +312,12 @@ function WalletSendForm({
           item.data.recipient.toLowerCase() === recipient.address?.toLowerCase(),
       );
     const slides = token !== undefined && balance !== null && balance > 0n;
+    // As Swap's From card shows it; the slider and the checks read all of it.
     const hint = (errors.amount || (balance !== null && token)) && (
       <span className="send-field__hint">
         {errors.amount ??
           (token && balance !== null
-            ? `Balance ${exact(balance, token.decimals)} ${token.symbol}`
+            ? `Balance ${formatTokenAmount(balance, token.decimals, 2)} ${token.symbol}`
             : "")}
       </span>
     );
@@ -490,11 +491,16 @@ function WalletSendForm({
             !recipient.stealthMetaAddress &&
             !recipient.shieldedAlias && (
               <p className="send-note send-invite">
-                <span>{recipient.name ?? "This wallet"} can't receive Stealth yet</span>
+                <span className="send-invite__cant">
+                  <span className="send-invite__who">{recipient.name ?? "This wallet"}</span> can't
+                  receive Stealth yet
+                </span>
                 <StealthInvite key={input} />
               </p>
             )}
-          {!contract && firstTime && <p className="send-note">First time sending here</p>}
+          {!contract && firstTime && (
+            <p className="send-note send-first-time">First time sending here</p>
+          )}
         </div>
         {/* With the slider the balance goes beside the label: the form has to fit a small embed. */}
         {slides ? (
