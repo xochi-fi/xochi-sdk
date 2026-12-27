@@ -11,7 +11,7 @@
 
 ### Changed
 
-- Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If the app does not take the new amount, Cash out asks for another instead of picking one.
+- Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
 - Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.
 - What Cash out's first info button showed, the Peer escrow address included, is behind one info button beside `Max`, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.

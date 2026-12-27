@@ -29,6 +29,8 @@ interface RailPickerProps {
   selected?: Pick<RailCard, "id" | "name">;
   /** The live cards behind the summary. Empty means the catalog has not been checked. */
   cards?: RailCard[];
+  /** The apps named before any card is read; every known app when absent. */
+  apps?: readonly string[];
   /** Existing flow status, used as an availability clue without widening the data model. */
   availability?: string;
   unavailable: RailCard[];
@@ -205,6 +207,7 @@ function CandidateDRailPicker({
   guest,
   selected,
   cards = [],
+  apps = Object.keys(RAIL_NAMES),
   availability,
   unavailable,
   setup,
@@ -213,7 +216,7 @@ function CandidateDRailPicker({
   compact,
   onOpen,
 }: RailPickerProps) {
-  const catalog = Object.entries(RAIL_NAMES).map(([id, name]) => ({ id, name }));
+  const catalog = apps.map((id) => ({ id, name: RAIL_NAMES[id] }));
   const shown = cards.length ? cards : catalog;
   const ids = shown.map(({ id }) => id);
   const names = shown.map(({ name }) => name);

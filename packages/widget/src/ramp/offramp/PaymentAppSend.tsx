@@ -51,6 +51,7 @@ import {
   overallCard,
   parseRampAmount,
   preferredRail,
+  RAIL_NAMES,
   railCard,
   type RailCard,
 } from "../availability/model.js";
@@ -673,6 +674,11 @@ function EditStep({
       ? state.status === "loading"
       : chosen !== undefined && flow.busy === "estimating";
 
+  /** What the picker names before Peer is read: the apps that pay this currency. */
+  const apps = Object.keys(RAIL_NAMES).filter((id) =>
+    port.payoutCurrencies(id).some((code) => code === currency),
+  );
+
   /** Before an app's own step: connect, or ask for an estimate that is not coming. */
   const action =
     !account && onConnectRequest ? (
@@ -763,6 +769,7 @@ function EditStep({
                 (quote && { id: quote.offer.rail.id, name: quote.railName })
               }
               cards={cards.map(({ card }) => card)}
+              apps={apps}
               // The line below already says how much is missing.
               availability={deficit === undefined ? status : ""}
               unavailable={blocked
