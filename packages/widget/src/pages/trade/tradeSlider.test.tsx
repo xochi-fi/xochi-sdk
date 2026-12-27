@@ -19,6 +19,7 @@ import {
   type StubbedRoute,
 } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { useSwapPanel } from "./useSwapPanel.js";
 import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 import { TOKENS } from "./config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -244,6 +245,44 @@ describe("Trade's amount slider", () => {
     const review = await screen.findByRole("dialog", {}, WAIT);
     fireEvent.click(within(review).getByRole("button", { name: "Confirm swap" }));
     await waitFor(() => expect(signed).toEqual(["42000000"]), WAIT);
+  });
+
+  it("submits nothing while its button is off: by key, by submit event, or past the button", async () => {
+    const { signed } = venue();
+    let panel: ReturnType<typeof useSwapPanel> | undefined;
+    const Hook = () => {
+      panel = useSwapPanel(null);
+      return null;
+    };
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await quoted("10");
+    press(20);
+    moveTo(60);
+    moveTo(20);
+    expect(button().disabled).toBe(true);
+    for (const target of [pay(), slider(), button()]) {
+      fireEvent.keyDown(target, { key: "Enter" });
+      fireEvent.keyPress(target, { key: "Enter", charCode: 13 });
+      fireEvent.keyUp(target, { key: "Enter" });
+      fireEvent.submit(target);
+    }
+    fireEvent.submit(document.querySelector(".trade-card__form") as HTMLElement);
+    await settle(200);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+
+    // What the button calls, without the button.
+    await renderTrade(<Hook />, connected);
+    act(() => panel?.handleAmountChange("20"));
+    await waitFor(() => expect(panel?.intent.canSign).toBe(true), WAIT);
+    act(() => panel?.slider.onDrag(true));
+    await act(async () => panel?.handleMarketSubmit());
+    expect(panel?.flowOpen).toBe(false);
+    act(() => panel?.slider.onDrag(false));
+    await act(async () => panel?.handleMarketSubmit());
+    expect(panel?.flowOpen).toBe(true);
+    expect(signed).toEqual([]);
   });
 
   it("asks once after the last of several key presses", async () => {
