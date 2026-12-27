@@ -226,6 +226,11 @@ const receiptFor = (chain: Chain, params: unknown) => {
   };
 };
 
+/** What every ERC-20 `balanceOf` answers: one figure, or one per chain id (0 on the rest). */
+type TokenBalance = bigint | Readonly<Record<number, bigint>>;
+const balanceOn = (balance: TokenBalance, chain: Chain): bigint =>
+  typeof balance === "bigint" ? balance : (balance[chain.id] ?? 0n);
+
 const testTransport = (chain: Chain, tokenBalance: bigint) =>
   custom({
     request: async ({ method, params }: { method: string; params?: unknown }) => {
@@ -276,7 +281,7 @@ function hostWalletMock() {
 }
 
 export function makeTestConfig(
-  tokenBalance = 0n,
+  tokenBalance: TokenBalance = 0n,
   hostWallet = false,
   chains: readonly [Chain, ...Chain[]] = CHAINS,
   connector?: CreateConnectorFn,
@@ -297,12 +302,12 @@ export function makeTestConfig(
           : mock({ accounts: [TEST_ACCOUNT], features: { reconnect: true } })),
     ],
     transports: {
-      [mainnet.id]: testTransport(mainnet, tokenBalance),
-      [base.id]: testTransport(base, tokenBalance),
-      [arbitrum.id]: testTransport(arbitrum, tokenBalance),
-      [optimism.id]: testTransport(optimism, tokenBalance),
-      [polygon.id]: testTransport(polygon, tokenBalance),
-      [robinhood.id]: testTransport(robinhood, tokenBalance),
+      [mainnet.id]: testTransport(mainnet, balanceOn(tokenBalance, mainnet)),
+      [base.id]: testTransport(base, balanceOn(tokenBalance, base)),
+      [arbitrum.id]: testTransport(arbitrum, balanceOn(tokenBalance, arbitrum)),
+      [optimism.id]: testTransport(optimism, balanceOn(tokenBalance, optimism)),
+      [polygon.id]: testTransport(polygon, balanceOn(tokenBalance, polygon)),
+      [robinhood.id]: testTransport(robinhood, balanceOn(tokenBalance, robinhood)),
     },
     // Disable automatic batching of individual reads. `readContracts` still
     // invokes explicit aggregate3 on chains that register multicall3, so the
@@ -364,7 +369,7 @@ interface RenderTradeOptions {
    */
   walletChainId?: number;
   /** What every ERC-20 `balanceOf` answers, in base units (default: an empty wallet). */
-  tokenBalance?: bigint;
+  tokenBalance?: TokenBalance;
   /** The wallet is the embedding page's, lent over `@xochi/widget-lib` (default: false). */
   hostWallet?: boolean;
   /** Exercise the real capability-dependent opening instead of the order fixtures' corridor. */
