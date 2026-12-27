@@ -1,10 +1,6 @@
 /* Trade/Cash out cash-out: review, wallet steps and order progress.
    Text stays on the shared scale; status is said in words, not only colour. */
 
-.ramp-rails .send-review__facts dd {
-  overflow-wrap: anywhere;
-}
-
 /* What is paid, and what lands where, on one line. */
 .cash-line,
 .cash-line__pay,

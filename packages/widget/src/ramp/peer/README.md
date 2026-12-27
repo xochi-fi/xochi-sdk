@@ -162,7 +162,8 @@ is made without `--live`; CI never invokes the live probe.
 `offramp`. Use it with S4's `createRampClient`. The discovery reader must supply
 fresh maker evidence as described above; `io.readiness` independently checks the
 oracle/feed pause, identity attestation and seller setup. PayPal and Alipay
-always require attestation. Unknown seller setup fails closed. An explicit Seller
+would always require attestation; Cash out offers neither ("Payout currencies"), so
+`IDENTITY_RAILS` only guards against adding one there by itself. Unknown seller setup fails closed. An explicit Seller
 Autopilot/credential refusal becomes `setup_required` on subsequent discovery,
 with `capability_unavailable` in the bounded ramp snapshot and `setup_required`
 as the safe `orderStatus().reason`; no exception text escapes.
@@ -238,13 +239,10 @@ public status for the registered payee hash (`GET
 /v2/makers/{rail}/{hash}/seller-credential/status`) and is ready only on `active`
 (`inactive`/`missing` stay `setup_required`; an unreadable answer is `unknown`, i.e.
 temporarily unavailable), so registration alone never enables those deposits.
-Identity-attestation rails (PayPal, Alipay) report `identitySetupAvailable:
-false` in the default transport and read as unavailable, not as setup. `sellerSetup(rail)` then names the step left: `connect` (Venmo and X
+`sellerSetup(rail)` then names the step left: `connect` (Venmo and X
 Money on production: `connectSeller` opens Peer's hosted mailbox connect page from
 the user's click) or `peer_app` (finish in app.peer.xyz; the UI rechecks on
-return). Identity-attestation
-rails remain `setup_required` in the default transport rather than fabricating an
-attestation. Re-enter account setup for a new cash-out after a runtime reload;
+return). Re-enter account setup for a new cash-out after a runtime reload;
 existing deposits resume entirely from their chain mapping without any payee input.
 
 The default receipt reader compares sender, chain, target, calldata and value

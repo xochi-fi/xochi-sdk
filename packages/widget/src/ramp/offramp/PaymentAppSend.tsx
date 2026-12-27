@@ -1015,12 +1015,12 @@ function FundingChoices({
   );
 }
 
-/** What each app calls the account, by display name. */
+/** What each app calls the account, by app id. */
 const PAYEE_FORMS: Readonly<Record<string, { label: string; hint?: string }>> = {
-  Venmo: { label: "@username" },
-  Chime: { label: "$ChimeSign" },
-  Wise: { label: "Wisetag", hint: "Turn on “Find me by Wisetag”" },
-  Revolut: { label: "Revolut tag" },
+  venmo: { label: "@username" },
+  chime: { label: "$ChimeSign" },
+  wise: { label: "Wisetag", hint: "Turn on “Find me by Wisetag”" },
+  revolut: { label: "Revolut tag" },
 };
 
 /** Own-account entry: the handle must belong to the user; its accessible name says so. */
@@ -1124,7 +1124,7 @@ function AccountSetup({
       }}
     >
       <PayeeField
-        rail={name}
+        rail={rail}
         value={value}
         disabled={flow.busy === "setup"}
         onValue={(next) => {
@@ -1306,7 +1306,7 @@ function ReviewStep({
       {confirmedMask === undefined && (
         <div className="send-form" aria-label="Payout account" role="group">
           <PayeeField
-            rail={quote.railName}
+            rail={quote.offer.rail.id}
             label={`Your own ${quote.railName} account`}
             value={payee}
             onValue={setPayee}

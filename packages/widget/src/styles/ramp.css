@@ -111,11 +111,6 @@
   align-items: baseline;
 }
 
-.ramp-rail__name {
-  font-weight: 600;
-  color: var(--pearl-cream);
-}
-
 .ramp-rail__status {
   font-family: var(--font-mono);
   font-size: 0.75rem;
