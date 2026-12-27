@@ -9,7 +9,7 @@
  *
  * The currency is a DISPLAY and ramp-default currency, never a settlement
  * asset: only fiat units Xochi can value from its own price feed (a live
- * EUR or CHF stablecoin print against USD) are listed.
+ * EUR, GBP or CHF stablecoin print against USD) are listed.
  */
 
 import { countryForTimeZone } from "./timezones.js";
@@ -43,7 +43,7 @@ export const PREFERENCE_LOCALES = [
 export type PreferenceLocale = (typeof PREFERENCE_LOCALES)[number]["tag"];
 
 /** Display currencies: USD, plus each fiat unit the price feed can value live. */
-export const PREFERENCE_CURRENCIES = ["USD", "EUR", "CHF"] as const;
+export const PREFERENCE_CURRENCIES = ["USD", "EUR", "GBP", "CHF"] as const;
 export type PreferenceCurrency = (typeof PREFERENCE_CURRENCIES)[number];
 
 /**
@@ -85,7 +85,7 @@ export const PREFERENCE_COUNTRIES: readonly string[] = ISO_COUNTRIES.split(" ").
 );
 const COUNTRY_SET: ReadonlySet<string> = new Set(PREFERENCE_COUNTRIES);
 
-/** Where the euro or the franc is the legal tender; every other country shows USD. */
+/** Where the euro, the pound or the franc is the legal tender; every other country shows USD. */
 const COUNTRY_CURRENCY: Readonly<Record<string, PreferenceCurrency>> = Object.fromEntries([
   ...(
     "AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK " +
@@ -94,6 +94,11 @@ const COUNTRY_CURRENCY: Readonly<Record<string, PreferenceCurrency>> = Object.fr
   )
     .split(" ")
     .map((code) => [code, "EUR"] as const),
+  // The Crown Dependencies issue their own pounds, at par with sterling.
+  ["GB", "GBP"],
+  ["GG", "GBP"],
+  ["IM", "GBP"],
+  ["JE", "GBP"],
   ["CH", "CHF"],
   ["LI", "CHF"],
 ]);
@@ -140,7 +145,7 @@ export function isPreferenceCountry(value: unknown): value is string {
   return typeof value === "string" && COUNTRY_SET.has(value);
 }
 
-/** The display currency of `country`: EUR or CHF where it is legal tender, else USD. */
+/** The display currency of `country`: EUR, GBP or CHF where it is legal tender, else USD. */
 export function currencyForCountry(country: string): PreferenceCurrency {
   return Object.prototype.hasOwnProperty.call(COUNTRY_CURRENCY, country)
     ? COUNTRY_CURRENCY[country]
