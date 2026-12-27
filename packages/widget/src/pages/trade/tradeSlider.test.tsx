@@ -360,6 +360,29 @@ describe("Trade's amount slider", () => {
     expect(pay().value).toBe("0");
   });
 
+  it.runIf(candidateD())("keeps both dollar values from 1,000 up", async () => {
+    const at = Math.floor(Date.now() / 1000);
+    venue({
+      "/api/prices": {
+        body: {
+          prices: { USDC: 1 },
+          live: true,
+          sources: { USDC: "defillama" },
+          updated_at: { USDC: at },
+        },
+      },
+    });
+    await renderTrade(<SwapPanel />, { ...connected, tokenBalance: 4_000_000_000n });
+    fireEvent.change(slider(), { target: { value: slider().max } });
+    await quoted("2,000");
+    expect(pay().value).toBe("4,000");
+    const dollars = Array.from(document.querySelectorAll(".cd-note--usd"), (n) => n.textContent);
+    expect(dollars).toEqual([
+      expect.stringContaining("$4,000.00"),
+      expect.stringContaining("$2,000.00"),
+    ]);
+  });
+
   it("ends at the balance cut to six decimals, as the token picker's Max does", async () => {
     venue();
     const weth = TOKENS[8453].find((token) => token.symbol === "WETH");

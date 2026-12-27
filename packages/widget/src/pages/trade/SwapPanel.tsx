@@ -337,7 +337,7 @@ export function SwapPanel({
   // a fallback price stated as a value).
   const { livePrices } = usePrices();
   const usdOf = (value: string, symbol: string): number | null => {
-    const number = Number(value);
+    const number = Number(value.replaceAll(",", ""));
     return value === "" || !Number.isFinite(number) || number <= 0
       ? null
       : estimateUsdFrom(
@@ -1162,7 +1162,7 @@ export function SwapPanel({
                   ) : fromNote === "balance" ? (
                     <FieldNote kind="balance" />
                   ) : (
-                    <UsdNote value={usdOf(amount.replaceAll(",", ""), fromToken.symbol)} />
+                    <UsdNote value={usdOf(amount, fromToken.symbol)} />
                   )}
                 </span>
                 {isConnected && (
