@@ -481,7 +481,33 @@ describe("Buy rails", () => {
     expect(await screen.findByText(/Lookup failed. Retry after/)).toBeTruthy();
   });
 
-  it("distinguishes an unsupported currency, no offers and a failed lookup", async () => {
+  it.each(
+    ["EUR", "GBP", "MXN", "USD"].flatMap((currency) =>
+      [undefined, ACCOUNT].map((account) => ({ currency, account })),
+    ),
+  )("opens Buy for a host passing $currency as for one passing none (wallet: $account)", (row) => {
+    const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
+    const html = (fiatCurrency?: string) => {
+      const { container, unmount } = renderRails(
+        port,
+        <RampRails
+          direction="onramp"
+          account={row.account}
+          fiatCurrency={fiatCurrency}
+          active
+          onConnectRequest={() => undefined}
+        />,
+      );
+      const seen = container.innerHTML.replace(/_r_[0-9a-z]+_/g, "id");
+      expect(screen.queryByLabelText("Pay in")).toBeNull();
+      expect(screen.queryByText("USD only")).toBeNull();
+      unmount();
+      return seen;
+    };
+    expect(html(row.currency)).toBe(html());
+  });
+
+  it("distinguishes no offers and a failed lookup, in USD whatever the host's currency", async () => {
     const discover = vi
       .fn<RampDiscoveryPort["discover"]>()
       .mockResolvedValueOnce({
@@ -495,9 +521,6 @@ describe("Buy rails", () => {
       <RampRails direction="onramp" account={ACCOUNT} fiatCurrency="EUR" active />,
     );
     typeAmount("5");
-    expect(screen.getByRole("status").textContent).toBe("USD only");
-    expect(discover).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Pay in"), { target: { value: "USD" } });
     expect(await screen.findByText("No offers for this amount")).toBeTruthy();
     typeAmount("55");
     expect((await screen.findByText("Couldn’t reach Peer")).textContent).toMatch(
@@ -508,6 +531,7 @@ describe("Buy rails", () => {
       "5000000",
       "55000000",
     ]);
+    expect(discover.mock.calls.map(([intent]) => intent.fiat.currency)).toEqual(["USD", "USD"]);
   });
 
   it("keeps the selected app and amount while overall results take precedence on retry", async () => {

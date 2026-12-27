@@ -51,11 +51,16 @@ const OVERALL_CODES: ReadonlyMap<string, DiagCode> = new Map([
   ["Lookup failed", "lookup_failed"],
 ]);
 
+/** Buy takes USD only; Cash out's own list is the port's (`payoutCurrencies`). */
+const takesCurrency = (direction: RampDirection, currency: string) =>
+  direction === "offramp" || currency === "USD";
+
 interface RampRailsProps {
   direction: RampDirection;
   /** Connected wallet, the onramp recipient and offramp seller. */
   account: string | undefined;
-  /** Host default (`fiatCurrency`); the only other choice is USD. */
+  /** Host default (`fiatCurrency`), ignored where this direction cannot take it;
+   *  the only other choice is USD. */
   fiatCurrency?: string;
   draft?: { amount: string; currency: string; rail: string };
   /** Whether this surface is the visible one; hidden surfaces read nothing. */
@@ -73,19 +78,20 @@ interface RampRailsProps {
 export function RampRails({
   direction,
   account,
-  fiatCurrency = "USD",
+  fiatCurrency: hostCurrency = "USD",
   draft,
   active,
   onConnectRequest,
   renderSelected,
 }: RampRailsProps) {
   const id = useId();
+  const fiatCurrency = takesCurrency(direction, hostCurrency) ? hostCurrency : "USD";
   const [locked, setLocked] = useState<{ intent: RampIntent; offer: RampOffer }>();
   const copy = COPY[direction];
   const [amountText, setAmountText] = useState(draft?.amount ?? "");
   const [currency, setCurrency] = useState(draft?.currency ?? fiatCurrency);
   const [selected, setSelected] = useState<string | undefined>(draft?.rail);
-  const unsupportedCurrency = direction === "onramp" && currency !== "USD";
+  const unsupportedCurrency = !takesCurrency(direction, currency);
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
   const { state, now, readClock, settlement, refresh, cap } = useRampDiscovery({
