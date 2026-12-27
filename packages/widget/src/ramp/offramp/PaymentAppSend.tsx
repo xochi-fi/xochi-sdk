@@ -475,7 +475,7 @@ function EditStep({
     focusAfterBalanceRetry.current = false;
     if (document.activeElement === document.body) amountInput.current?.focus();
   }, [balanceNote]);
-  const { state, now, refresh } = useOfframpRails({
+  const { state, now, refresh, renew } = useOfframpRails({
     port,
     runtime: flow.runtime,
     settlement,
@@ -774,6 +774,10 @@ function EditStep({
                 .map(({ card }) => card)}
               choices={selectable.length ? (close) => choices(selectable, close) : undefined}
               setup={setup.length ? (close) => choices(setup, close) : undefined}
+              onOpen={() => {
+                // An expired offer is not listed: read again, so its app comes back.
+                if (cards.some(({ card }) => card.state === "expired")) renew();
+              }}
             />
             {(gets !== undefined || getting) && (
               <span className="cash-line__get">

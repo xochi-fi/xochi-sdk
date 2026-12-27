@@ -37,6 +37,7 @@ interface RailPickerProps {
   disabled?: boolean;
   /** Cash out: the chosen app's logo alone, inline, and a sheet of logos over names. */
   compact?: boolean;
+  onOpen?: () => void;
 }
 
 /** The compact trigger: the app's logo (its name without one), or the title before a choice. */
@@ -98,6 +99,7 @@ function ClassicRailPicker({
   choices,
   disabled,
   compact,
+  onOpen,
 }: RailPickerProps) {
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -133,6 +135,7 @@ function ClassicRailPicker({
           if (!canOpen) return;
           event.currentTarget.focus();
           setOpen(true);
+          onOpen?.();
         }}
       >
         {compact ? (
@@ -208,6 +211,7 @@ function CandidateDRailPicker({
   choices,
   disabled,
   compact,
+  onOpen,
 }: RailPickerProps) {
   const catalog = Object.entries(RAIL_NAMES).map(([id, name]) => ({ id, name }));
   const shown = cards.length ? cards : catalog;
@@ -321,6 +325,7 @@ function CandidateDRailPicker({
           stay();
           closePreview();
           setDialogOpen(true);
+          onOpen?.();
         }}
       >
         {compact ? (

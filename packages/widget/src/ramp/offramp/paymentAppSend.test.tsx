@@ -994,6 +994,60 @@ describe("payment app setup", () => {
     await staysOpen();
   });
 
+  it("lists a ready app again once its offer expired behind another app's setup", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const { ready } = port.maker;
+    vi.spyOn(port.maker, "readiness").mockImplementation(async (...args: unknown[]) => ({
+      ...ready,
+      sellerSetup: args[1] === "revolut" ? "required" : "ready",
+    }));
+    const { provider } = await port.runtime(TEST_ACCOUNT);
+    const reads = vi.spyOn(provider, "capabilities");
+    const setup = await chooseSetupRail(port);
+    const tag = setup.getByRole("textbox", { name: "Revolut tag" });
+    fireEvent.change(tag, { target: { value: PAYEE } });
+    const before = reads.mock.calls.length;
+    const open = async () => within(await openRampPicker("Payout app"));
+    const close = () => fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const expire = async () => {
+      await act(() => vi.advanceTimersByTimeAsync(21_000));
+      port.maker.clock.t = Date.now();
+    };
+    /** The step and all that was typed in it. */
+    const untouched = () => {
+      expect(tag.isConnected).toBe(true);
+      expect(tag).toHaveProperty("value", PAYEE);
+      expect(screen.getByLabelText("USDC to cash out")).toHaveProperty("value", "25");
+      expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+      expect(payout()).toBe("You get ≈ 24.75");
+    };
+
+    // Good offers: opening asks Peer nothing.
+    (await open()).getByRole("button", { name: "Wise" });
+    close();
+    await expire();
+    expect(reads.mock.calls.length).toBe(before);
+
+    // Expired ones: one read, with the sheet and the step left as they are.
+    const apps = await open();
+    apps.getByRole("button", { name: "Revolut" });
+    untouched();
+    await apps.findByRole("button", { name: "Wise" }, WAIT);
+    untouched();
+    expect(reads.mock.calls.length).toBe(before + 1);
+    close();
+
+    // A read that fails takes nothing away.
+    await expire();
+    reads.mockRejectedValueOnce(new Error("offline"));
+    await open();
+    await waitFor(() => expect(reads.mock.calls.length).toBe(before + 2), WAIT);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    untouched();
+    expect(reads.mock.calls.length).toBe(before + 2);
+  });
+
   describe("once a registered account is under review", () => {
     /** Registers Revolut and reaches its review. The next read of Peer waits for `land`. */
     async function registered(port: TestOfframpPort) {
