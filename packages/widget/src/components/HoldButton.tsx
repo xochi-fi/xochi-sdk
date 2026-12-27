@@ -50,8 +50,9 @@ export function HoldButton({
   function start(pointer: boolean) {
     // A pointer's press ends in a click that must not confirm on its own, also
     // when the button was inactive at the press and is not at the lift; a held
-    // key's default (the click) is prevented, so nothing follows it.
-    physical.current = pointer;
+    // key's default (the click) is prevented, so nothing follows it, and a key
+    // tapped during a pointer's press does not change what its click is.
+    if (pointer) physical.current = true;
     if (inert || timer.current) return;
     setHolding(true);
     timer.current = setTimeout(() => {

@@ -32,6 +32,16 @@ it("confirms once a pointer is held for the whole hold, never on a tap", () => {
   expect(onConfirm).toHaveBeenCalledOnce();
 });
 
+it("never confirms a pointer's tap with a key tapped during it", () => {
+  const { onConfirm, button } = setup();
+  fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
+  fireEvent.keyDown(button, { key: "Enter" });
+  fireEvent.keyUp(button, { key: "Enter" });
+  fireEvent.pointerUp(button, { pointerId: 1 });
+  fireEvent.click(button);
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
 it("holds with Space or Enter and cancels on an early release", () => {
   const { onConfirm, button } = setup();
   for (const key of [" ", "Enter"]) {
