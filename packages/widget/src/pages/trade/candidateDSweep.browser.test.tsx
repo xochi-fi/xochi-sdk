@@ -272,11 +272,12 @@ describe.skipIf(!available)("Candidate D sweep", () => {
   // A quoted Swap fits a 1280x720 desktop under xochi's /trade header (review
   // round 3 NIT 3): the frame starts 83 px down and the host pads 8 px under
   // it, so the widget has 629 px. The tallest quote (graded fees, the
-  // stablecoin shortfall paragraph, an over-the-balance note) included. At
-  // 344 wide it fits a phone's 542 px frame, all but the declined quote, whose
-  // Max keeps the To card's last row (item 749). The recorded pages have no Trust row; the site's
-  // has one, so the recorded one goes in where the panel puts it, and the
-  // shipped font sets the text (a fallback wraps lines it does not).
+  // stablecoin shortfall paragraph, an over-the-balance note) included, in a
+  // page's whole width and in the embed's default frame (460 px). At 344 wide
+  // it fits a phone's 542 px frame, all but the declined quote, whose Max keeps
+  // the To card's last row (item 749). The recorded pages have no Trust row;
+  // the site's has one, so the recorded one goes in where the panel puts it,
+  // and the shipped font sets the text (a fallback wraps lines it does not).
   const fonts = readFileSync(resolve(SRC, "styles/fonts.css"), "utf8").replace(
     /url\("(\.\.\/assets\/fonts\/[^"?]+)[^"]*"\)/g,
     (_, file: string) =>
@@ -288,6 +289,11 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     ["swapDeclined", 1280, 629],
     ["swapUnderMinimum", 1280, 629],
     ["swapShielded", 1280, 629],
+    ["swapQuoted", 460, 629],
+    ["swapQuotedTall", 460, 629],
+    ["swapDeclined", 460, 629],
+    ["swapUnderMinimum", 460, 629],
+    ["swapShielded", 460, 629],
     ["swapQuoted", 344, 542],
     ["swapQuotedTall", 344, 542],
     ["swapDeclined", 344, 570],
