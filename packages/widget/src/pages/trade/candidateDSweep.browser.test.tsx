@@ -182,6 +182,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:stealthGuidance",
         "page:wrongChain",
         "page:transfer",
+        "page:transferBalance",
         "page:sendQuote",
         "page:claim",
         "page:activity",

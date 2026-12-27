@@ -30,6 +30,7 @@ import type { SendDestinationKind } from "../trade/WidgetTabs.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { useLocalSends } from "../../hooks/useLocalSends.js";
 import { useSendRecipient } from "./useSendRecipient.js";
+import { AmountSlider } from "../../components/AmountSlider.js";
 import { RecipientChip } from "./RecipientChip.js";
 import { parseStealthMetaAddress } from "./stealthRecipient.js";
 import { MODE_META, SHIELDED_DEPOSIT_NOTE } from "../trade/settlementCopy.js";
@@ -189,6 +190,8 @@ function WalletSendForm({
     { chainIds, balance },
   );
   const amountCheck = token ? checkSendAmount(draft.amount, token, balance) : null;
+  /** The amount in the field, whatever the balance: where the slider's thumb stands. */
+  const typed = token ? checkSendAmount(draft.amount, token, null) : null;
   const errors: AddressSendErrors = attempted && !check.ok ? check.errors : {};
   const update = (patch: Partial<AddressSendDraft>): void => {
     onEditRetry?.();
@@ -301,6 +304,20 @@ function WalletSendForm({
           item.status !== "failed" &&
           item.data.recipient.toLowerCase() === recipient.address?.toLowerCase(),
       );
+    const slides = token !== undefined && balance !== null && balance > 0n;
+    const hint = (errors.amount || (balance !== null && token)) && (
+      <span className="send-field__hint">
+        {errors.amount ??
+          (token && balance !== null
+            ? `Balance ${exact(balance, token.decimals)} ${token.symbol}`
+            : "")}
+      </span>
+    );
+    const amountLabel = (
+      <label className="send-field__label" htmlFor={`${id}-amount`}>
+        Amount
+      </label>
+    );
     return (
       <form
         className="send-form send-form--recipient"
@@ -466,9 +483,15 @@ function WalletSendForm({
             </p>
           )}
         {!contract && firstTime && <p className="send-note">First time sending here</p>}
-        <label className="send-field__label" htmlFor={`${id}-amount`}>
-          Amount
-        </label>
+        {/* The slider takes the line the balance had. */}
+        {slides ? (
+          <div className="send-amount-head">
+            {amountLabel}
+            {hint}
+          </div>
+        ) : (
+          amountLabel
+        )}
         <div className="send-field__with-action send-input send-input--amount">
           <input
             id={`${id}-amount`}
@@ -488,16 +511,19 @@ function WalletSendForm({
               onChange={(tokenAddress) => update({ tokenAddress })}
             />
           </div>
-          {balance !== null && token && (
-            <button
-              type="button"
-              className="send-secondary"
-              onClick={() => update({ amount: exact(balance, token.decimals) })}
-            >
-              Max
-            </button>
-          )}
         </div>
+        {slides && (
+          <AmountSlider
+            low={0n}
+            high={balance}
+            amount={typed && "amount" in typed ? typed.amount : undefined}
+            format={(value) => exact(value, token.decimals)}
+            symbol={token.symbol}
+            onAmount={(value) =>
+              update({ amount: value === undefined ? "" : exact(value, token.decimals) })
+            }
+          />
+        )}
         <div className="send-recipient-row">
           <span id={`${id}-pay-from`} className="send-field__label">
             {/* Candidate D's "Pay with" names the funding source above: this one is the network. */}
@@ -505,14 +531,7 @@ function WalletSendForm({
           </span>
           {network}
         </div>
-        {(errors.amount || (balance !== null && token)) && (
-          <span className="send-field__hint">
-            {errors.amount ??
-              (token && balance !== null
-                ? `Balance ${exact(balance, token.decimals)} ${token.symbol}`
-                : "")}
-          </span>
-        )}
+        {!slides && hint}
         <button
           type="submit"
           className="submit-btn send-cta"

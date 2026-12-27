@@ -333,6 +333,25 @@ describe("send to an address", () => {
     expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
   });
 
+  it("slides from 0 to the exact balance, and leaves a typed amount over it", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 1_234_567_891n });
+    const amount = sendForm().getByLabelText<HTMLInputElement>("Amount");
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    expect(sendForm().queryByRole("button", { name: "Max" })).toBeNull();
+    sendForm().getByText("Balance 1,234.567891 USDC");
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(amount.value).toBe("1,234.567891");
+    fireEvent.change(slider, { target: { value: "1" } });
+    expect(amount.value).toBe("10");
+    fireEvent.change(slider, { target: { value: "0" } });
+    expect(amount.value).toBe("0");
+    fireEvent.change(amount, { target: { value: "5000" } });
+    expect(slider.value).toBe(slider.max);
+    expect(slider.getAttribute("aria-valuetext")).toBe("5,000 USDC");
+    expect(amount.value).toBe("5000");
+  });
+
   it("reviews the exact transfer and sends only on approval", async () => {
     const calls = stubWallet({ eth_sendTransaction: TX_HASH });
     harnessReceipts.set(TX_HASH, "success");

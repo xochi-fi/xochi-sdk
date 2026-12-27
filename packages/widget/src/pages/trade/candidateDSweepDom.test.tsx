@@ -74,6 +74,7 @@ const PAGES = [
   "stealthGuidance",
   "wrongChain",
   "transfer",
+  "transferBalance",
   "sendQuote",
   "claim",
   "activity",
@@ -473,6 +474,19 @@ describe("Candidate D sweep pages", () => {
     await tab("Transfer");
     await screen.findByRole("form", { name: "Send" }, WAIT);
     check("transfer");
+  });
+
+  it("matches Transfer with a balance to slide over", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    await form.findByRole("slider", {}, WAIT);
+    check("transferBalance");
   });
 
   it("matches Transfer's send quote", async () => {

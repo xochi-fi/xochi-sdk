@@ -669,6 +669,23 @@
   flex-basis: 6rem;
 }
 
+.send-amount-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* Its 44 px touch row brings its own space above and below. */
+.send-form > .amount-slider {
+  margin-block: -6px;
+}
+
+/* The network is 44 px tall itself: its tap strip stays off the slider's row. */
+.amount-slider + .send-recipient-row .chain-badge::before {
+  top: 0;
+}
+
 .send-input:focus-within {
   border-color: var(--line-strong);
 }
