@@ -198,7 +198,7 @@ export interface UseSwapAmountResult {
  * The text `Max` writes into the pay field, and the slider with it: its right
  * end is the whole balance's.
  */
-const presetAmountText = (amount: bigint, decimals: number): string =>
+export const presetAmountText = (amount: bigint, decimals: number): string =>
   formatTokenAmount(amount, decimals, PRESET_DECIMALS);
 
 const PRESET_DECIMALS = 6;

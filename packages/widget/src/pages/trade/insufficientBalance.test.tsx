@@ -48,7 +48,9 @@ describe("an amount over the balance", () => {
     await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 2_619_999n });
     fireEvent.change(payAmount(), { target: { value: "20" } });
 
-    const cta = await screen.findByRole("button", { name: "Max" }, WAIT);
+    // Read with the amount it fills in; shown without.
+    const cta = await screen.findByRole("button", { name: "Max: 2.619999 USDC" }, WAIT);
+    expect(cta.textContent).toBe("Max");
     expect((cta as HTMLButtonElement).disabled).toBe(false);
     // The balance reads as a balance, never as a bare amount.
     expect(
@@ -65,7 +67,7 @@ describe("an amount over the balance", () => {
     fireEvent.change(payAmount(), { target: { value: "20" } });
     const cta = await screen.findByRole("button", { name: "Insufficient balance" }, WAIT);
     expect((cta as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole("button", { name: "Max" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Max/ })).toBeNull();
   });
 
   it("does not let a second tap sign the quote for the old amount", async () => {
@@ -80,7 +82,7 @@ describe("an amount over the balance", () => {
     fireEvent.change(payAmount(), { target: { value: "20" } });
     // The 20 USDC quote is held and signable before Max is pressed.
     await waitFor(() => expect(document.querySelector(".quote-details")).not.toBeNull(), WAIT);
-    fireEvent.click(await screen.findByRole("button", { name: "Max" }, WAIT));
+    fireEvent.click(await screen.findByRole("button", { name: /^Max/ }, WAIT));
 
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
     expect(submit?.textContent).toBe("Updating quote...");

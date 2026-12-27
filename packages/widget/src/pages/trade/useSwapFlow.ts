@@ -56,6 +56,7 @@ import { rememberRecipient } from "../../lib/recipient/recent.js";
 import { rememberSendIntent } from "../send/sendRetry.js";
 import { planResume, shouldCaptureToActivity } from "./resumeSwap.js";
 import type { ResumePlan, ResumedSwap } from "./resumeSwap.js";
+import { presetAmountText } from "./useSwapAmount.js";
 import type { RouteCheck, SwapRouteLegs } from "./useSwapRoute.js";
 import type { SettlementFix } from "../../lib/settlementAvailability.js";
 import type { DepositActivity, SwapActivityItem } from "../../types/activity.js";
@@ -209,6 +210,8 @@ export const SWITCH_SUBMIT_WINDOW_MS = 30_000;
 /** The submit button: what it says and what a click on it does. */
 export interface SwapCta {
   label: string;
+  /** Said for the label to a screen reader. */
+  spoken?: string;
   /** "useMax" fills the pay field with the balance instead of submitting. */
   action: "submit" | "useMax";
 }
@@ -1223,6 +1226,7 @@ export function useSwapFlow({
   const useMaxCta: SwapCta | null = balanceFills
     ? {
         label: "Max",
+        spoken: `Max: ${presetAmountText(currentBalance ?? 0n, fromToken.decimals)} ${fromToken.symbol}`,
         action: "useMax",
       }
     : null;

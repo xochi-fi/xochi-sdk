@@ -2183,6 +2183,7 @@ export function SwapPanel({
               type="button"
               className={`submit-btn ${intent.isLoading ? "loading" : ""} ${!isConnected ? "submit-btn--connect" : ""}`}
               data-state={isConnected && cta.action !== "useMax" ? intent.status : undefined}
+              aria-label={cta.spoken}
               // The set-up click asks for the Stealth key signature; the
               // settlement caption carries the warning that goes with it.
               aria-describedby={signsStealthKey ? settlementCaptionId : undefined}
