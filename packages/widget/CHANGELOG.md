@@ -4,6 +4,7 @@
 
 ### Added
 
+- GBP is a display currency, and the default in the United Kingdom, Jersey, Guernsey and the Isle of Man: the account overview and the swap confirmation read "£1,234.50". Its rate is the feed's tGBP price; with none, or one over 30 minutes old, they stay in USD.
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
