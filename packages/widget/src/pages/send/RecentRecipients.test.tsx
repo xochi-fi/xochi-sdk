@@ -3,7 +3,7 @@
 /** The arrows of the recents' row: which show, what a click does, and that nothing focuses them. */
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { RecentRecipients } from "./RecentRecipients.js";
 
 // A stored entry looks up no avatar (RecipientChip.test.tsx).
@@ -65,14 +65,28 @@ it("shows an arrow only on a side that has more, and moves the row by a chip", (
   expect(picked).not.toHaveBeenCalled();
 });
 
-it("keeps a spent arrow under the pointer, so a double click picks no chip", () => {
-  render(<RecentRecipients onSelect={picked} />);
-  fireEvent.click(arrow("end"));
-  fireEvent.click(arrow("end"));
-  expect(shown()).toEqual(["start"]);
-  expect(arrow("end").hidden).toBe(false);
-  fireEvent.mouseLeave(arrow("end"));
-  expect(arrow("end").hidden).toBe(true);
+it("keeps a spent arrow under the pointer and half a second more, so no click picks a chip", () => {
+  vi.useFakeTimers();
+  try {
+    render(<RecentRecipients onSelect={picked} />);
+    fireEvent.click(arrow("end"));
+    fireEvent.click(arrow("end"));
+    expect(shown()).toEqual(["start"]);
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(arrow("end").hidden).toBe(false);
+    fireEvent.mouseLeave(arrow("end"));
+    act(() => vi.advanceTimersByTime(400));
+    expect(arrow("end").hidden).toBe(false);
+    // Another tap holds it again.
+    fireEvent.click(arrow("end"));
+    fireEvent.mouseLeave(arrow("end"));
+    act(() => vi.advanceTimersByTime(400));
+    expect(arrow("end").hidden).toBe(false);
+    act(() => vi.advanceTimersByTime(100));
+    expect(arrow("end").hidden).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("shows no arrow where every chip fits", () => {

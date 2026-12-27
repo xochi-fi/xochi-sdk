@@ -14,6 +14,7 @@ const SIDES = ["start", "end"] as const;
 type Side = (typeof SIDES)[number];
 /** An arrow's width, and the fade's (send.css). */
 const EDGE = 24;
+const GUARD_MS = 500;
 
 /**
  * One row that scrolls sideways, with an arrow over each end that has more
@@ -23,9 +24,17 @@ const EDGE = 24;
 function ScrollRow({ items, children }: { items: string; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState<Record<Side, boolean>>({ start: false, end: false });
-  /** The arrow under the pointer since its click. It takes clicks, unseen, once its
-   *  side runs out: the second of a double click must not pick the chip under it. */
-  const [held, setHeld] = useState<Side>();
+  /** The arrow last clicked. Once its side runs out it still takes clicks, unseen,
+   *  while a mouse is on it and for `GUARD_MS` more: one click too many must not pick
+   *  the chip under it. A finger is never on it: its "mouse" leaves when it likes. */
+  const [held, setHeld] = useState<{ side: Side; over: boolean }>();
+  const finger = useRef(false);
+  useEffect(() => {
+    if (!held || held.over) return;
+    const timer = setTimeout(() => setHeld(undefined), GUARD_MS);
+    return () => clearTimeout(timer);
+    // `more`: the scroll a click starts may end later than the click's own guard.
+  }, [held, more]);
 
   useEffect(() => {
     const element = row.current;
@@ -76,15 +85,18 @@ function ScrollRow({ items, children }: { items: string; children: ReactNode }) 
           key={side}
           className={`recent-recipients__more recent-recipients__more--${side}`}
           aria-hidden="true"
-          hidden={!more[side] && held !== side}
+          hidden={!more[side] && held?.side !== side}
           data-spent={more[side] ? undefined : ""}
+          onPointerDown={(event) => {
+            finger.current = event.pointerType === "touch";
+          }}
           // Focus stays where it was.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            setHeld(side);
+            setHeld({ side, over: !finger.current });
             move(side);
           }}
-          onMouseLeave={() => setHeld(undefined)}
+          onMouseLeave={() => setHeld((was) => was && { ...was, over: false })}
         >
           <svg viewBox="0 0 16 16">
             <path d={side === "start" ? "M10 3L5 8l5 5" : "M6 3l5 5-5 5"} />
