@@ -24,6 +24,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rememberRampRail } from "../availability/lastRail.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
+import { connect, disconnect, getAccount } from "wagmi/actions";
+import { mock } from "wagmi/connectors";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { apiStub, renderTrade, TEST_ACCOUNT } from "../../pages/trade/harness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -528,6 +530,28 @@ describe("estimate and review", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
     for (const control of controls) expect(control).toHaveProperty("disabled", true);
     expect(payoutApp().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("keeps the registered account while the hold is confirming", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    const { client } = await port.runtime(TEST_ACCOUNT);
+    vi.spyOn(client, "approve").mockReturnValue(new Promise<never>(() => {}));
+    await mount(port);
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    await openRampPicker("Payout app");
+    fireEvent.click(await screen.findByRole("button", { name: "Revolut" }, WAIT));
+    const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+    fireEvent.change(setup.getByRole("textbox"), { target: { value: PAYEE } });
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const hold = await screen.findByRole("button", { name: "Hold to cash out" }, WAIT);
+    await waitFor(() => expect(hold.getAttribute("aria-disabled")).toBe("false"), WAIT);
+    const change = screen.getByRole("button", { name: "Use a different account" });
+    expect(change).toHaveProperty("disabled", false);
+    fireEvent.click(hold);
+    screen.getByRole("button", { name: "Confirming…" });
+    expect(change).toHaveProperty("disabled", true);
   });
 
   it("shows a fee the estimate carries", async () => {
@@ -1293,6 +1317,37 @@ describe("payment app setup", () => {
     expect(port.signed).toEqual([]);
   });
 
+  it("replaces the registered account from the review", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const { maker } = port;
+    maker.ready.sellerSetup = "required";
+    const setup = await chooseSetupRail(port);
+    const register = maker.registerOwnPayee.bind(maker);
+    maker.registerOwnPayee = async (...args) => {
+      const hash = await register(...args);
+      maker.ready.sellerSetup = "ready";
+      return hash;
+    };
+    Object.assign(maker, { forgetPayee: () => (maker.ready.sellerSetup = "required") });
+    const enter = (account: string) => {
+      const form = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+      fireEvent.change(form.getByRole("textbox"), { target: { value: account } });
+      fireEvent.click(form.getByRole("button", { name: "Register with Peer" }));
+    };
+    setup.getByRole("textbox", { name: "Revolut tag" });
+    enter("wrong-account-11");
+    await screen.findByText("wr••••11", {}, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Use a different account" }));
+    // No review, no hold: the wrong account is gone until another is registered.
+    expect(screen.queryByRole("button", { name: "Hold to cash out" })).toBeNull();
+    await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+    enter(PAYEE);
+    await screen.findByText("sy••••42", {}, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
+    await approveInWallet(port, 2);
+    expect(maker.registeredAccounts).toEqual(["wrong-account-11", PAYEE]);
+  });
+
   it("shows the payout before registering, with nothing to hold", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";
@@ -1443,6 +1498,61 @@ describe("payment app setup", () => {
     expect(reads.mock.calls.length).toBe(before + 2);
   });
 
+  it.each(["reconnecting the wallet", "a switch to another wallet and back"])(
+    "cashes out again to the same app after %s",
+    async (change) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const other = "0x2222222222222222222222222222222222222222";
+      const mine = port.runtime.bind(port);
+      const theirs = memoryOfframpPort({ account: other });
+      port.runtime = (account) =>
+        account.toLowerCase() === other ? theirs.runtime(account) : mine(account);
+      port.maker.ready.sellerSetup = "required";
+      const { config } = await mount(port);
+      const amount = (value: string) =>
+        fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value } });
+      amount("25");
+      await openRampPicker("Payout app");
+      fireEvent.click(await screen.findByRole("button", { name: "Revolut" }, WAIT));
+      const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+      fireEvent.change(setup.getByRole("textbox"), { target: { value: PAYEE } });
+      port.maker.ready.sellerSetup = "ready";
+      fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+      const hold = () =>
+        waitFor(() => {
+          const button = screen.getByRole("button", { name: "Hold to cash out" });
+          expect(button.getAttribute("aria-disabled")).toBe("false");
+          fireEvent.click(button);
+        }, WAIT);
+      await hold();
+      await approveInWallet(port, 2);
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", filled: "25000000" });
+      await check();
+      await screen.findByRole("button", { name: "New cash-out" }, WAIT);
+      Object.assign(port.maker.facts, { filled: "0" });
+
+      const [connector] = config.connectors;
+      if (change !== "reconnecting the wallet") {
+        await act(() => connect(config, { connector: mock({ accounts: [other] }) }));
+        await waitFor(() => expect(getAccount(config).address).toBe(other), WAIT);
+        await act(() => disconnect(config));
+      }
+      await act(() => disconnect(config, { connector }));
+      await waitFor(() => expect(getAccount(config).address).toBeUndefined(), WAIT);
+      await act(() => connect(config, { connector }));
+      amount("24");
+      await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+      // The screen forgot the account with the wallet: it is typed again.
+      enterPayee();
+      await hold();
+      await approveInWallet(port, 3);
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      expect(port.signed[2].action).toBe("create_deposit");
+      expect(theirs.signed).toEqual([]);
+    },
+  );
+
   it("cashes out again to the same app in one session, without registering it twice", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";
@@ -1507,7 +1617,8 @@ describe("payment app setup", () => {
       expect(screen.queryByRole("heading", { name: "Connect Revolut to Peer" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Connect Revolut" })).toBeNull();
       expect(screen.queryByRole("link", { name: "Open Peer app" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Use a different account" })).toBeNull();
+      // The review's own, and no second one.
+      screen.getByRole("button", { name: "Use a different account" });
       expect(screen.queryByRole("form", { name: "Set up Revolut with Peer" })).toBeNull();
     }
 

@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { atomic, type RampIntent, type RampSnapshot } from "@xochi/client";
-import type { MakerPhase } from "../peer/index.js";
+import type { MakerEstimate, MakerPhase } from "../peer/index.js";
 import {
   approveFailureReport,
   CASH_OUT_SLOW_MS,
@@ -174,6 +174,17 @@ describe("progress", () => {
     expect(
       cashOutProgress("delivering", 0, { deposited: "25000000", filled: "10000000" }),
     ).toMatchObject({ step: 2, label: "10 of 25 paid", fraction: 0.4 });
+  });
+  it.each([
+    ["EUR", "Now ≈ 20 EUR. Minimum 19.8. Nothing sent."],
+    ["GBP", "Now ≈ 20 GBP. Minimum 19.8. Nothing sent."],
+    ["USD", "Now ≈ 20 USD. Nothing sent."],
+  ])("states the new floor when a %s estimate changes", (currency, detail) => {
+    const estimate = {
+      receive: { asset: { kind: "fiat", currency, decimals: 6 }, atomic: "20000000" },
+    } as MakerEstimate;
+    const snapshot = { terminal: false, peer: { state: "action_required" } } as RampSnapshot;
+    expect(orderProgress({ snapshot, estimate, elapsedMs: 0 }).detail).toBe(detail);
   });
   it("names no deposit for an order that never reached one", () => {
     const label = (stage: "before_deposit" | "deposit") =>

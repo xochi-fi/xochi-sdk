@@ -9,6 +9,8 @@
 
 import type { RampPreview, RampSnapshot } from "@xochi/client";
 import type { MakerEstimate, MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
+import { minimumPayout } from "../peer/marketRate.js";
+import { isPayoutCurrency } from "../peer/payouts.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
@@ -254,11 +256,21 @@ export function orderProgress(order: {
       receive.asset.kind === "fiat"
         ? formatEstimate(receive.atomic, receive.asset.currency, receive.asset.decimals)
         : formatUsdc(receive.atomic);
+    const { asset } = receive;
+    // EUR and GBP follow the market: the new floor is part of what is confirmed.
+    const least =
+      asset.kind === "fiat" && isPayoutCurrency(asset.currency)
+        ? minimumPayout(asset.currency, receive.atomic)
+        : undefined;
+    const floor =
+      asset.kind === "fiat" && least !== undefined
+        ? ` Minimum ${formatFiat(least, asset.currency, asset.decimals).replace(` ${asset.currency}`, "")}.`
+        : "";
     return {
       step: 0,
       state: "waiting",
       label: "Estimate changed",
-      detail: `Now ${figure}. Nothing sent.`,
+      detail: `Now ${figure}.${floor} Nothing sent.`,
       timed: false,
     };
   }

@@ -1036,10 +1036,11 @@ export function createPeerOfframpProvider(options: {
           account.length > 256 ||
           e.depositId ||
           e.approved ||
-          e.claimed ||
-          e.payeeHash
+          e.claimed
         )
           fail();
+        // A kept registration may have named the payee already: its hash is that account's alone.
+        if (e.ownAccount !== account) delete e.payeeHash;
         e.ownAccount = account;
       });
     },
