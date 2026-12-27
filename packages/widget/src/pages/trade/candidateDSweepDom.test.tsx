@@ -32,7 +32,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import DEPLOYMENT from "../../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
+import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget } from "../../config.js";
@@ -67,6 +67,9 @@ const PAGES = [
   "walletPicker",
   "swapQuoted",
   "swapQuotedTall",
+  "swapDeclined",
+  "swapUnderMinimum",
+  "swapShielded",
   "tokenPicker",
   "buy",
   "cashout",
@@ -393,6 +396,60 @@ describe("Candidate D sweep pages", () => {
     fireEvent.click(about);
     check("swapQuotedTall");
   });
+
+  // The tallest messages under Swap, and its tallest To card, for the fit test.
+  it("matches Swap declined, under the minimum, and Shielded without a tag", async () => {
+    const body = L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> };
+    const open = async (routes: Parameters<typeof apiStub>[0], amount: string) => {
+      intentAPI.clearQuoteCache();
+      vi.stubGlobal("fetch", apiStub(routes));
+      await renderTrade(<Trade look={FULL_LOOK} />, {
+        connected: true,
+        walletChainId: 8453,
+        tokenBalance: 125_430_000n,
+      });
+      const pay = document.querySelector("#swap-pay-amount") as HTMLInputElement;
+      fireEvent.change(pay, { target: { value: amount } });
+    };
+    await open(
+      {
+        "/api/intent/quote": {
+          body: {
+            ...quoteWire({}),
+            can_solve: false,
+            to_amount: undefined,
+            min_to_amount: undefined,
+            error: "This route fills at most 15 USDC right now.",
+            error_category: "amount_too_large",
+            max_from_amount: "15000000",
+            settlement_options: [],
+          },
+        },
+      },
+      "20",
+    );
+    await screen.findByRole("button", { name: /^Set to the most this route fills/ }, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
+    check("swapDeclined");
+    cleanup();
+    await open(
+      {
+        "/api/capabilities": {
+          body: { ...body, capabilities: { ...body.capabilities, order_bounds_usd: { min: 5 } } },
+        },
+      },
+      "1",
+    );
+    await screen.findByText("Amount out of range", undefined, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
+    check("swapUnderMinimum");
+    cleanup();
+    await open({}, "20");
+    fireEvent.click(await screen.findByRole("radio", { name: /Shielded/ }, WAIT));
+    await screen.findByRole("button", { name: "Enter zk.money tag" }, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(1), WAIT);
+    check("swapShielded");
+  }, 60_000);
 
   it("matches Ramp's Buy and Cash out", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />);

@@ -277,6 +277,44 @@
     min-height: 14px;
   }
 
+  /* Shielded: "To" on zk.money's own line, not on one above it. */
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) {
+    position: relative;
+  }
+
+  :root[data-look="candidate-d"]
+    .cd-field:has(> .zkmoney-recipient)
+    > .cd-field__head:not(:has(.amount-reveal)) {
+    min-height: 0;
+    margin-bottom: -4px;
+  }
+
+  :root[data-look="candidate-d"]
+    .cd-field:has(> .zkmoney-recipient)
+    .cd-field__lead:not(:has(.amount-reveal)) {
+    position: absolute;
+    top: 10px;
+    left: 8px;
+    grid-area: auto;
+    min-height: 44px;
+    margin-bottom: 0;
+  }
+
+  :root[data-look="candidate-d"]
+    .cd-field__head:not(:has(.amount-reveal))
+    + .zkmoney-recipient
+    > .zkmoney-destination {
+    padding-left: 24px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__end:empty {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .error-display {
+    padding-block: 10px;
+  }
+
   :root[data-look="candidate-d"] .trade-card .cd-quote {
     margin-top: 2px;
     padding-block: 4px;

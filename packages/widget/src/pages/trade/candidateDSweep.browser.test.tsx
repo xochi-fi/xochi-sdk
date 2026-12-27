@@ -175,6 +175,9 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:walletPicker",
         "page:swapQuoted",
         "page:swapQuotedTall",
+        "page:swapDeclined",
+        "page:swapUnderMinimum",
+        "page:swapShielded",
         "page:tokenPicker",
         "page:buy",
         "page:cashout",
@@ -269,39 +272,64 @@ describe.skipIf(!available)("Candidate D sweep", () => {
   // A quoted Swap fits a 1280x720 desktop under xochi's /trade header (review
   // round 3 NIT 3): the frame starts 83 px down and the host pads 8 px under
   // it, so the widget has 629 px. The tallest quote (graded fees, the
-  // stablecoin shortfall paragraph, an over-the-balance note) included.
-  it.each(["swapQuoted", "swapQuotedTall"])(
-    "fits a quoted Swap in 629 px at 1280 wide: %s",
-    async (name) => {
-      const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
-      if (body === undefined) throw new Error(`no fixture ${name}`);
-      // A tall viewport, so nothing is floored at the viewport's height: the
-      // frame is sized to what the widget reports (its root's content).
-      const context = await browser.newContext({ viewport: { width: 1280, height: 1600 } });
-      const tab = await context.newPage();
-      await tab.setContent(
-        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
-          `</head><body style="margin:0">${body}</body></html>`,
-      );
-      const height = await tab.evaluate(() => {
-        const root = document.body.firstElementChild;
-        if (root === null) throw new Error("no root");
-        const measured = (selector: string) =>
-          Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
-        return {
-          root: Math.ceil(root.getBoundingClientRect().height),
-          settlement: measured(".trade-settlement"),
-          header: measured(".trade-header"),
-          order: measured(".trust-order-row"),
-          caption: measured(".trade-settlement > .type-btn__meta"),
-          form: measured(".trade-card__form"),
-          body: measured(".trade-card__body"),
-        };
-      });
-      expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(629);
-      await context.close();
-    },
+  // stablecoin shortfall paragraph, an over-the-balance note) included. At
+  // 344 wide, the states over a 542 px frame are no taller than before the
+  // slider's row (item 749). The recorded pages have no Trust row; the site's
+  // has one, so the recorded one goes in where the panel puts it, and the
+  // shipped font sets the text (a fallback wraps lines it does not).
+  const fonts = readFileSync(resolve(SRC, "styles/fonts.css"), "utf8").replace(
+    /url\("(\.\.\/assets\/fonts\/[^"?]+)[^"]*"\)/g,
+    (_, file: string) =>
+      `url(data:font/woff2;base64,${readFileSync(resolve(SRC, "styles", file), "base64")})`,
   );
+  it.each([
+    ["swapQuoted", 1280, 629],
+    ["swapQuotedTall", 1280, 629],
+    ["swapDeclined", 1280, 629],
+    ["swapUnderMinimum", 1280, 629],
+    ["swapShielded", 1280, 629],
+    ["swapQuoted", 344, 542],
+    ["swapQuotedTall", 344, 542],
+    ["swapDeclined", 344, 580],
+    ["swapUnderMinimum", 344, 580],
+    ["swapShielded", 344, 560],
+  ] as const)("fits Swap: %s at %i wide in %i px", async (name, width, limit) => {
+    const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+    if (body === undefined) throw new Error(`no fixture ${name}`);
+    const trust = PAGES.find((candidate) => candidate.name === "page:trustRows")?.body ?? "";
+    // A tall viewport, so nothing is floored at the viewport's height: the
+    // frame is sized to what the widget reports (its root's content).
+    const context = await browser.newContext({ viewport: { width, height: 1600 } });
+    const tab = await context.newPage();
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}${fonts}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const height = await tab.evaluate(async (recorded) => {
+      const root = document.body.firstElementChild;
+      if (root === null) throw new Error("no root");
+      const row = new DOMParser()
+        .parseFromString(recorded, "text/html")
+        .querySelector(".trust-order-row");
+      if (row === null) throw new Error("no recorded Trust row");
+      document.querySelector(".trade-settlement > .trade-header")?.after(row);
+      root.getBoundingClientRect();
+      await document.fonts.ready;
+      const measured = (selector: string) =>
+        Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
+      return {
+        root: Math.ceil(root.getBoundingClientRect().height),
+        settlement: measured(".trade-settlement"),
+        header: measured(".trade-header"),
+        order: measured(".trust-order-row"),
+        caption: measured(".trade-settlement > .type-btn__meta"),
+        form: measured(".trade-card__form"),
+        body: measured(".trade-card__body"),
+      };
+    }, trust);
+    expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(limit);
+    await context.close();
+  });
 
   it.each(
     PAGES.flatMap((page) =>

@@ -828,6 +828,21 @@
   font-size: 11px;
 }
 
+:root[data-look="candidate-d"] .cd-field > .zkmoney-recipient {
+  margin-block: 0;
+}
+
+/* A message's padding is its box's: the landing and history pages' own
+   .error-text rules put 28 px more inside it. */
+:root[data-look="candidate-d"] .trade-card .error-text {
+  margin-block: 0;
+}
+
+/* Its second line at the look's 11 px floor (10.4 px in classic). */
+:root[data-look="candidate-d"] .trade-card .error-suggestion {
+  font-size: 11px;
+}
+
 :root[data-look="candidate-d"] .zkmoney-destination {
   font-size: 13px;
   color: var(--cd-t4);
