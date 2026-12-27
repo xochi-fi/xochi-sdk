@@ -825,7 +825,7 @@
   outline-offset: 2px;
 }
 
-/* Send's: one row at every width, scrolled sideways past its end. No bar, which
+/* One row at every width, scrolled sideways past its end. No bar, which
    would take height: the cut chip and the fade say there is more. */
 .recent-recipients__scroll {
   position: relative;

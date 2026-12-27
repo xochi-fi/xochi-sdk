@@ -105,40 +105,27 @@ function sharesName(recipient: ResolvedRecipient, all: readonly ResolvedRecipien
   );
 }
 
-export function RecentRecipients({
-  onSelect,
-  oneRow = false,
-}: {
-  onSelect: (input: string) => void;
-  /** Send: one row that scrolls sideways (send.css). Swap's recipient sheet stacks them. */
-  oneRow?: boolean;
-}) {
+/** Send's and Swap's recipient sheet's. */
+export function RecentRecipients({ onSelect }: { onSelect: (input: string) => void }) {
   const recent = readRecentRecipientEntries();
   if (!recent.length) return null;
 
-  const picks = recent.map((recipient) => (
-    <button
-      className="recent-recipients__pick"
-      key={recipient.input}
-      type="button"
-      onClick={() => onSelect(recipient.input)}
-    >
-      {/* Stored, not re-resolved: no avatar lookup (RecipientChip). */}
-      <RecipientChip
-        recipient={recipient}
-        stored
-        nameOnly={oneRow && !sharesName(recipient, recent)}
-      />
-    </button>
-  ));
   return (
     <section className="recent-recipients" aria-label="Recent recipients">
       <p>Recent</p>
-      {oneRow ? (
-        <ScrollRow items={recent.map(({ input }) => input).join()}>{picks}</ScrollRow>
-      ) : (
-        picks
-      )}
+      <ScrollRow items={recent.map(({ input }) => input).join()}>
+        {recent.map((recipient) => (
+          <button
+            className="recent-recipients__pick"
+            key={recipient.input}
+            type="button"
+            onClick={() => onSelect(recipient.input)}
+          >
+            {/* Stored, not re-resolved: no avatar lookup (RecipientChip). */}
+            <RecipientChip recipient={recipient} stored nameOnly={!sharesName(recipient, recent)} />
+          </button>
+        ))}
+      </ScrollRow>
     </section>
   );
 }

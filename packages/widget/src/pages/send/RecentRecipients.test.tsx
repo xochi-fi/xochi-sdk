@@ -48,7 +48,7 @@ const shown = () =>
   );
 
 it("shows an arrow only on a side that has more, and moves the row by a chip", () => {
-  render(<RecentRecipients onSelect={picked} oneRow />);
+  render(<RecentRecipients onSelect={picked} />);
   expect(shown()).toEqual(["end"]);
   fireEvent.click(arrow("end"));
   // The second chip starts clear of the 24 px arrow over the row's start.
@@ -66,7 +66,7 @@ it("shows an arrow only on a side that has more, and moves the row by a chip", (
 });
 
 it("keeps a spent arrow under the pointer, so a double click picks no chip", () => {
-  render(<RecentRecipients onSelect={picked} oneRow />);
+  render(<RecentRecipients onSelect={picked} />);
   fireEvent.click(arrow("end"));
   fireEvent.click(arrow("end"));
   expect(shown()).toEqual(["start"]);
@@ -77,12 +77,12 @@ it("keeps a spent arrow under the pointer, so a double click picks no chip", () 
 
 it("shows no arrow where every chip fits", () => {
   vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(ROW);
-  render(<RecentRecipients onSelect={picked} oneRow />);
+  render(<RecentRecipients onSelect={picked} />);
   expect(shown()).toEqual([]);
 });
 
 it("gives an arrow no focus and no name", () => {
-  render(<RecentRecipients onSelect={picked} oneRow />);
+  render(<RecentRecipients onSelect={picked} />);
   expect(screen.getAllByRole("button")).toHaveLength(3);
   for (const side of ["start", "end"] as const) {
     expect(arrow(side).tabIndex).toBe(-1);

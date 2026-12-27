@@ -164,22 +164,26 @@ describe("Candidate D sheets fixture", () => {
   it("matches the recipient sub-page with five recent recipients", async () => {
     localStorage.setItem(
       "xochi.swap.recentRecipients",
-      JSON.stringify([
-        "payments.alpha.eth",
-        "payments.beta.eth",
-        "0x2222222222222222222222222222222222222222",
-        "longer-name.eth",
-        "mira.gwei",
-      ]),
+      JSON.stringify(
+        // As a sent payment stores them: a name keeps its address.
+        [
+          ["contractor-invoices.studio.eth", "7"],
+          ["a-very-long-recipient-name.with-subdomain.mismatch.eth", "6"],
+          ["0x2222222222222222222222222222222222222222"],
+          ["other.eth", "3"],
+          ["mira.gwei", "4"],
+        ].map(([input, digit]) =>
+          digit ? { input, name: input, address: `0x${digit.repeat(40)}` } : { input },
+        ),
+      ),
     );
     try {
       await panel();
       fireEvent.click(recipientButton());
       fireEvent.click(await screen.findByRole("menuitemradio", { name: "Enter name or address" }));
       const sheet = await screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
-      expect(
-        within(sheet).getByRole("region", { name: "Recent recipients" }).children,
-      ).toHaveLength(6);
+      const recents = within(sheet).getByRole("region", { name: "Recent recipients" });
+      expect(within(recents).getAllByRole("button")).toHaveLength(5);
       check("recipientRecents", document.querySelector(".cd-sheet"));
     } finally {
       localStorage.removeItem("xochi.swap.recentRecipients");
