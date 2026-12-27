@@ -681,6 +681,27 @@ describe("estimate and review", () => {
       expect(balance).not.toHaveBeenCalled();
     });
 
+    it("reads at once after a tap, as after a drag", async () => {
+      const { port } = await reviewing();
+      port.debounceMs = 600_000;
+      vi.spyOn(slider(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 218, 44));
+      fireEvent.pointerDown(slider(), { clientX: 108, button: 0 });
+      fireEvent.pointerUp(window, { clientX: 108 });
+      expect(line().value).toBe("50");
+      await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+    });
+
+    it("puts the typed text back when a drag turns out to scroll", async () => {
+      await reviewing();
+      fireEvent.change(line(), { target: { value: "25.00" } });
+      fireEvent.pointerDown(slider(), { clientX: 0, button: 0 });
+      fireEvent.pointerMove(window, { clientX: 50 });
+      slideTo(39);
+      expect(line().value).toBe("40");
+      fireEvent.pointerCancel(window);
+      expect(line().value).toBe("25.00");
+    });
+
     it("drops a read under way when a drag starts", async () => {
       const { port, reads } = await reviewing();
       port.debounceMs = 30;
@@ -738,7 +759,8 @@ describe("estimate and review", () => {
       expect(line().value).toBe("60.5");
     });
 
-    it("knows the balance through drags of any length, and reads it on a late release", async () => {
+    /** With 100 USDC, on a clock that moves only by `later`, one second after the balance was read. */
+    async function onTheClock() {
       vi.useFakeTimers({
         toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
       });
@@ -759,6 +781,31 @@ describe("estimate and review", () => {
         expect(balance).toHaveBeenCalledTimes(reads);
         fireEvent.pointerUp(window, { clientX: 50 });
       };
+      return { balance, later, drag };
+    }
+
+    it("stays through two short drags, at 12 and 24 seconds", async () => {
+      const { later, drag } = await onTheClock();
+      await later(11_000);
+      await drag(100);
+      await later(11_900);
+      await drag(100);
+      for (let second = 24; second < 45; second++) {
+        await later(1_000);
+        expect(screen.queryByRole("slider"), `after ${second + 1} s`).not.toBeNull();
+      }
+    });
+
+    it("forgets an old balance it cannot read again offline", async () => {
+      const { balance, drag } = await onTheClock();
+      onlineManager.setOnline(false);
+      await drag(TIMEOUTS.balanceRefresh * 2);
+      expect(screen.queryByRole("slider")).toBeNull();
+      expect(balance).toHaveBeenCalledTimes(1);
+    });
+
+    it("knows the balance through drags of any length, and reads it on a late release", async () => {
+      const { balance, later, drag } = await onTheClock();
       // A short one leaves the refresh to come; the next is held past the balance's life.
       await later(6_000);
       await drag(100);

@@ -211,6 +211,14 @@ describe("AmountSlider", () => {
     expect(dragged.mock.calls).toEqual([[true], [false]]);
   });
 
+  it("takes the same pointer's next press when a release was never seen", () => {
+    render(<Field start={63} />);
+    press(63);
+    press(27);
+    lift(27);
+    expect(picked.mock.calls).toEqual([["25"]]);
+  });
+
   it("leaves other mouse buttons alone", () => {
     render(<Field start={63} />);
     press(27, 1, 2);

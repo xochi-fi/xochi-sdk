@@ -352,6 +352,20 @@ describe("send to an address", () => {
     expect(amount.value).toBe("5000");
   });
 
+  it("puts the typed text back when a drag turns out to scroll", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 100_000_000n });
+    const amount = sendForm().getByLabelText<HTMLInputElement>("Amount");
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    fireEvent.change(amount, { target: { value: "0.50" } });
+    fireEvent.pointerDown(slider, { clientX: 0, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 50 });
+    fireEvent.change(slider, { target: { value: "40" } });
+    expect(amount.value).toBe("40");
+    fireEvent.pointerCancel(window);
+    expect(amount.value).toBe("0.50");
+  });
+
   it("slides to every last digit of an 18-decimal token", async () => {
     stubWallet();
     await openSend({ tokenBalance: 1_234_567_890_123_456_789n });

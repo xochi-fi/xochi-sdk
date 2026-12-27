@@ -60,6 +60,22 @@ it("wraps up to the balance less the gas it leaves", async () => {
   expect(screen.getByLabelText<HTMLInputElement>("Wrap amount").value).toBe("0.9995");
 });
 
+it("puts the typed text back when a drag turns out to scroll", async () => {
+  await renderTrade(<WrapModal open onClose={() => undefined} />, {
+    connected: true,
+    walletChainId: 8453,
+  });
+  const slider = await screen.findByRole<HTMLInputElement>("slider", {}, WAIT);
+  const amount = screen.getByLabelText<HTMLInputElement>("Wrap amount");
+  fireEvent.change(amount, { target: { value: "0.50" } });
+  fireEvent.pointerDown(slider, { clientX: 0, button: 0 });
+  fireEvent.pointerMove(window, { clientX: 50 });
+  fireEvent.change(slider, { target: { value: "1" } });
+  expect(amount.value).not.toBe("0.50");
+  fireEvent.pointerCancel(window);
+  expect(amount.value).toBe("0.50");
+});
+
 it("has no slider without a wallet", async () => {
   await renderTrade(<WrapModal open onClose={() => undefined} />, { connected: false });
   await screen.findByLabelText("Wrap amount", {}, WAIT);
