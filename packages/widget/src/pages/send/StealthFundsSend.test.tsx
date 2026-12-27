@@ -386,7 +386,9 @@ describe("send", () => {
     await screen.findByRole("button", { name: getAddress(FRIEND) });
     fireEvent.click(sendButton());
     expect((await screen.findByRole("alert")).textContent).toBe("Still here, minus 0.012 USDC.");
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Not sent" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Not sent" })),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     // The recipient is kept.
     expect(screen.getByRole("textbox", { name: "Name or address" })).toHaveProperty(
