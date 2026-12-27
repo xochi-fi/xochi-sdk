@@ -1,8 +1,19 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { BITCOIN_MAINNET_CHAIN_ID as BTC, SOLANA_MAINNET_CHAIN_ID as SOL } from "@xochi/client";
-import { XOCHI_TYPES, NATIVE_ETH_ASSET_ID, PERMIT2_ADDRESS, PERMIT2_TYPES } from "@xochi/signer";
+import {
+  BITCOIN_MAINNET_CHAIN_ID as BTC,
+  longTailSellerPinsFor,
+  SIMPLE_ACCOUNT_FACTORY,
+  SOLANA_MAINNET_CHAIN_ID as SOL,
+} from "@xochi/client";
+import {
+  computeAtomicSaleOrderId,
+  XOCHI_TYPES,
+  NATIVE_ETH_ASSET_ID,
+  PERMIT2_ADDRESS,
+  PERMIT2_TYPES,
+} from "@xochi/signer";
 import { anonymousIntentAPI, intentAPI } from "../../lib/intentAPI.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT } from "../../test/waitBudget.js";
@@ -11,16 +22,17 @@ import { findTokenBySymbol } from "./config.js";
 import { apiStub, renderTrade } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 
-const { flags, sellers } = vi.hoisted(() => ({
+const { flags, host } = vi.hoisted(() => ({
   flags: { btcSol: false, longTail: false, eth: false },
-  sellers: {} as Partial<
-    Record<number, { seller: string; valid_from: number; valid_until: number }[]>
-  >,
+  host: { sellers: undefined as Record<number, never> | undefined },
 }));
 vi.mock("../../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config.js")>()),
   expandedTradeRoutes: flags,
-  LONG_TAIL_SELLERS: sellers,
+  get LONG_TAIL_SELLERS() {
+    return host.sellers;
+  },
+  LONG_TAIL_DEPLOYMENT: "https://riddler.axol.io",
 }));
 
 const BASE = 8453;
@@ -29,17 +41,17 @@ const fromAsset = findTokenBySymbol(BASE, "USDC")!.address;
 const toAsset = findTokenBySymbol(ARBITRUM, "USDC")!.address;
 const weth = findTokenBySymbol(ARBITRUM, "WETH")!.address;
 const MAGIC = "0x539bde0d7dbd336b79148aa742883198bbf60342";
-const activeSeller = () => [
-  {
-    seller: SELLER,
-    valid_from: Math.floor(Date.now() / 1000) - 60,
-    valid_until: Math.floor(Date.now() / 1000) + 600,
-  },
-];
+const wethBase = findTokenBySymbol(BASE, "WETH")!.address;
+const PINNED = longTailSellerPinsFor("https://riddler.axol.io")[ARBITRUM]![0]!;
 const SELLER = "0x2222222222222222222222222222222222222222";
 const bitcoinRecipient = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const id = "22222222-2222-2222-2222-222222222222";
 const origin = { chain_id: BASE, token: "USDC" };
+const PAYEE = {
+  encoded: `st:eth:0x02${"11".repeat(32)}03${"22".repeat(32)}`,
+  spendingPubKey: `0x02${"11".repeat(32)}`,
+  viewingPubKey: `0x03${"22".repeat(32)}`,
+} as const;
 const legacy = {
   origin,
   destination: { kind: "chain", chain_id: ARBITRUM, token: "USDC" },
@@ -73,12 +85,23 @@ const asset = (
   native,
   roles: ["destination"],
 });
-const fixture = (routes: unknown[], spec = "0.15.0") => ({
+const fixture = (
+  routes: unknown[],
+  spec = "0.15.0",
+  advertised: unknown = { [ARBITRUM]: [PINNED] },
+) => ({
   source: "live",
   capabilities: {
     spec_version: spec,
+    long_tail_sellers: advertised,
+    stealth_chains: [BASE],
     chains: [
-      { chain_id: BASE, chain_name: "Base", vm_type: "evm" },
+      {
+        chain_id: BASE,
+        chain_name: "Base",
+        vm_type: "evm",
+        stealth_factory_address: SIMPLE_ACCOUNT_FACTORY,
+      },
       { chain_id: ARBITRUM, chain_name: "Arbitrum", vm_type: "evm" },
       { chain_id: BTC, chain_name: "Bitcoin", vm_type: "utxo", address_format: "bech32" },
       { chain_id: SOL, chain_name: "Solana", vm_type: "svm", address_format: "base58" },
@@ -91,12 +114,16 @@ const fixture = (routes: unknown[], spec = "0.15.0") => ({
       },
       {
         ...asset("MAGIC", BASE, MAGIC, 18, false),
+        addresses: { [BASE]: MAGIC, [ARBITRUM]: MAGIC },
         roles: ["origin"],
         origin_class: "long_tail",
-        pull_methods: { [BASE]: "permit2" },
+        pull_methods: { [BASE]: "permit2", [ARBITRUM]: "permit2" },
       },
       asset("ETH", ARBITRUM, NATIVE_ETH_ASSET_ID, 18, true),
-      asset("WETH", ARBITRUM, weth, 18, false),
+      {
+        ...asset("WETH", ARBITRUM, weth, 18, false),
+        addresses: { [BASE]: wethBase, [ARBITRUM]: weth },
+      },
       asset("BTC", BTC, "native", 8, true),
       asset("SOL", SOL, "native", 9, true),
     ],
@@ -172,8 +199,9 @@ async function setup(
   answer = (request: Record<string, unknown>) => firm(request),
   spec?: string,
   initialSettlement: "public" | "stealth" = "public",
+  { advertised, chain = BASE }: { advertised?: unknown; chain?: number } = {},
 ) {
-  let capabilities = fixture(rows, spec);
+  let capabilities = fixture(rows, spec, advertised);
   const quotes: Record<string, unknown>[] = [];
   const reads: string[] = [];
   const executions: unknown[] = [];
@@ -232,10 +260,11 @@ async function setup(
           toToken: toAsset,
           fromAmount: "",
           settlement: initialSettlement,
+          ...(initialSettlement === "stealth" && { stealthRecipient: PAYEE }),
         }}
       />
     </>,
-    { connected: true, walletChainId: BASE, tokenBalance: 10n ** 12n },
+    { connected: true, walletChainId: chain, tokenBalance: 10n ** 18n },
   );
   await waitFor(
     () =>
@@ -272,8 +301,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Object.assign(flags, { btcSol: false, longTail: false, eth: false });
-  delete sellers[BASE];
-  delete sellers[ARBITRUM];
+  host.sellers = undefined;
   intentAPI.clearQuoteCache();
   anonymousIntentAPI.clearQuoteCache();
 });
@@ -334,16 +362,31 @@ it("uses the connected preview path without a firm request or minimum", async ()
   expect(executions).toEqual([]);
 });
 
+const magicForWeth = (quote: "preview" | "firm" = "firm") => ({
+  origin: { chain_id: ARBITRUM, token: "MAGIC", asset_id: MAGIC },
+  destination: { kind: "chain", chain_id: BASE, token: "WETH", asset_id: wethBase },
+  privacy_modes: ["public", "stealth"],
+  settlement: "liquidate_then_pay",
+  quote,
+  execute: quote === "firm",
+  swap_kinds: ["exact_input"],
+});
+
 const longTail = (quote: "preview" | "firm", execute = quote === "firm") => ({
   ...payout(ARBITRUM, "USDC", toAsset, quote, execute),
   origin: { chain_id: BASE, token: "MAGIC", asset_id: MAGIC },
   settlement: "liquidate_then_pay",
 });
 
-async function chooseToken(symbol: string, side: "pay" | "receive") {
+// The picker opens on the leg's own network.
+const showAllNetworks = (picker: HTMLElement) =>
+  fireEvent.click(picker.querySelector(".token-search-chain-item")!);
+
+async function chooseToken(symbol: string, side: "pay" | "receive", allNetworks = false) {
   const buttons = screen.getAllByRole("button", { name: "USDC - Change token" });
   fireEvent.click(buttons[side === "pay" ? 0 : buttons.length - 1]!);
   const picker = screen.getByRole("dialog");
+  if (allNetworks) showAllNetworks(picker);
   const row = await waitFor(() => {
     const match = Array.from(
       picker.querySelectorAll<HTMLButtonElement>(".token-search-row[aria-disabled]"),
@@ -373,101 +416,128 @@ it("keeps a private selection after selecting a public-only long-tail origin", a
   expect(walletMethods).not.toContain("eth_signTypedData_v4");
 });
 
-function longTailFirm(request: Record<string, unknown>, spender = SELLER) {
-  const offer = firm(request, { expected_to_amount: "204900", delivery: "exact" });
+function wethSale(request: Record<string, unknown>, spender = PINNED.seller) {
+  const amount = "20490000000000000";
+  const offer = firm(request, {
+    to_amount: amount,
+    guaranteed_to_amount: amount,
+    expected_to_amount: amount,
+    delivery: "exact",
+    ...(request.settlement_preference === "stealth" && {
+      claim_info: { factory_address: SIMPLE_ACCOUNT_FACTORY, salt: 0 },
+    }),
+  });
+  const terms = (offer.eip712 as { message: Record<string, unknown> }).message;
+  Object.assign(terms, { intentId: offer.intent_id, toAmount: amount });
+  const proceeds = {
+    chain_id: ARBITRUM,
+    asset_id: weth,
+    decimals: 18,
+    amount: "21000000000000000",
+  };
+  const orderId = computeAtomicSaleOrderId({
+    chainId: ARBITRUM,
+    seller: spender,
+    intentId: String(offer.intent_id),
+    tokenOut: weth,
+    minOut: proceeds.amount,
+    recipient: "0x0000000000000000000000000000000000000000",
+    payout: 0,
+  });
   return {
     ...offer,
     payment_method: "permit2",
-    // Well-formed SPEC 0.18 terms, so the refusal under test is the seller's.
     execution_order: "atomic_sale",
-    min_sale_proceeds: {
-      chain_id: BASE,
-      asset_id: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-      decimals: 6,
-      amount: "210000",
-    },
+    min_sale_proceeds: proceeds,
     pull_authorization: {
       primaryType: "PermitWitnessTransferFrom",
       types: PERMIT2_TYPES,
-      domain: { name: "Permit2", chainId: BASE, verifyingContract: PERMIT2_ADDRESS },
+      domain: { name: "Permit2", chainId: ARBITRUM, verifyingContract: PERMIT2_ADDRESS },
       message: {
         permitted: { token: MAGIC, amount: request.from_amount },
         spender,
         nonce: "1",
-        witness: { orderId: `0x${"11".repeat(32)}` },
+        witness: { orderId },
         deadline: offer.expires_at,
       },
     },
   };
 }
 
-it.each(["unpinned", "wrong chain", "wrong seller"] as const)(
-  "rejects a firm long-tail pull with %s seller authority",
-  async (kind) => {
-    flags.longTail = true;
-    if (kind === "wrong chain") sellers[ARBITRUM] = activeSeller();
-    if (kind === "wrong seller") sellers[BASE] = activeSeller();
-    const refusal = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const { quotes, executions, walletMethods } = await setup([longTail("firm")], (request) =>
-        longTailFirm(request, kind === "wrong seller" ? fromAsset : SELLER),
-      );
-      await chooseToken("MAGIC", "pay");
-      fireEvent.change(pay(), { target: { value: "1" } });
-      await waitFor(
-        () =>
-          expect(
-            refusal.mock.calls.some(
-              (args) =>
-                args.includes("pull_mismatch") &&
-                // The shipped allowlist (`TRUSTED_LONG_TAIL_SELLERS`) pins no seller
-                // on Base and a host's pins only narrow it, so every case leaves no
-                // trusted seller.
-                args.some((arg) => String(arg).includes("No trusted long-tail seller")),
-            ),
-          ).toBe(true),
-        WAIT,
-      );
-      expect(screen.queryByText("Minimum payout 0.2049 USDC")).toBeNull();
-      fireEvent.click(submit());
-      expect(screen.queryByRole("button", { name: "Confirm swap" })).toBeNull();
-      expect(quotes[0]).toMatchObject({ preview: false, from_token: MAGIC });
-      expect(walletMethods).not.toContain("eth_signTypedData_v4");
-      expect(executions).toEqual([]);
-    } finally {
-      refusal.mockRestore();
-    }
-  },
-);
+async function originSymbols() {
+  fireEvent.click(screen.getAllByRole("button", { name: "USDC - Change token" })[0]!);
+  const picker = screen.getByRole("dialog");
+  showAllNetworks(picker);
+  await waitFor(() => expect(picker.textContent).toContain("USDC"), WAIT);
+  return [...picker.querySelectorAll(".token-search-row-symbol")].map((node) => node.textContent);
+}
 
-// Acceptance of an allowlisted seller is covered in @xochi/client
-// (machine/longTailSigning.test.ts), where the allowlist can be pinned.
-it("refuses a firm long-tail quote the host pins while the shipped allowlist is empty", async () => {
+it.each([
+  ["the long-tail setting off", false, undefined, [PINNED]],
+  ["host pins narrowed to none", true, {}, [PINNED]],
+  ["an unpinned window advertised", true, undefined, [PINNED, { ...PINNED, seller: SELLER }]],
+] as const)("does not offer a firm long-tail sale with %s", async (_, live, pins, advertised) => {
+  flags.longTail = live;
+  host.sellers = pins;
+  await setup([magicForWeth()], undefined, undefined, "public", {
+    advertised: { [ARBITRUM]: advertised },
+  });
+  expect(await originSymbols()).not.toContain("MAGIC");
+});
+
+it("refuses a firm long-tail pull to a seller that is not pinned", async () => {
   flags.longTail = true;
-  sellers[BASE] = activeSeller();
   const refusal = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    const { walletMethods, executions } = await setup([longTail("firm")], (request) =>
-      longTailFirm(request),
+    const { executions, walletMethods } = await setup(
+      [magicForWeth()],
+      (request) => wethSale(request, SELLER),
+      undefined,
+      "public",
+      { chain: ARBITRUM },
     );
-    await chooseToken("MAGIC", "pay");
-    fireEvent.change(pay(), { target: { value: "1" } });
+    await chooseToken("MAGIC", "pay", true);
+    fireEvent.change(pay(), { target: { value: "0.1" } });
     await waitFor(
-      () =>
-        expect(
-          refusal.mock.calls.some((args) =>
-            args.some((arg) => String(arg).includes("No trusted long-tail seller")),
-          ),
-        ).toBe(true),
+      () => expect(refusal.mock.calls.some((args) => args.includes("pull_mismatch"))).toBe(true),
       WAIT,
     );
-    expect(screen.queryByText("Minimum payout 0.2049 USDC")).toBeNull();
+    fireEvent.click(submit());
+    expect(screen.queryByRole("button", { name: "Confirm swap" })).toBeNull();
     expect(walletMethods).not.toContain("eth_signTypedData_v4");
     expect(executions).toEqual([]);
   } finally {
     refusal.mockRestore();
   }
 });
+
+it.each(["public", "stealth"] as const)(
+  "takes a firm MAGIC to WETH sale to the confirm sheet, %s, without the ETH setting",
+  async (settlement) => {
+    flags.longTail = true;
+    const { quotes, quoteUrls } = await setup([magicForWeth()], wethSale, undefined, settlement, {
+      chain: ARBITRUM,
+    });
+    await chooseToken("MAGIC", "pay", true);
+    if (settlement === "stealth") await chooseToken("WETH", "receive", true);
+    expect(screen.getByRole("button", { name: "WETH - Change token" })).toBeTruthy();
+    fireEvent.change(pay(), { target: { value: "0.1" } });
+    await waitFor(() => expect(submit().disabled).toBe(false), WAIT);
+    expect(quotes.at(-1)).toMatchObject({
+      preview: false,
+      from_token: MAGIC,
+      to_chain_id: BASE,
+      to_token: wethBase,
+      settlement_preference: settlement,
+    });
+    expect(quoteUrls.at(-1)).toContain("?spec_version=0.15");
+    fireEvent.click(submit());
+    const confirm = await screen.findByRole("button", { name: "Confirm swap" }, WAIT);
+    const sheet = confirm.closest('[role="dialog"]')!;
+    expect(sheet.textContent).toContain("At least 0.021 WETH");
+    expect(sheet.textContent).toContain("MAGIC");
+  },
+);
 
 it("shows a firm floor in BTC base-unit precision and invalidates execution when authority changes", async () => {
   flags.btcSol = true;
@@ -607,48 +677,51 @@ it.each([
   { longTail: true, eth: false },
   { longTail: false, eth: true },
   { longTail: true, eth: true },
-])("requires both gates to pick a MAGIC to WETH preview ($longTail/$eth)", async (gates) => {
-  Object.assign(flags, gates);
-  const route = {
-    ...longTail("preview"),
-    destination: { kind: "chain", chain_id: ARBITRUM, token: "WETH", asset_id: weth },
-  };
-  const { quotes, executions, walletMethods } = await setup(
-    [route, payout(ARBITRUM, "WETH", weth)],
-    () => {
-      const expires = Math.floor(Date.now() / 1000) + 60;
-      return quoteWire({
-        preview: true,
-        quote_kind: "preview",
-        to_amount: "2049000000000000",
-        expected_to_amount: "2049000000000000",
-        expires_at: expires,
-        expiry: new Date(expires * 1000).toISOString(),
-      });
-    },
-  );
+])(
+  "picks a MAGIC to WETH preview under the long-tail gate alone ($longTail/$eth)",
+  async (gates) => {
+    Object.assign(flags, gates);
+    const route = {
+      ...longTail("preview"),
+      destination: { kind: "chain", chain_id: ARBITRUM, token: "WETH", asset_id: weth },
+    };
+    const { quotes, executions, walletMethods } = await setup(
+      [route, payout(ARBITRUM, "WETH", weth)],
+      () => {
+        const expires = Math.floor(Date.now() / 1000) + 60;
+        return quoteWire({
+          preview: true,
+          quote_kind: "preview",
+          to_amount: "2049000000000000",
+          expected_to_amount: "2049000000000000",
+          expires_at: expires,
+          expiry: new Date(expires * 1000).toISOString(),
+        });
+      },
+    );
 
-  if (!gates.longTail || !gates.eth) {
-    fireEvent.click(screen.getAllByRole("button", { name: "USDC - Change token" })[0]!);
-    const picker = screen.getByRole("dialog");
-    expect(
-      [...picker.querySelectorAll(".token-search-row-symbol")].map((node) => node.textContent),
-    ).not.toContain("MAGIC");
-    expect(quotes).toEqual([]);
-    return;
-  }
+    if (!gates.longTail) {
+      fireEvent.click(screen.getAllByRole("button", { name: "USDC - Change token" })[0]!);
+      const picker = screen.getByRole("dialog");
+      expect(
+        [...picker.querySelectorAll(".token-search-row-symbol")].map((node) => node.textContent),
+      ).not.toContain("MAGIC");
+      expect(quotes).toEqual([]);
+      return;
+    }
 
-  await chooseToken("MAGIC", "pay");
-  expect(screen.getByRole("button", { name: "WETH - Change token" })).toBeTruthy();
-  fireEvent.change(pay(), { target: { value: "100" } });
-  await waitFor(
-    () => expect(screen.getByText("Indicative payout 0.002049 WETH")).toBeTruthy(),
-    WAIT,
-  );
-  expect(quotes).toHaveLength(1);
-  expect(quotes[0]).toMatchObject({ preview: true, from_token: MAGIC, to_token: weth });
-  fireEvent.click(submit());
-  expect(screen.queryByRole("button", { name: "Confirm swap" })).toBeNull();
-  expect(walletMethods).not.toContain("eth_signTypedData_v4");
-  expect(executions).toEqual([]);
-});
+    await chooseToken("MAGIC", "pay");
+    expect(screen.getByRole("button", { name: "WETH - Change token" })).toBeTruthy();
+    fireEvent.change(pay(), { target: { value: "100" } });
+    await waitFor(
+      () => expect(screen.getByText("Indicative payout 0.002049 WETH")).toBeTruthy(),
+      WAIT,
+    );
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]).toMatchObject({ preview: true, from_token: MAGIC, to_token: weth });
+    fireEvent.click(submit());
+    expect(screen.queryByRole("button", { name: "Confirm swap" })).toBeNull();
+    expect(walletMethods).not.toContain("eth_signTypedData_v4");
+    expect(executions).toEqual([]);
+  },
+);

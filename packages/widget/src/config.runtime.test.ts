@@ -313,3 +313,15 @@ describe("staging surfaces follow the deployment, not the Peer environment", () 
     ).toThrow("Invalid deployment");
   });
 });
+
+it.each([undefined, {}])("keeps long-tail seller pins of %o as set", async (longTailSellers) => {
+  vi.resetModules();
+  const config = await import("./config.js");
+  config.configureWidget({
+    apiUrl: "https://api.example.test",
+    solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: true },
+    depositAttestationSigner: "",
+    longTailSellers,
+  });
+  expect(config.LONG_TAIL_SELLERS).toEqual(longTailSellers);
+});

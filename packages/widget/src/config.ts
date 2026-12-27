@@ -83,7 +83,7 @@ export interface WidgetSettings {
   /**
    * Operator-pinned sellers from a reviewed deployment, keyed by origin chain.
    * Narrows `TRUSTED_LONG_TAIL_SELLERS` (@xochi/client); a window it does not
-   * cover is dropped, never trusted.
+   * cover is dropped, never trusted. Unset narrows nothing; `{}` trusts none.
    */
   longTailSellers?: LongTailSellerPins;
   /**
@@ -399,6 +399,7 @@ export function configureWidget(settings: WidgetSettings): void {
       }),
     ),
   );
+  if (settings.longTailSellers === undefined) LONG_TAIL_SELLERS = undefined;
   LONG_TAIL_DEPLOYMENT = settings.longTailDeployment;
   PULL_RECIPIENTS = pullRecipients;
   SOLVER_PIN = solverPinFor(pullRecipients);
