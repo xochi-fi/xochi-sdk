@@ -178,7 +178,8 @@ and never sent with whitespace, `/` or another `@` in it; Peer needs no attestat
 Wisetag" off) and an email. PayPal: the email lowercased, as its seller credential
 hashes it. Chime: the ChimeSign lowercased with its leading `$`, added when missing
 (`/v2/makers/validate` refuses it bare or with capitals). Peer takes nearly anything
-after the `$`, so `payeeError` refuses spaces, `@` and anything but printable ASCII.
+after the `$`, so `payeeError` refuses spaces, `@`, `/`, `:`, a second `$` and anything
+but printable ASCII. For every app it refuses control and format characters.
 Other rails: as typed, trimmed.
 
 Payee hash: a deposit pays whoever its payee hash names, and Peer returns that hash

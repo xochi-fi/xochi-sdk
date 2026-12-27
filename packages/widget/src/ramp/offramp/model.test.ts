@@ -65,13 +65,24 @@ describe("payee", () => {
     "(555) 123-0000",
     "@john",
     "$ $john",
+    "$$john",
+    "https://chime.com/$john",
+    "chime.com/john",
+    "chime:john",
     "\u212Aate", // Kelvin sign: lowercases to a plain k.
     "\u0430lex", // Cyrillic a.
-    "al\u200Bex", // Zero-width space.
   ])("refuses %j as a ChimeSign, for Chime only", (typed) => {
     expect(payeeError(typed, "chime")).toBe("Invalid characters");
     expect(payeeError(typed, "venmo")).toBeUndefined();
   });
+  it.each(["revolut", "venmo", "cashapp", "zelle", "xmoney", "wise", "chime"])(
+    "refuses characters that do not show, for %s",
+    (rail) => {
+      // Zero-width space and joiner, byte order mark, right-to-left override, C1 control.
+      for (const hidden of ["\u200B", "\u200D", "\uFEFF", "\u202E", "\u0085"])
+        expect(payeeError(`al${hidden}ex`, rail)).toBe("Invalid characters");
+    },
+  );
   // Chime's own examples (chime.com/blog/7-tips-for-creating-an-epic-chimesign).
   it.each(["$TaylorS13", "$77Steven77", " taylors13 ", "$taylor-s_13"])(
     "takes %j as a ChimeSign",
