@@ -315,7 +315,8 @@
       :has(.send-card:not([hidden]) .send-details > .send-note):has(
         .send-card:not([hidden]) .send-mode .send-note ~ .send-note
       ),
-      :has(.send-card:not([hidden]) .send-details .send-invite > [role="status"])
+      :has(.send-card:not([hidden]) .send-details .send-invite > [role="status"]),
+      :has(.send-card:not([hidden]) .send-details > .send-note[role="status"])
     ) {
     --send-row: 2px;
     --send-line: 14px;
@@ -376,6 +377,13 @@
 
   :root[data-look="candidate-d"] .send-details .send-invite > [role="status"] {
     order: 2;
+  }
+
+  /* The network to arrive on: 44 px to tap, 2 px of it over the lines around it. */
+  :root[data-look="candidate-d"] .send-recipient-row > select.send-chip {
+    position: relative;
+    z-index: 1;
+    margin-block: -2px;
   }
 
   /* The name stands on the To line already: here it gives way to the notice

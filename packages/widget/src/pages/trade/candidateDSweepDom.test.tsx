@@ -33,7 +33,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import DEPLOYMENT from "../../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
+import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget } from "../../config.js";
@@ -98,6 +98,7 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
         stealthMetaAddress: `st:eth:0x${"02".repeat(66)}`,
       },
     },
+    [address]: { status: "resolved", recipient: { kind: "address", input: address, address } },
     "down.eth": { status: "unavailable", reason: "Lookup unavailable" },
   };
   return {
@@ -131,7 +132,9 @@ const PAGES = [
   "transferLongName",
   "transferInvited",
   "transferNoRoute",
-  "transferRetry",
+  "transferStealthPaste",
+  "transferRetryAsk",
+  "transferRetryAddress",
   "sendQuote",
   "claim",
   "activity",
@@ -221,6 +224,19 @@ const quoted = () =>
   apiStub({
     "/api/intent/quote": {
       body: QuoteResponseSchema.parse(quoteWire({ to_amount: "19900000", cost_bps: 22 })),
+    },
+  });
+
+/** Live capabilities with Stealth on every route: a destination to choose. */
+const stealthOnEveryChain = () =>
+  apiStub({
+    "/api/capabilities": {
+      body: JSON.parse(
+        JSON.stringify(L1_STEALTH_CAPABILITIES.body).replaceAll(
+          '"privacy_modes":["public"]',
+          '"privacy_modes":["public","stealth"]',
+        ),
+      ),
     },
   });
 
@@ -359,6 +375,39 @@ const trust = (props: {
       />
     </>,
   );
+
+/** A Stealth send of 25 USDC that failed, and Activity's "Try again" on it. */
+const retrySend = async (label: string, retryInput?: string) => {
+  const failed = row(0, "failed", "failed");
+  window.localStorage.setItem(
+    `${STORAGE_KEYS.localActivityPrefix}${TEST_ACCOUNT.toLowerCase()}`,
+    JSON.stringify([
+      {
+        ...failed,
+        timestamp: Date.now(),
+        data: {
+          ...failed.data,
+          toChainId: 1,
+          fromAmount: "25000000",
+          substatus: "not_executed",
+          settlementType: "stealth",
+          sendRecipientDisplay: { mode: "Stealth", label, retryInput },
+        },
+      },
+    ]),
+  );
+  await renderTrade(<Trade look={FULL_LOOK} />, {
+    connected: true,
+    walletChainId: 8453,
+    tokenBalance: 125_430_000n,
+  });
+  await tab("Activity");
+  showHistory();
+  await waitFor(() => expect(document.querySelector("button.activity-line")).not.toBeNull(), WAIT);
+  fireEvent.click(document.querySelector("button.activity-line") as HTMLElement);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  return within(await screen.findByRole("form", { name: "Send" }, WAIT));
+};
 
 describe("Candidate D sweep pages", () => {
   it("matches Swap, disconnected", async () => {
@@ -647,41 +696,43 @@ describe("Candidate D sweep pages", () => {
     check("transferNoRoute");
   });
 
-  it("matches Transfer's retried Stealth send to a long name without Stealth", async () => {
-    const failed = row(0, "failed", "failed");
-    window.localStorage.setItem(
-      `${STORAGE_KEYS.localActivityPrefix}${TEST_ACCOUNT.toLowerCase()}`,
-      JSON.stringify([
-        {
-          ...failed,
-          timestamp: Date.now(),
-          data: {
-            ...failed.data,
-            fromAmount: "25000000",
-            substatus: "not_executed",
-            settlementType: "stealth",
-            sendRecipientDisplay: { mode: "Stealth", label: LONG_NAME, retryInput: LONG_NAME },
-          },
-        },
-      ]),
-    );
+  it("matches Transfer with a Stealth destination to choose and a refused Paste", async () => {
+    vi.stubGlobal("fetch", stealthOnEveryChain());
     await renderTrade(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
     });
-    await tab("Activity");
-    showHistory();
-    await waitFor(
-      () => expect(document.querySelector("button.activity-line")).not.toBeNull(),
-      WAIT,
-    );
-    fireEvent.click(document.querySelector("button.activity-line") as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tab("Transfer");
     const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
-    await form.findByText("This recipient can't receive with Stealth", {}, WAIT);
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: META } });
+    await form.findByRole("combobox", { name: "Destination network" }, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Paste" }));
+    await form.findByText("Paste into To directly", {}, WAIT);
     await form.findByRole("slider", {}, WAIT);
-    check("transferRetry");
+    check("transferStealthPaste");
+  });
+
+  // Through Activity's own "Try again": Trade leaves out Send's "Pay with" row there.
+  it("matches Transfer's retried Stealth send, asking again and then answered", async () => {
+    vi.stubGlobal("fetch", stealthOnEveryChain());
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify(["other.eth", "mira.gwei", "longer-name.eth"]),
+    );
+    const form = await retrySend("st:eth:0x0354…8912");
+    await form.findByText("Paste the recipient again.", {}, WAIT);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferRetryAsk");
+    // A bare address has no Stealth: refused, with the network still to choose.
+    fireEvent.change(form.getByLabelText("To"), {
+      target: { value: "0x2222222222222222222222222222222222222222" },
+    });
+    await form.findByText("This recipient can't receive with Stealth", {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Paste" }));
+    await form.findByText("Paste into To directly", {}, WAIT);
+    check("transferRetryAddress");
   });
 
   it("matches Transfer's send quote", async () => {
