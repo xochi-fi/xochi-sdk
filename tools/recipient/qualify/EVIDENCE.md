@@ -226,8 +226,8 @@ node dist/cli.js operations --data-dir "$DATA"
 R6 runs on a second macOS/Linux/WSL host or VM from the same reviewed commit. Transfer **only**
 `BACKUP_B` over the operator's encrypted channel; do not copy the original data directory. On
 that host, repeat the clean-checkout bootstrap above, independently provision the reviewed token
-artifact, then paste the block below into a new terminal after `exec bash`, in the directory that
-holds `dist/cli.js`. As above, a failed step closes the shell.
+artifact, then paste the block below into a new terminal after `exec bash`, not a nested `bash`, in
+the directory that holds `dist/cli.js`. As above, a failed step closes the shell.
 
 ```bash
 set -e
