@@ -514,6 +514,11 @@
     display: inline-flex;
   }
 
+  /* That (i) is named by the same words: read once. They still describe the field. */
+  :root[data-look="candidate-d"] .send-stealth-help__text:has(+ .cd-info--phone) {
+    display: none;
+  }
+
   /* Receive: the address first; its QR code on request. */
   :root[data-look="candidate-d"] .send-receive__value .send-receive__qr-toggle {
     display: inline-flex;

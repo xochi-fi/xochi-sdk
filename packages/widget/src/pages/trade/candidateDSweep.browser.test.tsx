@@ -314,6 +314,26 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     },
   );
 
+  // The recording holds both; only this CSS says which one shows.
+  it.each([
+    { width: 344, info: true },
+    { width: 1280, info: false },
+  ])(
+    "shows the address-only hint once at $width px, as the (i): $info",
+    async ({ width, info }) => {
+      const context = await browser.newContext({ viewport: { width, height: 800 } });
+      const tab = await context.newPage();
+      const body = PAGES.find(({ name }) => name === "page:transferAddressOnly")?.body ?? "";
+      await tab.setContent(
+        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+          `</head><body style="margin:0">${body}</body></html>`,
+      );
+      expect(await tab.locator(".send-stealth-help > .cd-info").isVisible()).toBe(info);
+      expect(await tab.locator(".send-stealth-help__text").isVisible()).toBe(!info);
+      await context.close();
+    },
+  );
+
   // Send's form stays in the panel, hidden, while Receive shows: its three
   // notices must not tighten the panel under Receive.
   it("keeps Receive's own spacing after three notices in Send", async () => {
