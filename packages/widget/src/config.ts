@@ -79,6 +79,11 @@ export interface WidgetSettings {
   >;
   arcRpcUrl?: string;
   arcLive?: boolean;
+  /**
+   * Offers long-tail tokens (MAGIC) to sell, on routes the live matrix lists.
+   * A firm sale also needs `longTailDeployment`. Default off: such a token
+   * appears nowhere in the widget.
+   */
   longTailOriginsLive?: boolean;
   /**
    * Operator-pinned sellers from a reviewed deployment, keyed by origin chain.
@@ -91,6 +96,11 @@ export interface WidgetSettings {
    * that deployment's sellers in `TRUSTED_LONG_TAIL_SELLERS`; unset trusts none.
    */
   longTailDeployment?: string;
+  /**
+   * Offers payouts in ETH, and in WETH bought with another token, on the
+   * expanded routes the live matrix lists. WETH from a long-tail sale needs
+   * only `longTailOriginsLive`. Default off.
+   */
   ethDestinationsLive?: boolean;
   btcSolDestinationsLive?: boolean;
   gnosisLive?: boolean;
