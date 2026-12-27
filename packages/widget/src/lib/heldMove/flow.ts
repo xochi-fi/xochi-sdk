@@ -71,8 +71,9 @@ const POLL_MS = 6_000;
  *   `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), the
  *   Xochi API's `claim_service_unavailable` (Riddler timed out or was unreachable, maybe
  *   after a send) or a 429 says nothing about an earlier submit of the same hash.
- *   A sale at the live rate stops at that 503 instead (`onUnavailable`): its price is
- *   not back within a poll or two.
+ *   A sale at the live rate gives up after `PAUSED_TRIES` of them (`onUnavailable`), at once
+ *   if the wait is long: nodes that disagree may soon agree, a price that is gone is not back
+ *   within a poll or two.
  * - A 410 with `details.sent: false` is final: Riddler counts every copy of the op it was
  *   given, and says so only when none went out.
  * - 400, 401, 403 and any other 410 (`prepare_expired`) stop, and say nothing about an
@@ -87,6 +88,9 @@ const POLL_MS = 6_000;
 const STOPS: ReadonlySet<number> = new Set([400, 401, 403, 410]);
 const UNSENT: ReadonlySet<HeldCode> = new Set(["sale_paused", "active_intent_blocks_withdrawal"]);
 const POLLS = 20;
+const PAUSED_TRIES = 3;
+/** Seconds; a longer `retryAfter` is left to the user where the tries are few. */
+export const LONGEST_WAIT = 10;
 const failed = (): QuoteResult => ({ ok: false, refusal: null, offline: false });
 
 export async function quoteHeld(
@@ -192,7 +196,7 @@ export async function submitSigned(
   instead: {
     /** On a 410; `unsent` when it says that the op never went out. */
     onExpired?: (unsent: boolean) => SendOutcome;
-    /** On a 503 `temporarily_unavailable` while nothing can have been sent. */
+    /** On a lasting 503 `temporarily_unavailable` while nothing can have been sent. */
     onUnavailable?: SendOutcome;
   } = {},
 ): Promise<SendOutcome> {
@@ -224,9 +228,12 @@ export async function submitSigned(
       if (status !== undefined && STOPS.has(status))
         return maybeSent && !unsent ? { status: "pending" } : { status: "failed" };
       if (status !== 503 && status !== 429) return { status: "pending" };
-      if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
-      else if (instead.onUnavailable && !maybeSent) return instead.onUnavailable;
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
+      if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
+      else if (instead.onUnavailable && !maybeSent) {
+        const last = attempt + 1 >= PAUSED_TRIES || wait === undefined || wait > LONGEST_WAIT;
+        if (last) return instead.onUnavailable;
+      }
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;
     }

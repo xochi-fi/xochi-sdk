@@ -25,7 +25,7 @@ import { feedConfig, type RateFeed } from "../../ramp/peer/oracle.js";
 import type { HeldPayment } from "../restealth.js";
 import type { CashoutTerms, WithdrawTerms } from "./capabilities.js";
 import type { HeldAnswer } from "./client.js";
-import { submitSigned, type HeldDeps, type SendOutcome } from "./flow.js";
+import { LONGEST_WAIT, submitSigned, type HeldDeps, type SendOutcome } from "./flow.js";
 import { heldPrivateKey } from "./keys.js";
 import { signChallenge } from "./proof.js";
 import { verifyHeldOp, type HeldCall, type HeldMoveCheck } from "./verify.js";
@@ -352,12 +352,11 @@ function requestBody(action: CashoutAction) {
 }
 
 /**
- * For a Withdraw soon after its open, Riddler waits about 6 s for a block that has the sale.
- * `deposit_not_found` is then final. A 503 `temporarily_unavailable` gives the proof back and
- * takes it again; each try spends one of the caller's few requests, so there are not many.
+ * A 503 `temporarily_unavailable` (Riddler's nodes do not agree, or none has the block of a sale
+ * just opened) gives the proof back and takes it again. Each try spends one of the caller's few
+ * requests, so there are not many. `deposit_not_found` is final.
  */
-const WITHDRAW_TRIES = 3;
-const LONGEST_WAIT = 10;
+const PREPARE_TRIES = 3;
 
 const failed = (offline = false): CashoutQuoteResult => ({ ok: false, refusal: null, offline });
 
@@ -396,7 +395,7 @@ export async function quoteCashout(
       proofIssuedAt,
     };
     answer = await deps.client.prepareCashout(request);
-    for (let tries = 1; wanted.kind === "withdraw" && tries < WITHDRAW_TRIES; tries++) {
+    for (let tries = 1; tries < PREPARE_TRIES; tries++) {
       if (answer.ok || answer.refusal !== "temporarily_unavailable") break;
       const wait = answer.retryAfter;
       if (wait === undefined || wait > LONGEST_WAIT) break;

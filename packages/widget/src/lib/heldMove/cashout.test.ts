@@ -410,9 +410,12 @@ describe("held cash-out", () => {
   };
   const UNSEEN = refuse(503, "temporarily_unavailable", { retryAfter: 5 });
 
-  it("asks again, with the same proof, for a Withdraw of a sale not visible yet", async () => {
+  it.each([
+    ["a Withdraw", withdraw],
+    ["an open", open],
+  ] as const)("asks again, with the same proof, for %s refused for now", async (_name, action) => {
     const { prepares, deps } = refusing(UNSEEN, UNSEEN);
-    expect((await quoteCashout(row, withdraw, keys, deps)).ok).toBe(true);
+    expect((await quoteCashout(row, action, keys, deps)).ok).toBe(true);
     expect(prepares).toHaveLength(3);
     expect(new Set(prepares.map((body) => JSON.stringify(body))).size).toBe(1);
     expect(deps.sleep.mock.calls).toEqual([[5_000], [5_000]]);
@@ -421,7 +424,7 @@ describe("held cash-out", () => {
   it.each([
     ["a sale still not visible", withdraw, [UNSEEN, UNSEEN, UNSEEN, UNSEEN], 3],
     ["a long wait", withdraw, [refuse(503, "temporarily_unavailable", { retryAfter: 60 })], 1],
-    ["an open", open, [UNSEEN], 1],
+    ["an open", open, [UNSEEN, UNSEEN, UNSEEN, UNSEEN], 3],
   ] as const)("gives up on %s", async (_name, action, served, asked) => {
     const { prepares, deps } = refusing(...served);
     expect(await quoteCashout(row, action, keys, deps)).toMatchObject({
@@ -456,6 +459,18 @@ describe("held cash-out", () => {
     };
     const live = { ...terms, market };
     expect(await at(live, NO_PRICE)).toEqual(["rate_paused", 1]);
+    const submits = async (count: number) => {
+      const { stub, deps } = setup({
+        serveSubmit: (attempt) => (attempt < count ? UNSEEN : undefined),
+      });
+      const quoted = await quoteCashout(row, { ...open, terms: live }, keys, deps);
+      if (!quoted.ok) throw new Error("refused");
+      const { status } = await sendCashout(quoted.quote, keys, deps);
+      const { submit } = stub.requests;
+      return [status, submit.length, new Set(submit.map((body) => JSON.stringify(body))).size];
+    };
+    expect(await submits(2)).toEqual(["landed", 3, 1]);
+    expect(await submits(9)).toEqual(["rate_paused", 3, 1]);
     const lost = [503, "claim_service_unavailable"] as [number, string];
     expect(await at(live, lost, NO_PRICE, GONE)).toEqual(["pending", 3]);
     expect(await at(terms, NO_PRICE, GONE)).toEqual(["pending", 2]);
