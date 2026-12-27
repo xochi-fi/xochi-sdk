@@ -212,7 +212,7 @@ export function SwapPanel({
     sliding,
     quoteOutslid,
     handleAmountChange,
-    handlePreset,
+    fillBalance,
     currentBalance,
     pickerWallet,
     isConnected,
@@ -579,7 +579,7 @@ export function SwapPanel({
     // Runs once per Max pick (keyed on the tick). A pick the route refused
     // leaves another token in place: fill nothing.
     if (picked?.chainId === fromToken.chainId && picked.address === fromToken.address) {
-      handlePreset(100);
+      fillBalance();
     }
   }, [pickerMaxTick]);
   const handlePickerMax = (token: Token): void => {
@@ -2232,7 +2232,7 @@ export function SwapPanel({
                         void submitWithStealthSetup();
                       }))
                     : cta.action === "useMax"
-                      ? () => handlePreset(100)
+                      ? fillBalance
                       : () => void handleMarketSubmit()
               }
             >

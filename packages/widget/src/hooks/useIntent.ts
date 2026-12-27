@@ -429,6 +429,9 @@ function createRuntime(initial: Model): Runtime {
 
   const dispatch = (body: MsgBody, supportCode?: string, review?: HighFeeReviewReply): void => {
     if (!rt.live) return;
+    // An amount is about to be asked for: the old quote running out says nothing of it.
+    if (body.type === "TimerFired" && body.timer === "expiry" && !due && timers.has("debounce"))
+      return;
     if (due && movesQuote(body)) {
       // A repeating timer comes due once.
       if (body.type === "TimerFired")

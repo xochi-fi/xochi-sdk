@@ -164,8 +164,12 @@ export interface UseSwapFlowParams {
   /** The amount is being dragged (`useSwapAmount`): nothing is submitted. */
   sliding: boolean;
   insufficientBalance: boolean;
-  /** Origin balance, for the "Max" CTA an over-balance amount gets. */
+  /** Origin balance; null while it is not known. */
   currentBalance: bigint | null;
+  /** The balance is one the "Max" CTA can write (`PaySlider.high`). */
+  balanceFills: boolean;
+  /** The route's own Max is offered instead (`amountCapGuidance`). */
+  routeMaxOffered: boolean;
   excessiveSlippage: boolean;
   orderOutOfBounds: boolean;
   setAmount: (value: string) => void;
@@ -257,6 +261,8 @@ export function useSwapFlow({
   sliding,
   insufficientBalance,
   currentBalance,
+  balanceFills,
+  routeMaxOffered,
   excessiveSlippage,
   orderOutOfBounds,
   setAmount,
@@ -1208,15 +1214,15 @@ export function useSwapFlow({
   // An amount over the balance has exactly one next step, so the CTA names it
   // and performs it rather than stating the problem on a dead button -- but only
   // when there is a balance to fill. An unread balance is not an empty one, and
-  // a Max of 0 would erase the typed amount; both keep a dead CTA that
-  // says which case it is.
-  const useMaxCta: SwapCta | null =
-    currentBalance !== null && currentBalance > 0n
-      ? {
-          label: "Max",
-          action: "useMax",
-        }
-      : null;
+  // a Max of 0 (nothing there, or less than the field can write) would erase the
+  // typed amount; both keep a dead CTA that says which case it is. Where the
+  // route's most is the smaller, its own Max stands alone, by the decline.
+  const useMaxCta: SwapCta | null = balanceFills
+    ? {
+        label: "Max",
+        action: "useMax",
+      }
+    : null;
   const tagDestination = destination.recipientTag !== undefined;
   // A name fits the button; an address does not, and Confirm shows it to check.
   const namedSwapLabel =
@@ -1255,7 +1261,7 @@ export function useSwapFlow({
                       : "Getting quote..."
                     : !amount || amountBigInt === 0n
                       ? "Enter amount"
-                      : insufficientBalance
+                      : insufficientBalance && !routeMaxOffered
                         ? (useMaxCta ??
                           (currentBalance === null ? "Balance not loaded" : "Insufficient balance"))
                         : excessiveSlippage

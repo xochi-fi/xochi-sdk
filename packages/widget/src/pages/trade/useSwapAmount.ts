@@ -114,14 +114,14 @@ export interface UseSwapAmountParams {
 
 /** The slider's half of the pay amount, in units of the last decimal the field shows. */
 export interface PaySlider {
-  /** The right end: what `presetAmountText` fills for the whole balance; 0n with none known. */
+  /** The right end: the whole balance as `Max` fills it; 0n with none known, or none the field can write. */
   high: bigint;
   /** The amount in the field; undefined while it holds none. */
   amount: bigint | undefined;
   textOf: (value: bigint) => string;
   onAmount: (value: bigint) => void;
-  /** The drag was a scroll: the fields read as before it, and nothing is asked. */
-  onCancel: () => void;
+  /** The drag was a scroll: the fields read as before it (`text`), and nothing is asked. */
+  onCancel: (text: string) => void;
   onDrag: (dragging: boolean) => void;
 }
 
@@ -136,7 +136,8 @@ export interface UseSwapAmountResult {
   /** The quote on screen is an older amount's, kept (dimmed) under the slider's. */
   quoteOutslid: boolean;
   handleAmountChange: (raw: string) => void;
-  handlePreset: (percent: number) => void;
+  /** Fill the whole balance. */
+  fillBalance: () => void;
   amountBigInt: bigint;
   /** Origin balance, or null when it is not known (non-EVM origin, read pending or failed). */
   currentBalance: bigint | null;
@@ -155,7 +156,10 @@ export interface UseSwapAmountResult {
   excessiveSlippage: boolean;
   amountGuidance: AmountTooSmallGuidance | null;
   handleIncreaseToMinimum: () => void;
-  /** Over-the-maximum decline retry (`amount_too_large` with a served ceiling). */
+  /**
+   * Over-the-maximum decline retry (`amount_too_large` with a served ceiling).
+   * Null where the balance is the smaller: the form then offers that alone.
+   */
   amountCapGuidance: AmountTooLargeGuidance | null;
   handleReduceToMaximum: () => void;
   /** Liquidity decline naming what the route takes (Riddler#1601): "Use $X". */
@@ -189,10 +193,10 @@ export interface UseSwapAmountResult {
 }
 
 /**
- * The text a balance preset writes into the pay field, and the slider with it:
- * its right end is the whole balance's preset.
+ * The text `Max` writes into the pay field, and the slider with it: its right
+ * end is the whole balance's.
  */
-export const presetAmountText = (amount: bigint, decimals: number): string =>
+const presetAmountText = (amount: bigint, decimals: number): string =>
   formatTokenAmount(amount, decimals, PRESET_DECIMALS);
 
 const PRESET_DECIMALS = 6;
@@ -243,7 +247,6 @@ export function useSwapAmount({
   /** The fields as a drag found them; null while there is none. */
   const beforeSlide = useRef<{
     anchor: AmountSide;
-    pay: string;
     receive: string;
     fallback: string | null;
   } | null>(null);
@@ -549,7 +552,7 @@ export function useSwapAmount({
     [nativeEthBalance],
   );
 
-  const handlePreset = (percent: number): void => {
+  const fillBalance = (): void => {
     if (amountLocked) return;
     if (!isConnected) {
       showToast(UI.CONNECT_PROMPT, "error");
@@ -559,8 +562,7 @@ export function useSwapAmount({
       showToast(`The ${fromToken.symbol} balance hasn't loaded`, "error");
       return;
     }
-    const maxAmount = (currentBalance * BigInt(percent)) / 100n;
-    setAmount(presetAmountText(maxAmount, fromToken.decimals));
+    setAmount(presetAmountText(currentBalance, fromToken.decimals));
   };
 
   // Reject sign characters outright: a trade amount is never negative, so a
@@ -584,7 +586,7 @@ export function useSwapAmount({
   };
 
   // The field shows six decimals of a token at most, so the slider counts in the
-  // last of them: every stop is written whole and the right end is `All`'s text.
+  // last of them: every stop is written whole and the right end is `Max`'s text.
   const unit = 10n ** BigInt(Math.max(0, fromToken.decimals - PRESET_DECIMALS));
   const textOf = (value: bigint): string => presetAmountText(value * unit, fromToken.decimals);
   const slider: PaySlider = {
@@ -605,7 +607,7 @@ export function useSwapAmount({
       setAnchor("pay");
       setPayText(text);
     },
-    onCancel: () => {
+    onCancel: (text) => {
       const before = beforeSlide.current;
       if (before === null) return;
       beforeSlide.current = null;
@@ -613,13 +615,12 @@ export function useSwapAmount({
       setSlidText(null);
       setAnchor(before.anchor);
       setReceiveText(before.receive);
-      setPayText(before.pay);
+      setPayText(text);
     },
     onDrag: (dragging) => {
       if (dragging) {
         beforeSlide.current = {
           anchor,
-          pay: amount,
           receive: receiveAmount,
           fallback: receiveFallback.current,
         };
@@ -737,7 +738,7 @@ export function useSwapAmount({
     if (declined === null || !declineMatchesOrigin(declined, fromChainId, fromToken.address)) {
       return null;
     }
-    return amountTooLargeGuidance({
+    const guidance = amountTooLargeGuidance({
       quote: intent.quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
@@ -747,6 +748,12 @@ export function useSwapAmount({
       fromPriceUsd: fromLivePrice,
       fromAmount: declined.fromAmount,
     });
+    // One `Max` at a time, the one that can work: over the balance, this is not it.
+    return guidance &&
+      currentBalance !== null &&
+      parseTokenAmount(guidance.prefillAmount, fromToken.decimals) > currentBalance
+      ? null
+      : guidance;
   }, [
     intent.error,
     intent.quote,
@@ -756,6 +763,7 @@ export function useSwapAmount({
     fromToken.symbol,
     fromToken.decimals,
     fromLivePrice,
+    currentBalance,
   ]);
 
   const handleReduceToMaximum = (): void => {
@@ -807,7 +815,7 @@ export function useSwapAmount({
     sliding,
     quoteOutslid,
     handleAmountChange,
-    handlePreset,
+    fillBalance,
     amountBigInt,
     currentBalance,
     destinationBalance,

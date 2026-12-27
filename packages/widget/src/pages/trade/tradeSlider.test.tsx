@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { XOCHI_TYPES } from "@xochi/signer";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -20,10 +20,10 @@ import {
 } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { useSwapPanel } from "./useSwapPanel.js";
-import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
+import { STEALTH_SETUP_CONFIRM, STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 import { TOKENS } from "./config.js";
-import { WAIT, testBudget } from "../../test/waitBudget.js";
-import { candidateD } from "../../test/look.js";
+import { testBudget } from "../../test/waitBudget.js";
+import { candidateD, settlementOption } from "../../test/look.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -61,15 +61,32 @@ const quoteFor = (r: Request) => {
   });
 };
 
+const WETH_PREFILL = () => {
+  const weth = TOKENS[8453].find((token) => token.symbol === "WETH");
+  const usdc = TOKENS[42161].find((token) => token.symbol === "USDC");
+  if (!weth || !usdc) throw new Error("tokens missing");
+  return {
+    nonce: 1,
+    fromChainId: 8453,
+    toChainId: 42161,
+    fromToken: weth.address,
+    toToken: usdc.address,
+    fromAmount: "",
+    settlement: "public",
+  } as const;
+};
+
 /** Every amount quoted, every typed-data signature asked for, and quotes to hold back. */
 function venue({ answer = quoteFor, ...routes }: Record<string, unknown> = {}) {
   const asked: string[] = [];
+  const requests: Request[] = [];
   const signed: string[] = [];
   const gate: { hold: Promise<void> | null } = { hold: null };
   const api = apiStub({
     "/api/intent/quote": {
       answer: (body) => {
         const r = body as Request;
+        requests.push(r);
         asked.push(r.swap_kind === "exact_output" ? `out ${r.output_amount}` : r.from_amount);
         return (answer as typeof quoteFor)(r);
       },
@@ -87,7 +104,7 @@ function venue({ answer = quoteFor, ...routes }: Record<string, unknown> = {}) {
     if (url.includes("/api/intent/quote") && gate.hold) await gate.hold;
     return response;
   });
-  return { asked, signed, gate };
+  return { asked, requests, signed, gate };
 }
 
 const capabilities = (change: (caps: Record<string, unknown>) => Record<string, unknown>) => {
@@ -95,13 +112,34 @@ const capabilities = (change: (caps: Record<string, unknown>) => Record<string, 
   return { body: { ...body, capabilities: change(body.capabilities) } };
 };
 const MINIMUM = capabilities((caps) => ({ ...caps, order_bounds_usd: { min: 5 } }));
+/** Between USDC and USDC only: USDT takes no typed To amount. */
 const EXACT_OUTPUT = capabilities((caps) => ({
   ...caps,
-  routes: (caps.routes as Record<string, unknown>[]).map((route) => ({
+  routes: (caps.routes as Record<string, { token: string }>[]).map((route) => ({
     ...route,
-    exact_output: true,
+    exact_output: route.origin?.token === "USDC" && route.destination?.token === "USDC",
   })),
 }));
+const PRICES = () => ({
+  body: {
+    prices: { USDC: 1 },
+    live: true,
+    sources: { USDC: "defillama" },
+    updated_at: { USDC: Math.floor(Date.now() / 1000) },
+  },
+});
+/** Declined: this route fills 15 USDC at most. */
+const declined = () => ({
+  success: true,
+  intent_id: "33333333-3333-3333-3333-333333333333",
+  quote_id: "44444444-4444-4444-4444-444444444444",
+  can_solve: false,
+  expiry: new Date(Date.now() + 60_000).toISOString(),
+  error: "This route fills at most 15 USDC right now.",
+  error_category: "amount_too_large",
+  max_from_amount: "15000000",
+  settlement_options: [],
+});
 
 const connected = { connected: true, walletChainId: 8453, tokenBalance: BALANCE };
 const field = (id: string) => {
@@ -118,18 +156,42 @@ const button = () => {
   return found;
 };
 const type = (value: string) => fireEvent.change(pay(), { target: { value } });
-const quoted = (payout: string) =>
-  waitFor(() => {
-    expect(receive().value).toBe(payout);
-    expect(button().disabled).toBe(false);
-  }, WAIT);
-/** Past the typing pause (500 ms) and any answer to it. */
+/** Past the typing pause (500 ms) and any answer to it, on the fake clock. */
 const settle = (ms = 900) =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+/** Turns the clock until `check` passes, for ten seconds of it at most. */
+async function until<T>(check: () => T): Promise<T> {
+  for (let left = 200; left > 0; left -= 1) {
+    try {
+      return check();
+    } catch {
+      await settle(50);
+    }
+  }
+  return check();
+}
+const quoted = (payout: string) =>
+  until(() => {
+    expect(receive().value).toBe(payout);
+    expect(button().disabled).toBe(false);
   });
 
 const x = (stop: number) => 10 + stop * (TRACK / Number(slider().max));
+/** The panel's own hook, for what no control on screen can do alone. */
+async function renderPanel() {
+  let panel: ReturnType<typeof useSwapPanel> | undefined;
+  const Hook = () => {
+    panel = useSwapPanel(null);
+    return null;
+  };
+  await renderTrade(<Hook />, connected);
+  return () => {
+    if (!panel) throw new Error("no panel");
+    return panel;
+  };
+}
 const press = (stop: number) =>
   fireEvent.pointerDown(slider(), { clientX: x(stop), pointerId: 1, button: 0 });
 const moveTo = (stop: number) => {
@@ -140,6 +202,8 @@ const lift = (stop: number) => fireEvent.pointerUp(window, { clientX: x(stop), p
 const scrolls = () => fireEvent.pointerCancel(window, { pointerId: 1 });
 
 beforeEach(() => {
+  // Runs on by itself too: the harness waits on it while it mounts.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   window.localStorage.clear();
   intentAPI.clearQuoteCache();
   const box = HTMLElement.prototype.getBoundingClientRect;
@@ -151,6 +215,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   harnessTokenBalance.override = undefined;
   window.history.replaceState({}, "", "/");
   vi.restoreAllMocks();
@@ -196,7 +261,7 @@ describe("Trade's amount slider", () => {
     let land = (): void => undefined;
     gate.hold = new Promise((resolve) => (land = resolve));
     type("20");
-    await waitFor(() => expect(asked).toEqual(["20000000"]), WAIT);
+    await until(() => expect(asked).toEqual(["20000000"]));
     press(20);
     moveTo(60);
     land();
@@ -227,7 +292,7 @@ describe("Trade's amount slider", () => {
     // A tap, a drag and a key.
     press(80);
     lift(80);
-    await waitFor(() => expect(pay().value).toBe("75"), WAIT);
+    await until(() => expect(pay().value).toBe("75"));
     press(75);
     moveTo(41);
     fireEvent.click(button());
@@ -242,18 +307,13 @@ describe("Trade's amount slider", () => {
     expect(signed).toEqual([]);
     expect(pay().value).toBe("42");
     fireEvent.click(button());
-    const review = await screen.findByRole("dialog", {}, WAIT);
+    const review = await until(() => screen.getByRole("dialog"));
     fireEvent.click(within(review).getByRole("button", { name: "Confirm swap" }));
-    await waitFor(() => expect(signed).toEqual(["42000000"]), WAIT);
+    await until(() => expect(signed).toEqual(["42000000"]));
   });
 
   it("submits nothing while its button is off: by key, by submit event, or past the button", async () => {
     const { signed } = venue();
-    let panel: ReturnType<typeof useSwapPanel> | undefined;
-    const Hook = () => {
-      panel = useSwapPanel(null);
-      return null;
-    };
     await renderTrade(<SwapPanel />, connected);
     type("20");
     await quoted("10");
@@ -273,15 +333,15 @@ describe("Trade's amount slider", () => {
     cleanup();
 
     // What the button calls, without the button.
-    await renderTrade(<Hook />, connected);
-    act(() => panel?.handleAmountChange("20"));
-    await waitFor(() => expect(panel?.intent.canSign).toBe(true), WAIT);
-    act(() => panel?.slider.onDrag(true));
-    await act(async () => panel?.handleMarketSubmit());
-    expect(panel?.flowOpen).toBe(false);
-    act(() => panel?.slider.onDrag(false));
-    await act(async () => panel?.handleMarketSubmit());
-    expect(panel?.flowOpen).toBe(true);
+    const panel = await renderPanel();
+    act(() => panel().handleAmountChange("20"));
+    await until(() => expect(panel().intent.canSign).toBe(true));
+    act(() => panel().slider.onDrag(true));
+    await act(async () => panel().handleMarketSubmit());
+    expect(panel().flowOpen).toBe(false);
+    act(() => panel().slider.onDrag(false));
+    await act(async () => panel().handleMarketSubmit());
+    expect(panel().flowOpen).toBe(true);
     expect(signed).toEqual([]);
   });
 
@@ -313,9 +373,9 @@ describe("Trade's amount slider", () => {
   it("takes over a typed To amount when it moves, and gives it back on a scroll", async () => {
     const { asked } = venue({ "/api/capabilities": EXACT_OUTPUT });
     await renderTrade(<SwapPanel />, connected);
-    await waitFor(() => expect(receive().readOnly).toBe(false), WAIT);
+    await until(() => expect(receive().readOnly).toBe(false));
     fireEvent.change(receive(), { target: { value: "15" } });
-    await waitFor(() => expect(pay().value).toBe("30"), WAIT);
+    await until(() => expect(pay().value).toBe("30"));
     press(30);
     moveTo(60);
     scrolls();
@@ -345,7 +405,7 @@ describe("Trade's amount slider", () => {
     await settle(2_000);
     expect(asked).toEqual(["20000000"]);
     scrolls();
-    await waitFor(() => expect(asked).toEqual(["20000000", "20000000"]), WAIT);
+    await until(() => expect(asked).toEqual(["20000000", "20000000"]));
   });
 
   it.each([
@@ -364,7 +424,7 @@ describe("Trade's amount slider", () => {
     // Nothing that would move the form under the finger.
     expect(screen.queryByText("Amount out of range")).toBeNull();
     lift(stop);
-    await waitFor(() => expect(receive().value).toBe(""), WAIT);
+    await until(() => expect(receive().value).toBe(""));
     expect(button().textContent).toMatch(label);
     await settle();
     expect(asked).toEqual(["20000000"]);
@@ -375,7 +435,7 @@ describe("Trade's amount slider", () => {
     window.history.replaceState({}, "", "/?toChain=1&settlement=stealth");
     await renderTrade(<SwapPanel />, connected);
     type("20");
-    await screen.findByText(STEALTH_SIGN_WARNING, undefined, WAIT);
+    await until(() => screen.getByText(STEALTH_SIGN_WARNING));
     press(20);
     moveTo(0);
     expect(screen.queryByText(STEALTH_SIGN_WARNING)).not.toBeNull();
@@ -400,17 +460,7 @@ describe("Trade's amount slider", () => {
   });
 
   it.runIf(candidateD())("keeps both dollar values from 1,000 up", async () => {
-    const at = Math.floor(Date.now() / 1000);
-    venue({
-      "/api/prices": {
-        body: {
-          prices: { USDC: 1 },
-          live: true,
-          sources: { USDC: "defillama" },
-          updated_at: { USDC: at },
-        },
-      },
-    });
+    venue({ "/api/prices": PRICES() });
     await renderTrade(<SwapPanel />, { ...connected, tokenBalance: 4_000_000_000n });
     fireEvent.change(slider(), { target: { value: slider().max } });
     await quoted("2,000");
@@ -422,26 +472,197 @@ describe("Trade's amount slider", () => {
     ]);
   });
 
+  it("ends with the token it was for: flipped mid-drag, it asks for nothing of the old one", async () => {
+    const { requests } = venue();
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await quoted("10");
+    press(20);
+    moveTo(60);
+    fireEvent.click(screen.getByRole("button", { name: "Swap direction" }));
+    // The finger is still down, and moves on; another types.
+    fireEvent.pointerMove(window, { clientX: x(80), pointerId: 1 });
+    type("7");
+    await settle();
+    const asked = () => requests.map((r) => [r.from_chain_id, r.from_amount]);
+    const both = [
+      [8453, "20000000"],
+      [42161, "7000000"],
+    ];
+    expect(asked()).toEqual(both);
+    lift(80);
+    await settle();
+    expect(pay().value).toBe("7");
+    expect(asked()).toEqual(both);
+  });
+
+  it("counts letting go as an edit: a Stealth set-up waiting for its second click is off", async () => {
+    venue();
+    window.history.replaceState({}, "", "/?toChain=1&settlement=stealth");
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await until(() => screen.getByText(STEALTH_SIGN_WARNING));
+    fireEvent.click(button());
+    await until(() => expect(button().textContent).toBe(STEALTH_SETUP_CONFIRM));
+    press(20);
+    moveTo(60);
+    lift(60);
+    expect(button().textContent).not.toBe(STEALTH_SETUP_CONFIRM);
+    // A scroll is none.
+    fireEvent.click(button());
+    await until(() => expect(button().textContent).toBe(STEALTH_SETUP_CONFIRM));
+    press(60);
+    moveTo(20);
+    scrolls();
+    expect(button().textContent).toBe(STEALTH_SETUP_CONFIRM);
+  });
+
+  it("asks again after a scroll where the mode changed under it", async () => {
+    const { requests } = venue();
+    window.history.replaceState({}, "", "/?toChain=1&settlement=stealth");
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await settle();
+    const before = requests.length;
+    press(20);
+    moveTo(60);
+    fireEvent.click(settlementOption(/^Public/));
+    await settle();
+    expect(requests).toHaveLength(before);
+    scrolls();
+    await quoted("10");
+    expect(requests.slice(before)).toEqual([
+      expect.objectContaining({ from_amount: "20000000", settlement_preference: "public" }),
+    ]);
+  });
+
+  it("asks once, after its pause, where a typed amount's pause ran out under it", async () => {
+    const { asked } = venue();
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    press(20);
+    moveTo(60);
+    await settle();
+    lift(60);
+    await settle(200);
+    expect(asked).toEqual([]);
+    await settle();
+    expect(asked).toEqual(["60000000"]);
+  });
+
+  it("never says the quote failed after a hold past its expiry", async () => {
+    const { asked } = venue({
+      answer: (r: Request) => ({
+        ...quoteFor(r),
+        expiry: new Date(Date.now() + 7_000).toISOString(),
+      }),
+    });
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    await quoted("10");
+    press(20);
+    moveTo(60);
+    await settle(9_000);
+    lift(60);
+    const said = new Set<string | null>();
+    for (let ms = 0; ms < 1_200; ms += 50) {
+      said.add(button().textContent);
+      await settle(50);
+    }
+    expect([...said]).not.toContain("Quote failed");
+    expect(asked.slice(0, 2)).toEqual(["20000000", "60000000"]);
+  });
+
+  it("gives a flip's stand-in amount back on a scroll", async () => {
+    venue({ "/api/capabilities": EXACT_OUTPUT });
+    const panel = await renderPanel();
+    act(() => panel().handleAmountChange("20"));
+    await until(() => expect(panel().payoutField).toBe("10"));
+    act(() => panel().handleSwapTokens());
+    await until(() => expect([panel().anchor, panel().amount]).toEqual(["receive", "40"]));
+    act(() => panel().slider.onDrag(true));
+    act(() => panel().slider.onAmount(60_000_000n));
+    act(() => {
+      panel().slider.onCancel("40");
+      panel().slider.onDrag(false);
+    });
+    expect([panel().anchor, panel().amount]).toEqual(["receive", "40"]);
+    // A To token that takes no typed amount: the flip's own amount steps in.
+    const usdt = TOKENS[8453].find((token) => token.symbol === "USDT");
+    if (!usdt) throw new Error("USDT missing");
+    act(() => panel().handleToTokenChange(usdt));
+    await until(() => expect(panel().anchor).toBe("pay"));
+    expect(panel().amount).toBe("10");
+  });
+
+  it("keeps the cost guard's box until it is let go", async () => {
+    venue({
+      "/api/prices": PRICES(),
+      answer: (r: Request) => ({ ...quoteFor(r), to_amount: "1000" }),
+    });
+    await renderTrade(<SwapPanel />, connected);
+    type("20");
+    const box = () => document.querySelector(".error-display--liquidity");
+    await until(() => expect(box()).not.toBeNull());
+    press(20);
+    moveTo(0);
+    expect(box()).not.toBeNull();
+    lift(0);
+    expect(box()).toBeNull();
+  });
+
+  it("leaves a high-fee review nothing to press while held", async () => {
+    venue({
+      answer: (r: Request) => ({
+        ...declined(),
+        error: "Amount too small for this route.",
+        error_category: "amount_too_small",
+        from_amount: r.from_amount,
+        to_amount: "1953456",
+        min_to_amount: "1940251",
+        estimated_gas_cost: "0.05",
+        cost_bps: 250,
+        fee_denomination: "origin",
+        high_fee_acknowledgement_required: true,
+      }),
+    });
+    await renderTrade(<SwapPanel enableHighFeeAcknowledgement />, connected);
+    type("20");
+    const accept = () => {
+      const found = document.querySelector<HTMLButtonElement>(".high-fee-review__action");
+      if (!found) throw new Error("no review");
+      return found;
+    };
+    await until(() => expect(accept().disabled).toBe(false));
+    press(20);
+    moveTo(60);
+    moveTo(20);
+    expect(accept().disabled).toBe(true);
+    lift(20);
+    expect(accept().disabled).toBe(false);
+  });
+
+  it("reads an 18-decimal amount just over the balance as over it", async () => {
+    venue();
+    await renderTrade(<SwapPanel prefill={WETH_PREFILL()} />, {
+      ...connected,
+      tokenBalance: 1_234_567_000_000_000_000n,
+    });
+    await until(() => expect(slider().disabled).toBe(false));
+    type("1.234567000000000001");
+    expect(slider().value).toBe(slider().max);
+    // Not the right end's own amount: End still has it to pick.
+    fireEvent.keyDown(slider(), { key: "End" });
+    expect(pay().value).toBe("1.234567");
+  });
+
   it("ends at the balance cut to six decimals, as the token picker's Max does", async () => {
     venue();
-    const weth = TOKENS[8453].find((token) => token.symbol === "WETH");
-    const usdc = TOKENS[42161].find((token) => token.symbol === "USDC");
-    if (!weth || !usdc) throw new Error("tokens missing");
-    await renderTrade(
-      <SwapPanel
-        prefill={{
-          nonce: 1,
-          fromChainId: 8453,
-          toChainId: 42161,
-          fromToken: weth.address,
-          toToken: usdc.address,
-          fromAmount: "",
-          settlement: "public",
-        }}
-      />,
-      { ...connected, tokenBalance: 1_234_567_890_123_456_789_012n },
-    );
-    await waitFor(() => expect(slider().disabled).toBe(false), WAIT);
+    await renderTrade(<SwapPanel prefill={WETH_PREFILL()} />, {
+      ...connected,
+      tokenBalance: 1_234_567_890_123_456_789_012n,
+    });
+    await until(() => expect(slider().disabled).toBe(false));
     fireEvent.change(slider(), { target: { value: slider().max } });
     expect(pay().value).toBe("1,234.56789");
     expect(slider().value).toBe(slider().max);
@@ -458,7 +679,7 @@ describe("Trade's amount slider", () => {
     // Tron: a deposit chain whose balance this wallet does not show.
     window.history.replaceState({}, "", "/?fromChain=728126428&sell=USDT&toChain=8453&buy=USDC");
     await renderTrade(<SwapPanel />, connected);
-    await waitFor(() => expect(document.body.textContent).toContain("-- USDT"), WAIT);
+    await until(() => expect(document.body.textContent).toContain("-- USDT"));
     expect(slider().disabled).toBe(true);
     expect(slider().value).toBe("0");
   }, 60_000);
@@ -474,3 +695,97 @@ describe("Trade's amount slider", () => {
     expect(screen.queryByRole("slider")).toBeNull();
   }, 60_000);
 });
+
+/** Every control that fills an amount for the user. */
+const fills = () =>
+  screen
+    .queryAllByRole("button")
+    .filter((b) => /^(Max|Try a smaller amount: .*)$/.test(b.textContent ?? ""))
+    .map((b) => (b === button() ? "main" : "route"));
+
+describe("one Max at a time, for an amount over the balance and the route's most", () => {
+  it("offers the balance alone where that is the smaller", async () => {
+    venue({ answer: declined });
+    await renderTrade(<SwapPanel />, { ...connected, tokenBalance: 10_000_000n });
+    type("20");
+    await until(() => expect(document.querySelector(".error-display")).not.toBeNull());
+    expect(fills()).toEqual(["main"]);
+    expect(button().textContent).toBe("Max");
+    if (candidateD())
+      expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Exceeds balance");
+    fireEvent.click(button());
+    expect(pay().value).toBe("10");
+  });
+
+  it("offers the route's most alone where that is, over a button as on any decline", async () => {
+    venue({ answer: declined });
+    await renderTrade(<SwapPanel />, { ...connected, tokenBalance: 17_500_000n });
+    type("20");
+    await until(() => expect(document.querySelector(".error-display")).not.toBeNull());
+    expect(fills()).toEqual(["route"]);
+    expect(button().textContent).toBe("Quote failed");
+    expect(button().disabled).toBe(true);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: candidateD() ? /^Set to the most this route fills/ : /^Try a smaller amount/,
+      }),
+    );
+    const filled = Number(pay().value);
+    expect(filled).toBeGreaterThan(14.9);
+    expect(filled).toBeLessThanOrEqual(15);
+  });
+
+  it("offers neither where the field cannot write the balance", async () => {
+    const address = WETH_PREFILL().fromToken;
+    venue({
+      "/api/capabilities": capabilities((caps) => ({
+        ...caps,
+        tokens: [
+          ...(caps.tokens as unknown[]),
+          { symbol: "WETH", roles: ["origin"], decimals: 18, addresses: { 8453: address } },
+        ],
+        routes: [
+          ...(caps.routes as unknown[]),
+          {
+            origin: { chain_id: 8453, token: "WETH" },
+            destination: { kind: "chain", chain_id: 42161, token: "USDC" },
+            privacy_modes: ["public"],
+          },
+        ],
+      })),
+    });
+    await renderTrade(<SwapPanel prefill={WETH_PREFILL()} />, {
+      ...connected,
+      tokenBalance: 999_999_999_999n,
+    });
+    type("1");
+    await until(() => expect(button().textContent).toBe("Insufficient balance"));
+    expect(button().disabled).toBe(true);
+    expect(fills()).toEqual([]);
+    expect(slider().disabled).toBe(true);
+    expect(pay().value).toBe("1");
+  });
+});
+
+it.runIf(candidateD())(
+  "keeps the To card's last row where its balance has no room above",
+  async () => {
+    venue();
+    const box = Element.prototype.getBoundingClientRect;
+    let digits = 40;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.matches(".cd-balance__digits")) return new DOMRect(0, 0, digits, 14);
+      if (this.matches(".cd-field__row")) return new DOMRect(0, 0, 300, 44);
+      if (this.matches(".cd-recipient-wrap")) return new DOMRect(200, 0, 100, 24);
+      return box.call(this);
+    });
+    await renderTrade(<SwapPanel />, connected);
+    expect(document.querySelectorAll(".cd-field--folds")).toHaveLength(1);
+    cleanup();
+    digits = 250;
+    await renderTrade(<SwapPanel />, connected);
+    expect(document.querySelectorAll(".cd-field--folds")).toHaveLength(0);
+  },
+);

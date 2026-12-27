@@ -339,6 +339,8 @@ function FlowAuthorityProbe({
     sliding: false,
     insufficientBalance: false,
     currentBalance: 5_000_000n,
+    balanceFills: true,
+    routeMaxOffered: false,
     excessiveSlippage: false,
     orderOutOfBounds: false,
     setAmount: noop,
