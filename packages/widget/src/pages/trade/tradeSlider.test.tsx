@@ -752,6 +752,8 @@ describe("one Max at a time, for an amount over the balance and the route's most
     await until(() => expect(document.querySelector(".error-display")).not.toBeNull());
     expect(fills()).toEqual(["main"]);
     expect(button().textContent).toBe("Max");
+    // Not the colours of a failed quote, whose button is off.
+    expect(button().dataset.state).toBeUndefined();
     if (candidateD())
       expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Exceeds balance");
     fireEvent.click(button());
