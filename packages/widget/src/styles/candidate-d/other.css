@@ -1,7 +1,7 @@
 /* Candidate D on the other tabs (D9: tokens only, layouts wait for Jan):
    Ramp (Buy | Cash out), Transfer (Send), Claim, Activity, the swap
    receipt and flow modal, the Wrap modal (Activity's assets strip) and
-   toasts (Transfer's pickers open Candidate D's TokenPicker, SendPickers). No markup changes: inside those
+   toasts (Transfer's pickers open Candidate D's TokenPicker, TokenSelector). No markup changes: inside those
    panels (by their tab panel ids) and portaled surfaces, the classic theme
    variables point at Candidate D's tokens, so every classic rule paints in
    the look's colours:

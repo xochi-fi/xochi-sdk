@@ -16,7 +16,8 @@ process.env.TZ = "UTC";
  * Pages: Swap (disconnected; connected with a quote; its token picker open;
  * Stealth with its destination guidance; a wallet on an unsupported network
  * with Switch to Base), Ramp's Buy and Cash out (empty, and 25 USDC with its
- * payout rails and the unavailable apps), Transfer and its send quote, Claim, Activity with
+ * payout rails and the unavailable apps), Transfer (empty; with a balance; at its
+ * tallest) and its send quote, Claim, Activity with
  * twelve rows across the statuses and the first expanded, the Trust row in
  * each state beside the order type (valid, expiring with three signers'
  * marks, checking, Prove with a rate, Prove with no fee named), and the
@@ -58,6 +59,35 @@ import type { WorldIdConnectState } from "../../credential/WorldIdConnect.js";
 import { XOCHI_TYPES } from "@xochi/signer";
 import { showHistory } from "../../test/history.js";
 
+/** Two names and a failed lookup, as Transfer's recorded states read them. */
+vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../lib/recipient/index.js")>();
+  const address = "0x2222222222222222222222222222222222222222" as const;
+  const answers: Record<string, Awaited<ReturnType<typeof original.resolveRecipient>>> = {
+    "other.eth": {
+      status: "resolved",
+      recipient: { kind: "ens", input: "other.eth", name: "other.eth", address },
+      networkMismatch: true,
+    },
+    "mira.gwei": {
+      status: "resolved",
+      recipient: {
+        kind: "gns",
+        input: "mira.gwei",
+        name: "mira.gwei",
+        address,
+        stealthMetaAddress: `st:eth:0x${"02".repeat(66)}`,
+      },
+    },
+    "down.eth": { status: "unavailable", reason: "Lookup unavailable" },
+  };
+  return {
+    ...original,
+    resolveRecipient: async (...args: Parameters<typeof original.resolveRecipient>) =>
+      answers[args[0]] ?? original.resolveRecipient(...args),
+  };
+});
+
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
@@ -75,6 +105,10 @@ const PAGES = [
   "wrongChain",
   "transfer",
   "transferBalance",
+  "transferNotices",
+  "transferStealthOffer",
+  "transferUnavailable",
+  "transferRecents",
   "sendQuote",
   "claim",
   "activity",
@@ -487,6 +521,52 @@ describe("Candidate D sweep pages", () => {
     fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
     await form.findByRole("slider", {}, WAIT);
     check("transferBalance");
+  });
+
+  it.each([
+    ["transferNotices", "other.eth", "This name has a different address on Arbitrum"],
+    ["transferStealthOffer", "mira.gwei", "Send with Stealth"],
+    ["transferUnavailable", "down.eth", "Lookup unavailable"],
+  ] as const)("matches Transfer at its tallest: %s", async (page, recipient, shown) => {
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    await form.findByRole("slider", {}, WAIT);
+    // The longest network name puts the mismatch on two lines.
+    fireEvent.click(form.getByRole("button", { name: "USDC on Base - Change token" }));
+    fireEvent.click(screen.getByRole("option", { name: /^USDC, / }));
+    fireEvent.click(screen.getByRole("option", { name: /^Arbitrum, / }));
+    fireEvent.change(form.getByLabelText("To"), { target: { value: recipient } });
+    await form.findByText(shown, {}, WAIT);
+    check(page);
+  });
+
+  it("matches Transfer with five recent recipients", async () => {
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify([
+        "other.eth",
+        "mira.gwei",
+        "0x2222222222222222222222222222222222222222",
+        "longer-name.eth",
+        "mira.zk.money",
+      ]),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    expect(form.getAllByRole("button", { name: /other|mira|0x2222|longer/ })).toHaveLength(5);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferRecents");
   });
 
   it("matches Transfer's send quote", async () => {

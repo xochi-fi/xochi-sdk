@@ -482,6 +482,10 @@
   justify-content: space-between;
 }
 
+.send-toolbar > .send-note {
+  margin-inline-start: auto;
+}
+
 .send-input {
   display: flex;
   position: relative;
@@ -632,6 +636,18 @@
   flex: 1 1 auto;
 }
 
+.send-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Nothing about the recipient yet: no empty row between To and Amount. Out of
+   the flow, not hidden: a hidden live region would not announce its first words. */
+.send-details:not(:has(> :not(:empty))) {
+  position: absolute;
+}
+
 .send-recipient-announcement {
   display: grid;
   gap: 0.5rem;
@@ -657,10 +673,6 @@
   text-decoration: underline;
 }
 
-.send-asset {
-  position: relative;
-}
-
 .send-input--amount {
   flex-wrap: wrap;
 }
@@ -679,11 +691,6 @@
 /* Its 44 px touch row brings its own space above and below. */
 .send-form > .amount-slider {
   margin-block: -6px;
-}
-
-/* The network is 44 px tall itself: its tap strip stays off the slider's row. */
-.amount-slider + .send-recipient-row .chain-badge::before {
-  top: 0;
 }
 
 .send-input:focus-within {

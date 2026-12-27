@@ -22,7 +22,7 @@ import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readRecentRecipients } from "../../lib/recipient/recent.js";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { SIMPLE_ACCOUNT_FACTORY, type SelectableChainId } from "@xochi/client";
 import { connect } from "@wagmi/core";
 import { decodeFunctionData, erc20Abi, getAddress, isAddress } from "viem";
 import {
@@ -34,7 +34,8 @@ import {
   TEST_ACCOUNT,
 } from "../trade/harness.js";
 import { Trade } from "../Trade.js";
-import { sendTokens } from "./addressSend.js";
+import { CHAIN_ICONS } from "../../assets/chains/index.js";
+import { chainName, sendTokens } from "./addressSend.js";
 import { FULL_LOOK } from "../trade/embedParams.js";
 import { findTokenBySymbol } from "../trade/config.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -50,7 +51,6 @@ import { quoteWire } from "../../test/intentHarness.js";
 import {
   candidateD,
   networkDialogName,
-  payFromLabel,
   sectionName,
   settlementChosen,
   settlementOption,
@@ -165,33 +165,69 @@ async function openSend(
   await screen.findByRole("form", { name: "Send" }, WAIT);
 }
 
-/**
- * Pay from and Asset open the look's picker (`SendPickers`): classic's shared
- * token/network modal, or Candidate D's picker sub-page, whose rows are
- * listbox options named "Base, Chain ID 8453" and "USDC, USD Coin, on Base, …".
- */
-async function payFrom(name: string) {
-  fireEvent.click(
-    await sendForm().findByRole("button", { name: new RegExp(`^${payFromLabel()} `) }, WAIT),
+const CHAIN_IDS: Record<string, SelectableChainId> = Object.fromEntries(
+  ([1, 8453, 42161, 10, 137, 4663] as const).map((id) => [chainName(id), id]),
+);
+
+/** The amount field's token trigger (`TokenSelector`, as on Swap); it names the pick. */
+const tokenTrigger = (symbol = "\\w+", chain = "[\\w ]+"): HTMLElement =>
+  sendForm().getByRole("button", {
+    name: new RegExp(
+      candidateD() ? `^${symbol} on ${chain} - Change token$` : `^${symbol} - Change token$`,
+    ),
+  });
+/** The trigger that names the network: classic's own half, Candidate D's one button. */
+const networkTrigger = (chain: string): HTMLElement =>
+  candidateD()
+    ? tokenTrigger(undefined, chain)
+    : sendForm().getByRole("button", { name: `On ${chain} - Change network` });
+const currentChain = (): string =>
+  (candidateD()
+    ? tokenTrigger().getAttribute("aria-label")
+    : sendForm()
+        .getByRole("button", { name: / - Change network$/ })
+        .getAttribute("aria-label")
+  )?.match(/on (.+) - Change/i)?.[1] ?? "";
+const currentSymbol = (): string => tokenTrigger().getAttribute("aria-label")?.split(" ")[0] ?? "";
+
+const option = (dialog: HTMLElement, name: string): HTMLElement =>
+  within(dialog).getByRole("option", { name: new RegExp(`^${name}, `) });
+
+/** Classic: a token's row, under "Your tokens" when the wallet holds it, else in the list. */
+function assetRow(dialog: HTMLElement, symbol: string, chain: string): HTMLElement {
+  const icon = CHAIN_ICONS[CHAIN_IDS[chain]];
+  const held = [...dialog.querySelectorAll<HTMLElement>(".token-search-row--held")].find(
+    (row) =>
+      row.querySelector(".token-search-row-symbol")?.textContent === symbol &&
+      row.querySelector(".token-search-row-chain-icon")?.getAttribute("src") === icon,
   );
+  return held ?? within(dialog).getByLabelText(`${symbol} ${chain}`);
+}
+
+/** Candidate D: the token, then the network it is on (asked only where it is on several). */
+function pickInSteps(symbol: string, chain: string) {
+  fireEvent.click(tokenTrigger());
+  fireEvent.click(option(screen.getByRole("dialog", { name: tokenDialogName() }), symbol));
+  const networks = screen.queryByRole("dialog", { name: networkDialogName() });
+  if (networks) fireEvent.click(option(networks, chain));
+  expect(screen.queryByRole("dialog")).toBeNull();
+}
+
+function payFrom(chain: string) {
+  if (candidateD()) return pickInSteps(currentSymbol(), chain);
+  fireEvent.click(networkTrigger(currentChain()));
   const dialog = screen.getByRole("dialog", { name: networkDialogName() });
-  fireEvent.click(
-    candidateD()
-      ? within(dialog).getByRole("option", { name: new RegExp(`^${name}, `) })
-      : within(dialog).getByRole("button", { name }),
-  );
-  expect(screen.queryByRole("dialog", { name: networkDialogName() })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: chain }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 }
 
 function pickAsset(symbol: string) {
-  fireEvent.click(sendForm().getByRole("button", { name: / - Change token$/ }));
+  if (candidateD()) return pickInSteps(symbol, currentChain());
+  const chain = currentChain();
+  fireEvent.click(tokenTrigger());
   const dialog = screen.getByRole("dialog", { name: tokenDialogName() });
-  fireEvent.click(
-    candidateD()
-      ? within(dialog).getByRole("option", { name: new RegExp(`^${symbol}, `) })
-      : within(dialog).getByText(symbol, { selector: ".token-search-row-symbol" }),
-  );
-  expect(screen.queryByRole("dialog", { name: tokenDialogName() })).toBeNull();
+  fireEvent.click(assetRow(dialog, symbol, chain));
+  expect(screen.queryByRole("dialog")).toBeNull();
 }
 
 async function fillAddressForm(amount: string, recipient: string) {
@@ -215,65 +251,72 @@ afterEach(() => {
 });
 
 describe("send to an address", () => {
-  it("picks Pay from and Asset in the shared logo modal, in the same order, with Esc closing", async () => {
+  it("picks the token and its network with Swap's selector: every one Send offers, Esc closing", async () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
-    const form = sendForm();
-    expect(form.queryByRole("combobox")).toBeNull();
+    const trigger = tokenTrigger("USDC", "Base");
+    expect(networkTrigger("Base").querySelector("img[src]")).toBeTruthy();
+    expect(sendForm().queryByText(/^(Network|Pay from)$/)).toBeNull();
 
-    const payFromTrigger = await form.findByRole(
-      "button",
-      { name: `${payFromLabel()} Base` },
-      WAIT,
-    );
-    expect(payFromTrigger.querySelector("img.chain-icon")?.getAttribute("src")).toBeTruthy();
-    // Keyboard open: the trigger has focus, and the modal hands it back on Esc.
-    payFromTrigger.focus();
-    fireEvent.click(payFromTrigger);
-    const networks = screen.getByRole("dialog", { name: networkDialogName() });
-    // The harness configures these chains in this order; Send keeps it.
-    const order = ["Ethereum", "Base", "Arbitrum", "Optimism", "Polygon", "Robinhood"];
+    // Keyboard open: the trigger has focus, and the picker hands it back on Esc.
+    trigger.focus();
+    fireEvent.click(trigger);
+    const assets = screen.getByRole("dialog", { name: tokenDialogName() });
+    // The harness configures these chains in this order.
+    const order = [1, 8453, 42161, 10, 137, 4663];
+    const offered = order.flatMap((chain) => sendTokens(chain));
     if (candidateD()) {
-      // Candidate D's picker: a listbox, its rows named "Base, Chain ID 8453".
+      const symbols = within(assets)
+        .getAllByRole("option")
+        .map((row) => row.getAttribute("aria-label")?.split(", ")[0]);
+      expect(new Set(symbols)).toEqual(new Set(offered.map((token) => token.symbol)));
+    } else {
+      fireEvent.click(within(assets).getByRole("button", { name: "All" }));
+      for (const token of offered)
+        expect(assetRow(assets, token.symbol, chainName(token.chainId))).toBeTruthy();
+    }
+    fireEvent.keyDown(assets, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(networkTrigger("Base"));
+    if (candidateD()) fireEvent.click(option(screen.getByRole("dialog"), "USDC"));
+    const networks = screen.getByRole("dialog", { name: networkDialogName() });
+    const usdcChains = order.filter((chain) => sendTokens(chain).some((t) => t.symbol === "USDC"));
+    if (candidateD()) {
       const rows = within(networks).getAllByRole("option");
-      expect(rows.map((row) => row.getAttribute("aria-label")?.split(", ")[0])).toEqual(order);
-      expect(
-        within(networks)
-          .getByRole("option", { name: /^Base, / })
-          .getAttribute("aria-selected"),
-      ).toBe("true");
+      expect(rows.map((row) => row.getAttribute("aria-label")?.split(", ")[0]).sort()).toEqual(
+        usdcChains.map(chainName).sort(),
+      );
+      expect(option(networks, "Base").getAttribute("aria-selected")).toBe("true");
+      fireEvent.click(option(networks, "Ethereum"));
     } else {
       const rows = within(networks)
         .getAllByRole("button", { name: /^(?!Close$)/ })
         .filter((button) => button.getAttribute("aria-haspopup") !== "menu");
-      expect(rows.map((row) => row.textContent)).toEqual(order);
+      expect(rows.map((row) => row.textContent)).toEqual(order.map(chainName));
       for (const row of rows) expect(row.querySelector("img")?.getAttribute("src")).toBeTruthy();
-      expect(
-        within(networks).getByRole("button", { name: "Base" }).getAttribute("aria-current"),
-      ).toBe("true");
+      fireEvent.click(within(networks).getByRole("button", { name: "Ethereum" }));
     }
-    fireEvent.keyDown(networks, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: networkDialogName() })).toBeNull();
-    expect(document.activeElement).toBe(payFromTrigger);
+    expect(networkTrigger("Ethereum")).toBeTruthy();
+    expect(tokenTrigger("USDC")).toBeTruthy();
+  });
 
-    const assetTrigger = form.getByRole("button", { name: "USDC - Change token" });
-    assetTrigger.focus();
-    fireEvent.click(assetTrigger);
-    const assets = screen.getByRole("dialog", { name: tokenDialogName() });
-    const symbols = candidateD()
-      ? within(assets)
-          .getAllByRole("option")
-          .map((row) => row.getAttribute("aria-label")?.split(", ")[0])
-      : within(assets)
-          .getAllByText(/./, { selector: ".token-search-row-symbol" })
-          .map((symbol) => symbol.textContent);
-    expect(symbols).toEqual(sendTokens(8453).map((token) => token.symbol));
-    fireEvent.keyDown(assets, { key: "Escape" });
-    expect(document.activeElement).toBe(assetTrigger);
-
-    await payFrom("Ethereum");
-    expect(form.getByRole("button", { name: `${payFromLabel()} Ethereum` })).toBeTruthy();
-    expect(form.getByRole("button", { name: "USDC - Change token" })).toBeTruthy();
+  it("takes a token on another network in one pick, keeping the amount and the recipient", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("2", RECIPIENT);
+    if (candidateD()) pickInSteps("DAI", "Ethereum");
+    else {
+      fireEvent.click(tokenTrigger());
+      const dialog = screen.getByRole("dialog", { name: tokenDialogName() });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Ethereum" }));
+      fireEvent.click(assetRow(dialog, "DAI", "Ethereum"));
+    }
+    expect(networkTrigger("Ethereum")).toBeTruthy();
+    expect(tokenTrigger("DAI")).toBeTruthy();
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe("2");
+    expect(sendForm().getByLabelText<HTMLInputElement>("To").value).toBe(RECIPIENT);
   });
 
   it("shows Stealth help for an empty To field and hides it when a recipient resolves", async () => {
@@ -294,7 +337,7 @@ describe("send to an address", () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const panel = sendForm();
-    expect(panel.getByRole("button", { name: `${payFromLabel()} Base` })).toBeTruthy();
+    expect(networkTrigger("Base")).toBeTruthy();
 
     // A mixed-case address whose EIP-55 checksum is wrong.
     await fillAddressForm("1", "0xaBcdef0123456789abcdef0123456789abcdef01");
@@ -369,7 +412,7 @@ describe("send to an address", () => {
   it("slides to every last digit of an 18-decimal token", async () => {
     stubWallet();
     await openSend({ tokenBalance: 1_234_567_890_123_456_789n });
-    await payFrom("Ethereum");
+    payFrom("Ethereum");
     pickAsset("DAI");
     const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
     fireEvent.change(slider, { target: { value: slider.max } });
@@ -383,7 +426,7 @@ describe("send to an address", () => {
     harnessReceipts.set(TX_HASH, "success");
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("1.234567", RECIPIENT);
-    await payFrom("Ethereum");
+    payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
 
@@ -448,7 +491,7 @@ describe("send to an address", () => {
     harnessReceipts.set(TX_HASH, "success");
     await openSend({ tokenBalance: 10_000_000n, hostWallet: true });
     await fillAddressForm("1", RECIPIENT);
-    await payFrom("Ethereum");
+    payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
     expect(prompts(calls)).toEqual([]);
@@ -461,7 +504,7 @@ describe("send to an address", () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("2", RECIPIENT);
-    await payFrom("Ethereum");
+    payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));

@@ -14,6 +14,9 @@
 
 ### Changed
 
+- Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
+- Send shows what the recipient lookup says ("Looking up…", "Not found", "Lookup unavailable" with `Retry`) on the "To" line, in place of rows of its own.
+- Candidate D: every state of Send from the wallet fits a 344 x 542 frame, the slider and the main button included. The resolved recipient is on the "To" line, notices share lines, and recent recipients are one row. "Invite a friend" is an underlined action, as "Send with Stealth" is.
 - Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
 - Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum and the expiry (or what is missing) are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
 - The payout app picker shows logos over names, four across.
