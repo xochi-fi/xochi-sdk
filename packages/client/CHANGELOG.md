@@ -15,7 +15,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ### Changed
 
-- A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row must be public, or public and Stealth: one naming `shielded`, or without `public`, is dropped. A long-tail preview is public only.
+- A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
 
 ## [0.15.0] - 2026-12-24
 

@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 Xochi Contributors
 // SPDX-License-Identifier: MIT
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CANTON_COIN_MAINNET,
@@ -44,6 +45,13 @@ function resolveRouteModel(
     presentationTokens: TOKENS,
   });
 }
+
+const routeVectors = JSON.parse(
+  readFileSync(
+    new URL("../../spec/conformance/capability-routes-v2.json", import.meta.url),
+    "utf8",
+  ),
+) as { cases: { name: string; document: Record<string, unknown> }[] };
 
 const ETHEREUM: SelectableChainId = 1;
 const BASE: SelectableChainId = 8453;
@@ -578,8 +586,8 @@ describe("negotiated route eligibility", () => {
     expect(make([expanded], "0.15.0", []).destinationChainIds).toEqual([]);
   });
 
-  // A liquidate_then_pay row is public, or public and stealth; a provider_route row must be
-  // exactly ["public"]. Both stay exact-input only.
+  // SPEC 0.18 §6.1: a liquidate_then_pay row keeps its offered modes, public among them; a
+  // provider_route row must be exactly ["public"]. Both stay exact-input only.
   it("keeps a private-mode liquidate_then_pay row; a private provider_route row still goes", () => {
     const longTail = {
       ...expanded,
@@ -606,7 +614,11 @@ describe("negotiated route eligibility", () => {
         },
       ).listedRoutes;
     expect(listed(longTail)).toHaveLength(1);
-    expect(listed({ ...longTail, privacy_modes: ["public", "stealth", "shielded"] })).toEqual([]);
+    expect(listed({ ...longTail, privacy_modes: ["public", "stealth", "shielded"] })).toHaveLength(
+      1,
+    );
+    expect(listed({ ...longTail, privacy_modes: ["public", "other"] })).toEqual([]);
+    expect(listed({ ...longTail, privacy_modes: ["public", "public"] })).toEqual([]);
     expect(listed(longTail, false)).toEqual([]);
     expect(listed({ ...longTail, swap_kinds: ["exact_output"] })).toEqual([]);
     expect(listed({ ...longTail, swap_kinds: undefined })).toEqual([]);
@@ -688,6 +700,7 @@ describe("a long-tail sale paid in WETH", () => {
     ...over,
   });
   const PREVIEW = { quote: "preview", execute: false };
+  const ALL_MODES = ["public", "stealth", "shielded"];
   const model = (
     row: unknown,
     options: Partial<RouteModelOptions> = {},
@@ -718,6 +731,9 @@ describe("a long-tail sale paid in WETH", () => {
     [BASE, {}, ["public", "stealth"]],
     [OPTIMISM, {}, ["public"]],
     [ETHEREUM, { privacy_modes: ["public"] }, ["public"]],
+    [ETHEREUM, { privacy_modes: ALL_MODES }, ALL_MODES],
+    [OPTIMISM, { privacy_modes: ALL_MODES }, ["public", "shielded"]],
+    [ETHEREUM, { ...PREVIEW, privacy_modes: ALL_MODES }, ["public"]],
     [ETHEREUM, PREVIEW, ["public"]],
     [OPTIMISM, { ...PREVIEW, privacy_modes: ["public"] }, ["public"]],
   ])("is offered to chain %i with %o as %o, without the ETH setting", (to, over, privacyModes) => {
@@ -730,8 +746,37 @@ describe("a long-tail sale paid in WETH", () => {
     });
   });
 
-  it("drops a firm row that is Stealth alone", () => {
-    expect(model(sale(ETHEREUM, { privacy_modes: ["stealth"] })).listedRoutes).toEqual([]);
+  it("drops a firm row without public", () => {
+    for (const privacy_modes of [["stealth"], ["shielded"], ["stealth", "shielded"]]) {
+      expect(model(sale(ETHEREUM, { privacy_modes })).listedRoutes).toEqual([]);
+    }
+  });
+
+  it("keeps the spec's own row that lists all three modes, public only while a preview", () => {
+    const { document } = routeVectors.cases.find(
+      ({ name }) => name === "c-liquidate-then-pay-private-modes-kept",
+    )!;
+    const resolved = resolveExecutableRouteModel(
+      parsed({
+        ...document,
+        chains: [BASE, ETHEREUM, ARBITRUM].map(chainRow),
+        tokens: [magic, wireToken("USDC", chainIds)],
+        stealth_chains: [ETHEREUM, BASE],
+      }),
+      "live",
+      {
+        chainEnabledForRole: () => true,
+        presentationTokens: TOKENS,
+        requestedSpecVersion: "0.15",
+        expandedRoutes: { longTail: true },
+      },
+    );
+    const { origin, destination } = selectedRoute(resolved, ARBITRUM, "MAGIC", BASE, "USDC");
+    expect(resolved.resolve(origin, destination)).toMatchObject({
+      status: "available",
+      privacyModes: ["public"],
+      expanded: { longTail: true, quote: "preview" },
+    });
   });
 
   it("keeps a firm row that does not execute priced but not executable", () => {
