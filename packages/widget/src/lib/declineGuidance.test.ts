@@ -111,11 +111,14 @@ describe("amountTooSmallGuidance", () => {
     [{ maximumUsd: 12.5 }, {}, "12.50"],
     [{ maximumUsd: 12.49 }, {}, null],
     [{}, { maxOrderUsd: 12.49 }, null],
+    // Up to cents first: the button would ask for 190.01, or for exactly 1.10.
+    [{ maximumUsd: 190.005 }, { minimumAmountUsd: 190.001 }, null],
+    [{ maximumUsd: 1.1 }, { minimumAmountUsd: 1.1 }, "1.10"],
   ])("offers no minimum over what the route takes (%o, %o)", (route, served, prefillAmount) => {
     const quote = declined(served);
     expect(
       amountTooSmallGuidance({ quote, fromSymbol: "USDC", fromPriceUsd: 1, ...route }),
-    ).toEqual({ minimumUsd: 12.5, prefillAmount, fineprintUsd: 4.2 });
+    ).toMatchObject({ prefillAmount, fineprintUsd: 4.2 });
   });
 
   it("never promotes the solver floor into the CTA number", () => {

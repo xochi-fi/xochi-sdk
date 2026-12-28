@@ -33,7 +33,7 @@ import {
 import type { QuoteResponse } from "../types/intent.js";
 
 export interface AmountTooSmallGuidance {
-  /** Served minimum in USD for the body copy, or null when omitted (R7). */
+  /** Served minimum in USD, up to whole cents, for the body copy, or null when omitted (R7). */
   minimumUsd: number | null;
   /**
    * Pay-field pre-fill as a decimal string ("12.50"), or null when the CTA
@@ -63,7 +63,10 @@ export function amountTooSmallGuidance(input: {
   const quote = input.quote;
   if (!quote || quote.errorCategory !== "amount_too_small") return null;
 
-  const minimumUsd = plausibleUsd(quote.minimumAmountUsd);
+  const servedUsd = plausibleUsd(quote.minimumAmountUsd);
+  // Up to whole cents, so the button states, compares and fills one figure.
+  // `toFixed` drops the float dust that would make 1.1 read 1.11.
+  const minimumUsd = servedUsd && Math.ceil(Number((servedUsd * 100).toFixed(6))) / 100;
   const fineprintUsd = plausibleUsd(quote.minFillableUsd);
   const maximumUsd = Math.min(input.maximumUsd ?? Infinity, quote.maxOrderUsd ?? Infinity);
 
@@ -108,13 +111,12 @@ function usdToPayAmount(
         ? 1
         : null;
   if (price === null) return null;
-  // Ceil the USD figure at cents, then ceil the converted amount at the
-  // token's display precision. Ceiling in TOKEN hundredths was only "cents"
+  // The USD figure is already ceiled at cents; ceil the converted amount at
+  // the token's display precision. Ceiling in TOKEN hundredths was only "cents"
   // for a $1 token: one hundredth of a $3,000 token is $30, so the click
   // paid triple the figure on the button. Both ceils round up, so the
   // pre-fill can never land a hair under the served minimum.
-  const usd = Math.ceil(minimumUsd * 100) / 100;
-  const tokens = Math.ceil((usd / price) * 1e6) / 1e6;
+  const tokens = Math.ceil((minimumUsd / price) * 1e6) / 1e6;
   // Up to 6 decimals, trailing zeros trimmed, but never fewer than cents:
   // "12.50" for a stable, "0.003334" for a $3,000 token.
   const [whole, frac] = tokens.toFixed(6).split(".");

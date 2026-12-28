@@ -358,6 +358,7 @@ export function getTokenInfoForChain(
   address: string,
   chainId: number,
 ): Pick<TokenInfo, "symbol" | "decimals"> | undefined {
+  if (!address) return undefined;
   const token = registeredToken(chainId, address);
   return token && { symbol: token.symbol, decimals: token.decimals };
 }

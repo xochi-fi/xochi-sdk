@@ -142,6 +142,8 @@ describe("public token registry", () => {
     const ethereumEure = "0x39b8B6385416f4cA36a20319F70D28621895279D";
     expect(getTokenInfoForChain(ethereumEure, 8453)).toBeUndefined();
     expect(getTokenInfoForChain(ethereumEure, 31337)).toBeUndefined();
+    // An untyped caller may hold no address.
+    expect(getTokenInfoForChain(undefined as unknown as string, 1)).toBeUndefined();
   });
 
   it("does not expose inherited object properties as token metadata", () => {
@@ -199,6 +201,9 @@ describe("tradedToken", () => {
     expect(tradedToken(chainId, address, { symbol, decimals: decimals + 1 })).toBeUndefined();
     expect(tradedToken(chainId, address, { symbol, decimals: null })).toBeUndefined();
     expect(tradedToken(chainId, `${address.slice(0, -1)}0`)).toBeUndefined();
+    // An EVM address in any case is that address; elsewhere the case is part of it.
+    const lower = tradedToken(chainId, address.toLowerCase());
+    expect(lower?.symbol).toBe(address === SOLANA_USDC ? undefined : symbol);
     expect(tradedToken(100, address)).toBeUndefined();
   });
 

@@ -4,10 +4,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  BITCOIN_MAINNET_CHAIN_ID,
   CANTON_COIN_MAINNET,
   CANTON_MAINNET_CHAIN_ID,
   NATIVE_ETH_ASSET_ID,
   parseCapabilities,
+  SOLANA_MAINNET_CHAIN_ID,
   type SolverCapabilities,
 } from "@xochi/signer";
 import { longTailSellerPinsFor } from "./shared/longTailSellers.js";
@@ -881,36 +883,52 @@ describe("a long-tail sale paid in WETH", () => {
 describe("a token that is not the listed one in all of chain, address, symbol and decimals", () => {
   const weth = configuredToken(ARBITRUM, "WETH");
   const dai = configuredToken(ETHEREUM, "DAI");
-  const right = { symbol: "WETH", decimals: 18, address: weth.address };
+  type StatedToken = {
+    symbol: string;
+    decimals: number;
+    address: string;
+    native?: boolean;
+    chainId?: SelectableChainId;
+  };
+  const right: StatedToken = { symbol: "WETH", decimals: 18, address: weth.address };
   const wrong = [
     ["decimals", { ...right, decimals: 6 }],
     ["symbol", { ...right, symbol: "USDC" }],
     ["symbol and decimals", { ...right, symbol: "USDC", decimals: 6 }],
     ["address", { ...right, address: "0x1234567890123456789012345678901234567890" }],
     ["chain", { ...right, address: configuredToken(ETHEREUM, "WETH").address }],
+    ["native mark", { ...right, native: true }],
   ] as const;
   const outcome = (
     side: "origin" | "payout",
     quote: "list" | "preview" | "firm",
-    { symbol, decimals, address }: { symbol: string; decimals: number; address: string },
+    { symbol, decimals, address, native, chainId = ARBITRUM }: StatedToken,
   ) => {
     const endpoint = (chain_id: number, name: string, asset_id: string) => ({
       chain_id,
       token: name,
       ...(quote !== "list" && { asset_id }),
     });
-    const token = endpoint(ARBITRUM, symbol, address);
+    const token = endpoint(chainId, symbol, address);
     const other = endpoint(ETHEREUM, "DAI", dai.address);
     const [from, to] = side === "origin" ? [token, other] : [other, token];
     const model = resolveExecutableRouteModel(
       parsed({
-        chains: [ETHEREUM, ARBITRUM].map(chainRow),
+        chains: [
+          chainRow(ETHEREUM),
+          {
+            ...chainRow(chainId),
+            ...(symbol === "BTC" && { vm_type: "utxo", address_format: "bech32" }),
+            ...(symbol === "SOL" && { vm_type: "svm", address_format: "base58" }),
+          },
+        ],
         tokens: [
           {
             symbol,
             decimals,
+            native,
             roles: ["origin", "destination"],
-            addresses: { [ARBITRUM]: address },
+            addresses: { [chainId]: address },
           },
           wireToken("DAI", [ETHEREUM]),
         ],
@@ -919,7 +937,12 @@ describe("a token that is not the listed one in all of chain, address, symbol an
             origin: from,
             destination: { kind: "chain", ...to },
             privacy_modes: ["public"],
-            ...(quote !== "list" && { settlement: "inventory", quote, execute: quote === "firm" }),
+            ...(quote !== "list" && {
+              settlement: address === "native" ? "provider_route" : "inventory",
+              swap_kinds: ["exact_input"],
+              quote,
+              execute: quote === "firm",
+            }),
           },
         ],
         ...(quote !== "list" && { spec_version: "0.15.0" }),
@@ -928,19 +951,19 @@ describe("a token that is not the listed one in all of chain, address, symbol an
       {
         chainEnabledForRole: () => true,
         presentationTokens: TOKENS,
-        expandedRoutes: { eth: true, longTail: true },
+        expandedRoutes: { eth: true, longTail: true, btcSol: true },
       },
     );
     const leg: RouteLeg = {
-      chainId: ARBITRUM,
-      token: { symbol, decimals, address, name: symbol, chainId: ARBITRUM },
+      chainId,
+      token: { symbol, decimals, address, name: symbol, chainId },
     };
     const daiLeg: RouteLeg = { chainId: ETHEREUM, token: dai };
     const [origin, destination] = side === "origin" ? [leg, daiLeg] : [daiLeg, leg];
     const shown = side === "origin" ? model.originTokens : model.destinationTokens;
     return {
       routes: model.listedRoutes.length,
-      shown: shown.get(ARBITRUM)?.length ?? 0,
+      shown: shown.get(chainId)?.length ?? 0,
       status: model.resolve(origin, { kind: "chain", ...destination }).status,
     };
   };
@@ -959,6 +982,16 @@ describe("a token that is not the listed one in all of chain, address, symbol an
       });
     }
   }
+
+  it.each<StatedToken>([
+    { symbol: "ETH", decimals: 18, address: NATIVE_ETH_ASSET_ID },
+    { symbol: "BTC", decimals: 8, address: "native", chainId: BITCOIN_MAINNET_CHAIN_ID },
+    { symbol: "SOL", decimals: 9, address: "native", chainId: SOLANA_MAINNET_CHAIN_ID },
+  ])("pays out $symbol only when marked native, and never sells it", (token) => {
+    expect(outcome("payout", "firm", { ...token, native: true }).status).toBe("available");
+    expect(outcome("payout", "firm", token).status).toBe("unavailable");
+    expect(outcome("origin", "firm", { ...token, native: true }).routes).toBe(0);
+  });
 });
 
 it("attaches no expanded route to a firm Tron-origin row of a 0.15 document", () => {
