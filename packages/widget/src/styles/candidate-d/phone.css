@@ -861,9 +861,10 @@
     line-height: 16px;
   }
 
-  /* Two lines of 14 px in a 44 px button, which 12 px of padding made 54. */
+  /* "Sign in to review high fees" on one line at 344 px, beside "Not now". */
   :root[data-look="candidate-d"] .high-fee-review__action {
-    padding-block: 7px;
+    padding: 7px 5px;
+    letter-spacing: 0;
   }
 
   /* A refused Shielded quote: "0" with no dollar value or timer under it, and a token
