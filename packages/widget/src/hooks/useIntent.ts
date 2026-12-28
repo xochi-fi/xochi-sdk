@@ -122,7 +122,10 @@ export interface UseIntentParams {
   enableHighFeeAcknowledgement?: boolean;
   /** Report quote stages for the swap panel. Analytics consent is owned by the host. */
   swapFunnel?: boolean;
-  /** Pause the pre-expiry quote auto-refresh (e.g. while a confirm modal is open). */
+  /**
+   * A confirm modal is open: the pre-expiry refresh still runs, but silently,
+   * and returning to the tab asks for no new quote.
+   */
   paused?: boolean;
   quotesSuspended?: boolean;
   /** Independently reviewed legs keep their held quote until expiry; refresh only on a user action. */

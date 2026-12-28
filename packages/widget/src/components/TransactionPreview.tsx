@@ -75,8 +75,8 @@ interface TransactionPreviewProps {
   unlimitedApproval: boolean;
   setUnlimitedApproval: (enabled: boolean) => void;
   /**
-   * Seconds until the quote hard-expires. The modal pauses auto-refresh, so
-   * this counts down to expiry; at 0 the modal's expired notice takes over.
+   * Seconds until the quote hard-expires. A silent refresh normally replaces
+   * the quote first; at 0 the modal's expired notice takes over.
    */
   quoteExpiresIn?: number | null;
   /** A firm long-tail quote's verified terms (`intent.longTailTerms`). */

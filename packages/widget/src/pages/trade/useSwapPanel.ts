@@ -94,8 +94,8 @@ export function useSwapPanel(
   const [showExplainer, setShowExplainer] = useState(false);
 
   // Read by three groups, so it is held here rather than by the flow group that
-  // opens and closes it: it pauses the quote refresh (`paused` in the settlement
-  // hook, which owns useIntent), it suppresses the input-driven re-quote in the
+  // opens and closes it: it makes the quote refresh silent (`paused` in the
+  // settlement hook, which owns useIntent), it suppresses the input-driven re-quote in the
   // amount hook, and it gates the resume effect in the flow hook.
   const [flowOpen, setFlowOpen] = useState(false);
 
