@@ -149,7 +149,7 @@ The frame app reads `host.preferences()` / `host.onPreferences()`. Older frames 
 
 ### Runtime navigation
 
-Pass `onNavigationChange` to opt in to live navigation. The callback receives distinct selections from the frame as `TradeNavigation`: a Trade mode, Send with its Receive selection, Activity, or Claims. Seed the iframe with `params.initialTab`, `params.initialMode`, and `params.receive`.
+Pass `onNavigationChange` to opt in to live navigation. The callback receives distinct selections from the frame as `TradeNavigation`: a Trade mode, Transfer (`send`) with its Receive selection, Activity, or Claims. Seed the iframe with `params.initialTab`, `params.initialMode`, and `params.receive`.
 
 When host history changes, call `widget.updateNavigation(selection)`. It returns `true` when the current frame has acknowledged navigation support and the selection was sent. The frame applies it in place without publishing a navigation event. A `false` result lets the host apply opening params to a fresh frame, including with older widgets.
 
@@ -205,8 +205,8 @@ if (host) {
 ## Tabs and ramp integration
 
 `WidgetTab` is `trade | send | activity | claims`. Trade has Buy (`onramp`),
-Swap (`swap`), and Cash out (`offramp`). Send supports Wallet address (`address`)
-and Stealth (`stealth`).
+Swap (`swap`), and Cash out (`offramp`). `send`, whose tab reads Transfer,
+supports Wallet address (`address`) and Stealth (`stealth`).
 
 ```ts
 import { createXochiRampWidget } from "@xochi/widget-lib";

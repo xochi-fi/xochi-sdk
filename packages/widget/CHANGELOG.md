@@ -15,7 +15,7 @@
 ### Changed
 
 - Candidate D: Trade's From and To cards are shorter. A balance too long for its line loses its symbol or the word "Balance:", never a digit.
-- Candidate D: Trade with its slider is no taller than before on a phone. An ordinary quote, a swap the loss check stops and an amount under the minimum all fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too. USDT on Tron does not always.
+- Candidate D: Trade with its slider is no taller than before on a phone. A swap the loss check stops and an amount under the minimum fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, and so does nearly every ordinary quote. With the Trust line, a Stealth swap to an entered recipient and some approvals do not, by up to 30 px. USDT on Tron does not always.
 - With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)". A screen reader hears the amount: "Max: 2.61 USDC". Over both the balance and the most the route fills, one `Max` shows, for the smaller of the two.
 - Candidate D: Trade's high-fee review leaves out "You receive", which To shows just above it, and "You pay" unless From does not show that amount. The classic look still shows both.
 - Candidate D: both dollar values on Trade stay from 1,000 up. To's was missing there, and From's once the whole balance was filled in.

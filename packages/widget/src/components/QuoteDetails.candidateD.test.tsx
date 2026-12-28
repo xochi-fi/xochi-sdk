@@ -195,6 +195,14 @@ describe("Candidate D quote rows", () => {
     expect(lossLine()).toBe("You get about 60.0% less than you send.");
   });
 
+  it.each([
+    [299, "You get about 6.0% less than you send."],
+    [300, "You get about 6.0% less than you send, mostly network cost. Increase the amount."],
+  ])("blames network cost from half of what is lost (fee %i bps)", (costBps, says) => {
+    rows("candidate-d", { toAmount: "9400000", minToAmount: "9400000", costBps });
+    expect(lossLine()).toBe(says);
+  });
+
   it("says a fired loss check and the fee, and nothing else", () => {
     const { container } = rows(
       "candidate-d",
