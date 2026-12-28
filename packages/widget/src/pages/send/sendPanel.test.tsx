@@ -636,7 +636,7 @@ describe("send to an address", () => {
     );
   });
 
-  it("shows a recent's name alone, unless two share it, and reads out every address", async () => {
+  it("shows a recent's name alone, a pasted one's address, and reads out every address", async () => {
     const entry = (input: string, name: string, digit: string) => ({
       input,
       name,
@@ -664,8 +664,8 @@ describe("send to an address", () => {
     });
     expect(chips).toEqual([
       ["other.eth0x33333333…33333333", `0x${"3".repeat(40)}`],
-      ["mira.eth0x44444444…44444444", false],
-      ["Mira.eth0x55555555…55555555", false],
+      ["0x44444444…44444444", false],
+      ["Mira.eth0x55555555…55555555", `0x${"5".repeat(40)}`],
       [`${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`, false],
     ]);
   });

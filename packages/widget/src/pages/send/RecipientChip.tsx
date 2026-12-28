@@ -22,31 +22,30 @@ function verifiedName(recipient: ResolvedRecipient, stored: boolean): PrimaryNam
 /**
  * A recipient's mark and name. Someone else's avatar loads only through ENS's
  * metadata service, never a host the payee chooses (lib/recipient/avatar.ts);
- * `stored` (a Recent recipients entry) draws the jazzicon and reads nothing.
+ * `stored` (a Recent recipients entry) draws the jazzicon and reads nothing, and
+ * shows a named recipient's address on hover only: it is still read out.
  */
 export function RecipientChip({
   recipient,
   stored = false,
-  nameOnly = false,
 }: {
   recipient: ResolvedRecipient;
   stored?: boolean;
-  /** A named recipient's address is read out, and shown on hover only. */
-  nameOnly?: boolean;
 }) {
   const avatar = useNameAvatar(verifiedName(recipient, stored), recipient.address, "counterparty");
   const value =
     recipient.address ?? recipient.stealthMetaAddress ?? recipient.shieldedAlias ?? recipient.input;
   const short =
     value.startsWith("0x") || value.startsWith("st:eth:") ? checkedAddress(value) : value;
+  const nameOnly = stored && Boolean(recipient.name);
   return (
     // On the span, not the button around it, where it would be read out as well.
-    <span className="send-recipient" title={nameOnly && recipient.name ? value : undefined}>
+    <span className="send-recipient" title={nameOnly ? value : undefined}>
       <AddressMark value={value} className="send-identicon" shape="round" sources={avatar} />
       <span>
         {recipient.name && <strong>{recipient.name}</strong>}
         {short !== recipient.name && (
-          <small title={value} className={nameOnly && recipient.name ? "sr-only" : undefined}>
+          <small title={value} className={nameOnly ? "sr-only" : undefined}>
             {short}
           </small>
         )}

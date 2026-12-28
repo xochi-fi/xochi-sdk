@@ -16,12 +16,8 @@ function parseRecent(value: unknown): ResolvedRecipient | undefined {
   if (kind === "unknown") return;
 
   const details = value && typeof value === "object" ? value : undefined;
-  const name =
-    details && "name" in details && typeof details.name === "string" && details.name.length <= 255
-      ? details.name
-      : kind !== "address" && kind !== "stealth_meta"
-        ? input
-        : undefined;
+  // What a press fills in: the name an address had that day may point elsewhere by now.
+  const name = kind === "address" || kind === "stealth_meta" ? undefined : input;
   const address =
     details &&
     "address" in details &&
@@ -59,7 +55,7 @@ export function rememberRecipient(recipient: ResolvedRecipient): void {
   const input = recipient.shieldedAlias ? `${recipient.shieldedAlias}.zk.money` : recipient.input;
   // A gateway address may be single-use; the name alone is worth recalling.
   const address = recipient.gatewayAddress ? undefined : recipient.address;
-  const entry = parseRecent({ input, name: recipient.name, address });
+  const entry = parseRecent({ input, address });
   if (!entry) return;
   const recent = readRecentRecipientEntries().filter(
     (value) => value.input.toLowerCase() !== input.toLowerCase(),

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
-import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { readRecentRecipientEntries } from "../../lib/recipient/recent.js";
 import { RecipientChip } from "./RecipientChip.js";
 
@@ -107,16 +106,6 @@ function ScrollRow({ items, children }: { items: string; children: ReactNode }) 
   );
 }
 
-/** Whether another entry has this one's name at another address: a pasted address
- *  keeps the name it had, which may since have moved. */
-function sharesName(recipient: ResolvedRecipient, all: readonly ResolvedRecipient[]): boolean {
-  return all.some(
-    (other) =>
-      other.name?.toLowerCase() === recipient.name?.toLowerCase() &&
-      other.address?.toLowerCase() !== recipient.address?.toLowerCase(),
-  );
-}
-
 /** Send's and Swap's recipient sheet's. */
 export function RecentRecipients({ onSelect }: { onSelect: (input: string) => void }) {
   const recent = readRecentRecipientEntries();
@@ -134,7 +123,7 @@ export function RecentRecipients({ onSelect }: { onSelect: (input: string) => vo
             onClick={() => onSelect(recipient.input)}
           >
             {/* Stored, not re-resolved: no avatar lookup (RecipientChip). */}
-            <RecipientChip recipient={recipient} stored nameOnly={!sharesName(recipient, recent)} />
+            <RecipientChip recipient={recipient} stored />
           </button>
         ))}
       </ScrollRow>
