@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- A swap refused for its costs shows "High fee for this small transfer" when a larger amount was quoted before it. It said "Amount too small", and the fee could not be accepted.
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it, as it now hears "This is a token contract, not a wallet".

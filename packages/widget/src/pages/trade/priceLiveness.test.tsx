@@ -24,8 +24,8 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 
-// Longest test: one renderTrade and one wait (the quote landing).
-vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 1 }) });
+// Longest test: one renderTrade and two waits (two quotes landing).
+vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
 beforeEach(() => {
   intentAPI.clearQuoteCache();
@@ -180,6 +180,46 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
       if (!document.querySelector(".quote-headline, .cd-quote"))
         throw new Error("quote not landed");
     }, WAIT);
+    expect(screen.queryByText(GUARD_TITLE)).toBeNull();
+  });
+});
+
+describe("a quote refused for its costs", () => {
+  /** What the worker answers over its cost limit: the terms, not solvable. */
+  const refusal = (from: string, to: string, costBps: number) => ({
+    ...quoteWire({ from_amount: from, to_amount: to, min_to_amount: to, cost_bps: costBps }),
+    can_solve: false,
+    estimated_gas_cost: "0.22",
+    error: "Amount too small for this route.",
+    error_category: "amount_too_small",
+    high_fee_acknowledgement_required: true,
+  });
+
+  it("is graded on its own pay amount, not the quote before it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/prices": { body: PRICE_FEEDS.live() },
+        "/api/intent/quote": {
+          answer: (request) => {
+            const from = (request as { from_amount: string }).from_amount;
+            return from === "2000000"
+              ? refusal(from, "1780000", 1100)
+              : quoteWire({ from_amount: from, to_amount: "99780000" });
+          },
+        },
+      }),
+    );
+    await renderTrade(<SwapPanel enableHighFeeAcknowledgement />, { connected: true });
+    fireEvent.change(payAmount(), { target: { value: "100" } });
+    await waitFor(() => {
+      if (!document.querySelector(".quote-headline, .cd-quote"))
+        throw new Error("quote not landed");
+    }, WAIT);
+    fireEvent.change(payAmount(), { target: { value: "2" } });
+    expect(
+      await screen.findByText("High fee for this small transfer", undefined, WAIT),
+    ).toBeTruthy();
     expect(screen.queryByText(GUARD_TITLE)).toBeNull();
   });
 });

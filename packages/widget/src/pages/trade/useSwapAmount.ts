@@ -258,12 +258,15 @@ export function useSwapAmount({
   // Paired with the amount the HELD quote was requested at, never the live
   // field: mid-edit the live amount belongs to the next quote, and pairing it
   // with this one's output grades a fill nobody is about to sign.
+  // A refused quote states its own: `quotedFromAmount` is still the last
+  // solvable quote's.
   const fromLivePrice = livePrices[fromToken.symbol]?.price;
   const toLivePrice = livePrices[toToken.symbol]?.price;
+  const refusedFromAmount = intent.quote?.canSolve === false ? intent.quote.fromAmount : undefined;
   const priceImpactPct = useMemo(() => {
     if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;
     return calculatePriceImpact(
-      intent.quotedFromAmount ?? amountBigInt.toString(),
+      refusedFromAmount ?? intent.quotedFromAmount ?? amountBigInt.toString(),
       intent.quote.toAmount,
       fromToken.decimals,
       toToken.decimals,
@@ -272,6 +275,7 @@ export function useSwapAmount({
     );
   }, [
     intent.quote?.toAmount,
+    refusedFromAmount,
     intent.quotedFromAmount,
     amountBigInt,
     fromToken.decimals,
