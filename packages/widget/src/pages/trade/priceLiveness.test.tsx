@@ -190,6 +190,11 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
     }, WAIT);
     expect(screen.queryByText(GUARD_TITLE)).toBeNull();
   });
+
+  it("needs no price for the same token on both sides", async () => {
+    await quoteLosingTrade({ prices: {}, live: false }, "USDC");
+    await waitFor(() => expect(screen.getByText(GUARD_TITLE)).toBeTruthy(), WAIT);
+  });
 });
 
 describe("a quote refused for its costs", () => {

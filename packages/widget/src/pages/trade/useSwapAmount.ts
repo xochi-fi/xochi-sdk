@@ -260,8 +260,10 @@ export function useSwapAmount({
   // with this one's output grades a fill nobody is about to sign.
   // A refused quote states its own: `quotedFromAmount` is still the last
   // solvable quote's.
-  const fromRate = lossCheckPrices[fromToken.symbol]?.price;
-  const toRate = lossCheckPrices[toToken.symbol]?.price;
+  // The same token on both sides trades one for one: no rate needed.
+  const sameToken = fromToken.symbol === toToken.symbol;
+  const fromRate = sameToken ? 1 : lossCheckPrices[fromToken.symbol]?.price;
+  const toRate = sameToken ? 1 : lossCheckPrices[toToken.symbol]?.price;
   const refusedFromAmount = intent.quote?.canSolve === false ? intent.quote.fromAmount : undefined;
   const priceImpactPct = useMemo(() => {
     if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;

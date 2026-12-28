@@ -18,6 +18,7 @@
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
 - A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
+- The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
 - The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. Everything shown keeps the 45-minute limit.
 - Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
 
