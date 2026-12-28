@@ -51,8 +51,8 @@ export interface CurrencyFallback {
 }
 
 /**
- * One read, the offers in it that take the cash-out, and whether Peer says that
- * none does. An app whose own terms could not be read says nothing either way.
+ * One read, the offers in it that take the cash-out, and whether Peer answered.
+ * Apps it lists that cannot be used count as none: the user cannot cash out with them.
  */
 async function readRails(
   port: OfframpPort,
@@ -63,7 +63,7 @@ async function readRails(
 ): Promise<{
   read: Extract<OfframpRailsState, { status: "done" }>;
   takers: readonly RampOffer[];
-  none: boolean;
+  answered: boolean;
 }> {
   try {
     const raw = (await provider.capabilities(intent, signal)) as PeerDiscoveryResult;
@@ -85,8 +85,7 @@ async function readRails(
       takers: offers.filter(
         (o) => wantsAccount(o) || railCard(o, intent, settlement, now).selectable,
       ),
-      // The one code of an answer that lists no app.
-      none: raw.code === "capability_unavailable",
+      answered: raw.code !== "provider_timeout" && raw.code !== "capabilities_unavailable",
     };
   } catch {
     return {
@@ -99,7 +98,7 @@ async function readRails(
         availability: UNREACHABLE,
       },
       takers: [],
-      none: false,
+      answered: false,
     };
   }
 }
@@ -171,7 +170,7 @@ export function useOfframpRails(input: {
         const first = await read(currency);
         let next = first.read;
         const asked =
-          !stale && first.none && settled.current !== edits
+          !stale && first.answered && first.takers.length === 0 && settled.current !== edits
             ? fallback.current?.currency
             : undefined;
         if (asked !== undefined) {

@@ -584,13 +584,23 @@ describe("estimate and review", () => {
         expect(asked).toEqual(["USD"]);
       });
 
-      it("keeps EUR when its apps are listed but their terms cannot be read", async () => {
-        const { port, asked } = await peer({ EUR: ["unreadable"], USD: ["venmo"] });
+      it("switches too when EUR's apps are listed but none can be used", async () => {
+        const { port, asked } = await peer({ EUR: ["unusable"], USD: ["venmo"] });
+        await framed("EUR", undefined, port);
+        type("25");
+        await reviewed();
+        expect(opened()).toBe("USD");
+        expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
+        expect(asked).toEqual(["EUR", "USD", "USD"]);
+      });
+
+      it("stays in EUR when apps are listed in both and none can be used", async () => {
+        const { port, asked } = await peer({ EUR: ["unusable"], USD: ["unusable"] });
         await framed("EUR", undefined, port);
         type("25");
         await within(section()).findByText("No payout apps available", {}, WAIT);
         expect(opened()).toBe("EUR");
-        expect(asked).toEqual(["EUR"]);
+        expect(asked).toEqual(["EUR", "USD"]);
       });
 
       it("keeps the estimate and the typed account when the app list reads again", async () => {
