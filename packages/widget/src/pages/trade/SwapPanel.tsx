@@ -971,6 +971,24 @@ export function SwapPanel({
     (!receiptRefreshing || quoteOutslid) &&
     sendQuoteMatches &&
     refreshIn !== null;
+  // To's balance, in the same slot and type as From's. Connected, it reads "--"
+  // when there is no figure (a non-EVM destination paying a typed address, or a
+  // read that failed), so an unknown balance never reads as a zero one. A tag is
+  // credited on zk.money, not in the connected wallet.
+  const receiveHolds =
+    destinationBalance === null
+      ? null
+      : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`;
+  const receiveBalance = !sendRecipient &&
+    (!swapRecipient || isNonEvmDest) &&
+    isConnected &&
+    !zkMoneyDestination &&
+    !cantonDestination && {
+      text: receiveHolds ?? `-- ${toToken.symbol}`,
+      label: receiveHolds
+        ? `Wallet holds ${receiveHolds} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+        : `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`,
+    };
   // A phone folds the To card's last row into the rows above it (phone.css),
   // where that row holds no sentence, and the amount one line.
   const landsInClaim = intent.status === "completed" && flowDestination.type === "stealth";
@@ -1615,25 +1633,7 @@ export function SwapPanel({
                     ) : null}
                   </span>
                   <span className="cd-field__end">
-                    {/* The same balance and conditions as classic's Receive header. */}
-                    {!sendRecipient &&
-                      (!swapRecipient || isNonEvmDest) &&
-                      isConnected &&
-                      !zkMoneyDestination &&
-                      !cantonDestination && (
-                        <BalanceLine
-                          text={
-                            destinationBalance === null
-                              ? `-- ${toToken.symbol}`
-                              : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`
-                          }
-                          label={
-                            destinationBalance === null
-                              ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                              : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
-                          }
-                        />
-                      )}
+                    {receiveBalance && <BalanceLine {...receiveBalance} />}
                   </span>
                 </div>
               </div>
@@ -1647,35 +1647,14 @@ export function SwapPanel({
                     </label>
                     <AmountRevealToggle fit={receiveFit} controls="swap-receive-row" />
                   </span>
-                  {/* The mirror of the origin's balance, in the same slot and the
-                  same type, so the panel states the same fact about both legs
-                  in the same place. Plain text: there is nothing to max on the
-                  receiving side. Hidden while disconnected, like the origin's.
-
-                  Connected, it renders "--" when there is no figure (a non-EVM
-                  destination paying a typed address whose balance belongs
-                  under the recipient field instead, or a read that failed), so
-                  an unknown balance never reads as a zero one. */}
-                  {/* A tag is credited on zk.money, not in the connected wallet. */}
-                  {!sendRecipient &&
-                    (!swapRecipient || isNonEvmDest) &&
-                    isConnected &&
-                    !zkMoneyDestination &&
-                    !cantonDestination && (
-                      <span
-                        className="balance-display balance-display--static"
-                        aria-label={
-                          destinationBalance === null
-                            ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                            : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
-                        }
-                      >
-                        Balance:{" "}
-                        {destinationBalance === null
-                          ? `-- ${toToken.symbol}`
-                          : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`}
-                      </span>
-                    )}
+                  {receiveBalance && (
+                    <span
+                      className="balance-display balance-display--static"
+                      aria-label={receiveBalance.label}
+                    >
+                      Balance: {receiveBalance.text}
+                    </span>
+                  )}
                 </div>
                 {!sendRecipient && !isNonEvmDest && !zkMoneyDestination && (
                   <button
