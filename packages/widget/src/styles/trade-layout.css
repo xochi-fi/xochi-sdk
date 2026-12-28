@@ -1187,37 +1187,14 @@
   color: var(--text-faint);
 }
 
+/* A balance is a statement, not a control: no pointer and no hover feedback. */
 .balance-display {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
-  cursor: pointer;
-  padding: 0.15rem 0.35rem;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  border: none;
-  transition:
-    color var(--duration-fast) var(--ease-smooth),
-    background var(--duration-fast) var(--ease-smooth);
-}
-
-.balance-display:hover {
-  color: var(--muted-gold);
-  background: var(--muted-gold-subtle);
-}
-
-/* A balance as a statement, not an affordance: both trade legs show theirs in
-   the same slot and the same type, and neither is pressable, so the text takes
-   no pointer and no hover feedback -- text that looks pressable and does
-   nothing is a worse answer than plain text. */
-.balance-display--static {
   cursor: default;
-}
-
-.balance-display--static:hover {
-  color: var(--text-muted);
-  background: transparent;
+  padding: 0.15rem 0.35rem;
 }
 
 /* Recipient address field (non-EVM destinations, e.g. Tron) */

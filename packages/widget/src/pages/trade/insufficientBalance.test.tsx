@@ -81,7 +81,7 @@ describe("an amount over the balance", () => {
     const to = () =>
       candidateD()
         ? document.querySelectorAll(".cd-balance")[1]
-        : document.querySelector('.balance-display--static[aria-label^="Wallet holds"]');
+        : document.querySelector('.balance-display[aria-label^="Wallet holds"]');
     await waitFor(() => {
       expect(to()?.textContent).toContain("<0.01 USDC");
       const read = candidateD() ? to()?.textContent : to()?.getAttribute("aria-label");

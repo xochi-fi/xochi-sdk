@@ -1375,9 +1375,7 @@ export function SwapPanel({
                 {/* A balance, labelled as one, so it never reads as an amount:
                   plain text, like the receive side's. */}
                 {isConnected && (
-                  <span className="balance-display balance-display--static">
-                    Balance: {originBalanceLabel}
-                  </span>
+                  <span className="balance-display">Balance: {originBalanceLabel}</span>
                 )}
               </div>
               <div
@@ -1640,10 +1638,7 @@ export function SwapPanel({
                     <AmountRevealToggle fit={receiveFit} controls="swap-receive-row" />
                   </span>
                   {receiveBalance && (
-                    <span
-                      className="balance-display balance-display--static"
-                      aria-label={receiveBalance.label}
-                    >
+                    <span className="balance-display" aria-label={receiveBalance.label}>
                       Balance: {receiveBalance.text}
                     </span>
                   )}

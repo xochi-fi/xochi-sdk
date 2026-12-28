@@ -170,7 +170,7 @@ export function WrapModal({ open, onClose, unwrapOnly = false }: WrapModalProps)
               <label className="input-label" htmlFor="wrap-amount">
                 {isWrap ? "Wrap" : "Unwrap"} amount
               </label>
-              <span className="balance-display balance-display--static">
+              <span className="balance-display">
                 {maxBalance === null ? "--" : fmt(maxBalance)} {fromSym}
               </span>
             </div>
