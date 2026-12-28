@@ -38,7 +38,9 @@ export const PRICE_MAX_AGE_SECONDS = 45 * 60;
  * Oldest print the check against a loss of over 50% still reads. It looks for a
  * gross loss, so an older rate beats none: RAXOL can print only every 4 hours,
  * and 90 days of its prints up to 5 hours old were never more than 36% off.
- * Nothing on screen reads a rate this old.
+ * Only the check reads this limit: Trade's values and its market line keep
+ * PRICE_MAX_AGE_SECONDS, and `prices` (the account overview, holdings, the swap
+ * confirmation, Activity) has no age limit.
  */
 const LOSS_CHECK_MAX_AGE_SECONDS = 5 * 60 * 60;
 
@@ -134,7 +136,7 @@ export interface UsePricesReturn {
    * `prices`, which carries static fallbacks (xochi#568).
    */
   livePrices: Record<string, LivePrice>;
-  /** `livePrices` up to LOSS_CHECK_MAX_AGE_SECONDS old: for the loss check, never shown. */
+  /** `livePrices` up to LOSS_CHECK_MAX_AGE_SECONDS old: for the loss check alone. */
   lossCheckPrices: Record<string, LivePrice>;
   /** Whether the initial fetch is still loading */
   isLoading: boolean;
