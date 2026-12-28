@@ -12,7 +12,8 @@
  * Transfer flow states run inside the Buy page's card, as the widget nests
  * them. An open (i) panel in Buy's steps must stay inside the frame and above
  * the step's main button. In a quote, "Payment" keeps its line, and the (i)
- * nearest the main button keeps 43.75 px to tap.
+ * nearest the main button keeps 43.75 px to tap (Transfer's recorded quotes
+ * show both faults).
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -86,6 +87,9 @@ function pages(): Page[] {
   const sale = fixture("magic-sale-dom").quoted;
   all.push({ name: "sale", body: sale });
   all.push({ name: "desktop:sale", body: sale, trust: sweep.trustRows });
+  // Transfer's quote: an approval beside "Payment"; the fee breakdown's (i) last.
+  for (const [name, body] of Object.entries(fixture("transfer-quote-dom")))
+    all.push({ name: `transferQuote:${name}`, body });
   for (const [name, body] of Object.entries(fixture("ramp-fit-dom")))
     all.push({ name: `cash:${name}`, body });
   for (const [name, body] of Object.entries(fixture("candidate-d-other-dom")))
