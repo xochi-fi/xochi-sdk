@@ -504,18 +504,20 @@ function EditStep({
     if (rail !== undefined && rail === selected) return;
     userPicks.current = false;
     setSelected(rail);
+    setSwitched((ring) => ring && "currency");
     flow.clearSetupNotice();
     // A changed app replaces the shown estimate.
     if (reviewing) flow.edit();
   }
   const [edits, setEdits] = useState(0);
-  /** The currency just changed by itself: its control is ringed, once. */
-  const [switched, setSwitched] = useState(false);
+  /** What just changed by itself is ringed, once: the currency, or the app with it. */
+  const [switched, setSwitched] = useState<"currency" | "both">();
+  const ringing = switched !== undefined;
   useEffect(() => {
-    if (!switched) return;
-    const timer = setTimeout(() => setSwitched(false), SWITCHED_MS);
+    if (!ringing) return;
+    const timer = setTimeout(() => setSwitched(undefined), SWITCHED_MS);
     return () => clearTimeout(timer);
-  }, [switched]);
+  }, [ringing]);
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
   // Enforced before any rail read or review: an over-cap amount is never estimated.
@@ -574,7 +576,7 @@ function EditStep({
             currency: fallback,
             onSwitch: (takers, estimates) => {
               onFallback(fallback);
-              setSwitched(true);
+              setSwitched("currency");
               // An app without an offer in it gives way to one that has.
               if (takers.some((offer) => offer.rail.id === selected)) return;
               selectApp(
@@ -586,6 +588,8 @@ function EditStep({
                 }),
               );
               picked.current = false;
+              // The first app shown is a choice filled in, not one that changed.
+              if (selected !== undefined) setSwitched("both");
             },
           },
     acting: frozen,
@@ -870,6 +874,7 @@ function EditStep({
             <RailPicker
               title="Payout app"
               compact
+              switched={switched === "both"}
               guest={!account}
               disabled={frozen}
               selected={
@@ -902,9 +907,7 @@ function EditStep({
             )}
             <span
               className={
-                switched
-                  ? "cash-line__currency cash-line__currency--switched"
-                  : "cash-line__currency"
+                ringing ? "cash-line__currency cash-line--switched" : "cash-line__currency"
               }
             >
               <select
@@ -913,7 +916,7 @@ function EditStep({
                 disabled={frozen}
                 onChange={(e) => {
                   setCurrency(e.target.value);
-                  setSwitched(false);
+                  setSwitched(undefined);
                   const pays =
                     selected !== undefined &&
                     port.payoutCurrencies(selected).some((code) => code === e.target.value);

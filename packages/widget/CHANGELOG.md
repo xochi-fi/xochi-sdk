@@ -35,7 +35,7 @@
 - The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
 - The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. On Swap, the value beside each amount and the market line keep the 45-minute limit. A quote that pays out nothing is blocked too.
 - Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
-- Cash out switches to USD by itself when no app can pay the visitor's display currency at the typed amount and one pays USD. The currency is ringed for a second when it does. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be reached, or under an estimate or account entry whose amount stays the same.
+- Cash out switches to USD by itself when no app can pay the visitor's display currency at the typed amount and one pays USD. The currency is ringed for a second when it does, and so is the payout app when it changes with it. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be reached, or under an estimate or account entry whose amount stays the same.
 - A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
 
 ### Fixed

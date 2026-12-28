@@ -39,8 +39,13 @@ interface RailPickerProps {
   disabled?: boolean;
   /** Cash out: the chosen app's logo alone, inline, and a sheet of logos over names. */
   compact?: boolean;
+  /** The app just changed by itself: the compact trigger is ringed. */
+  switched?: boolean;
   onOpen?: () => void;
 }
+
+const compactClass = (switched?: boolean): string =>
+  switched ? "cash-line__app cash-line--switched" : "cash-line__app";
 
 /** The compact trigger: the app's logo (its name without one), or the title before a choice. */
 function CompactValue({ title, selected }: Pick<RailPickerProps, "title" | "selected">) {
@@ -101,6 +106,7 @@ function ClassicRailPicker({
   choices,
   disabled,
   compact,
+  switched,
   onOpen,
 }: RailPickerProps) {
   const [open, setOpen] = useState(false);
@@ -128,7 +134,7 @@ function ClassicRailPicker({
     <>
       <button
         type="button"
-        className={compact ? "cash-line__app" : "prefs-row ramp-picker__trigger"}
+        className={compact ? compactClass(switched) : "prefs-row ramp-picker__trigger"}
         aria-label={selected ? `${title} ${selected.name}` : title}
         aria-haspopup="dialog"
         aria-expanded={open && canOpen}
@@ -214,6 +220,7 @@ function CandidateDRailPicker({
   choices,
   disabled,
   compact,
+  switched,
   onOpen,
 }: RailPickerProps) {
   const catalog = apps.map((id) => ({ id, name: RAIL_NAMES[id] }));
@@ -300,7 +307,7 @@ function CandidateDRailPicker({
         type="button"
         className={
           compact
-            ? "cash-line__app"
+            ? compactClass(switched)
             : "prefs-row ramp-picker__trigger ramp-picker__trigger--providers"
         }
         aria-label={

@@ -60,6 +60,7 @@
 }
 
 .cash-line__app {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -100,9 +101,9 @@
   pointer-events: none;
 }
 
-/* Cash out changed the currency by itself: a ring around it, held and then faded.
+/* Cash out changed the currency, or the app with it, by itself: a ring around it, held and then faded.
    Drawn over the line, so nothing moves. Without motion it is held, then gone. */
-.cash-line__currency--switched::after {
+.cash-line--switched::after {
   position: absolute;
   inset: 6px -5px;
   content: "";
@@ -112,7 +113,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .cash-line__currency--switched::after {
+  .cash-line--switched::after {
     animation: switched-fade 1s var(--ease-in-out) forwards;
   }
 }

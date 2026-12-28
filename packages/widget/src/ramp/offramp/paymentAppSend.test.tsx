@@ -380,7 +380,10 @@ describe("estimate and review", () => {
     }
     const opened = () => screen.getByLabelText<HTMLSelectElement>("Receive in").value;
     /** Whether the currency is ringed, as it is when it changed by itself. */
-    const ringed = () => section().querySelector(".cash-line__currency--switched") !== null;
+    const ringed = () =>
+      section().querySelector(".cash-line__currency.cash-line--switched") !== null;
+    /** Whether the app is, as it is when it changed with the currency. */
+    const appRinged = () => payoutApp().classList.contains("cash-line--switched");
 
     it.each([
       // [display currency, the host's URL, Cash out]
@@ -501,6 +504,8 @@ describe("estimate and review", () => {
         answer();
         await waitFor(() => expect(opened()).toBe("USD"), WAIT);
         expect(ringed()).toBe(true);
+        // The first app is a choice filled in: none changed.
+        expect(appRinged()).toBe(false);
         await reviewed();
         expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
         expect(payout()).toBe("You get ≈ 24.75");
@@ -740,8 +745,40 @@ describe("estimate and review", () => {
         rails.EUR = [];
         type("30");
         await waitFor(() => expect(opened()).toBe("USD"), WAIT);
-        await waitFor(() => expect(payout()).toBe("You get ≈ 29.70"), WAIT);
         expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
+        expect([ringed(), appRinged()]).toEqual([true, true]);
+        await waitFor(() => expect(payout()).toBe("You get ≈ 29.70"), WAIT);
+        await waitFor(() => expect([ringed(), appRinged()]).toEqual([false, false]), WAIT);
+        type("31");
+        await waitFor(() => expect(payout()).toBe("You get ≈ 30.69"), WAIT);
+        expect(appRinged()).toBe(false);
+      });
+
+      it("rings the currency alone when the app stays", async () => {
+        const { port, rails } = await peer({ EUR: ["revolut"], USD: ["venmo", "revolut"] });
+        await framed("EUR", undefined, port);
+        type("25");
+        await reviewed();
+        rails.EUR = [];
+        type("30");
+        await waitFor(() => expect(ringed()).toBe(true), WAIT);
+        expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+        expect(appRinged()).toBe(false);
+      });
+
+      it("drops the app's ring when the user picks an app under it", async () => {
+        const { port, rails } = await peer({ EUR: ["revolut"], USD: ["venmo", "wise"] });
+        await framed("EUR", undefined, port);
+        type("25");
+        await reviewed();
+        rails.EUR = [];
+        type("30");
+        await waitFor(() => expect(appRinged()).toBe(true), WAIT);
+        fireEvent.click(payoutApp());
+        const other = /Venmo/.test(payoutApp().getAttribute("aria-label")!) ? /Wise/ : /Venmo/;
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: other }));
+        expect(payoutApp().getAttribute("aria-label")).toMatch(other);
+        expect(appRinged()).toBe(false);
       });
     });
   });
