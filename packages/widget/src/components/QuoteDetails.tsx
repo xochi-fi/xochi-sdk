@@ -55,7 +55,7 @@ import {
   SHIELDED_ENTRY_NOTE,
 } from "../pages/trade/settlementCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
-import { Fragment, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type { WidgetLook } from "../look.js";
 import defiLlamaIcon from "../assets/defillama.svg?no-inline";
 
@@ -175,6 +175,29 @@ export function QuoteDetails({
   // The drawer is collapsed by default: the gap line answers "what does this
   // cost", and the breakdown is one tap on the rate line away.
   const [feeOpen, setFeeOpen] = useState(false);
+
+  // Candidate D: a refresh can draw another card (stopped, or usable again) and take
+  // away the (i) that has keyboard focus. The new card's (i) gets it. With none there,
+  // the card itself does: the next Tab goes on from it, and Enter presses nothing.
+  const card = useRef<HTMLDivElement>(null);
+  const infoFocusLost = useRef(false);
+  const onFocusLost = () => {
+    infoFocusLost.current = true;
+  };
+  useLayoutEffect(() => {
+    if (!infoFocusLost.current) return;
+    infoFocusLost.current = false;
+    const box = card.current;
+    if (box === null) return;
+    const info =
+      box.querySelector<HTMLElement>(".cd-info:not(.cd-quote__row--fee *)") ??
+      box.querySelector<HTMLElement>(".cd-info");
+    if (info === null) {
+      box.tabIndex = -1;
+      box.addEventListener("blur", () => box.removeAttribute("tabindex"), { once: true });
+    }
+    (info ?? box).focus({ preventScroll: true });
+  });
 
   // The quote auto-reprices ~QUOTE_REFRESH_BUFFER_MS before it expires, so the
   // timer counts down to that refresh instant, not hard expiry.
@@ -580,7 +603,7 @@ export function QuoteDetails({
       const tagged = recipientTag !== undefined;
       const hasNote = tagged || warnLine !== null || Boolean(rateLabel);
       return (
-        <div className="quote-details cd-quote">
+        <div ref={card} className="quote-details cd-quote">
           {sendMode === "Shielded" && (
             <p className="cd-quote__note cd-quote__privacy">{SHIELDED_DESCRIPTION}</p>
           )}
@@ -592,7 +615,10 @@ export function QuoteDetails({
               {loss.line}
             </span>
             {hasNote && (
-              <InfoTip label={tagged ? "About Shielded" : (warnLine?.label ?? "About the rate")}>
+              <InfoTip
+                label={tagged ? "About Shielded" : (warnLine?.label ?? "About the rate")}
+                onFocusLost={onFocusLost}
+              >
                 {tagged && (
                   <p>
                     {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE} {ZKMONEY_ARRIVAL_NOTE}
@@ -619,7 +645,7 @@ export function QuoteDetails({
       );
     }
     return (
-      <div className="quote-details cd-quote">
+      <div ref={card} className="quote-details cd-quote">
         {/* The To well already shows what the wallet receives: a headline only
             when someone else is paid, and not for a tag, which To names too. */}
         {payee && recipientTag === undefined && (
@@ -632,7 +658,7 @@ export function QuoteDetails({
         {recipientTag !== undefined && (
           <p className="cd-quote__gap">
             <span>{ZKMONEY_ARRIVAL_NOTE}</span>
-            <InfoTip label="About Shielded">
+            <InfoTip label="About Shielded" onFocusLost={onFocusLost}>
               <p>
                 {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE}
               </p>
@@ -665,7 +691,11 @@ export function QuoteDetails({
               </span>
               {warnLine.more && <span>{warnLine.more}</span>}
             </span>
-            {recipientTag === undefined && <InfoTip label={warnLine.label}>{warnNote}</InfoTip>}
+            {recipientTag === undefined && (
+              <InfoTip label={warnLine.label} onFocusLost={onFocusLost}>
+                {warnNote}
+              </InfoTip>
+            )}
             {foldsFee && (
               <span className="cd-quote__warn-fee">
                 {foldedFeeLabel} {foldedFee}
@@ -684,7 +714,7 @@ export function QuoteDetails({
                 {servedLines.length > 0 && (
                   <>
                     {" "}
-                    <InfoTip label="Fee breakdown">
+                    <InfoTip label="Fee breakdown" onFocusLost={onFocusLost}>
                       <dl>
                         {servedLines.map((row) => (
                           <Fragment key={row.label}>
@@ -737,7 +767,9 @@ export function QuoteDetails({
                 {rateFlagged && <WarnIcon />}
                 {rateLabel}
                 {(marketLabel || shortfallAdvice !== null) && (
-                  <InfoTip label="About the rate">{rateNote}</InfoTip>
+                  <InfoTip label="About the rate" onFocusLost={onFocusLost}>
+                    {rateNote}
+                  </InfoTip>
                 )}
               </dd>
             </div>
