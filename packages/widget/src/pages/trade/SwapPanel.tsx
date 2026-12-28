@@ -426,15 +426,6 @@ export function SwapPanel({
     ) === true ||
       (address !== undefined && hasStealthClaim(address)));
   const zkMoneyFieldId = useId();
-  const zkMoneyRetry = (
-    <button
-      type="button"
-      className="btn btn--ghost btn--sm"
-      onClick={() => setZkMoneyInput(zkMoneyInput)}
-    >
-      Retry lookup
-    </button>
-  );
   const quoteErrorCategory =
     intent.quote?.errorCategory ||
     (typeof intent.error === "object" ? intent.error?.errorCategory : undefined);
@@ -458,11 +449,21 @@ export function SwapPanel({
       ? getErrorInfo(intent.error, originTokens, quoteErrorCategory, true)
       : null;
   const quoteWait = useCountdown(failureInfo?.retryAfter) ?? 0;
-  const lookupRetryBeside =
-    candidateD &&
-    (venueTagError !== null
+  // Classic's stands by the answer. Candidate D's is the main button; where that has
+  // another job, this one.
+  const lookupRetries =
+    venueTagError !== null
       ? quoteErrorCategory === "tag_resolution_unavailable" && !(isConnected && cta.quoteFailed)
-      : zkMoneyLookupUnavailable && !zkMoneyLookupPending && !isConnected);
+      : zkMoneyLookupUnavailable && !zkMoneyLookupPending && !(candidateD && isConnected);
+  const lookupRetry = lookupRetries && (
+    <button
+      type="button"
+      className={candidateD ? "zkmoney-recipient__retry" : "btn btn--ghost btn--sm"}
+      onClick={() => (venueTagError !== null ? retryQuote() : setZkMoneyInput(zkMoneyInput))}
+    >
+      Retry lookup
+    </button>
+  );
   // zk.money's own sign-up, for whoever has no tag: the field is empty, or its tag was not found.
   const zkMoneySignUp = (
     <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
@@ -514,18 +515,9 @@ export function SwapPanel({
                   {zkMoneyInputError ?? venueTagError}
                 </span>
               )}
-          {!candidateD && zkMoneyLookupUnavailable && !zkMoneyLookupPending && zkMoneyRetry}
+          {!candidateD && lookupRetry}
         </div>
-        {/* The main button is the retry; where it has another job, this one stands by the answer. */}
-        {lookupRetryBeside && (
-          <button
-            type="button"
-            className="zkmoney-recipient__retry"
-            onClick={() => (venueTagError !== null ? retryQuote() : setZkMoneyInput(zkMoneyInput))}
-          >
-            Retry lookup
-          </button>
-        )}
+        {candidateD && lookupRetry}
         {candidateD && offersSignUp && zkMoneySignUp}
       </div>
     </div>
