@@ -57,7 +57,7 @@ export function RecipientSheet({
   onSelect,
   onClose,
   portalTarget,
-  look = "classic",
+  look,
 }: {
   selected: ResolvedRecipient | null;
   mode: SettlementType;
@@ -68,7 +68,7 @@ export function RecipientSheet({
    * Candidate D (`look.ts`): the recipient sub-page, "Recipient · To", with
    * Cancel and Done; a QR scan for a zk.money link. Classic is unchanged.
    */
-  look?: WidgetLook;
+  look: WidgetLook;
 }) {
   const titleId = useId();
   const fieldId = useId();

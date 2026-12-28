@@ -19,8 +19,9 @@ import { defineConfig } from "vitest/config";
  *     suites, and the ported zkMoneyTag and stealthDestinations here;
  *   - recoveryHistory, rampRecoveryNarrowing and src/ramp: they fail under a
  *     staging build in classic too (the Peer environment changes their rails
- *     and recovery), so a staging Candidate D run cannot hold them; the look
- *     leaves Ramp's markup alone (tokens only);
+ *     and recovery), so a staging Candidate D run cannot hold them; Ramp's
+ *     markup in the look (its app row and picker) is held by the Candidate D
+ *     suites and frameLook.test.tsx;
  *   - every other unit suite renders nothing that follows the configured
  *     look: a component given `look` (QuoteDetails, TokenSelector,
  *     RecipientSheet) renders the look its test passes.

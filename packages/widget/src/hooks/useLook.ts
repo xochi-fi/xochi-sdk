@@ -12,8 +12,8 @@ import { resolveEmbedWidgetLook, type WidgetLook } from "../look.js";
 
 export const LookContext = createContext<WidgetLook | null>(null);
 
-export const frameLook = (presentation?: EmbedPresentation): WidgetLook =>
+export const frameLook = (presentation: EmbedPresentation | undefined): WidgetLook =>
   resolveEmbedWidgetLook(presentation, { allowed: EMBED_PRESENTATIONS, defaultLook: WIDGET_LOOK });
 
 /** This frame's look; the deployment's for a component rendered without `Trade`. */
-export const useLook = (): WidgetLook => use(LookContext) ?? frameLook();
+export const useLook = (): WidgetLook => use(LookContext) ?? frameLook(undefined);

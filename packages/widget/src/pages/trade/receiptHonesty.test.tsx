@@ -126,6 +126,7 @@ const receiptProps = (over: Partial<ReceiptProps> = {}): ReceiptProps => ({
   settlement: "public",
   approval: "none",
   trustScore: 0,
+  look: "classic",
   ...over,
 });
 

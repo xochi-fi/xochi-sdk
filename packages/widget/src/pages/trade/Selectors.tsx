@@ -46,7 +46,7 @@ export interface TokenSelectorProps {
    * (whose network step changes the chain); the network picker when only the
    * chain is free; plain text when both are fixed. Classic is unchanged.
    */
-  look?: WidgetLook;
+  look: WidgetLook;
   /**
    * Candidate D, receive side: the send token and Transfer. The picker offers
    * Transfer on that token's own deployment (D5).
@@ -78,7 +78,7 @@ export function TokenSelector({
   wallet,
   amountInputId,
   onMaxSelect,
-  look = "classic",
+  look,
   transfer,
   pending = false,
 }: TokenSelectorProps) {

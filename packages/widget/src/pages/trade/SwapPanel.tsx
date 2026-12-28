@@ -1218,6 +1218,7 @@ export function SwapPanel({
                   <span className="token-symbol">{fromToken.symbol}</span>
                 ) : (
                   <TokenSelector
+                    look={look}
                     chainId={fromChainId}
                     value={fromToken}
                     onChange={handleFromTokenChange}
@@ -1521,7 +1522,7 @@ export function SwapPanel({
                 onSelect={selectSwapRecipient}
                 onClose={() => setRecipientSheetOpen(false)}
                 portalTarget={recipientTrigger.current}
-                {...(candidateD ? { look } : {})}
+                look={look}
               />
             )}
             <div className="settlement-caption" role="status">
@@ -1597,6 +1598,7 @@ export function SwapPanel({
                   </span>
                 ) : (
                   <TokenSelector
+                    look={look}
                     pending={destinationSettling}
                     chainId={toChainId}
                     value={toToken}

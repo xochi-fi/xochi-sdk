@@ -145,6 +145,7 @@ export function RouteSection({
             Send
           </span>
           <TokenSelector
+            look="classic"
             chainId={config.fromChainId}
             value={config.fromToken}
             chainIds={offer.sourceChainIds}
@@ -193,6 +194,7 @@ export function RouteSection({
             Receive
           </span>
           <TokenSelector
+            look="classic"
             chainId={config.toChainId}
             value={config.toToken}
             chainIds={offer.destinationChainIds}

@@ -61,9 +61,18 @@ it("resolves a recent meta-address and selects it for Stealth", async () => {
     storage: null,
   });
   rememberRecipient({ kind: "stealth_meta", input: META });
-  render(<RecipientSheet selected={null} mode="stealth" onSelect={onSelect} onClose={onClose} />, {
-    wrapper: testWrapper(config),
-  });
+  render(
+    <RecipientSheet
+      look="classic"
+      selected={null}
+      mode="stealth"
+      onSelect={onSelect}
+      onClose={onClose}
+    />,
+    {
+      wrapper: testWrapper(config),
+    },
+  );
 
   expect(screen.getByRole("textbox", { name: "Stealth address or name" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /st:eth/ }));

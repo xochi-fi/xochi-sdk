@@ -112,7 +112,7 @@ interface QuoteDetailsProps {
    * The widget's look (`look.ts`). Candidate D lays the same figures out as
    * the artboard's rows (`CdQuoteRows` below); classic is unchanged.
    */
-  look?: WidgetLook;
+  look: WidgetLook;
 }
 
 function WarnIcon() {
@@ -158,7 +158,7 @@ export function QuoteDetails({
   swapRecipientLabel,
   sendRecipientLabel,
   sendMode,
-  look = "classic",
+  look,
 }: QuoteDetailsProps) {
   const { prices, livePrices } = usePrices();
   // Live prints only: graded against a static fallback (months-stale ETH 3200)
