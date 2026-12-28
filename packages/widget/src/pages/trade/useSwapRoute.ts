@@ -327,6 +327,8 @@ export interface UseSwapRouteResult {
    * false); the leg checks here are defence in depth.
    */
   exactOutputAvailable: boolean;
+  /** The selected route's own limit on one order, in USD, when it states one. */
+  routeMaximumUsd?: number;
   expandedRoute?: ExpandedRoutePolicy;
   /** Destinations where this exact origin/token and receive token support stealth. */
   stealthDestinationChainIds: readonly SelectableChainId[];
@@ -1133,6 +1135,8 @@ export function useSwapRoute({
       !zkMoneyDestination &&
       !isNonEvmOrigin &&
       !isNonEvmDest,
+    routeMaximumUsd:
+      selectedAvailability.status === "available" ? selectedAvailability.maxOrderUsd : undefined,
     expandedRoute:
       selectedAvailability.status === "available" ? selectedAvailability.expanded : undefined,
     stealthDestinationChainIds,

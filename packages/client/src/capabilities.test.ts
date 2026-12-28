@@ -12,7 +12,6 @@ import {
   capabilityVmType,
   destinationTokenSymbols,
   orderBounds,
-  routeOrderMaximum,
   originTokenSymbols,
   refundAddressError,
   renderableDestinationChainIds,
@@ -89,30 +88,6 @@ describe("token roles", () => {
   it("reads a token with no recognised role as both", () => {
     expect(originTokenSymbols(MATRIX)).toEqual(["USDC", "WETH", "USDT", "DAI"]);
     expect(destinationTokenSymbols(MATRIX)).toEqual(["USDC", "USDG", "USDT", "DAI"]);
-  });
-});
-
-describe("routeOrderMaximum", () => {
-  const row = (max_order_usd?: unknown, chain_id = 8453) => ({
-    origin: { chain_id: 1, token: "USDC" },
-    destination: { kind: "chain", chain_id, token: "USDC" },
-    max_order_usd,
-  });
-  const maximum = (routes: unknown[], max: number | null = 10_000) =>
-    routeOrderMaximum(served({ routes, order_bounds_usd: max === null ? {} : { max } }), {
-      origin: { chainId: 1, token: "USDC" },
-      destination: { kind: "chain", chainId: 8453, token: "USDC" },
-    });
-
-  it("is the lower of the general maximum and the route row's own", () => {
-    expect(maximum([row(500, 10), row(1000)])).toBe(1000);
-    expect(maximum([row(20_000)])).toBe(10_000);
-    expect(maximum([row(1000)], null)).toBe(1000);
-  });
-
-  it("ignores another route's, and a value that is no limit", () => {
-    for (const value of [undefined, null, 0, -1, "x"]) expect(maximum([row(value)])).toBe(10_000);
-    expect(maximum([row(500, 10), null, { max_order_usd: 5 }], null)).toBe(Infinity);
   });
 });
 

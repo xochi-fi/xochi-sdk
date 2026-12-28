@@ -10,7 +10,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 - MAGIC on Arbitrum One is in the token registry (fee class volatile). `TokenInfo.longTail` marks a token that trades only as a long-tail sale; a host that lists `TOKENS` hides marked tokens unless it offers those sales.
 - `ExpandedRoutePolicy` carries the row's `settlement` and the chain's advertised `sellers` on a firm long-tail sale, so a change in either withdraws a held quote.
-- `routeOrderMaximum` answers the most one order on a route may be worth, in USD: the matrix's general maximum, or the route row's `max_order_usd` when that is lower.
+- An available route from the route model carries `maxOrderUsd`, its row's own limit on one order (`max_order_usd`), when the row states one. Needs the `@xochi/signer` release that parses it.
 
 ### Fixed
 

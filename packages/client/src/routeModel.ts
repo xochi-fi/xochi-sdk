@@ -87,6 +87,8 @@ export type ResolvedRouteAvailability =
        * Worker's flag on the exact row, never for zk.money or a long-tail sale.
        */
       exactOutput: boolean;
+      /** The most one order on this route may be worth, in USD, when its row states a limit. */
+      maxOrderUsd?: number;
     }
   | { status: "unavailable"; reason: string }
   | { status: "unknown"; reason: string };
@@ -698,6 +700,7 @@ export function resolveRouteModel(
         ? {}
         : { expanded }),
       exactOutput,
+      maxOrderUsd: exact.maxOrderUsd,
     };
   };
 

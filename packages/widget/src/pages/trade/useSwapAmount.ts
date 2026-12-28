@@ -111,8 +111,8 @@ export interface UseSwapAmountParams {
    * 404), so the receive field takes input. False everywhere else.
    */
   exactOutputAvailable?: boolean;
-  /** The most the matrix lets one order on this route be worth. */
-  maximumUsd?: number;
+  /** The selected route's own limit on one order, in USD. */
+  routeMaximumUsd?: number;
 }
 
 /** The slider's half of the pay amount, in units of the last decimal the field shows. */
@@ -235,7 +235,7 @@ export function useSwapAmount({
   initialAmount = "",
   amountLocked = false,
   exactOutputAvailable = false,
-  maximumUsd,
+  routeMaximumUsd,
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
   const { estimateUsd, prices, livePrices, lossCheckPrices } = usePrices();
@@ -740,10 +740,10 @@ export function useSwapAmount({
           quote: intent.quote,
           fromSymbol: fromToken.symbol,
           fromPriceUsd: prices[fromToken.symbol],
-          maximumUsd,
+          maximumUsd: Math.min(orderBounds(capabilities).max, routeMaximumUsd ?? Infinity),
         })
       : null;
-  }, [intent.error, intent.quote, fromToken.symbol, prices, maximumUsd]);
+  }, [intent.error, intent.quote, fromToken.symbol, prices, capabilities, routeMaximumUsd]);
 
   // One tap onto the served minimum: fills the pay field through the ordinary
   // input path, so the debounced re-quote and every validation run exactly as

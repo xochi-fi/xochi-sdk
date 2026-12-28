@@ -1037,9 +1037,10 @@ describe("exact_output (item 404)", () => {
   // USDC, Public, says exact_output, and the published 0.6.0 resolved it as
   // { status, privacyModes } with no exactOutput, so the widget kept Receive
   // read-only. The whole path from the wire row must carry the flag.
-  it("carries a wire row's exact_output: true onto the resolved EVM route", () => {
+  it("carries a wire row's exact_output: true and own limit onto the resolved EVM route", () => {
+    const row = chainRoute(BASE, "USDC", ETHEREUM, "USDC");
     const model = resolveRouteModel(
-      capabilities([{ ...chainRoute(BASE, "USDC", ETHEREUM, "USDC"), exact_output: true }]),
+      capabilities([{ ...row, exact_output: true, max_order_usd: 500 }]),
       "live",
     );
     const { origin, destination } = selectedRoute(model, BASE, "USDC", ETHEREUM, "USDC");
@@ -1047,6 +1048,7 @@ describe("exact_output (item 404)", () => {
       status: "available",
       privacyModes: ["public"],
       exactOutput: true,
+      maxOrderUsd: 500,
     });
   });
 });

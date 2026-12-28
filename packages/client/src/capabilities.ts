@@ -6,7 +6,6 @@ import {
   BITCOIN_MAINNET_CHAIN_ID,
   SOLANA_MAINNET_CHAIN_ID,
   stealthFactoryFor,
-  type AdvertisedRouteQuery,
   type SolverCapabilities,
   type TokenCapability,
   type VmType,
@@ -84,35 +83,13 @@ export function destinationTokenSymbols(caps: SolverCapabilities): readonly stri
 
 /**
  * The advertised order bounds with an absent bound read as no bound: a minimum
- * of 0 and a maximum of Infinity. The maximum excludes live inventory, so the
- * UI never gates on it.
+ * of 0 and a maximum of Infinity.
  */
 export function orderBounds(caps: SolverCapabilities): { min: number; max: number } {
   return {
     min: caps.orderBoundsUsd.min ?? 0,
     max: caps.orderBoundsUsd.max ?? Number.POSITIVE_INFINITY,
   };
-}
-
-/**
- * The most one order on a route may be worth, in USD: the general maximum, or the route row's own
- * `max_order_usd` (SPEC.md §3.8) when that is lower. Infinity when the matrix states neither.
- */
-export function routeOrderMaximum(caps: SolverCapabilities, route: AdvertisedRouteQuery): number {
-  const { origin, destination } = route;
-  const chainId = destination.kind === "chain" ? destination.chainId : undefined;
-  const rows = Array.isArray(caps.raw.routes) ? caps.raw.routes : [];
-  const stated = rows.flatMap((row) =>
-    row?.origin?.chain_id === origin.chainId &&
-    row.origin.token === origin.token &&
-    row.destination?.kind === destination.kind &&
-    row.destination.chain_id === chainId &&
-    row.destination.token === destination.token &&
-    row.max_order_usd > 0
-      ? [Number(row.max_order_usd)]
-      : [],
-  );
-  return Math.min(orderBounds(caps).max, ...stated);
 }
 
 /**
