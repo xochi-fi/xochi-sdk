@@ -119,21 +119,27 @@ describe.skipIf(!available)("Candidate D shell", () => {
     return tab;
   };
 
-  it("keeps the classic tabs beside Wallet preferences in a 460 px frame", async () => {
+  it.each([
+    ["beside Wallet preferences in a 460 px frame", 460, 0, true],
+    ["in a 344 px frame with 3 claims", 344, 3, false],
+    ["in a 344 px frame with 99 claims", 344, 99, false],
+  ])("keeps the classic tabs on one line %s", async (_, width, count, preferences) => {
     const tab = await open(
-      460,
+      width,
       renderToStaticMarkup(
         <main className="launch-screen launch-screen--full">
           <div className="widget-bar">
             <WidgetTabs
               baseId="w"
-              tabs={classicTabs.map(({ id, label }) => ({ id, label }))}
+              tabs={classicTabs.map((item) => (item.id === "claims" ? { ...item, count } : item))}
               active="trade"
               onSelect={() => undefined}
             />
-            <button type="button" className="prefs-pill prefs-pill--compact">
-              Wallet preferences
-            </button>
+            {preferences && (
+              <button type="button" className="prefs-pill prefs-pill--compact">
+                Wallet preferences
+              </button>
+            )}
           </div>
         </main>,
       ),

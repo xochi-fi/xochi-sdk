@@ -96,7 +96,8 @@
 }
 
 /* The tabs stretch to fill their row: this is only the least they take, so that they stay
-   beside "Wallet preferences" in a 460 px frame. */
+   on one line in a 344 px frame with a count on Claims, and beside "Wallet preferences"
+   in a 460 px one. */
 .launch-screen > .widget-bar > .widget-tabs > .widget-tabs__tab {
   min-width: 44px;
   padding-inline: 0.25rem;
