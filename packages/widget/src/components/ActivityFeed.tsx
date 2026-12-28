@@ -11,12 +11,12 @@ import { formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
-  getTokenInfoForChain,
   isCantonDestinationChainId,
   isTerminalIntentStatus,
   isTronChainId,
   verifyStoredDeposit,
 } from "@xochi/client";
+import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { swapExplorerLinks } from "../lib/explorerLinks.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { getAztecTokenInfo } from "../lib/aztecTokens.js";
@@ -95,7 +95,7 @@ const getTokenInfo = (
   address: string,
   chainId: SelectableChainId,
 ): { symbol: string; decimals: number } | undefined =>
-  getAztecTokenInfo(address) ?? getTokenInfoForChain(address, chainId);
+  getAztecTokenInfo(address) ?? listedTokenInfo(address, chainId);
 
 // ============================================================
 // Skeleton Loader

@@ -48,9 +48,10 @@ import type { LossCopy } from "../../lib/priceImpact.js";
 import {
   EXTENDED_CHAIN_NAMES,
   NOT_EXECUTED_SUBSTATUS,
-  getTokenInfoForChain,
+  type ExpandedRoutePolicy,
   type SelectableChainId,
 } from "@xochi/client";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import { findTokenBySymbol } from "./config.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
@@ -159,6 +160,7 @@ export interface UseSwapFlowParams {
   fromToken: Token;
   toToken: Token;
   routeCheck: RouteCheck;
+  expandedRoute?: ExpandedRoutePolicy;
   applyRoute: (legs: SwapRouteLegs) => void;
   /** Amount facts and the restore write. */
   amount: string;
@@ -252,6 +254,7 @@ export function useSwapFlow({
   fromToken,
   toToken,
   routeCheck,
+  expandedRoute,
   applyRoute,
   amount,
   amountBigInt,
@@ -389,8 +392,8 @@ export function useSwapFlow({
       return;
     }
 
-    const fromInfo = getTokenInfoForChain(prefill.fromToken, prefill.fromChainId);
-    const toInfo = getTokenInfoForChain(prefill.toToken, prefill.toChainId);
+    const fromInfo = listedTokenInfo(prefill.fromToken, prefill.fromChainId);
+    const toInfo = listedTokenInfo(prefill.toToken, prefill.toChainId);
     const nextFromToken = fromInfo
       ? findTokenBySymbol(prefill.fromChainId, fromInfo.symbol)
       : undefined;
@@ -916,6 +919,17 @@ export function useSwapFlow({
   useLayoutEffect(() => {
     if (!hostRecipientCurrent) invalidateHeldQuote();
   }, [hostRecipientCurrent, invalidateHeldQuote]);
+
+  // Close the review once the expanded route it was quoted on changes or loses
+  // authority. Layout timing: `useIntent` cancels an open wallet prompt in a later
+  // effect, after which `cancelSign` can no longer tell it from a dispatched order.
+  const reviewedRoute =
+    expandedRoute && JSON.stringify([expandedRoute, hasCurrentSettlementAuthority]);
+  useLayoutEffect(() => {
+    if (flowOpen) invalidateHeldQuote();
+    // Keyed only on the route; flowOpen is read, not tracked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewedRoute]);
 
   // During review, also drop a quote whose route, mode or amount changed.
   useEffect(() => {

@@ -97,6 +97,11 @@
   color: var(--cd-t1);
 }
 
+/* The one row whose words can take two lines on their own. */
+:root[data-look="candidate-d"] .cd-quote__row--payment {
+  line-height: 1.25;
+}
+
 :root[data-look="candidate-d"] .cd-quote__row dd {
   display: inline-flex;
   flex-wrap: wrap;
