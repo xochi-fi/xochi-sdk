@@ -23,7 +23,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
-import { SwapPanel } from "./SwapPanel.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { RecipientSheet } from "./RecipientSheet.js";
 import { RecipientMenu } from "./RecipientMenu.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
@@ -92,14 +92,11 @@ const check = (state: State, element: Element | null): void => {
 
 const panel = async ({ receive = false }: { receive?: boolean } = {}): Promise<void> => {
   vi.stubGlobal("fetch", apiStub({}));
-  await renderTrade(
-    <SwapPanel look="candidate-d" onStealthReceive={receive ? () => undefined : undefined} />,
-    {
-      connected: true,
-      walletChainId: 8453,
-      tokenBalance: 125_430_000n,
-    },
-  );
+  await renderTrade(<SwapPanelD onStealthReceive={receive ? () => undefined : undefined} />, {
+    connected: true,
+    walletChainId: 8453,
+    tokenBalance: 125_430_000n,
+  });
   await screen.findAllByText(
     // The balance line's word is its own span (a phone shows the coin and the amount).
     (_, el) =>
@@ -214,7 +211,7 @@ describe("Candidate D sheets fixture", () => {
 
   it("matches the wallet sheet's network list", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    await renderTrade(<SwapPanelD />, { connected: true, walletChainId: 31337 });
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
     fireEvent.click(
       await screen.findByRole(

@@ -77,7 +77,8 @@ import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
 import { HighFeeReviewCard, highFeeTerms } from "./HighFeeReviewCard.js";
 import { useSwapPanel } from "./useSwapPanel.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
-import { METATARZ_NETWORK, WIDGET_LOOK } from "../../config.js";
+import { METATARZ_NETWORK } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 import { METATARZ_INSTALL_URL, METATARZ_MAINNET } from "../send/metatarz.js";
 import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 import { CandidateDWalletPicker } from "./CandidateDWalletPicker.js";
@@ -98,7 +99,6 @@ import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMo
 import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
-import type { WidgetLook } from "../../look.js";
 import {
   BalanceLine,
   FIELD_NOTE_TEXT,
@@ -150,13 +150,6 @@ interface SwapPanelProps {
   /** Derived by Trade's live local-activity hook; focused fixtures may supply it directly. */
   guideActivity?: { swapped: boolean; received: boolean };
   /**
-   * The widget's look (`look.ts`). Candidate D draws its own settlement
-   * segments, order line, From / To cards, inline notes and swap button
-   * (`CandidateDSwap.tsx`); every other part, and classic, is unchanged.
-   * Defaults to the configured look (`WIDGET_LOOK`), as Trade passes it.
-   */
-  look?: WidgetLook;
-  /**
    * Candidate D's "Transfer possible" (D5): open Send. The receive picker
    * offers it on the send token's own deployment. Absent, it is not offered.
    */
@@ -177,10 +170,11 @@ export function SwapPanel({
   onConnectRequest,
   trustRow,
   guideActivity,
-  look = WIDGET_LOOK,
   onTransfer,
   enableHighFeeAcknowledgement = false,
 }: SwapPanelProps = {}) {
+  // Candidate D draws its own parts (`CandidateDSwap.tsx`).
+  const look = useLook();
   const {
     destinationSettling,
     settlement,

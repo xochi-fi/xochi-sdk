@@ -39,7 +39,7 @@ import { MODE_META, SHIELDED_DEPOSIT_NOTE } from "../trade/settlementCopy.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SHIELDED_DESCRIPTION } from "./sendCopy.js";
 import { modeIcon } from "../../components/SettlementIcons.js";
-import { WIDGET_LOOK } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 import { stealthSendDestinations } from "./stealthSend.js";
 import { ScanRecipient } from "./ScanRecipient.js";
 import { RecentRecipients } from "./RecentRecipients.js";
@@ -98,6 +98,7 @@ function WalletSendForm({
   onQuote,
 }: SendFormProps) {
   const id = useId();
+  const look = useLook();
   const [recoveryHash, setRecoveryHash] = useState<string | null>(null);
   const config = useConfig();
   const { isConnected, address } = useAccount();
@@ -151,7 +152,7 @@ function WalletSendForm({
     : supportsPublic
       ? "Address, name or Stealth address"
       : "Stealth address, or a wallet set up for Stealth";
-  const hintBehindInfo = WIDGET_LOOK === "candidate-d" && !destinations.includes("stealth");
+  const hintBehindInfo = look === "candidate-d" && !destinations.includes("stealth");
   const wantsStealth = stealthChosen || retry?.mode === "Stealth";
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
@@ -412,7 +413,7 @@ function WalletSendForm({
           <>
             {/* The (i) is named by the hint itself: described by its words alone, read once. */}
             <p className="send-stealth-help" id={hintBehindInfo ? undefined : `${id}-stealth-help`}>
-              {WIDGET_LOOK === "candidate-d" && destinations.includes("stealth") ? (
+              {look === "candidate-d" && destinations.includes("stealth") ? (
                 <>
                   {/* A phone keeps only the (i), on the To line (phone.css). */}
                   <span className="send-stealth-help__text">Paste a Stealth address or name. </span>
@@ -555,7 +556,7 @@ function WalletSendForm({
             <TokenSelector
               // Its picker closes when the quote or another tab takes the form's place.
               key={String(active)}
-              look={WIDGET_LOOK}
+              look={look}
               chainId={token.chainId}
               value={token}
               chainIds={chainIds}

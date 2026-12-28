@@ -18,7 +18,7 @@ import { RailMark } from "../../components/Marks.js";
 import { RailLogo } from "../../components/RailLogo.js";
 import { railLogo } from "../../assets/rails/index.js";
 import { RAIL_NAMES, type RailCard } from "./model.js";
-import { WIDGET_LOOK } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 
 const PREVIEW_GAP = 6;
 const PREVIEW_CLOSE_DELAY_MS = 300;
@@ -84,7 +84,7 @@ export function RailTileContent({
 }
 
 export function RailPicker(props: RailPickerProps) {
-  return WIDGET_LOOK === "candidate-d" ? (
+  return useLook() === "candidate-d" ? (
     <CandidateDRailPicker {...props} />
   ) : (
     <ClassicRailPicker {...props} />
@@ -400,6 +400,7 @@ function RailPickerSheet({
   catalog?: { id: string; name: string }[];
   catalogStatus?: string;
 }) {
+  const look = useLook();
   const trap = useFocusTrap<HTMLDivElement>(open);
   const sheet = useRef<HTMLDivElement>(null);
   useOverlayFrameExtent(open, trap, sheet);
@@ -485,7 +486,7 @@ function RailPickerSheet({
             // frame-sized sheet scroll. Classic is unchanged.
             <details
               className="ramp-picker__unavailable"
-              open={(WIDGET_LOOK !== "candidate-d" && !choices && !setup) || undefined}
+              open={(look !== "candidate-d" && !choices && !setup) || undefined}
             >
               <summary>Not available yet</summary>
               <UnavailableRails cards={unavailable} />

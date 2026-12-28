@@ -6,7 +6,7 @@ import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SendForm } from "./SendForm.js";
-import { WIDGET_LOOK } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 
 interface SendPanelProps {
   initialChain?: number;
@@ -43,6 +43,7 @@ export function SendPanel({
   onCloseQuote,
   ...props
 }: SendPanelProps) {
+  const candidateD = useLook() === "candidate-d";
   const [funding, setFunding] = useState<"wallet" | "stealth">("wallet");
   const selected = stealthFunds?.selected;
   useLayoutEffect(() => {
@@ -80,7 +81,7 @@ export function SendPanel({
       {canSendStealthFunds && !receive && !showQuote && (
         <div className="widget-bar">
           {/* Candidate D names the second choice where it is made. */}
-          {WIDGET_LOOK === "candidate-d" && (
+          {candidateD && (
             <span className="send-source-label" aria-hidden="true">
               Pay with
             </span>
@@ -134,7 +135,7 @@ export function SendPanel({
           {receiveFunds}
           {active && (
             <Receive
-              compact={WIDGET_LOOK === "candidate-d"}
+              compact={candidateD}
               onConnect={onReceiveConnect}
               reviewRequested={receiveReviewRequested}
             />

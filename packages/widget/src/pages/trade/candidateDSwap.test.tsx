@@ -25,6 +25,7 @@ import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { SettlementSegments } from "./CandidateDSwap.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
@@ -94,7 +95,7 @@ describe("Candidate D swap card", () => {
         ? new Promise<Response>(() => undefined)
         : fetch(input, init),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       awaitCapabilities: false,
     });
@@ -176,7 +177,7 @@ describe("Candidate D swap card", () => {
         }
         return base(input, init);
       });
-      await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+      await renderTrade(<SwapPanelD />, { connected: true });
       const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
       const checked = () =>
         within(group)
@@ -197,7 +198,7 @@ describe("Candidate D swap card", () => {
 
   it("skips an option that cannot be chosen", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />);
+    await renderTrade(<SwapPanelD />);
     const radios = within(
       screen.getByRole("radiogroup", { name: "Settlement privacy" }),
     ).getAllByRole("radio") as HTMLButtonElement[];
@@ -248,7 +249,7 @@ describe("Candidate D swap card", () => {
 
   it("waits for a wallet-scoped first-swap guide and omits the unused order row", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />);
+    await renderTrade(<SwapPanelD />);
     expect(screen.queryByRole("button", { name: /First swap guide/ })).toBeNull();
     expect(screen.queryByRole("group", { name: "Order" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Limit/ })).toBeNull();
@@ -258,8 +259,7 @@ describe("Candidate D swap card", () => {
     vi.stubGlobal("fetch", apiStub({}));
     let connects = 0;
     await renderTrade(
-      <SwapPanel
-        look="candidate-d"
+      <SwapPanelD
         onConnectRequest={() => {
           connects += 1;
         }}
@@ -283,7 +283,7 @@ describe("Candidate D swap card", () => {
     expect(connects).toBe(1);
     cleanup();
 
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const wallet = screen.getByRole("group", { name: "Wallet" });
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
     expect(within(wallet).getByRole("button", { name: `Wallet ${short}, details` })).toBeTruthy();
@@ -293,7 +293,7 @@ describe("Candidate D swap card", () => {
   it("offers Switch network in the wallet sheet on an unsupported network", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     // 31337 is outside the app's chains (harness.tsx): wagmi leaves `chain` unset.
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    await renderTrade(<SwapPanelD />, { connected: true, walletChainId: 31337 });
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
     const chip = await screen.findByRole(
       "button",
@@ -308,7 +308,7 @@ describe("Candidate D swap card", () => {
 
   it("names token and network on one button per side", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />);
+    await renderTrade(<SwapPanelD />);
     // The receive side waits on the capability matrix for its opening route.
     await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT);
     const buttons = screen.getAllByRole("button", { name: / on .+ - Change token$/ });
@@ -322,7 +322,7 @@ describe("Candidate D swap card", () => {
 
   it("fills the whole balance from All", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -338,7 +338,7 @@ describe("Candidate D swap card", () => {
 
   it("notes and announces an amount over the balance", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 2_610_000n,
     });
@@ -363,7 +363,7 @@ describe("Candidate D swap card", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -392,7 +392,7 @@ describe("Candidate D swap card", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -411,7 +411,7 @@ describe("Candidate D swap card", () => {
 
   it("offers Max on To after a declined maximum, in place of classic's retry", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -440,7 +440,7 @@ describe("Candidate D swap card", () => {
 
   it("reads the To balance with its chain, as classic does", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -460,7 +460,7 @@ describe("Candidate D swap card", () => {
 
   it("opens the Candidate D picker from the token button, and returns focus on Close", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const from = screen.getByRole("button", { name: "USDC on Base - Change token" });
     fireEvent.click(from);
     const picker = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
@@ -474,7 +474,7 @@ describe("Candidate D swap card", () => {
   it("offers Transfer in the receive picker on the send token's own network", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     const onTransfer = vi.fn();
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={onTransfer} />, {
+    await renderTrade(<SwapPanelD onTransfer={onTransfer} />, {
       connected: true,
     });
     // The card itself says nothing about Transfer.
@@ -492,7 +492,7 @@ describe("Candidate D swap card", () => {
     cleanup();
 
     // No Transfer to open (a frame without it): the row is an ordinary network.
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     fireEvent.click(
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
@@ -511,7 +511,7 @@ describe("Candidate D swap card", () => {
 
   it("counts down to the next quote as a timer, not a live region", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });

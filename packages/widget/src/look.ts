@@ -8,7 +8,7 @@
  * (pickers, the Trust picker) see it; every rule there is scoped to
  * `:root[data-look="candidate-d"]` (`credentialCandidateD.test.ts`). Classic
  * sets no attribute. Markup differs only where a component reads
- * `WIDGET_LOOK` (`config.ts`).
+ * `useLook` (`hooks/useLook.ts`).
  */
 
 import { useLayoutEffect } from "react";

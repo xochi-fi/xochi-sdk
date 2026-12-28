@@ -117,6 +117,7 @@ import {
 import { widgetSurfaces } from "./trade/embedNarrowing.js";
 import { candidateDNav, candidateDNavActive, type CandidateDNavId } from "./trade/candidateDNav.js";
 import { useWidgetLook } from "../look.js";
+import { frameLook } from "../hooks/useLook.js";
 import {
   CLAIM_IN_XOCHI_APP,
   ClaimInXochiAppContext,
@@ -145,13 +146,10 @@ import {
 import {
   HIGH_FEE_ACKNOWLEDGEMENT_LIVE,
   CREDENTIAL_PROOF,
-  EMBED_PRESENTATIONS,
-  WIDGET_LOOK,
   WORLD_ID_LAUNCHER,
   readWidgetEmbedConfig,
   type WidgetEmbedConfig,
 } from "../config.js";
-import { resolveEmbedWidgetLook } from "../look.js";
 
 function legacyClaimsRequest(initialTab: WidgetTabId | undefined): boolean {
   return (
@@ -421,15 +419,12 @@ export function Trade({
   const tabsBaseId = useId();
   const modesBaseId = useId();
   const [{ surfaces, fiatCurrency, fromChainId, widgetLook }] = useState(() => {
-    const config = tabsShown ? (embed ?? readWidgetEmbedConfig()) : {};
+    const config = embed ?? readWidgetEmbedConfig();
     return {
-      surfaces: widgetSurfaces(config),
+      surfaces: widgetSurfaces(tabsShown ? config : {}),
       fiatCurrency: config.fiatCurrency,
       fromChainId: parseEmbedParams(window.location.search).fromChainId,
-      widgetLook: resolveEmbedWidgetLook(config.presentation, {
-        allowed: EMBED_PRESENTATIONS,
-        defaultLook: WIDGET_LOOK,
-      }),
+      widgetLook: frameLook(config.presentation),
     };
   });
   const tabShown = (tab: WidgetTabId): boolean => !tabsShown || surfaces.tabs.includes(tab);
@@ -1079,7 +1074,7 @@ export function Trade({
   };
 
   return (
-    <WidgetPlaces tabsShown={tabsShown} openClaim={showStealthFunds}>
+    <WidgetPlaces look={widgetLook} tabsShown={tabsShown} openClaim={showStealthFunds}>
       <ClaimInXochiAppContext value={claimInXochiApp}>
         <StealthCompletionContext value={stealthCompletion}>
           <main
@@ -1306,7 +1301,6 @@ export function Trade({
                   onGoToClaims={tabsShown || claimInXochiApp ? undefined : openClaims}
                   howItWorks={look.howItWorks && !(selectedTab === "send" && showSendQuote)}
                   onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
-                  look={widgetLook}
                   guideActivity={{
                     swapped: localSwaps.length > 0,
                     received:

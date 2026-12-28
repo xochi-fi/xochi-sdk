@@ -24,7 +24,7 @@ import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
-import { SwapPanel } from "./SwapPanel.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 import { TOKENS } from "./config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -98,7 +98,7 @@ const check = (state: State): void => {
 describe("Candidate D swap card fixture", () => {
   it("matches disconnected", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
       awaitOpening: false,
     });
     check("disconnected");
@@ -106,7 +106,7 @@ describe("Candidate D swap card fixture", () => {
 
   it("matches quoted", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -119,7 +119,7 @@ describe("Candidate D swap card fixture", () => {
 
   it("matches over the balance", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 2_610_000n,
@@ -140,7 +140,7 @@ describe("Candidate D swap card fixture", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -157,8 +157,7 @@ describe("Candidate D swap card fixture", () => {
     const ethereumUsdc = TOKENS[1].find((token) => token.symbol === "USDC");
     if (!baseUsdc || !ethereumUsdc) throw new Error("USDC fixture missing");
     await renderTrade(
-      <SwapPanel
-        look="candidate-d"
+      <SwapPanelD
         onTransfer={() => undefined}
         prefill={{
           nonce: 1,
@@ -197,7 +196,7 @@ describe("Candidate D swap card fixture", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,

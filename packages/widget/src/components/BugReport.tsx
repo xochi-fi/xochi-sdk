@@ -10,7 +10,8 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { TIMEOUTS, WIDGET_LOOK } from "../config.js";
+import { TIMEOUTS } from "../config.js";
+import { useLook } from "../hooks/useLook.js";
 import { recentFailures, recordFailure } from "../lib/recentFailures.js";
 import {
   NOTE_MAX,
@@ -56,13 +57,13 @@ const FAILURE_LABELS = { quote_failed: "Quote failed", intent_failed: "Swap fail
 const isFailure = (screen: ReportScreen): screen is keyof typeof FAILURE_LABELS =>
   screen === "quote_failed" || screen === "intent_failed";
 
-const widget = (screen: ReportScreen) => ({
-  screen,
-  viewport: window.innerWidth < 480 ? ("narrow" as const) : ("regular" as const),
-  look: WIDGET_LOOK === "candidate-d" ? ("candidate-d" as const) : ("classic" as const),
-});
-
 export function BugReport({ screen, code, order, trigger = "link" }: BugReportProps) {
+  const look = useLook();
+  const widget = (screen: ReportScreen) => ({
+    screen,
+    viewport: window.innerWidth < 480 ? ("narrow" as const) : ("regular" as const),
+    look,
+  });
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [picked, setPicked] = useState<string>();

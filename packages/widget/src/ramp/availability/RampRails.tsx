@@ -25,7 +25,7 @@ import { useRampDiscovery } from "./useRampDiscovery.js";
 import { diagCode, useDiagOnce } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
 import { formatUsdc } from "../offramp/model.js";
-import { WIDGET_LOOK } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 
 const COPY: Record<
   RampDirection,
@@ -85,6 +85,7 @@ export function RampRails({
   renderSelected,
 }: RampRailsProps) {
   const id = useId();
+  const look = useLook();
   const fiatCurrency = takesCurrency(direction, hostCurrency) ? hostCurrency : "USD";
   const [locked, setLocked] = useState<{ intent: RampIntent; offer: RampOffer }>();
   const copy = COPY[direction];
@@ -183,7 +184,7 @@ export function RampRails({
   let status: string | undefined;
   // Candidate D's picker row shows the status when it has no apps to count.
   const rowCarriesStatus =
-    WIDGET_LOOK === "candidate-d" && active && !locked && cards.length === 0 && !chosen;
+    look === "candidate-d" && active && !locked && cards.length === 0 && !chosen;
   // A purchase in progress owns the screen: no discovery state around its quote.
   if (locked) status = undefined;
   else if (!account) status = onConnectRequest ? undefined : "Connect a wallet";
