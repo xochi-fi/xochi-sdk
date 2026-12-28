@@ -107,6 +107,17 @@ describe("amountTooSmallGuidance", () => {
     expect(g).toEqual({ minimumUsd: null, prefillAmount: null, fineprintUsd: 4.2 });
   });
 
+  it.each([
+    [{ maximumUsd: 12.5 }, {}, "12.50"],
+    [{ maximumUsd: 12.49 }, {}, null],
+    [{}, { maxOrderUsd: 12.49 }, null],
+  ])("offers no minimum over what the route takes (%o, %o)", (route, served, prefillAmount) => {
+    const quote = declined(served);
+    expect(
+      amountTooSmallGuidance({ quote, fromSymbol: "USDC", fromPriceUsd: 1, ...route }),
+    ).toEqual({ minimumUsd: 12.5, prefillAmount, fineprintUsd: 4.2 });
+  });
+
   it("never promotes the solver floor into the CTA number", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: undefined, minFillableUsd: 4.2 }),

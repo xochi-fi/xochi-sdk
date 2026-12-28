@@ -226,14 +226,16 @@ async function setup(
     chain = BASE,
     connected = true,
     magic,
+    ordinary,
   }: {
     advertised?: unknown;
     chain?: number;
     connected?: boolean;
     magic?: Record<string, unknown>;
+    ordinary?: Record<string, unknown>;
   } = {},
 ) {
-  let capabilities = fixture(rows, spec, advertised, {}, magic);
+  let capabilities = fixture(rows, spec, advertised, ordinary, magic);
   // What the next capabilities answer, and the next signature, wait for.
   const held: { capabilities?: Promise<void>; wallet?: Promise<void> } = {};
   const quotes: Record<string, unknown>[] = [];
@@ -622,6 +624,38 @@ it.each(["public", "stealth"] as const)(
     const sheet = confirm.closest('[role="dialog"]')!;
     expect(sheet.textContent).toContain("At least 0.021 WETH");
     expect(sheet.textContent).toContain("MAGIC");
+  },
+);
+
+it.each([1000, 100])(
+  "offers a served minimum of 190 USD only under the route's own maximum (%i)",
+  async (max_order_usd) => {
+    flags.longTail = true;
+    const sentence = "Amount too small for this route.";
+    await setup(
+      [],
+      () =>
+        ({
+          success: true,
+          quote_kind: "firm",
+          intent_id: id,
+          quote_id: id,
+          can_solve: false,
+          expiry: new Date(Date.now() + 60_000).toISOString(),
+          error: sentence,
+          error_category: "amount_too_small",
+          minimum_amount_usd: 190,
+          settlement_options: [],
+        }) as unknown as ReturnType<typeof firm>,
+      undefined,
+      "public",
+      { ordinary: { max_order_usd } },
+    );
+    fireEvent.change(pay(), { target: { value: "20" } });
+    await waitFor(() => expect(screen.getByText(sentence)).toBeTruthy(), WAIT);
+    expect(screen.queryAllByRole("button", { name: "Increase to at least $190.00" })).toHaveLength(
+      max_order_usd === 1000 ? 1 : 0,
+    );
   },
 );
 

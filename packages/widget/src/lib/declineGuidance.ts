@@ -37,7 +37,7 @@ export interface AmountTooSmallGuidance {
   minimumUsd: number | null;
   /**
    * Pay-field pre-fill as a decimal string ("12.50"), or null when the CTA
-   * must stay figure-less.
+   * must stay figure-less, or the minimum is over what the route takes.
    */
   prefillAmount: string | null;
   /** Solver floor for the fine-print line, transparency only. */
@@ -50,20 +50,27 @@ export interface AmountTooSmallGuidance {
  * error prose, per the wire contract.
  */
 export function amountTooSmallGuidance(input: {
-  quote: Pick<QuoteResponse, "errorCategory" | "minimumAmountUsd" | "minFillableUsd"> | null;
+  quote: Pick<
+    QuoteResponse,
+    "errorCategory" | "minimumAmountUsd" | "minFillableUsd" | "maxOrderUsd"
+  > | null;
   fromSymbol: string;
   /** USD price of the pay token from the price feed; undefined when missing. */
   fromPriceUsd: number | undefined;
+  /** The most the matrix lets one order on this route be worth. */
+  maximumUsd?: number;
 }): AmountTooSmallGuidance | null {
   const quote = input.quote;
   if (!quote || quote.errorCategory !== "amount_too_small") return null;
 
   const minimumUsd = plausibleUsd(quote.minimumAmountUsd);
   const fineprintUsd = plausibleUsd(quote.minFillableUsd);
+  const maximumUsd = Math.min(input.maximumUsd ?? Infinity, quote.maxOrderUsd ?? Infinity);
 
   return {
     minimumUsd,
-    prefillAmount: minimumUsd === null ? null : usdToPayAmount(minimumUsd, input),
+    prefillAmount:
+      minimumUsd === null || minimumUsd > maximumUsd ? null : usdToPayAmount(minimumUsd, input),
     fineprintUsd,
   };
 }

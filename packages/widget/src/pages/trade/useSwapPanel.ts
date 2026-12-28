@@ -38,7 +38,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } fr
 import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useTrustScore } from "../../hooks/useTrustScore.js";
-import { DEFAULT_SLIPPAGE_BPS } from "@xochi/client";
+import { DEFAULT_SLIPPAGE_BPS, routeOrderMaximum } from "@xochi/client";
 import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { flipCarry, legKey, type AmountEntry, type EntryPayout } from "./flipCarry.js";
@@ -385,6 +385,12 @@ export function useSwapPanel(
     initialAmount: embed.seed.amount,
     amountLocked,
     exactOutputAvailable: route.exactOutputAvailable,
+    maximumUsd: routeOrderMaximum(route.capabilities, {
+      origin: { chainId: route.fromChainId, token: route.fromToken.symbol },
+      destination: route.zkMoneyDestination
+        ? { kind: "zk_money", token: route.toToken.symbol }
+        : { kind: "chain", chainId: route.toChainId, token: route.toToken.symbol },
+    }),
   });
 
   const fromLegKey = legKey(route.fromChainId, route.fromToken);
