@@ -2,10 +2,14 @@
 
 /** What a phone folds up from the last row of the From and To cards: only what has room. */
 
-import { afterEach, expect, it } from "vitest";
-import { fromFold, toFold } from "./useCardFold.js";
+import { act, render } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { fromFold, toFold, useCardFold } from "./useCardFold.js";
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
 
 /** Said of a wider frame's line only: its own test, below. */
 const WORDLESS = / ?cd-field--wordless/;
@@ -100,4 +104,28 @@ it.each([
   text("cd-balance__word", "Balance: ");
   text("cd-balance__symbol", " USDC");
   expect(fold(field).includes("cd-field--wordless")).toBe(dropped);
+});
+
+it("folds again when the card's width changes", () => {
+  const resized = new Map<Element, () => void>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private then: () => void) {}
+      observe(el: Element) {
+        resized.set(el, this.then);
+      }
+      disconnect() {}
+    },
+  );
+  let width = 344;
+  function Card() {
+    const { ref, className } = useCardFold(() => `at-${width}`);
+    return <div ref={ref} className={className} />;
+  }
+  const { container } = render(<Card />);
+  expect(container.firstElementChild?.className).toBe("at-344");
+  width = 460;
+  act(() => resized.get(container.firstElementChild!)?.());
+  expect(container.firstElementChild?.className).toBe("at-460");
 });
