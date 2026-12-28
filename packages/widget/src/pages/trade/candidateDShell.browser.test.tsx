@@ -273,8 +273,8 @@ describe.skipIf(!available)("Candidate D shell", () => {
       };
     });
     expect(found.touch).toBe(44);
-    // 44 px of slider: a form that just fitted without it (item 749) still does.
-    expect(found.grown).toBeLessThanOrEqual(4);
+    // 44 px of slider, all out of the gaps around it: no taller than without it.
+    expect(found.grown).toBeLessThanOrEqual(0);
     expect(found.overToken).toBeLessThanOrEqual(0);
     // Its 4 px touch margin included.
     expect(found.overFlip).toBeLessThanOrEqual(-4);
