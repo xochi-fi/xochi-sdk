@@ -432,9 +432,7 @@
 }
 
 /* The rest of it, up to 11 px, comes out of the card's empty foot. */
-:root:not([data-look="candidate-d"])
-  .trade-card:has(.input-group > .amount-slider)
-  .trade-card__actions {
+.trade-card:has(.input-group > .amount-slider) .trade-card__actions {
   margin-bottom: -11px;
 }
 

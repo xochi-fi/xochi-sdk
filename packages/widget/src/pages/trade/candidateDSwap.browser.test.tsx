@@ -361,6 +361,9 @@ describe.skipIf(!available)("Candidate D swap card", () => {
       // The square drawn in the 44 px box.
       const [left, right, top] = [flip.left + 8, flip.right - 8, flip.top + 8];
       return Array.from(document.querySelectorAll<HTMLElement>(".cd-balance__digits"), (digits) => {
+        // To's gives way whole on a phone with no room for it: read, not drawn.
+        const end = digits.closest(".cd-field__end");
+        if (end !== null && getComputedStyle(end).clipPath !== "none") return "read only";
         const card = digits.closest(".cd-field")?.getBoundingClientRect() ?? new DOMRect();
         const box = digits.getBoundingClientRect();
         const coin = digits.closest(".cd-balance")?.querySelector("svg");
@@ -378,7 +381,8 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     );
     await context.close();
     const whole = { cut: false, outside: false, underFlip: false };
-    expect(cut).toEqual([whole, whole]);
+    const gone = balance.length > 12 && width <= 400;
+    expect(cut).toEqual([whole, gone ? "read only" : whole]);
     // One line where the card is wide: "Balance:" goes before that.
     if (width === 440) expect(foot).toBeLessThanOrEqual(14);
   });
