@@ -185,8 +185,9 @@ describe("preview and connect", () => {
       chainId: 8453,
     } as const;
     const stealth = ctx({ settlementPreference: "stealth", stealthMetaAddress });
-    const s = new Session(stealth);
+    const s = new Session();
     s.quoteWith(quote());
+    s.send({ type: "ContextChanged", ctx: stealth });
     s.requestQuote("2500000");
     expect(s.intent.status).toBe("quoting");
     s.send({
