@@ -648,7 +648,7 @@ describe("Trade's amount slider", () => {
     expect(panel().amount).toBe("10");
   });
 
-  it("keeps the cost guard's box until it is let go", async () => {
+  it("keeps the loss check's box and its words until it is let go", async () => {
     venue({
       "/api/prices": PRICES(),
       answer: (r: Request) => ({ ...quoteFor(r), to_amount: "1000" }),
@@ -656,10 +656,11 @@ describe("Trade's amount slider", () => {
     await renderTrade(<SwapPanel />, connected);
     type("20");
     const box = () => document.querySelector(".error-display--liquidity");
-    await until(() => expect(box()).not.toBeNull());
+    await until(() => expect(box()?.textContent).toContain("Rate too low"));
     press(20);
     moveTo(0);
-    expect(box()).not.toBeNull();
+    // An amount of 0 loses nothing: read live, the box would blame the costs.
+    expect(box()?.textContent).toContain("Rate too low");
     lift(0);
     expect(box()).toBeNull();
   });
@@ -671,8 +672,8 @@ describe("Trade's amount slider", () => {
         error: "Amount too small for this route.",
         error_category: "amount_too_small",
         from_amount: r.from_amount,
-        to_amount: "1953456",
-        min_to_amount: "1940251",
+        to_amount: "19534560",
+        min_to_amount: "19402510",
         estimated_gas_cost: "0.05",
         cost_bps: 250,
         fee_denomination: "origin",
