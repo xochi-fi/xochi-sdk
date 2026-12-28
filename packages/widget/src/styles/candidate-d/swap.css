@@ -996,3 +996,21 @@
   color: var(--cd-t2);
   font-variant-numeric: tabular-nums;
 }
+
+/* "Gasless" is the usual case, unsaid, as on a phone. */
+:root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
+  display: none;
+}
+
+/* A wider frame, as on a phone: To's own balance goes where its line has no room for it
+   beside the dollar value and the timer. It keeps its width, which useCardFold measures. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .cd-field--foot-full > .cd-field__foot {
+    position: relative;
+
+    & > .cd-field__end.cd-field__end {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+}

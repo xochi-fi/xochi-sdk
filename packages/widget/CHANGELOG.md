@@ -18,6 +18,7 @@
 - A screen reader hears the amount with that button: "Max: 2.61 USDC".
 - Trade's high-fee review leaves out "You pay" and "You receive", which From and To show just above it. Its fee and minimum share a line, and its buttons stand side by side, so it fits a phone's frame.
 - Both dollar values on Trade stay from 1,000 up. To's was missing there, and From's once the whole balance was filled in.
+- Candidate D: a quote's lines give way whole, never cut, and are still read out. A phone says "Fee" for "Fee (incl. network)". "Payment: Gasless", "Goes to your one-time stealth address." and, with no room, the dollars after a percentage are gone. A Shielded quote with a warning has its fee on the warning's line. In "To", a balance or dollar value with no room beside the timer is read out and not shown.
 - Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
 - Send shows what the recipient lookup says ("Looking up…", "Not found", "Lookup unavailable" with `Retry`) on the "To" line, in place of rows of its own.
 - Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover, and is on the chip when there is no name or when two share it. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row. In Candidate D the form fits 629 px at 1280 px wide with any recents.
@@ -29,6 +30,7 @@
 
 ### Fixed
 
+- Shielded over zk.money's limit says "Maximum 4,900 DAI per send."; it said "Quote expired". Needs the next `@xochi/client`.
 - `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.

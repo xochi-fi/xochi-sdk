@@ -407,7 +407,17 @@
 
   :root[data-look="candidate-d"] .trade-card .cd-quote {
     margin-top: 2px;
-    padding-block: 4px;
+    padding-block: 3px;
+  }
+
+  /* Its rows give what its padding takes: an 11 px line needs no 24 px row, and the
+     (i) draws 16 px. */
+  :root[data-look="candidate-d"] .trade-card .cd-quote .cd-quote__row {
+    min-height: 18px;
+
+    & .cd-info {
+      margin-block: -3px;
+    }
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn {
@@ -806,5 +816,43 @@
     .address-value__text
     code {
     font-size: 17px;
+  }
+
+  /* The rate's row is a plain line where it has no (i). */
+  :root[data-look="candidate-d"] .cd-quote__row:not(:has(.cd-info)) {
+    min-height: 20px;
+  }
+
+  /* A balance with no room beside To's recipient is read, not shown; the timer
+     takes its place. It keeps its width: useCardFold measures it. */
+  :root[data-look="candidate-d"] .cd-field--balance-below {
+    & .cd-field__end.cd-field__end {
+      position: absolute;
+      margin: 0;
+      clip-path: inset(50%);
+    }
+
+    & .cd-field__notes.cd-field__notes {
+      display: contents;
+    }
+
+    & .cd-note--usd.cd-note--usd {
+      grid-area: 3 / 1 / auto / -1;
+      align-self: end;
+      justify-self: start;
+    }
+
+    & .cd-note--timer.cd-note--timer {
+      grid-area: 1 / 2;
+      justify-self: end;
+      min-height: 24px;
+      margin-bottom: 10px;
+    }
+  }
+
+  /* Nor does a dollar value with no room beside the token (thirteen digits). */
+  :root[data-look="candidate-d"] .cd-field--notes-below .cd-note--usd.cd-note--usd {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }

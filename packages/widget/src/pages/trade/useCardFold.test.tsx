@@ -9,6 +9,8 @@ afterEach(() => document.body.replaceChildren());
 
 /** Said of a wider frame's line only: its own test, below. */
 const WORDLESS = / ?cd-field--wordless/;
+/** Nor this one: the foot cannot hold all three. */
+const FOOT_FULL = / ?cd-field--foot-full/;
 
 /** A card of [left, width] boxes in a 280 px row, its token 156 px in. */
 function card(boxes: Record<string, [number, number]>): Element {
@@ -39,7 +41,8 @@ function card(boxes: Record<string, [number, number]>): Element {
 it.each([
   ["both fit", 86, 112, "cd-field--folds"],
   ["a digit would not", 87, 156, "cd-field--folds cd-field--balance-below"],
-  ["the notes would reach the token", 86, 113, "cd-field--folds cd-field--notes-below"],
+  // Then the balance makes room for the timer, and the dollar value stays up alone.
+  ["the notes would reach the token", 86, 113, "cd-field--folds cd-field--balance-below"],
   ["neither fits", 87, 157, "cd-field--folds cd-field--balance-below cd-field--notes-below"],
 ])("folds the To card's last row: %s", (_, digits, usd, classes) => {
   const to = card({
@@ -48,7 +51,21 @@ it.each([
     "cd-note--usd": [0, usd],
     "cd-note--timer": [0, 38],
   });
-  expect(toFold(to).replace(WORDLESS, "")).toBe(classes);
+  expect(toFold(to).replace(WORDLESS, "").replace(FOOT_FULL, "")).toBe(classes);
+});
+
+// 280 px: the notes and their gap, 8 px, the coin, 4 px and the digits.
+it.each([
+  [86, 112, false],
+  [87, 156, true],
+])("says when a wide foot cannot hold balance, dollars and timer: %i", (digits, usd, full) => {
+  const to = card({
+    "cd-recipient-wrap": [124, 156],
+    "cd-balance__digits": [0, digits],
+    "cd-note--usd": [0, usd],
+    "cd-note--timer": [0, 38],
+  });
+  expect(toFold(to).includes("cd-field--foot-full")).toBe(full);
 });
 
 it.each([

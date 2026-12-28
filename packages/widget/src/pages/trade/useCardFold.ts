@@ -49,11 +49,13 @@ export function toFold(card: Element): string {
   const recipient = box(card, ".cd-recipient-wrap").left || box(card, ".cd-field__row").right;
   const coin = box(card, ".cd-balance > svg").width;
   const start = box(card, ".cd-field__lead").right + coin + 3 * GAP;
-  const balanceUp = digits === 0 || start + digits <= recipient + SLACK;
   const usd = box(card, ".cd-note--usd").width;
   const shown = box(card, ".cd-note--timer").width;
   const timer = shown && Math.max(shown, TIMER);
   const notes = usd + timer + (usd && timer ? NOTES_GAP : 0);
+  // The balance gives way to the timer where the notes have no room together.
+  const balanceUp =
+    digits === 0 || (start + digits <= recipient + SLACK && notes <= besideToken(card));
   const notesUp = (balanceUp ? notes : usd) <= besideToken(card);
   // The foot's 8 px gap, the coin and its 4 px.
   const least = usd + timer + (usd && timer ? WIDE_NOTES_GAP : 0) + 8 + coin + GAP + digits;
@@ -63,6 +65,7 @@ export function toFold(card: Element): string {
     "cd-field--folds",
     balanceUp ? "" : "cd-field--balance-below",
     notesUp ? "" : "cd-field--notes-below",
+    width > 0 && digits > 0 && notes > 0 && least > width ? "cd-field--foot-full" : "",
     wide > width && least <= width ? "cd-field--wordless" : "",
   ]
     .filter(Boolean)

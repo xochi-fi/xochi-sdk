@@ -152,7 +152,7 @@
 /* Keep full-size buttons in the desktop allowance. */
 @media (min-width: 401px) {
   :root[data-look="candidate-d"] .trade-card:has(.trade-card__actions > .widget-report) .cd-quote {
-    padding-block: 2px;
+    padding-block: 5px;
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn:has(+ .widget-report) {

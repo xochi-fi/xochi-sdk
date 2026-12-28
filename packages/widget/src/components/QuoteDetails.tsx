@@ -441,7 +441,12 @@ export function QuoteDetails({
         ? splitRows.filter((row) => row.amount > 0n)
         : [];
     // Classic's own label: the served figure includes network cost.
-    const feeTitle = "Fee (incl. network)";
+    const feeTitle = (
+      <span className="cd-fit">
+        <span>Fee</span>
+        <span> (incl. network)</span>
+      </span>
+    );
     // The stablecoin shortfall, said once: what it is and what to do.
     const shortfallAdvice = rateFlagged
       ? `You get about ${stableShortfall?.toFixed(1)}% less than you send, mostly network cost. ${
@@ -459,145 +464,224 @@ export function QuoteDetails({
       ? {
           graded: gapSeverity !== "normal",
           word: gapSeverity === "severe" ? "High, below market: " : "Below market: ",
-          text: `${formatGapPct(priceImpact)}${gapUsd ? ` (${approxUsd(gapUsd)})` : ""}`,
+          text: formatGapPct(priceImpact),
+          more: gapUsd ? ` (${approxUsd(gapUsd)})` : "",
           label: "About the gap to market",
         }
       : rateFlagged && (sameAsset || !rateLabel)
         ? {
             graded: true,
             word: "Payout short: ",
-            text: `${stableShortfall?.toFixed(1)}% under the amount sent`,
+            text: `${stableShortfall?.toFixed(1)}%`,
+            more: " under the amount sent",
             label: "About the shortfall",
           }
         : null;
+    const warnNote = hasGap ? (
+      <>
+        <dl className="cd-quote__parts">
+          <dt>Fees</dt>
+          <dd>{feesLabel}</dd>
+          {gapParts?.spread && (
+            <>
+              <dt>Spread</dt>
+              <dd>{gapParts.spread}</dd>
+            </>
+          )}
+          {gapParts && (
+            <>
+              <dt>Total vs market</dt>
+              <dd>{gapParts.total}</dd>
+            </>
+          )}
+          {!sameAsset && rateLabel && (
+            <>
+              <dt>Rate</dt>
+              <dd>{rateLabel}</dd>
+            </>
+          )}
+          {marketLabel && (
+            <>
+              <dt>Market</dt>
+              <dd>
+                {marketLabel}
+                {spotAgeLabel && ` · ${spotAgeLabel}`}
+              </dd>
+            </>
+          )}
+        </dl>
+        <p>{MARKET_SOURCE_NOTE}</p>
+        {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
+      </>
+    ) : (
+      <p>{shortfallAdvice}</p>
+    );
     const feesGraded = feesAlertAtRest;
+    const feeFlag = feesGraded && (
+      <>
+        <WarnIcon />
+        <span className="cd-quote__warn-word">
+          {servedSeverity === "severe" ? "High" : "Above usual"}
+        </span>
+      </>
+    );
+    // A tag's quote has one line for its cost. A warning (the gap to market, or
+    // the flagged rate) has the fee at its end: whole, or as a percentage on a phone.
+    const flagsRate = !hasGap && !sameAsset && Boolean(rateLabel) && rateFlagged;
+    const foldsFee = recipientTag !== undefined && (warnLine?.graded === true || flagsRate);
+    const foldedFeeLabel = (
+      <>
+        Fee<span className="sr-only"> (incl. network)</span>
+      </>
+    );
+    // 23 characters are what a desktop line has left beside the warning.
+    const shortFee = servedBps !== null && (feesLabel?.length ?? 0) > 23;
+    const foldedFee = shortFee ? (
+      formatCostPct(servedBps)
+    ) : (
+      <>
+        <span className="cd-quote__fee-full">{feesLabel}</span>
+        <span
+          className="cd-quote__fee-short"
+          data-tight={feesGraded && servedSeverity !== "severe" ? "" : undefined}
+        >
+          {servedBps === null ? feesLabel : formatCostPct(servedBps)}
+        </span>
+      </>
+    );
+    const rateNote = (
+      <>
+        {marketLabel && (
+          <p>
+            Market: {marketLabel}
+            {spotAgeLabel && ` · ${spotAgeLabel}`}
+          </p>
+        )}
+        {marketLabel && <p>{MARKET_SOURCE_NOTE}</p>}
+        {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
+        {foldsFee && <p>Fee (incl. network) {feesLabel}</p>}
+      </>
+    );
     return (
       <div className="quote-details cd-quote">
-        {/* The To well already shows what the wallet receives: a headline
-            only when someone else is paid. */}
-        {payee && (
+        {/* The To well already shows what the wallet receives: a headline only
+            when someone else is paid, and not for a tag, which To names too. */}
+        {payee && recipientTag === undefined && (
           <p className="cd-quote__head">{`${payee} receives ${payoutLabel} ${toSymbol}`}</p>
         )}
+        {/* Trade says this under Shielded; Transfer has no such line. */}
+        {sendMode === "Shielded" && (
+          <p className="cd-quote__note cd-quote__privacy">{SHIELDED_DESCRIPTION}</p>
+        )}
         {recipientTag !== undefined && (
-          <>
-            <p className="cd-quote__note">
-              {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE}
-            </p>
-            <p className="cd-quote__note">{ZKMONEY_ARRIVAL_NOTE}</p>
-          </>
-        )}
-        {settlementState !== "public" && sendMode === undefined && (
-          <p className={`cd-quote__note cd-quote__note--${settlementState}`}>{settlementDesc}</p>
-        )}
-
-        {warnLine !== null && (
-          <p className={warnLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
-            {warnLine.graded && <WarnIcon />}
-            <span>
-              <span className="cd-quote__warn-word">{warnLine.word}</span>
-              {warnLine.text}
-            </span>
-            <InfoTip label={warnLine.label}>
-              {hasGap ? (
-                <>
-                  <dl>
-                    <dt>Fees</dt>
-                    <dd>{feesLabel}</dd>
-                    {gapParts?.spread && (
-                      <>
-                        <dt>Spread</dt>
-                        <dd>{gapParts.spread}</dd>
-                      </>
-                    )}
-                    {gapParts && (
-                      <>
-                        <dt>Total vs market</dt>
-                        <dd>{gapParts.total}</dd>
-                      </>
-                    )}
-                    {!sameAsset && rateLabel && (
-                      <>
-                        <dt>Rate</dt>
-                        <dd>{rateLabel}</dd>
-                      </>
-                    )}
-                    {marketLabel && (
-                      <>
-                        <dt>Market</dt>
-                        <dd>
-                          {marketLabel}
-                          {spotAgeLabel && ` · ${spotAgeLabel}`}
-                        </dd>
-                      </>
-                    )}
-                  </dl>
-                  <p>{MARKET_SOURCE_NOTE}</p>
-                  {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
-                </>
-              ) : (
-                <p>{shortfallAdvice}</p>
+          <p className="cd-quote__gap">
+            <span>{ZKMONEY_ARRIVAL_NOTE}</span>
+            <InfoTip label="About Shielded">
+              <p>
+                {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE}
+              </p>
+              {/* The one (i) of a tag's quote: two, a line apart, take each other's taps. */}
+              {warnLine?.graded && warnNote}
+              {!hasGap && !sameAsset && rateLabel && (rateFlagged ? rateNote : <p>{rateLabel}</p>)}
+              {warnLine !== null && !warnLine.graded && (
+                <p>
+                  {warnLine.word}
+                  {warnLine.text}
+                  {warnLine.more}
+                </p>
               )}
             </InfoTip>
           </p>
         )}
+        {/* "New Stealth address" on the To card says this for one's own. */}
+        {(settlementState === "blocked" || (settlementState === "private" && swapRecipientLabel)) &&
+          sendMode === undefined && (
+            <p className={`cd-quote__note cd-quote__note--${settlementState}`}>{settlementDesc}</p>
+          )}
+
+        {warnLine !== null && (recipientTag === undefined || warnLine.graded) && (
+          <p className={warnLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
+            {warnLine.graded && <WarnIcon />}
+            <span className="cd-fit">
+              <span>
+                <span className="cd-quote__warn-word">{warnLine.word}</span>
+                {warnLine.text}
+              </span>
+              {warnLine.more && <span>{warnLine.more}</span>}
+            </span>
+            {recipientTag === undefined && <InfoTip label={warnLine.label}>{warnNote}</InfoTip>}
+            {foldsFee && (
+              <span className="cd-quote__warn-fee">
+                {foldedFeeLabel} {foldedFee}
+              </span>
+            )}
+          </p>
+        )}
 
         <dl className="cd-quote__rows">
-          <div className="cd-quote__row cd-quote__row--fee">
-            <dt>
-              {feeTitle}
-              {/* Who the fee pays: the served layers, in the (i)'s note, so
+          {!foldsFee && (
+            <div className="cd-quote__row cd-quote__row--fee">
+              <dt>
+                {feeTitle}
+                {/* Who the fee pays: the served layers, in the (i)'s note, so
                   the card never grows for them. */}
-              {servedLines.length > 0 && (
-                <>
-                  {" "}
-                  <InfoTip label="Fee breakdown">
-                    <dl>
-                      {servedLines.map((row) => (
-                        <Fragment key={row.label}>
-                          <dt>{row.label}</dt>
-                          <dd>{row.value}</dd>
-                        </Fragment>
-                      ))}
-                    </dl>
-                    {keepPct > 0 && keepPct < 100 && (
-                      <p>You keep {keepPct}% of any price improvement.</p>
-                    )}
-                  </InfoTip>
-                </>
-              )}
-            </dt>
-            <dd className={feesGraded ? "cd-quote__graded" : undefined}>
-              {feesGraded && (
-                <>
-                  <WarnIcon />
-                  <span className="cd-quote__warn-word">
-                    {servedSeverity === "severe" ? "High" : "Above usual"}
-                  </span>
-                </>
-              )}
-              {feesLabel}
-            </dd>
-          </div>
+                {servedLines.length > 0 && (
+                  <>
+                    {" "}
+                    <InfoTip label="Fee breakdown">
+                      <dl>
+                        {servedLines.map((row) => (
+                          <Fragment key={row.label}>
+                            <dt>{row.label}</dt>
+                            <dd>{row.value}</dd>
+                          </Fragment>
+                        ))}
+                      </dl>
+                      {keepPct > 0 && keepPct < 100 && (
+                        <p>You keep {keepPct}% of any price improvement.</p>
+                      )}
+                    </InfoTip>
+                  </>
+                )}
+              </dt>
+              <dd className={feesGraded ? "cd-quote__graded" : undefined}>
+                {feeFlag}
+                {feesLabel}
+              </dd>
+            </div>
+          )}
+          {/* A tag's flagged rate shares its line with the fee it folds, whose own
+              flag stays in sight. */}
+          {foldsFee && !hasGap && (
+            <div className="cd-quote__row cd-quote__row--fee cd-quote__row--pair">
+              <dt>{foldedFeeLabel}</dt>
+              <dd className={feesGraded ? "cd-quote__graded" : undefined}>
+                {feeFlag}
+                {foldedFee}
+              </dd>
+              <dt className="sr-only">Exchange Rate</dt>
+              <dd className="cd-quote__graded cd-quote__pair-rate">
+                <WarnIcon />
+                {rateLabel}
+              </dd>
+            </div>
+          )}
           {/* The rate, when there is no gap line to carry it: a cross-asset
               order at or above market, or with no live feed. A stablecoin
               shortfall is flagged here, its advice behind the (i). */}
-          {!hasGap && !sameAsset && rateLabel && (
+          {!hasGap && !sameAsset && rateLabel && recipientTag === undefined && (
             <div className="cd-quote__row">
-              <dt>Exchange Rate</dt>
+              <dt>
+                <span className="cd-fit">
+                  <span />
+                  <span>Exchange Rate</span>
+                </span>
+              </dt>
               <dd className={rateFlagged ? "cd-quote__graded" : undefined}>
                 {rateFlagged && <WarnIcon />}
                 {rateLabel}
                 {(marketLabel || shortfallAdvice !== null) && (
-                  <InfoTip label="About the rate">
-                    {marketLabel && (
-                      <p>
-                        Market: {marketLabel}
-                        {spotAgeLabel && ` · ${spotAgeLabel}`}
-                      </p>
-                    )}
-                    {marketLabel && <p>{MARKET_SOURCE_NOTE}</p>}
-                    {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
-                  </InfoTip>
+                  <InfoTip label="About the rate">{rateNote}</InfoTip>
                 )}
               </dd>
             </div>

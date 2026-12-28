@@ -16,6 +16,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ComponentProps } from "react";
 import type { FeeBreakdown, QuoteResponse } from "../types/intent.js";
 import { QuoteDetails } from "./QuoteDetails.js";
 
@@ -58,7 +59,11 @@ const quote = (over: Partial<QuoteResponse> = {}): QuoteResponse =>
     ...over,
   }) as QuoteResponse;
 
-function rows(look: "classic" | "candidate-d", served: Partial<QuoteResponse> = {}) {
+function rows(
+  look: "classic" | "candidate-d",
+  served: Partial<QuoteResponse> = {},
+  more: Partial<ComponentProps<typeof QuoteDetails>> = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
@@ -76,6 +81,7 @@ function rows(look: "classic" | "candidate-d", served: Partial<QuoteResponse> = 
         trustScore={0}
         quoteExpiresIn={45}
         look={look}
+        {...more}
       />
     </QueryClientProvider>,
   );
@@ -152,6 +158,55 @@ describe("Candidate D quote rows", () => {
     fireEvent.click(within(line).getByRole("button", { name: "About the shortfall" }));
     const advice = screen.getByText(/about 4\.0% less than you send/);
     expect(advice.textContent).toContain("Increase the amount.");
+  });
+
+  /** 9.4 of 10 paid out, in DAI to a zk.money tag. */
+  const short = { toAmount: "9400000000000000000", minToAmount: "9400000000000000000" };
+  const tag = { toSymbol: "DAI", toDecimals: 18, toChainId: 1, recipientTag: "mira" } as const;
+
+  it("folds a Shielded quote's cost onto one flagged line, with one (i)", () => {
+    const { container } = rows("candidate-d", { ...short, costBps: 300 }, tag);
+    const infos = screen.getAllByRole("button");
+    expect(infos.map((info) => info.getAttribute("aria-label"))).toEqual(["About Shielded"]);
+    // To holds the tag and the amount.
+    expect(container.textContent).not.toContain("@mira receives");
+    expect(container.querySelectorAll(".cd-quote__row--fee")).toHaveLength(1);
+    // The fee keeps its own flag beside the rate's.
+    const line = container.querySelector(".cd-quote__row--pair") as HTMLElement;
+    expect(line.textContent).toMatch(/^Fee.*High.*3\.00%.*1 USDC = 0\.94 DAI$/);
+    expect(line.querySelectorAll("svg")).toHaveLength(2);
+    fireEvent.click(infos[0] as HTMLElement);
+    const note = document.querySelector(".cd-info-note")?.textContent;
+    expect(note).toContain("Amounts and participants hidden inside zk.money.");
+    expect(note).toContain("Entry visible on Ethereum.");
+    expect(note).toMatch(/about 6\.0% less than you send/);
+    expect(note).toContain("Fee (incl. network)");
+  });
+
+  it("keeps a plain Shielded quote to its arrival and its fee, the rate behind the (i)", () => {
+    const { container } = rows(
+      "candidate-d",
+      { toAmount: "9980000000000000000", minToAmount: "9980000000000000000" },
+      tag,
+    );
+    expect(container.textContent).not.toContain("1 USDC =");
+    fireEvent.click(screen.getByRole("button", { name: "About Shielded" }));
+    expect(document.querySelector(".cd-info-note")?.textContent).toContain("1 USDC = 0.998 DAI");
+  });
+
+  it("shows a fee too long for the warning's line as its percentage", () => {
+    const { container } = rows(
+      "candidate-d",
+      {
+        toAmount: "9400000000000000000000000000000",
+        minToAmount: "1",
+        feeBreakdown: { ...breakdown, totalUsd: "21997800000.00" },
+      },
+      { ...tag, fromAmount: "9999999999999990000" },
+    );
+    expect(container.querySelector(".cd-quote__warn-fee, .cd-quote__row--pair")).not.toBeNull();
+    expect(container.textContent).toContain("0.22%");
+    expect(container.textContent).not.toContain("~$");
   });
 
   it("leaves classic's receipt as it was", () => {
