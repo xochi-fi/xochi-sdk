@@ -119,6 +119,35 @@ describe.skipIf(!available)("Candidate D shell", () => {
     return tab;
   };
 
+  it("keeps the classic tabs beside Wallet preferences in a 460 px frame", async () => {
+    const tab = await open(
+      460,
+      renderToStaticMarkup(
+        <main className="launch-screen launch-screen--full">
+          <div className="widget-bar">
+            <WidgetTabs
+              baseId="w"
+              tabs={classicTabs.map(({ id, label }) => ({ id, label }))}
+              active="trade"
+              onSelect={() => undefined}
+            />
+            <button type="button" className="prefs-pill prefs-pill--compact">
+              Wallet preferences
+            </button>
+          </div>
+        </main>,
+      ),
+      "",
+    );
+    const bar = await tab.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+      return { height: box(".widget-bar").height, tabs: box(".widget-tabs").height };
+    });
+    await tab.context().close();
+    expect(bar).toEqual({ height: 44, tabs: 44 });
+  });
+
   it.each(
     [440, 360, 288].flatMap((width) =>
       (["dim", "light"] as const).flatMap((theme) =>

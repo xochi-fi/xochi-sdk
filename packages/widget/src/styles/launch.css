@@ -95,8 +95,11 @@
   max-width: 100%;
 }
 
+/* The tabs stretch to fill their row: this is only the least they take, so that they stay
+   beside "Wallet preferences" in a 460 px frame. */
 .launch-screen > .widget-bar > .widget-tabs > .widget-tabs__tab {
   min-width: 44px;
+  padding-inline: 0.25rem;
 }
 
 @container (max-width: 320px) {
