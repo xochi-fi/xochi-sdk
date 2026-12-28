@@ -418,12 +418,13 @@ export function Trade({
   const rampGate = useRampHostGate();
   const tabsBaseId = useId();
   const modesBaseId = useId();
-  const [{ surfaces, fiatCurrency, fromChainId, widgetLook }] = useState(() => {
+  const [{ surfaces, fiatCurrency, fromChainId, presentation, widgetLook }] = useState(() => {
     const config = embed ?? readWidgetEmbedConfig();
     return {
       surfaces: widgetSurfaces(tabsShown ? config : {}),
       fiatCurrency: config.fiatCurrency,
       fromChainId: parseEmbedParams(window.location.search).fromChainId,
+      presentation: config.presentation,
       widgetLook: frameLook(config.presentation),
     };
   });
@@ -763,8 +764,8 @@ export function Trade({
   }, [selectedTab, showSendQuote, swapShown, swapSurface]);
 
   const openClaims = useCallback((): void => {
-    window.open(claimsPath(look.theme), "_blank", "noopener,noreferrer");
-  }, [look.theme]);
+    window.open(claimsPath(look.theme, presentation), "_blank", "noopener,noreferrer");
+  }, [look.theme, presentation]);
   const showStealthFunds = useCallback((): void => {
     if (fundsInReceive) selectNavigation({ tab: "send", receive: true });
     else if (claimsAvailable) selectTab("claims");

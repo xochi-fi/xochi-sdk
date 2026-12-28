@@ -111,6 +111,7 @@ import {
   type EmbedLayout,
   type EmbedLock,
   type EmbedParams,
+  type EmbedPresentation,
   type EmbedSettlement,
   type EmbedTheme,
   type EmbedGround,
@@ -1041,11 +1042,12 @@ export const CLAIMS_HASH = "#claims";
 
 /**
  * Where a frame without tabs (`layout=swap`) sends a stealth recipient to
- * claim: the full widget in its own tab, in the same theme, on Claims. The
+ * claim: the full widget in its own tab, in the same theme and presentation, on Claims. The
  * route options are left out: the claim is the visit's whole purpose.
  */
-export function claimsPath(theme: EmbedTheme): string {
-  return `${EMBED_PATH}${encodeEmbedParams(theme === "auto" ? {} : { theme })}${CLAIMS_HASH}`;
+export function claimsPath(theme: EmbedTheme, presentation?: EmbedPresentation): string {
+  const look = { ...(theme !== "auto" && { theme }), ...(presentation && { presentation }) };
+  return `${EMBED_PATH}${encodeEmbedParams(look)}${CLAIMS_HASH}`;
 }
 
 /** Link from Cash out to the standard Swap opening in the current frame. */
