@@ -218,6 +218,8 @@ export interface SwapCta {
   spoken?: string;
   /** "useMax" fills the pay field with the balance instead of submitting. */
   action: "submit" | "useMax";
+  /** The quote failed, and nothing before that has the button. */
+  quoteFailed?: boolean;
 }
 
 type ActivityRecipientDisplay = Pick<
@@ -1293,7 +1295,7 @@ export function useSwapFlow({
                                 ? "Try reserving route again"
                                 : (namedSwapLabel ?? "Review & reserve route")
                               : intent.error
-                                ? "Quote failed"
+                                ? { label: "Quote failed", action: "submit", quoteFailed: true }
                                 : intent.canSign || settlementFix === "setup"
                                   ? quoteStale && intent.canSign
                                     ? "Updating quote..."

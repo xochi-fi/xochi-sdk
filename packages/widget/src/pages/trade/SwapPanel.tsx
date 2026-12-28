@@ -248,6 +248,7 @@ export function SwapPanel({
     setZkMoneyInput,
     zkMoneyLookupPending,
     zkMoneyInputError,
+    zkMoneyTagNotFound,
     zkMoneyLookupUnavailable,
     isNonEvmOrigin,
     refundAddress,
@@ -460,8 +461,7 @@ export function SwapPanel({
   const lookupRetryBeside =
     candidateD &&
     (venueTagError !== null
-      ? quoteErrorCategory === "tag_resolution_unavailable" &&
-        !(isConnected && cta.label === "Quote failed")
+      ? quoteErrorCategory === "tag_resolution_unavailable" && !(isConnected && cta.quoteFailed)
       : zkMoneyLookupUnavailable && !zkMoneyLookupPending && !isConnected);
   // zk.money's own sign-up, for whoever has no tag: the field is empty, or its tag was not found.
   const zkMoneySignUp = (
@@ -472,9 +472,7 @@ export function SwapPanel({
   );
   const offersSignUp =
     zkMoneyInput.trim() === "" ||
-    (!zkMoneyLookupPending &&
-      !zkMoneyLookupUnavailable &&
-      (zkMoneyInputError ?? "").includes("not found")) ||
+    zkMoneyTagNotFound ||
     (venueTagError !== null && quoteErrorCategory === "tag_unresolved");
   const zkMoneyRecipientField = zkMoneyDestination && !sendRecipient && (
     <div className={`zkmoney-recipient${candidateD ? " zkmoney-recipient--folds" : ""}`}>
@@ -806,7 +804,7 @@ export function SwapPanel({
     !intent.isLoading &&
     !flowReopenable;
   const quoteFailure =
-    isConnected && cta.label === "Quote failed" && (quoteErrorShown || venueTagError !== null)
+    isConnected && cta.quoteFailed && (quoteErrorShown || venueTagError !== null)
       ? failureInfo
       : null;
   const quoteRetryLabel =

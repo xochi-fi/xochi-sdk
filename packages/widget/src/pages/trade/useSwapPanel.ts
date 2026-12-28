@@ -428,12 +428,13 @@ export function useSwapPanel(
 
   const zkMoneyInput = zkMoneyDraft?.value ?? (gating.zkMoneyTag ? `@${gating.zkMoneyTag}` : "");
   const zkMoneyLookupPending = tagLookup.status === "looking";
+  const zkMoneyTagNotFound = tagLookup.status === "not_found";
   const zkMoneyInputError =
     tagInput && !isTag
       ? "Enter a zk.money @tag or link."
       : tagLookup.status === "unavailable"
         ? "zk.money lookup unavailable."
-        : tagLookup.status === "not_found"
+        : zkMoneyTagNotFound
           ? "zk.money tag not found. Check the spelling."
           : tagLookup.status === "invalid"
             ? tagLookup.reason
@@ -895,6 +896,7 @@ export function useSwapPanel(
     setZkMoneyInput,
     zkMoneyLookupPending,
     zkMoneyInputError,
+    zkMoneyTagNotFound,
     zkMoneyLookupUnavailable: tagLookup.status === "unavailable",
     zkMoneyTag: gating.zkMoneyTag,
     zkMoneyTagError: gating.zkMoneyTagError,
