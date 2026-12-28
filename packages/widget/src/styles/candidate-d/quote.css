@@ -101,6 +101,11 @@
   color: var(--cd-t1);
 }
 
+/* The one row whose words can take two lines on their own. */
+:root[data-look="candidate-d"] .cd-quote__row--payment {
+  line-height: 1.25;
+}
+
 :root[data-look="candidate-d"] .cd-quote__row dd {
   display: inline-flex;
   flex-wrap: wrap;
@@ -205,12 +210,6 @@
   /* The flagged rate leaves its label 2 px short of whole at 344. */
   :root[data-look="candidate-d"] .cd-quote__row:has(.cd-fit) {
     column-gap: 6px;
-  }
-
-  /* The button right under the last row covers the bottom of this tap area:
-     the same 44 px, 5 px higher. */
-  :root[data-look="candidate-d"] .cd-quote__row dd > .cd-info::after {
-    inset: -15px -10px -5px;
   }
 
   /* Transfer's privacy line is behind the (i) on a phone. */

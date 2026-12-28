@@ -21,11 +21,16 @@ import {
 import { parseTokenAmount } from "../../utils/format.js";
 import type { Token } from "../../types/intent.js";
 
-/** Chains that have ERC-20 metadata in this build, keyed for the Send picker. */
+/**
+ * Chains that have ERC-20 metadata in this build, keyed for the Send picker. Long-tail
+ * tokens are left out whatever the host's setting, which offers them for sale only.
+ */
 const SEND_TOKENS: Readonly<Record<number, readonly Token[]>> = Object.fromEntries(
   Object.entries(CLIENT_TOKENS).map(([chainId, tokens]) => [
     Number(chainId),
-    tokens.map((token) => ({ ...token, chainId: Number(chainId) as Token["chainId"] })),
+    tokens
+      .filter((token) => !token.longTail)
+      .map((token) => ({ ...token, chainId: Number(chainId) as Token["chainId"] })),
   ]),
 );
 

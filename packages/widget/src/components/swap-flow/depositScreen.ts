@@ -38,11 +38,8 @@
  * partially-attested screen, which is the failure mode this module removes.
  */
 
-import {
-  getTokenInfoForChain,
-  isCantonDestinationChainId,
-  isSelectableChainId,
-} from "@xochi/client";
+import { isCantonDestinationChainId, isSelectableChainId } from "@xochi/client";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import type { SelectableChainId } from "@xochi/client";
 import { formatTokenAmount } from "../../utils/format.js";
 import type { DepositAttestationFields } from "@xochi/client";
@@ -104,8 +101,8 @@ export function buildDepositScreen(
   // base58: a Tron token would resolve to a truncated-address symbol and the
   // 18-decimal default, and the decimals are what scale the amount the user is
   // told to send.
-  const fromInfo = getTokenInfoForChain(attested.from_token, fromChainId);
-  const toInfo = getTokenInfoForChain(attested.to_token, toChainId);
+  const fromInfo = listedTokenInfo(attested.from_token, fromChainId);
+  const toInfo = listedTokenInfo(attested.to_token, toChainId);
   if (!fromInfo || !toInfo) return null;
 
   return {
