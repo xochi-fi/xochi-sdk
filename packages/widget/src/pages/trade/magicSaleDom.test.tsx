@@ -239,6 +239,7 @@ it("matches a quoted MAGIC sale", async () => {
   for (const image of Array.from(copy.querySelectorAll("img"))) image.removeAttribute("src");
   const page = copy.innerHTML
     .replace(/New quote in \d+s/g, "New quote in 30s")
+    .replace(/↻ \d+s/g, "↻ 30s")
     .replace(/<span aria-hidden="true">\d+s<\/span>/g, '<span aria-hidden="true">30s</span>')
     .replace(/New (quote|price) in \d+ seconds?/g, "New $1 in 30 seconds")
     .replace(/stroke-dasharray="[\d.]+ 28.3"/g, 'stroke-dasharray="20.00 28.3"');
