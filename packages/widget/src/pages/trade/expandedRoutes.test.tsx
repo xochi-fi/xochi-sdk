@@ -627,6 +627,21 @@ it.each(["public", "stealth"] as const)(
   },
 );
 
+it("shows a payout too small to print as less than, in the field and the quote", async () => {
+  flags.longTail = true;
+  await setup([magicForWeth("preview")], () => previewQuote("400000000000"), undefined, "public", {
+    chain: ARBITRUM,
+  });
+  await chooseToken("MAGIC", "pay", true);
+  fireEvent.change(pay(), { target: { value: "0.1" } });
+  await waitFor(
+    () => expect(screen.getByText("Indicative payout <0.000001 WETH")).toBeTruthy(),
+    WAIT,
+  );
+  const received = screen.getByRole<HTMLInputElement>("textbox", { name: "Amount to receive" });
+  expect(received.value).toBe("<0.000001");
+});
+
 it.each([1000, 100])(
   "offers a served minimum of 190 USD only under the route's own maximum (%i)",
   async (max_order_usd) => {

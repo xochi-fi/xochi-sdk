@@ -16,12 +16,7 @@ import type {
   OriginApproval,
 } from "../types/intent.js";
 import { PAYMENT_METHODS, paysNoGas, resolvePaymentMethod } from "../types/intent.js";
-import {
-  checkedAddress,
-  formatTokenAmount,
-  payoutDisplayDecimals,
-  safeBigInt,
-} from "../utils/format.js";
+import { checkedAddress, formatTokenAmount, formatPayout, safeBigInt } from "../utils/format.js";
 import { extractPullAmount } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
 import { servedFees } from "../lib/feesLabel.js";
@@ -137,11 +132,7 @@ export function TransactionPreview({
   const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, 6);
   const toFormatted = formatTokenAmount(toAmount, toDecimals, 6);
   // The payout as the panel headline prints it, so the two never differ.
-  const toLabel = formatTokenAmount(
-    toAmount,
-    toDecimals,
-    payoutDisplayDecimals(toAmount, toDecimals),
-  );
+  const toLabel = formatPayout(toAmount, toDecimals);
 
   // Origin-pull transparency (#170): the signed pull authorizes the solver to
   // collect exactly the input. Since it always matches, restating it ("Authorized

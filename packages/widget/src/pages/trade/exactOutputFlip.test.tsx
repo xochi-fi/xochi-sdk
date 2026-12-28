@@ -156,7 +156,8 @@ describe("receive amount on an exact-output route", () => {
       await renderTrade(<SwapPanel />, { connected: true });
       await waitFor(() => expect(receiveField().readOnly).toBe(false), WAIT);
 
-      fireEvent.change(receiveField(), { target: { value: "1000" } });
+      // Typed over a payout that read "<0.000001".
+      fireEvent.change(receiveField(), { target: { value: "<1000" } });
       await waitFor(() => expect(payField().value).toBe("1,002.004009"), WAIT);
       expect(receiveField().value).toBe("1000");
       const last = requested.at(-1);

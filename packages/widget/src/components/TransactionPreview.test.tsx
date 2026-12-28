@@ -264,10 +264,10 @@ describe("firm long-tail terms", () => {
         }
       : {}),
   });
-  const render = (longTailTerms: ReturnType<typeof terms> | null) =>
+  const render = (longTailTerms: ReturnType<typeof terms> | null, toAmount = quote.toAmount) =>
     renderTrade(
       <TransactionPreview
-        quote={quote}
+        quote={{ ...quote, toAmount }}
         fromAmount="1000000000000000000"
         fromSymbol="DAI"
         fromDecimals={18}
@@ -296,6 +296,17 @@ describe("firm long-tail terms", () => {
     expect(row("Paid in sale")).toBe("0.002 WETH to 0x00000000…BEeFbEef");
     for (const gone of ["Order", "Atomic sale", "Seller", "Permit2 expires"])
       expect(screen.queryByText(gone)).toBeNull();
+  });
+
+  it("never shows a payout too small to print as 0", async () => {
+    const dust = terms(true);
+    dust.minSaleProceeds.amount = dust.atomicSale!.payout = "400000000000";
+    await render(dust, "400000000000");
+    expect(row("Sale")).toBe("At least <0.000001 WETH");
+    expect(row("Paid in sale")).toMatch(/^<0\.000001 WETH to /);
+    expect([...document.querySelectorAll(".tx-preview-amount-value")].at(-1)?.textContent).toBe(
+      "<0.000001",
+    );
   });
 
   it("shows no in-sale payout row when the sale has no payout leg", async () => {

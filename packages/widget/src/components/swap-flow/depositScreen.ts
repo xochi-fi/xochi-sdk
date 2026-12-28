@@ -41,7 +41,7 @@
 import { isCantonDestinationChainId, isSelectableChainId } from "@xochi/client";
 import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import type { SelectableChainId } from "@xochi/client";
-import { formatTokenAmount } from "../../utils/format.js";
+import { formatSmallAmount } from "../../utils/format.js";
 import type { DepositAttestationFields } from "@xochi/client";
 
 /** The deposit screen's inputs, every one of them attested. */
@@ -71,7 +71,7 @@ export interface DepositScreenView {
  */
 function formatAttestedAmount(raw: string, decimals: number): string | undefined {
   if (!/^\d+$/.test(raw)) return undefined;
-  return formatTokenAmount(BigInt(raw), decimals, 6);
+  return formatSmallAmount(BigInt(raw), decimals, 6);
 }
 
 /**

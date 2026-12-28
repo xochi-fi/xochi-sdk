@@ -64,13 +64,15 @@ export function twoCents(figure: string): string {
   return figure.replace(/\.\d$/, "$&0");
 }
 
-/**
- * A wallet's balance beside an amount field: two decimals, cut and never
- * rounded up. What that would show as 0 reads "<0.01".
- */
+/** `formatTokenAmount`, but an amount too small for `places` reads "<0.000001", never "0". */
+export function formatSmallAmount(amount: bigint, decimals: number, places: number): string {
+  const text = formatTokenAmount(amount, decimals, places);
+  return amount > 0n && text === "0" ? `<${(1 / 10 ** places).toFixed(places)}` : text;
+}
+
+/** A wallet's balance beside an amount field: two decimals, cut and never rounded up. */
 export function formatBalance(balance: bigint, decimals: number): string {
-  const text = formatTokenAmount(balance, decimals, 2);
-  return balance > 0n && text === "0" ? "<0.01" : text;
+  return formatSmallAmount(balance, decimals, 2);
 }
 
 /**
@@ -201,6 +203,11 @@ export function payoutDisplayDecimals(amount: bigint, decimals: number): number 
 export function payoutFieldDecimals(amount: bigint, decimals: number): number {
   const whole = (amount < 0n ? -amount : amount) / 10n ** BigInt(decimals);
   return whole >= 100_000n ? 0 : payoutDisplayDecimals(amount, decimals);
+}
+
+/** A payout as every screen but the narrow field prints it: cut, so never overstated. */
+export function formatPayout(amount: bigint, decimals: number): string {
+  return formatSmallAmount(amount, decimals, payoutDisplayDecimals(amount, decimals));
 }
 
 /** How many token symbols to spell out in copy before eliding to "and more". */

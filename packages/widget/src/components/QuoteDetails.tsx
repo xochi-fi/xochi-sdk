@@ -23,7 +23,7 @@ import type {
   SettlementType,
 } from "../types/intent.js";
 import { paysNoGas, resolvePaymentMethod } from "../types/intent.js";
-import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
+import { formatPayout, formatTokenAmount, safeBigInt } from "../utils/format.js";
 import { EXTENDED_CHAIN_NAMES, QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
 import { getFeeSchedule, getNextTier } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
@@ -355,13 +355,10 @@ export function QuoteDetails({
   // line and the market comparison render only for cross-asset pairs.
   const sameAsset = fromSymbol === toSymbol;
 
-  // The headline payout, the figure the user signs for. formatTokenAmount
-  // truncates, so the display can never overstate the exact payout.
-  const payoutLabel = formatTokenAmount(
-    toAmount,
-    toDecimals,
-    quote.guaranteedToAmount ? toDecimals : payoutDisplayDecimals(toAmount, toDecimals),
-  );
+  // The headline payout, the figure the user signs for.
+  const payoutLabel = quote.guaranteedToAmount
+    ? formatTokenAmount(toAmount, toDecimals, toDecimals)
+    : formatPayout(toAmount, toDecimals);
 
   // Gap to market: the only figure here that sees everything given up against
   // spot -- the fees, the solver's pricing spread, and any difference between

@@ -43,7 +43,8 @@ import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import {
   formatTokenAmount,
   parseTokenAmount,
-  payoutDisplayDecimals,
+  formatPayout,
+  formatSmallAmount,
   payoutFieldDecimals,
 } from "../../utils/format.js";
 import { type Token, isChainId } from "../../types/intent.js";
@@ -607,7 +608,7 @@ export function useSwapAmount({
     onAmountEdit?.();
     receiveFallback.current = null;
     setAnchor("receive");
-    setReceiveText(raw.replace(/[-+]/g, ""));
+    setReceiveText(raw.replace(/[-+<]/g, ""));
     setPayText("");
   };
 
@@ -704,12 +705,8 @@ export function useSwapAmount({
     try {
       const payout = BigInt(raw);
       return {
-        outputAmount: formatTokenAmount(
-          payout,
-          toToken.decimals,
-          payoutDisplayDecimals(payout, toToken.decimals),
-        ),
-        payoutField: formatTokenAmount(
+        outputAmount: formatPayout(payout, toToken.decimals),
+        payoutField: formatSmallAmount(
           payout,
           toToken.decimals,
           payoutFieldDecimals(payout, toToken.decimals),

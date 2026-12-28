@@ -61,6 +61,7 @@
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
 - With `longTailOriginsLive` on, a host whose `sellTokens` names only a long-tail token is held to that list. The list was ignored, so any token could be sold.
 - "Increase to at least $190.00" is not offered when that is over what the route, or any order, may be worth. The refusal still shows.
+- A payout too small to show reads "<0.000001" everywhere, as on the high-fee card. It read "0" in the receive field, the quote, the confirmation, the deposit screen and Activity.
 
 ## [0.21.0] - 2026-12-27
 
