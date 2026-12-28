@@ -11,12 +11,12 @@ import { formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
-  getTokenInfoForChain,
   isCantonDestinationChainId,
   isTerminalIntentStatus,
   isTronChainId,
   verifyStoredDeposit,
 } from "@xochi/client";
+import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { swapExplorerLinks } from "../lib/explorerLinks.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { getAztecTokenInfo } from "../lib/aztecTokens.js";
@@ -37,7 +37,7 @@ import { APP_VERSION, DEPOSIT_ATTESTATION_PIN, RECIPIENT_RECEIPTS_LIVE } from ".
 import { isAwaitingRecipient, receiptCommand } from "../lib/recipientReceipt.js";
 import { ReceiptCommand } from "./ReceiptCommand.js";
 import { useSettlements } from "../hooks/useSettlements.js";
-import { usePrices } from "../hooks/usePrices.js";
+import { totalUsd, usePrices } from "../hooks/usePrices.js";
 import { useLook } from "../hooks/useLook.js";
 import { swapUsd, estimatedFeeUsd } from "../lib/activityValue.js";
 import {
@@ -95,7 +95,7 @@ const getTokenInfo = (
   address: string,
   chainId: SelectableChainId,
 ): { symbol: string; decimals: number } | undefined =>
-  getAztecTokenInfo(address) ?? getTokenInfoForChain(address, chainId);
+  getAztecTokenInfo(address) ?? listedTokenInfo(address, chainId);
 
 // ============================================================
 // Skeleton Loader
@@ -727,7 +727,7 @@ export function ActivityFeed({
   const [expandedIds, setExpandedIds] = useState(new Set<string>());
   const { claimableCount: serverClaimableCount } = useSettlements();
   const claimableCount = claimableOverride ?? serverClaimableCount;
-  const { prices } = usePrices();
+  const { prices, isLive } = usePrices();
   const linksSignInAction = useMemo<LinksSignInAction>(
     () => ({ kind: "sign_in", onSignIn, isSigningIn }),
     [onSignIn, isSigningIn],
@@ -779,11 +779,14 @@ export function ActivityFeed({
   // Lifetime volume (sum of priced USD-in) + swap count for the header stat.
   const volumeUsd = useMemo(
     () =>
-      activities.reduce((sum, a) => {
-        const t = getTokenInfo(a.data.fromToken, a.data.fromChainId);
-        return sum + (t ? (usd(a.data.fromAmount, t.decimals, t.symbol) ?? 0) : 0);
-      }, 0),
-    [activities, usd],
+      totalUsd(
+        activities.flatMap(({ data }) => {
+          const t = getTokenInfo(data.fromToken, data.fromChainId);
+          return t ? [{ symbol: t.symbol, usd: usd(data.fromAmount, t.decimals, t.symbol) }] : [];
+        }),
+        isLive,
+      ),
+    [activities, usd, isLive],
   );
 
   // Auto-expand while a swap is live so the user can watch it settle.
@@ -896,7 +899,7 @@ export function ActivityFeed({
             <div className="activity-strip__toolbar">
               {!localHistory && isConnected && count > 0 && (
                 <span className="activity-strip__stat">
-                  <span>{fmtUsd(volumeUsd)} traded</span>
+                  <span>{volumeUsd === null ? "--" : fmtUsd(volumeUsd)} traded</span>
                   <span>
                     {count} {count === 1 ? "swap" : "swaps"}
                   </span>

@@ -13,6 +13,8 @@ export interface TokenInfo {
   readonly symbol: string;
   readonly name: string;
   readonly decimals: number;
+  /** Known only as a long-tail origin: a host with long-tail sales off must not list it. */
+  readonly longTail?: true;
 }
 
 /** Tron mainnet USDT (TRC-20). Base58 addresses are case-sensitive. */
@@ -192,6 +194,13 @@ export const TOKENS: Readonly<Record<ChainId, readonly TokenInfo[]>> = {
       symbol: "PYUSD",
       name: "PayPal USD",
       decimals: 6,
+    },
+    {
+      address: "0x539bdE0d7Dbd336b79148AA742883198BBF60342",
+      symbol: "MAGIC",
+      name: "MAGIC",
+      decimals: 18,
+      longTail: true,
     },
   ],
   8453: [

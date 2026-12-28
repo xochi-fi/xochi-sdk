@@ -8,7 +8,7 @@ import { usePreferences } from "../hooks/usePreferences.js";
 import { useNameAvatar } from "../hooks/useNameAvatar.js";
 import { usePrimaryName } from "../hooks/usePrimaryName.js";
 import { usePublicBalances } from "../hooks/usePublicBalances.js";
-import { usePrices } from "../hooks/usePrices.js";
+import { totalUsd as sumUsd, usePrices } from "../hooks/usePrices.js";
 import { formatHolding, pricingSymbol } from "../lib/balances.js";
 import { formatUsdIn } from "../lib/fiatDisplay.js";
 import { truncateAddress } from "../utils/format.js";
@@ -88,7 +88,7 @@ export function AccountOverview({
   const primaryName = usePrimaryName(address);
   const avatar = useNameAvatar(primaryName, address, "self");
   const balances = usePublicBalances();
-  const { estimateUsd, livePrices } = usePrices();
+  const { estimateUsd, isLive, livePrices } = usePrices();
   const { currency } = usePreferences().preferences;
   const [range, setRange] = useState<PortfolioRange>("1d");
   const [tab, setTab] = useState<OverviewTab>("tokens");
@@ -110,7 +110,7 @@ export function AccountOverview({
         .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1)),
     [balances.holdings, estimateUsd],
   );
-  const totalUsd = tokenRows.reduce((total, row) => total + (row.usd ?? 0), 0);
+  const totalUsd = sumUsd(tokenRows, isLive);
   const incomplete = balances.hasUnread || balances.isLoading || balances.isError;
   const first = historySeries.points[0]?.value;
   const last = historySeries.points.at(-1)?.value;

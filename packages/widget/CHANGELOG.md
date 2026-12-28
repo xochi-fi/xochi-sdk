@@ -8,6 +8,8 @@
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
+- With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
+- With `longTailOriginsLive` on, a MAGIC sale shows its symbol and amount in Activity, Retry rebuilds it, and a reload reopens it. MAGIC also shows in the wallet balance lists; tapping it there pairs it with WETH. With the setting off it appears nowhere.
 
 ### Changed
 
@@ -24,10 +26,17 @@
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
 - A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
+- A token without a price reads "--" in the account overview, the holdings, the swap confirmation and Activity. While the price feed was down, and on every page load until it answered, ETH and WETH showed a fixed price at about twice the market. The total reads "--" too while a held token waits for its price. Dollar coins still count as $1.
+- A quote that loses over 50% because of its rate says "Rate too low" and "Over 50% below market." One that would pass without its fees still says "Amount too small".
+- The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
+- The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. On Swap, the value beside each amount and the market line keep the 45-minute limit. A quote that pays out nothing is blocked too.
 - Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
+- Cash out switches to USD by itself when no app can pay the visitor's display currency at the typed amount and one pays USD. The currency is ringed for a second when it does. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be reached, or under an estimate or account entry whose amount stays the same.
+- A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
 
 ### Fixed
 
+- A swap refused for its costs shows "High fee for this small transfer" when a larger amount was quoted before it. It said "Amount too small", and the fee could not be accepted.
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - "First time sending here" can no longer be missed: the review shows it too, and with Stealth, which has no review, it stays on the form while `To` is typed in.
 - Classic, light theme: Send's button stays readable under the mouse. Its text turned white on cream.
@@ -35,6 +44,10 @@
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did.
 - A frame that asks for Candidate D on a deployment that shows classic, as xochi.fi's pages do, is Candidate D on every screen. Buy's and Cash out's payment apps, Send with its token picker, Swap's zk.money button and Activity's history still showed classic, and bug reports said classic. A frame without tabs (`layout=swap`) now gets the look it asks for too. A frame that does not ask is unchanged.
 - Claims opened in a new tab keeps the `presentation` its frame was given, as it keeps the theme. A frame opens Claims this way when it has no tabs (`layout=swap`) or its `tabs` leave Claims out.
+- A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
+- An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
+- With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
+- In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
 
 ## [0.21.0] - 2026-12-27
 

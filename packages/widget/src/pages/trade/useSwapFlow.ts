@@ -44,13 +44,14 @@ import {
   isChainId,
 } from "../../types/intent.js";
 import { UI } from "../../constants.js";
+import type { LossCopy } from "../../lib/priceImpact.js";
 import {
   EXTENDED_CHAIN_NAMES,
-  MAX_PRICE_IMPACT_PERCENT,
   NOT_EXECUTED_SUBSTATUS,
-  getTokenInfoForChain,
+  type ExpandedRoutePolicy,
   type SelectableChainId,
 } from "@xochi/client";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import { findTokenBySymbol } from "./config.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
@@ -159,6 +160,7 @@ export interface UseSwapFlowParams {
   fromToken: Token;
   toToken: Token;
   routeCheck: RouteCheck;
+  expandedRoute?: ExpandedRoutePolicy;
   applyRoute: (legs: SwapRouteLegs) => void;
   /** Amount facts and the restore write. */
   amount: string;
@@ -167,6 +169,7 @@ export interface UseSwapFlowParams {
   /** Origin balance, for the "Use max" CTA an over-balance amount gets. */
   currentBalance: bigint | null;
   excessiveSlippage: boolean;
+  lossCopy: LossCopy;
   orderOutOfBounds: boolean;
   setAmount: (value: string) => void;
   anchorReceive: (value: string, fallback: string) => void;
@@ -251,12 +254,14 @@ export function useSwapFlow({
   fromToken,
   toToken,
   routeCheck,
+  expandedRoute,
   applyRoute,
   amount,
   amountBigInt,
   insufficientBalance,
   currentBalance,
   excessiveSlippage,
+  lossCopy,
   orderOutOfBounds,
   setAmount,
   anchorReceive,
@@ -387,8 +392,8 @@ export function useSwapFlow({
       return;
     }
 
-    const fromInfo = getTokenInfoForChain(prefill.fromToken, prefill.fromChainId);
-    const toInfo = getTokenInfoForChain(prefill.toToken, prefill.toChainId);
+    const fromInfo = listedTokenInfo(prefill.fromToken, prefill.fromChainId);
+    const toInfo = listedTokenInfo(prefill.toToken, prefill.toChainId);
     const nextFromToken = fromInfo
       ? findTokenBySymbol(prefill.fromChainId, fromInfo.symbol)
       : undefined;
@@ -915,6 +920,17 @@ export function useSwapFlow({
     if (!hostRecipientCurrent) invalidateHeldQuote();
   }, [hostRecipientCurrent, invalidateHeldQuote]);
 
+  // Close the review once the expanded route it was quoted on changes or loses
+  // authority. Layout timing: `useIntent` cancels an open wallet prompt in a later
+  // effect, after which `cancelSign` can no longer tell it from a dispatched order.
+  const reviewedRoute =
+    expandedRoute && JSON.stringify([expandedRoute, hasCurrentSettlementAuthority]);
+  useLayoutEffect(() => {
+    if (flowOpen) invalidateHeldQuote();
+    // Keyed only on the route; flowOpen is read, not tracked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewedRoute]);
+
   // During review, also drop a quote whose route, mode or amount changed.
   useEffect(() => {
     if (hostRecipientCurrent && flowOpen && (!hasCurrentSettlementAuthority || quoteStale)) {
@@ -967,10 +983,7 @@ export function useSwapFlow({
         return;
       }
       if (excessiveSlippage) {
-        showToast(
-          `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
-          "error",
-        );
+        showToast(lossCopy.line, "error");
         return;
       }
       setExecutedDestination(quotedDestination);
@@ -996,10 +1009,7 @@ export function useSwapFlow({
       return;
     }
     if (excessiveSlippage) {
-      showToast(
-        `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
-        "error",
-      );
+      showToast(lossCopy.line, "error");
       return;
     }
     setFlowOpen(true);
@@ -1018,6 +1028,7 @@ export function useSwapFlow({
     insufficientBalance,
     fromToken.symbol,
     excessiveSlippage,
+    lossCopy.line,
     settlementFix,
     hasCurrentSettlementAuthority,
     invalidateHeldQuote,
@@ -1253,7 +1264,7 @@ export function useSwapFlow({
                       ? (useMaxCta ??
                         (currentBalance === null ? "Balance not loaded" : "Insufficient balance"))
                       : excessiveSlippage
-                        ? "Amount too small"
+                        ? lossCopy.title
                         : needsChainSwitch
                           ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
                           : intent.canAllocateDepositRoute

@@ -245,5 +245,6 @@ describe("trustedLongTailSellerPins", () => {
       42161: [inside],
     });
     expect(trustedLongTailSellerPins(undefined, PINS)).toBe(PINS);
+    expect(trustedLongTailSellerPins(null as unknown as undefined, PINS)).toEqual({});
   });
 });
