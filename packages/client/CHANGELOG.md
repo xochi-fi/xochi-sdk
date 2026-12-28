@@ -7,16 +7,9 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 ### Added
 
 - The route model offers a firm long-tail sale paid in WETH, public or Stealth (item 664), under `expandedRoutes.longTail` alone; ETH payouts and WETH bought any other way still need `expandedRoutes.eth`. `RouteModelOptions` takes the machine's `longTailSellers` and `longTailDeployment`.
+
 - MAGIC on Arbitrum One is in the token registry (fee class volatile). `TokenInfo.longTail` marks a token that trades only as a long-tail sale; a host that lists `TOKENS` hides marked tokens unless it offers those sales.
 - `ExpandedRoutePolicy` carries the row's `settlement` and the chain's advertised `sellers` on a firm long-tail sale, so a change in either withdraws a held quote.
-
-### Changed
-
-- A long-tail sale is listed only for a token the registry has under that address and symbol; a preview may also name one the registry has under neither. A new long-tail token needs a registry entry before a firm sale of it is offered.
-- With `expandedRoutes.longTail` off, a token the registry marks `longTail` is listed nowhere, whatever class the matrix gives it.
-- A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
-- A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.
-- This client does not place Shielded long-tail orders: `shielded` on a long-tail route is refused before the quote request and before every wallet prompt. The route model still lists a row that offers it.
 
 ### Fixed
 
@@ -26,6 +19,14 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 - `trustedLongTailSellerPins(null, pins)` from an untyped caller trusts none; it threw.
 - A Tron-origin quote taken from a 0.15 matrix goes out as it does from a 0.14 one: the route model attaches no `ExpandedRoutePolicy` to a firm row with a deposit-funded origin, so the request is not marked `spec_version=0.15`, which the Worker refuses there.
 - Without a wallet, an ordinary firm row of a 0.15 matrix is priced as a preview again, and upgrades to the firm quote once a wallet connects. Only a firm row of a new kind (Bitcoin or Solana payout, ETH payout, long-tail sale) still asks for the wallet first.
+
+### Changed
+
+- A long-tail sale is listed only for a token the registry has under that address and symbol; a preview may also name one the registry has under neither. A new long-tail token needs a registry entry before a firm sale of it is offered.
+- With `expandedRoutes.longTail` off, a token the registry marks `longTail` is listed nowhere, whatever class the matrix gives it.
+- A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
+- A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.
+- This client does not place Shielded long-tail orders: `shielded` on a long-tail route is refused before the quote request and before every wallet prompt. The route model still lists a row that offers it.
 
 ## [0.15.0] - 2026-12-24
 
