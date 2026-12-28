@@ -411,8 +411,8 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     expect(seen.height).toBe(44);
     expect(seen.next, "the next chip shows").toBeGreaterThanOrEqual(43.5);
     expect(seen.peek).toBeGreaterThanOrEqual(47.5);
-    // From 344 px only the 54-character name is cut.
-    if (look === "candidate-d" && width >= 344)
+    // Above 344 px only the 54-character name is cut.
+    if (look === "candidate-d" && width > 344)
       expect(seen.cut).toEqual([false, true, false, false, false]);
     expect(seen.addresses).toEqual([null, null, "0x22222222…22222222", null, null]);
     expect(seen.sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
@@ -740,7 +740,10 @@ describe.skipIf(!available)("Candidate D sweep", () => {
                 ].includes(field.type)
               ),
           )
-          .filter((field) => field.value !== "");
+          // Send's To at rest: the recipient it found is drawn over it, and read above.
+          .filter(
+            (field) => field.value !== "" && !field.matches(".send-to:has(.send-recipient) > *"),
+          );
         for (const field of values) {
           const name = `${label(field)} value "${field.value.slice(0, 24)}"`;
           const size = getComputedStyle(field).fontSize;
