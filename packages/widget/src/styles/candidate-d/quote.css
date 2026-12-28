@@ -133,43 +133,6 @@
   color: var(--cd-t4);
 }
 
-/* 44 px by reaching 8 px past its 28 px row each way; painted over the
-   next row (a plain line), whose top would otherwise take its last 6 px. */
-:root[data-look="candidate-d"] .cd-quote__toggle {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  margin: -8px 0;
-  padding: 0;
-  font: inherit;
-  font-weight: 600;
-  color: var(--cd-t4);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-
-:root[data-look="candidate-d"] .cd-quote__toggle:focus-visible {
-  outline: 2px solid var(--cd-ring);
-  outline-offset: 1px;
-}
-
-:root[data-look="candidate-d"] .cd-quote__toggle[aria-expanded="true"] .cd-quote__chevron {
-  transform: rotate(90deg);
-}
-
-:root[data-look="candidate-d"] .cd-quote__lines {
-  padding-left: 12px;
-  border-left: 1px solid var(--cd-hairline);
-}
-
-:root[data-look="candidate-d"] .cd-quote__muted {
-  color: var(--cd-t2);
-}
-
 :root[data-look="candidate-d"] .cd-quote .quote-countdown {
   align-self: flex-start;
   font-size: 11px;
