@@ -66,3 +66,13 @@ The respective owners retain their trademark rights. The logos identify
 payment rails and imply no endorsement. See dist/assets/rails/SOURCES.md
 in the package for provenance and usage conditions. SVG data from Simple Icons
 16.38.0 is CC0-1.0.
+
+Name service marks
+
+The ENS, .wei and .gwei marks under src/assets/names say which names Send
+takes and imply no endorsement; their owners retain their trademark rights.
+The .wei and .gwei files are from github.com/z0r0z/wei-names and
+github.com/lucadonnoh/gwei-names, unchanged, under the MIT License,
+Copyright (c) 2026 zOrg; see licenses/wei-gwei-names-MIT.txt. The ENS mark is
+from ens.domains/brand, unchanged; it is not MIT-licensed. The sources are in
+licenses/assets.json.

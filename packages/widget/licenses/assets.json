@@ -706,6 +706,31 @@
         "zm.svg": "ac2b6632b9084fc7ebc0af781d5cf04aa3196a8f8cb2e896d84980b63cc7fe39",
         "zw.svg": "ad7a5bcd46ebd756ba9a1449b9e064ff92fc4c13da61a59d293958ca3b08c2f4"
       }
+    },
+    {
+      "path": "src/assets/names/ens.svg",
+      "status": "project-exception",
+      "evidence": "https://ens.domains/assets/brand/mark/ens-mark-Blue.svg",
+      "fetched": "2026-12-28",
+      "sha256": "419379e80bf69906237e6044882b8e4979575cbf88d614231f84557246531bd3",
+      "ownerDecision": "The owner approved the official ENS mark, unchanged, on 2026-12-28, for nominative use: it says that Send takes ENS names",
+      "details": "ENS mark in blue from its brand page, https://ens.domains/brand. Unmodified, vendored, never hotlinked. That page asks for a licence before the brand is used; none is recorded here. Rights-holder redistribution permission remains unverified."
+    },
+    {
+      "path": "src/assets/names/wns.svg",
+      "status": "cleared",
+      "evidence": "https://github.com/z0r0z/wei-names/blob/54fa6223afaf80e8390b51fe4e4e69e1a922a5c8/wns-logo.svg",
+      "fetched": "2026-12-28",
+      "sha256": "4767e7bd067b5a3ec31a6386f91ea5f6ab3513bf4c7256994f2f4c4c07d40a24",
+      "details": "The .wei names' logo from the project's own repository, MIT (licenses/wei-gwei-names-MIT.txt). Unmodified; shown cropped to the letter by CSS. The repository states no separate logo terms."
+    },
+    {
+      "path": "src/assets/names/gns.svg",
+      "status": "cleared",
+      "evidence": "https://github.com/lucadonnoh/gwei-names/blob/ea7b226b59f31e4da57f7dbbb291be3e15067eb1/gns-icon.svg",
+      "fetched": "2026-12-28",
+      "sha256": "8061ba378264eb257be9e64e5b9dda4b0c57c11aebbc8851661b3b10d95f3878",
+      "details": "The .gwei names' icon from the project's own repository, MIT (licenses/wei-gwei-names-MIT.txt). Unmodified. The repository states no separate logo terms."
     }
   ]
 }
