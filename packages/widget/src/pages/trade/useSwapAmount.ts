@@ -262,7 +262,8 @@ export function useSwapAmount({
   // with this one's output grades a fill nobody is about to sign.
   // A refused quote states its own: `quotedFromAmount` is still the last
   // solvable quote's.
-  // The same token on both sides trades one for one: no rate needed.
+  // The same token on both sides trades one for one: no rate needed. These two
+  // rates are the check's alone: they can be hours old, and that 1 is no price.
   const sameToken = fromToken.symbol === toToken.symbol;
   const fromRate = sameToken ? 1 : lossCheckPrices[fromToken.symbol]?.price;
   const toRate = sameToken ? 1 : lossCheckPrices[toToken.symbol]?.price;
@@ -287,6 +288,7 @@ export function useSwapAmount({
     fromRate,
     toRate,
   ]);
+  const fromLivePrice = livePrices[fromToken.symbol]?.price;
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
   const excessiveSlippage = intent.quote != null && priceImpactPct > MAX_PRICE_IMPACT_PERCENT;
   const lossCopy = excessiveLossCopy(priceImpactPct, intent.quote?.costBps);
@@ -633,7 +635,7 @@ export function useSwapAmount({
       // A live print only: the static fallback (WETH $3,200 while the feed is
       // down) would size the retry off a made-up price. USD stables still
       // read $1 inside amountTooLargeGuidance.
-      fromPriceUsd: fromRate,
+      fromPriceUsd: fromLivePrice,
       fromAmount: declined.fromAmount,
     });
   }, [
@@ -644,7 +646,7 @@ export function useSwapAmount({
     fromToken.address,
     fromToken.symbol,
     fromToken.decimals,
-    fromRate,
+    fromLivePrice,
   ]);
 
   const handleReduceToMaximum = (): void => {
@@ -662,7 +664,7 @@ export function useSwapAmount({
       hintUsd: intent.liquidityHintUsd,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
-      fromPriceUsd: fromRate,
+      fromPriceUsd: fromLivePrice,
     });
   }, [
     intent.error,
@@ -670,7 +672,7 @@ export function useSwapAmount({
     intent.liquidityHintUsd,
     fromToken.symbol,
     fromToken.decimals,
-    fromRate,
+    fromLivePrice,
   ]);
 
   // Fills the pay field through the ordinary input path, so the debounced
@@ -684,7 +686,9 @@ export function useSwapAmount({
     : null;
 
   const liveUsd =
-    fromRate === undefined || amountBigInt === 0n ? null : parseAmountToNumber(amount) * fromRate;
+    fromLivePrice === undefined || amountBigInt === 0n
+      ? null
+      : parseAmountToNumber(amount) * fromLivePrice;
 
   return {
     pickerWallet,
