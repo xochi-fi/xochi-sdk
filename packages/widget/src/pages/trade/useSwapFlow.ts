@@ -72,7 +72,8 @@ import {
 } from "../../lib/localActivity.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { verifyStoredDeposit } from "@xochi/client";
-import { DEPOSIT_ATTESTATION_PIN, WIDGET_LOOK } from "../../config.js";
+import { DEPOSIT_ATTESTATION_PIN } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 import { normalizeZkMoneyTag, zkMoneyTagValid } from "./zkMoney.js";
 import type { SendRecipientDisplay } from "../send/sendCopy.js";
 import type { StealthRecipient } from "../send/stealthRecipient.js";
@@ -294,6 +295,7 @@ export function useSwapFlow({
   resumed,
   setResumed,
 }: UseSwapFlowParams): UseSwapFlowResult {
+  const look = useLook();
   const { showToast } = useToast();
   const { switchChainAsync } = useSwitchChain();
 
@@ -1254,7 +1256,7 @@ export function useSwapFlow({
               ? SETTLEMENT_FIX_BUTTON[settlementFix]
               : recipientMissing
                 ? tagDestination
-                  ? WIDGET_LOOK === "candidate-d"
+                  ? look === "candidate-d"
                     ? "Enter zk.money tag"
                     : "Enter tag"
                   : "Add recipient address"

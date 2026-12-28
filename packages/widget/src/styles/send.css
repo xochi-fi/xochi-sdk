@@ -482,6 +482,10 @@
   justify-content: space-between;
 }
 
+.send-toolbar > .send-note {
+  margin-inline-start: auto;
+}
+
 .send-input {
   display: flex;
   position: relative;
@@ -632,6 +636,18 @@
   flex: 1 1 auto;
 }
 
+.send-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Nothing about the recipient yet: no empty row between To and Amount. Out of
+   the flow, not hidden: a hidden live region would not announce its first words. */
+.send-details:not(:has(> :not(:empty))) {
+  position: absolute;
+}
+
 .send-recipient-announcement {
   display: grid;
   gap: 0.5rem;
@@ -657,10 +673,6 @@
   text-decoration: underline;
 }
 
-.send-asset {
-  position: relative;
-}
-
 .send-input--amount {
   flex-wrap: wrap;
 }
@@ -679,11 +691,6 @@
 /* Its 44 px touch row brings its own space above and below. */
 .send-form > .amount-slider {
   margin-block: -6px;
-}
-
-/* The network is 44 px tall itself: its tap strip stays off the slider's row. */
-.amount-slider + .send-recipient-row .chain-badge::before {
-  top: 0;
 }
 
 .send-input:focus-within {
@@ -816,6 +823,163 @@
 .recent-recipients__pick:focus-visible {
   outline: 2px solid var(--pearl-cream);
   outline-offset: 2px;
+}
+
+/* One row at every width, scrolled sideways past its end. No bar, which
+   would take height: the cut chip and the fade say there is more. */
+.recent-recipients__scroll {
+  position: relative;
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.recent-recipients__row {
+  display: flex;
+  min-width: 0;
+  gap: 0.25rem;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  clip-path: inset(0 var(--recents-cut-end, 0) 0 var(--recents-cut-start, 0));
+  scroll-padding-inline: 1.5rem;
+  scrollbar-width: none;
+}
+
+.recent-recipients__row::-webkit-scrollbar {
+  display: none;
+}
+
+/* A name is whole until its chip would hide the next one: 44 px of that always
+   shows. A phone fits 30 characters. */
+.recent-recipients__row > .recent-recipients__pick {
+  /* Holds its .sr-only address, which would widen the scroll from outside it. */
+  position: relative;
+  flex: none;
+  max-width: calc(100% - 3rem);
+}
+
+/* Inside the chip: the row would cut a ring around it. */
+.recent-recipients__row > .recent-recipients__pick:focus-visible {
+  outline-offset: -2px;
+}
+
+.recent-recipients__row .send-recipient {
+  display: flex;
+}
+
+.recent-recipients__row .send-identicon {
+  flex: none;
+  width: 1.5rem;
+}
+
+.recent-recipients__row
+  .send-recipient
+  :is(span:not(.send-identicon), strong, small:not(.sr-only)) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The side with more fades, where a browser can tie it to the scroll; a row
+   that fits has nothing to scroll, so nothing fades. */
+@property --recents-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --recents-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes recents-fade {
+  0% {
+    --recents-fade-start: 0px;
+    --recents-fade-end: 24px;
+  }
+
+  10%,
+  90% {
+    --recents-fade-start: 24px;
+    --recents-fade-end: 24px;
+  }
+
+  100% {
+    --recents-fade-start: 24px;
+    --recents-fade-end: 0px;
+  }
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  .recent-recipients__row {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--recents-fade-start),
+      #000 calc(100% - var(--recents-fade-end)),
+      transparent
+    );
+    animation: recents-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+/* An arrow over each end with more, for a mouse with no sideways wheel. Touch swipes. */
+.recent-recipients__more {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .recent-recipients__more:not([hidden]) {
+    position: absolute;
+    inset-block: 0;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-control);
+    background: var(--inset-bg);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  /* The look's surfaces are translucent: no chip is drawn under an arrow. */
+  .recent-recipients__row:has(~ .recent-recipients__more--start:not([hidden], [data-spent])) {
+    --recents-cut-start: 1.5rem;
+  }
+
+  .recent-recipients__row:has(~ .recent-recipients__more--end:not([hidden], [data-spent])) {
+    --recents-cut-end: 1.5rem;
+  }
+
+  .recent-recipients__more--start {
+    left: 0;
+  }
+
+  .recent-recipients__more--end {
+    right: 0;
+  }
+
+  .recent-recipients__more:hover {
+    border-color: var(--line-strong);
+    color: var(--text-primary);
+  }
+
+  .recent-recipients__more[data-spent] {
+    opacity: 0;
+  }
+}
+
+.recent-recipients__more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .recent-recipients__pick small {

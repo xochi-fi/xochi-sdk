@@ -33,6 +33,8 @@ beforeAll(() => {
   configureWidget({
     apiUrl: "https://api.xochi.fi",
     peerEnvironment: "staging",
+    // Admitting the other look changes nothing for a frame that does not ask for it.
+    embedPresentations: ["candidate-d"],
     solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false },
     depositAttestationSigner: "",
   });

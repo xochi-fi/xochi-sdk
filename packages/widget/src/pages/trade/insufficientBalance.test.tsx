@@ -61,6 +61,34 @@ describe("an amount over the balance", () => {
     await waitFor(() => expect(payAmount().value).toBe("2.619999"), WAIT);
   });
 
+  it.each([
+    [4_000n, "<0.01"],
+    [9_999n, "<0.01"],
+    [10_000n, "0.01"],
+    [0n, "0"],
+  ])("states a balance of %s base units as %s", async (tokenBalance, shown) => {
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance });
+    const line = () =>
+      document.querySelector(candidateD() ? ".cd-balance" : ".balance-display")?.textContent;
+    await waitFor(
+      () => expect(line()?.replace(/\s*Max$/, "")).toBe(`Balance: ${shown} USDC`),
+      WAIT,
+    );
+  });
+
+  it("states a small balance as <0.01 on the To side too, shown and read out", async () => {
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 4_000n });
+    const to = () =>
+      candidateD()
+        ? document.querySelectorAll(".cd-balance")[1]
+        : document.querySelector('.balance-display--static[aria-label^="Wallet holds"]');
+    await waitFor(() => {
+      expect(to()?.textContent).toContain("<0.01 USDC");
+      const read = candidateD() ? to()?.textContent : to()?.getAttribute("aria-label");
+      expect(read).toContain("Wallet holds <0.01 USDC on Arbitrum");
+    }, WAIT);
+  });
+
   it("never offers a zero balance as the way out", async () => {
     // A Max of 0 would overwrite the typed amount with 0: a dead end.
     await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 0n });

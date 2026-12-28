@@ -1,10 +1,11 @@
 /* Candidate D on the other tabs (D9: tokens only, layouts wait for Jan):
    Ramp (Buy | Cash out), Transfer (Send), Claim, Activity, the swap
    receipt and flow modal, the Wrap modal (Activity's assets strip) and
-   toasts (Transfer's pickers open Candidate D's TokenPicker, SendPickers). No markup changes: inside those
-   panels (by their tab panel ids) and portaled surfaces, the classic theme
-   variables point at Candidate D's tokens, so every classic rule paints in
-   the look's colours:
+   toasts. Transfer picks its token with Swap's TokenSelector, which opens
+   Candidate D's TokenPicker. No markup changes: inside those panels (by
+   their tab panel ids) and portaled surfaces, the classic theme variables
+   point at Candidate D's tokens, so every classic rule paints in the look's
+   colours:
    - text: primary, strong and emphasis t4; secondary t3; muted t2; faint,
      dim and ghost t1 (each 4.5:1 on the card and the wells, tokens.css);
    - accents: the gold reads as t3 on a lit fill (--cd-sel-bg, its edge
@@ -1776,6 +1777,15 @@
   > .widget-panel
   :is(.send-card, .send-form, .ramp-rails) {
   gap: 8px;
+}
+
+/* Recent recipients: a name over its address (two alike) in the 44 px of one line.
+   phone.css has its own type. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .recent-recipients__row > .recent-recipients__pick {
+    padding-block: 0.3rem;
+    line-height: 1rem;
+  }
 }
 
 /* Buy's network switch: a 44 px secondary action, not a tall slab. */

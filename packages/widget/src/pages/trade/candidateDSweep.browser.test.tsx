@@ -186,6 +186,18 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:wrongChain",
         "page:transfer",
         "page:transferBalance",
+        "page:transferNotices",
+        "page:transferAddressOnly",
+        "page:transferStealthOffer",
+        "page:transferUnavailable",
+        "page:transferRecents",
+        "page:transferLongName",
+        "page:transferInvited",
+        "page:transferNoRoute",
+        "page:transferStealthPaste",
+        "page:transferRetryAsk",
+        "page:transferRetryAddress",
+        "page:transferRetryInvited",
         "page:sendQuote",
         "page:claim",
         "page:activity",
@@ -368,6 +380,208 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     }, trust);
     expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(limit);
     await context.close();
+  });
+
+  // Send with real recents too: a sent one has a name over its address.
+  it.each(["transferRecents"])("fits 629 px at 1280 wide: %s", async (name) => {
+    const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+    if (body === undefined) throw new Error(`no fixture ${name}`);
+    // A tall viewport, so nothing is floored at the viewport's height: the
+    // frame is sized to what the widget reports (its root's content).
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1600 } });
+    const tab = await context.newPage();
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const height = await tab.evaluate(() => {
+      const root = document.body.firstElementChild;
+      if (root === null) throw new Error("no root");
+      // The host owns the wallet chip.
+      document.querySelector(".account-chip")?.remove();
+      const measured = (selector: string) =>
+        Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
+      return {
+        root: Math.ceil(root.getBoundingClientRect().height),
+        settlement: measured(".trade-settlement"),
+        header: measured(".trade-header"),
+        order: measured(".trust-order-row"),
+        caption: measured(".trade-settlement > .type-btn__meta"),
+        form: measured(".trade-card__form"),
+        body: measured(".trade-card__body"),
+      };
+    });
+    expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(629);
+    await context.close();
+  });
+
+  // The recording holds both; only this CSS says which one shows.
+  it.each([
+    { width: 344, info: true },
+    { width: 1280, info: false },
+  ])(
+    "shows the address-only hint once at $width px, as the (i): $info",
+    async ({ width, info }) => {
+      const context = await browser.newContext({ viewport: { width, height: 800 } });
+      const tab = await context.newPage();
+      const body = PAGES.find(({ name }) => name === "page:transferAddressOnly")?.body ?? "";
+      await tab.setContent(
+        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+          `</head><body style="margin:0">${body}</body></html>`,
+      );
+      expect(await tab.locator(".send-stealth-help > .cd-info").isVisible()).toBe(info);
+      expect(await tab.locator(".send-stealth-help__text").isVisible()).toBe(!info);
+      await context.close();
+    },
+  );
+
+  // Five recents, long names among them: one row, scrolled sideways at no cost
+  // in height. 288 px is the narrowest frame.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      [288, 344, 460, 1280].map((width) => ({ look, width })),
+    ),
+  )("keeps Send's recents on one row that scrolls: $look at $width px", async ({ look, width }) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const tab = await context.newPage();
+    const body = PAGES.find(({ name }) => name === "page:transferRecents")?.body ?? "";
+    await tab.setContent(
+      `<!doctype html><html data-look="${look}" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const seen = await tab.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(".recent-recipients__row");
+      if (row === null) throw new Error("no row");
+      const chips = Array.from(row.querySelectorAll("button"));
+      const box = (element: Element) => element.getBoundingClientRect();
+      const texts = chips.map((chip) =>
+        Array.from(
+          chip.querySelectorAll<HTMLElement>("strong, small:not(.sr-only), .send-recipient > span"),
+        ),
+      );
+      const rest = {
+        tops: new Set(chips.map((chip) => Math.round(box(chip).top))).size,
+        // By hand too: focus also scrolls a row that hides its overflow.
+        scrolls: row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === "auto",
+        // Read from the style: headless Chromium draws no bars.
+        bar: getComputedStyle(row).scrollbarWidth,
+        extra: box(row).height - Math.max(...chips.map((chip) => box(chip).height)),
+        height: box(row).height,
+        next: box(row).right - box(chips[1]).left,
+        cut: texts.map((parts) => parts.some((part) => part.scrollWidth > part.clientWidth)),
+        // On screen; a named one's is only read out.
+        addresses: chips.map((chip) => {
+          const small = chip.querySelector("small");
+          return small !== null && box(small).width > 1 ? small.textContent : null;
+        }),
+        sideways: document.documentElement.scrollWidth - window.innerWidth,
+      };
+      row.scrollLeft = 0;
+      chips[4].focus();
+      const last = box(chips[4]);
+      return {
+        ...rest,
+        peek: box(row).width - Math.max(...chips.map((chip) => box(chip).width)),
+        shown: last.left >= box(row).left && last.right <= box(row).right + 0.5,
+        moved: row.scrollLeft,
+      };
+    });
+    await context.close();
+    expect(seen.tops).toBe(1);
+    expect(seen.scrolls).toBe(true);
+    expect(seen.bar).toBe("none");
+    expect(seen.extra).toBe(0);
+    expect(seen.height).toBe(44);
+    expect(seen.next, "the next chip shows").toBeGreaterThanOrEqual(43.5);
+    expect(seen.peek).toBeGreaterThanOrEqual(47.5);
+    // From 344 px only the 54-character name is cut.
+    if (look === "candidate-d" && width >= 344)
+      expect(seen.cut).toEqual([false, true, false, false, false]);
+    expect(seen.addresses).toEqual([null, null, "0x22222222…22222222", null, null]);
+    expect(seen.sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
+    expect(seen.moved).toBeGreaterThan(0);
+    expect(seen.shown, "focus brings the last chip into view").toBe(true);
+  });
+
+  // The recording drops what is hidden, and jsdom lays nothing out: the arrows are
+  // added here. RecentRecipients.test.tsx holds when each shows.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      [true, false].map((mouse) => ({ look, mouse })),
+    ),
+  )("draws the recents' arrows for a mouse only: $look, mouse $mouse", async ({ look, mouse }) => {
+    const context = await browser.newContext({
+      viewport: { width: 460, height: 800 },
+      isMobile: !mouse,
+      hasTouch: !mouse,
+    });
+    const tab = await context.newPage();
+    const body = PAGES.find(({ name }) => name === "page:transferRecents")?.body ?? "";
+    await tab.setContent(
+      `<!doctype html><html data-look="${look}" data-embedded=""><head>` +
+        `<meta name="viewport" content="width=device-width"><style>${css}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const seen = await tab.evaluate(() => {
+      const section = document.querySelector<HTMLElement>(".recent-recipients")!;
+      const arrows = ["start", "end"].map((side) => {
+        const arrow = document.createElement("span");
+        arrow.className = `recent-recipients__more recent-recipients__more--${side}`;
+        arrow.hidden = true;
+        section.querySelector(".recent-recipients__scroll")!.append(arrow);
+        return arrow;
+      });
+      const drawn = () => arrows.map((arrow) => arrow.getBoundingClientRect().width > 0);
+      const hidden = { drawn: drawn(), height: section.getBoundingClientRect().height };
+      for (const arrow of arrows) arrow.hidden = false;
+      return {
+        hidden,
+        shown: { drawn: drawn(), height: section.getBoundingClientRect().height },
+        // A click at each end lands on the arrow, not on the chip under it.
+        hits: arrows.map((arrow) => {
+          const { left, width, top, height } = arrow.getBoundingClientRect();
+          return arrow.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }),
+      };
+    });
+    await context.close();
+    expect(seen.hidden.drawn).toEqual([false, false]);
+    expect(seen.shown.drawn).toEqual([mouse, mouse]);
+    expect(seen.shown.height).toBe(seen.hidden.height);
+    if (mouse) expect(seen.hits).toEqual([true, true]);
+  });
+
+  // Send's form stays in the panel, hidden, while Receive shows: its three
+  // notices must not tighten the panel under Receive.
+  it("keeps Receive's own spacing after three notices in Send", async () => {
+    const context = await browser.newContext({ viewport: { width: 344, height: 542 } });
+    const tab = await context.newPage();
+    const html = (page: string) => PAGES.find(({ name }) => name === page)?.body ?? "";
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${html("flow:receiveStealth")}</body></html>`,
+    );
+    const heights = await tab.evaluate((sendPage) => {
+      const panel = document.querySelector<HTMLElement>(".launch-screen > .widget-panel");
+      const send = new DOMParser()
+        .parseFromString(sendPage, "text/html")
+        .querySelector<HTMLElement>(".send-card:has(.send-form--recipient)");
+      if (panel === null || send === null) throw new Error("no panel or no Send form");
+      const read = () => {
+        const { gap, paddingTop } = getComputedStyle(panel);
+        return { gap, paddingTop, height: panel.getBoundingClientRect().height };
+      };
+      const alone = read();
+      send.hidden = true;
+      panel.append(document.importNode(send, true));
+      const beside = read();
+      (panel.lastElementChild as HTMLElement).hidden = false;
+      return { alone, beside, shown: read() };
+    }, html("page:transferInvited"));
+    await context.close();
+    expect(heights.beside).toEqual(heights.alone);
+    // The same notices do tighten it while Send shows.
+    expect(heights.shown.gap).not.toBe(heights.alone.gap);
   });
 
   it.each(

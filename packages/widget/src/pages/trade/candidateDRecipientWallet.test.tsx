@@ -23,7 +23,7 @@ import { createRef } from "react";
 import { RecipientMenu } from "./RecipientMenu.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
-import { SwapPanel } from "./SwapPanel.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget } from "../../config.js";
@@ -61,7 +61,7 @@ const menuItems = (): string[] =>
 
 describe("Candidate D recipient menu", () => {
   it("offers Public's choices, opens on the checked one, and closes back", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const button = trigger();
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
     // Public pays the wallet itself: the button and the checked row name it
@@ -81,7 +81,7 @@ describe("Candidate D recipient menu", () => {
   });
 
   it("offers Stealth's own choices", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     fireEvent.click(screen.getByRole("radio", { name: /^Stealth/ }));
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: /^Stealth/ }).getAttribute("aria-checked")).toBe(
@@ -120,7 +120,7 @@ describe("Candidate D recipient menu", () => {
   });
 
   it("opens the recipient sub-page with Cancel and Done, Done only once checked", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     fireEvent.click(trigger());
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Enter name or address" }));
     const page = await screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
@@ -136,7 +136,7 @@ describe("Candidate D recipient menu", () => {
   });
 
   it("offers only classic's choices: no wallet connect, Enter alone while disconnected", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />);
+    await renderTrade(<SwapPanelD />);
     fireEvent.click(trigger());
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
     expect(menuItems()).toEqual(["Enter name or address"]);
@@ -223,7 +223,7 @@ describe("Candidate D recipient menu", () => {
   });
 
   it("keeps the previous recipient on Cancel", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     fireEvent.click(screen.getByRole("radio", { name: /^Stealth/ }));
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: /^Stealth/ }).getAttribute("aria-checked")).toBe(
@@ -261,7 +261,7 @@ describe("Candidate D recipient menu", () => {
   });
 
   it("wraps Tab inside the sub-page and returns to the recipient on Escape", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const button = trigger();
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Enter name or address" }));
@@ -291,7 +291,7 @@ describe("Candidate D wallet sheet", () => {
         },
       },
     });
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -317,7 +317,7 @@ describe("Candidate D wallet sheet", () => {
   });
 
   it("asks before disconnecting, Cancel first, and disconnects on Disconnect", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const chip = screen.getByRole("button", { name: `Wallet ${short}, details` });
     fireEvent.click(chip);
     const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
@@ -355,7 +355,7 @@ describe("Candidate D wallet sheet, edges", () => {
 
   it("selects the address for a copy by hand when there is no clipboard", async () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     fireEvent.click(screen.getByRole("button", { name: `Wallet ${short}, details` }));
     const sheet = await screen.findByRole("dialog", { name: /^Connected Wallet, / }, WAIT);
     fireEvent.click(within(sheet).getByRole("button", { name: "Copy address" }));
@@ -368,7 +368,7 @@ describe("Candidate D wallet sheet, edges", () => {
   });
 
   it("switches an unsupported network from a list in the sheet", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    await renderTrade(<SwapPanelD />, { connected: true, walletChainId: 31337 });
     fireEvent.click(
       await screen.findByRole(
         "button",
@@ -387,7 +387,7 @@ describe("Candidate D wallet sheet, edges", () => {
   });
 
   it("reaches Disconnect by keyboard, Cancel first", async () => {
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const icon = screen.getByRole("button", { name: "Disconnect wallet" });
     icon.focus();
     // Enter or Space on a button is its click.

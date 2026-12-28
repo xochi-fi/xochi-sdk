@@ -274,6 +274,7 @@ describe("selector unit is sibling controls", () => {
     expect(token).toBeDefined();
     const { container } = await renderTrade(
       <TokenSelector
+        look="classic"
         chainId={DEFAULT_CHAIN_ID}
         value={token!}
         chainIds={[DEFAULT_CHAIN_ID]}

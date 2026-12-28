@@ -39,7 +39,7 @@ import { InfoTip } from "../../components/InfoTip.js";
 import { STATUS_GLYPH } from "../../lib/glyphs.js";
 import { quoteRefreshSeconds } from "../../lib/quoteCountdown.js";
 import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/declineGuidance.js";
-import { formatTokenAmount } from "../../utils/format.js";
+import { formatBalance } from "../../utils/format.js";
 import type { Token } from "../../types/intent.js";
 import {
   CANTON_COIN_MAINNET,
@@ -80,7 +80,8 @@ import { useSwapPanel } from "./useSwapPanel.js";
 import { useHeld } from "./useSwapAmount.js";
 import { AmountSlider } from "../../components/AmountSlider.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
-import { METATARZ_NETWORK, WIDGET_LOOK } from "../../config.js";
+import { METATARZ_NETWORK } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 import { METATARZ_INSTALL_URL, METATARZ_MAINNET } from "../send/metatarz.js";
 import { useCantonRecipientFill } from "./useCantonRecipientFill.js";
 import { CandidateDWalletPicker } from "./CandidateDWalletPicker.js";
@@ -101,7 +102,6 @@ import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMo
 import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
-import type { WidgetLook } from "../../look.js";
 import {
   BalanceLine,
   FIELD_NOTE_TEXT,
@@ -153,13 +153,6 @@ interface SwapPanelProps {
   /** Derived by Trade's live local-activity hook; focused fixtures may supply it directly. */
   guideActivity?: { swapped: boolean; received: boolean };
   /**
-   * The widget's look (`look.ts`). Candidate D draws its own settlement
-   * segments, order line, From / To cards, inline notes and swap button
-   * (`CandidateDSwap.tsx`); every other part, and classic, is unchanged.
-   * Defaults to the configured look (`WIDGET_LOOK`), as Trade passes it.
-   */
-  look?: WidgetLook;
-  /**
    * Candidate D's "Transfer possible" (D5): open Send. The receive picker
    * offers it on the send token's own deployment. Absent, it is not offered.
    */
@@ -180,10 +173,11 @@ export function SwapPanel({
   onConnectRequest,
   trustRow,
   guideActivity,
-  look = WIDGET_LOOK,
   onTransfer,
   enableHighFeeAcknowledgement = false,
 }: SwapPanelProps = {}) {
+  // Candidate D draws its own parts (`CandidateDSwap.tsx`).
+  const look = useLook();
   const {
     destinationSettling,
     settlement,
@@ -642,7 +636,7 @@ export function SwapPanel({
   // wallet.
   const originBalanceLabel =
     currentBalance !== null
-      ? `${formatTokenAmount(currentBalance, fromToken.decimals, 2)} ${fromToken.symbol}`
+      ? `${formatBalance(currentBalance, fromToken.decimals)} ${fromToken.symbol}`
       : `-- ${fromToken.symbol}`;
 
   // One per field: the recipient and the refund address are filled independently
@@ -1253,6 +1247,7 @@ export function SwapPanel({
                   <span className="token-symbol">{fromToken.symbol}</span>
                 ) : (
                   <TokenSelector
+                    look={look}
                     chainId={fromChainId}
                     value={fromToken}
                     onChange={handleFromTokenChange}
@@ -1468,12 +1463,12 @@ export function SwapPanel({
                           text={
                             destinationBalance === null
                               ? `-- ${toToken.symbol}`
-                              : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`
+                              : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`
                           }
                           label={
                             destinationBalance === null
                               ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                              : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+                              : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
                           }
                         />
                       )}
@@ -1510,13 +1505,13 @@ export function SwapPanel({
                         aria-label={
                           destinationBalance === null
                             ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                            : `Wallet holds ${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+                            : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
                         }
                       >
                         Balance:{" "}
                         {destinationBalance === null
                           ? `-- ${toToken.symbol}`
-                          : `${formatTokenAmount(destinationBalance, toToken.decimals, 2)} ${toToken.symbol}`}
+                          : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`}
                       </span>
                     )}
                 </div>
@@ -1550,7 +1545,7 @@ export function SwapPanel({
                 onSelect={selectSwapRecipient}
                 onClose={() => setRecipientSheetOpen(false)}
                 portalTarget={recipientTrigger.current}
-                {...(candidateD ? { look } : {})}
+                look={look}
               />
             )}
             <div className="settlement-caption" role="status">
@@ -1626,6 +1621,7 @@ export function SwapPanel({
                   </span>
                 ) : (
                   <TokenSelector
+                    look={look}
                     pending={destinationSettling}
                     chainId={toChainId}
                     value={toToken}
@@ -1816,7 +1812,7 @@ export function SwapPanel({
                   // normal (fresh address, first payment), so it is stated
                   // plainly and never styled as a problem.
                   <span className="recipient-field__hint">
-                    Holds {formatTokenAmount(recipientBalance.balance ?? 0n, toToken.decimals, 2)}{" "}
+                    Holds {formatBalance(recipientBalance.balance ?? 0n, toToken.decimals)}{" "}
                     {toToken.symbol}.
                   </span>
                 ) : (

@@ -25,20 +25,11 @@ const SECTIONS = {
 export const sectionName = (classic: keyof typeof SECTIONS): string =>
   candidateD() ? SECTIONS[classic] : classic;
 
-/**
- * The network picker's dialog name (Transfer's Pay from): classic's token
- * modal, or Candidate D's picker sub-page.
- */
+/** The pay network picker's dialog name: classic's modal, or Candidate D's picker sub-page. */
 export const networkDialogName = (): string =>
   candidateD() ? "Select Network, From" : "Select network for Pay";
 
-/**
- * Transfer's network field: classic's "Pay from", Candidate D's "Network"
- * (its "Pay with" names the funding source).
- */
-export const payFromLabel = (): string => (candidateD() ? "Network" : "Pay from");
-
-/** The token picker's dialog name (Transfer's Asset). */
+/** The token picker's dialog name (the pay side). */
 export const tokenDialogName = (): string => (candidateD() ? "Select Token, From" : "Select token");
 
 /** The swap card's amount field's label: classic's "Pay", Candidate D's "From". */

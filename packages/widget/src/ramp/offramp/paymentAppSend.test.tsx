@@ -42,6 +42,7 @@ import { listLocalOfframps } from "./localOfframps.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
 import { onlineManager } from "@tanstack/react-query";
 import { TIMEOUTS } from "../../config.js";
+import { PreferencesContext, usePreferencesSource } from "../../hooks/usePreferences.js";
 import type { RampIntent } from "@xochi/client";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 12 }) });
@@ -343,6 +344,83 @@ describe("estimate and review", () => {
     expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
   });
 
+  describe("opens in the chosen display currency", () => {
+    type Bridge = NonNullable<Parameters<typeof usePreferencesSource>[0]>;
+    type Shown = ReturnType<Bridge["preferences"]>;
+
+    /** Cash out in a frame whose host names a currency by message, as xochi.fi's header does. */
+    async function framed(currency: string, url?: string) {
+      let shown = { country: "US", locale: "en-US", currency } as Shown;
+      const listeners = new Set<() => void>();
+      const bridge = {
+        preferences: () => shown,
+        onPreferences: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      } as unknown as Bridge;
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["venmo", "revolut"] });
+      function Frame() {
+        return (
+          <PreferencesContext value={usePreferencesSource(bridge)}>
+            <OfframpPortContext value={port}>
+              <PaymentAppSend active fiatCurrency={url} />
+            </OfframpPortContext>
+          </PreferencesContext>
+        );
+      }
+      await renderTrade(<Frame />, { connected: true });
+      return (next: string) =>
+        act(async () => {
+          shown = { ...shown, currency: next } as Shown;
+          for (const listener of listeners) listener();
+        });
+    }
+    const opened = () => screen.getByLabelText<HTMLSelectElement>("Receive in").value;
+
+    it.each([
+      // [display currency, the host's URL, Cash out]
+      ["GBP", undefined, "GBP"],
+      ["EUR", undefined, "EUR"],
+      ["USD", undefined, "USD"],
+      ["CHF", undefined, "USD"],
+      ["GBP", "EUR", "EUR"],
+      ["GBP", "USD", "USD"],
+      ["GBP", "CAD", "USD"],
+    ])("display currency %s, host %s: %s", async (figures, url, expected) => {
+      await framed(figures, url);
+      expect(opened()).toBe(expected);
+    });
+
+    it("follows a change until an app or an amount is in, then holds still", async () => {
+      const change = await framed("USD");
+      await change("EUR");
+      expect(opened()).toBe("EUR");
+      await change("USD");
+      const amount = screen.getByLabelText("USDC to cash out");
+      fireEvent.change(amount, { target: { value: "2" } });
+      await change("GBP");
+      expect(opened()).toBe("USD");
+      await chooseRail("25", /Venmo/);
+      await change("EUR");
+      // Venmo pays USD only.
+      expect(opened()).toBe("USD");
+      expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
+      expect(payout()).toBe("You get ≈ 24.75");
+      // The app stays chosen while the amount is retyped.
+      fireEvent.change(amount, { target: { value: "" } });
+      await change("GBP");
+      expect(opened()).toBe("USD");
+    });
+
+    it("keeps the currency picked by hand", async () => {
+      const change = await framed("GBP");
+      fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+      await change("USD");
+      expect(opened()).toBe("EUR");
+    });
+  });
+
   it("always lists every currency, and leaves an app that does not pay the picked one", async () => {
     await mount(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["venmo", "revolut"] }));
     await chooseRail("25", /Venmo/);
@@ -374,7 +452,7 @@ describe("estimate and review", () => {
     expect(payout()).toBe("You get ≈ 24.75");
     expect(screen.getByLabelText("Receive in")).toHaveProperty("value", currency);
     // 1% under the estimate: 24.5025, never rounded up.
-    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe("24.5");
+    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe("24.50");
     await confirmReview();
     const order = screen.getByRole("region", { name: "Cash-out order" });
     expect(order.textContent).toContain(`≈ 24.75 ${currency}`);
@@ -399,7 +477,7 @@ describe("estimate and review", () => {
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
     expect(hold.getAttribute("aria-disabled")).toBe("false");
     const minimum = () => screen.getByText("Minimum").nextElementSibling?.textContent;
-    expect(minimum()).toBe("24.5");
+    expect(minimum()).toBe("24.50");
     // The old currency's floor goes with its payout.
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "GBP" } });
     expect(minimum()).toBe("");
@@ -436,7 +514,7 @@ describe("estimate and review", () => {
     expect(section().textContent).not.toContain("24.75");
     expect(hold.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(hold);
-    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
     expect(port.maker.registeredAccounts).toEqual([]);
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
     expect(hold.getAttribute("aria-disabled")).toBe("false");
@@ -576,7 +654,7 @@ describe("estimate and review", () => {
     slideTo(slider().max);
     expect(line().value).toBe("50");
     expect(section().textContent).not.toContain("24.75");
-    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
   });
 
   it("signs nothing for a press that began before the new estimate landed", async () => {
@@ -620,7 +698,7 @@ describe("estimate and review", () => {
     await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
     // The review comes back with the account as typed.
     await waitFor(() => expect(hold()?.getAttribute("aria-disabled")).toBe("false"), WAIT);
-    expect(payout()).toBe("You get ≈ 79.2");
+    expect(payout()).toBe("You get ≈ 79.20");
     expect(port.signed).toEqual([]);
   });
 
@@ -681,7 +759,7 @@ describe("estimate and review", () => {
       await tick(50);
       expect(held()).toBe("true");
       await act(async () => estimate.resolve());
-      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.40"), WAIT);
       expect(held()).toBe("false");
       expect(reads).toHaveBeenCalledTimes(ONE_READ);
       expect((reads.mock.calls[0]?.[0] as RampIntent).exact.money.atomic).toBe("60000000");
@@ -700,7 +778,7 @@ describe("estimate and review", () => {
       }
       expect(reads).not.toHaveBeenCalled();
       fireEvent.pointerUp(window, { clientX: 50 });
-      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.40"), WAIT);
       expect(reads).toHaveBeenCalledTimes(ONE_READ);
       expect(balance).not.toHaveBeenCalled();
     });
@@ -712,7 +790,7 @@ describe("estimate and review", () => {
       fireEvent.pointerDown(slider(), { clientX: 108, button: 0 });
       fireEvent.pointerUp(window, { clientX: 108 });
       expect(line().value).toBe("50");
-      await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
     });
 
     it("puts the typed text back when a drag turns out to scroll", async () => {
@@ -736,7 +814,7 @@ describe("estimate and review", () => {
       await tick(80);
       expect(reads).not.toHaveBeenCalled();
       fireEvent.pointerUp(window, { clientX: 50 });
-      await waitFor(() => expect(payout()).toBe("You get ≈ 59.4"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 59.40"), WAIT);
     });
 
     it("reads once after the last arrow key, as typing does", async () => {
@@ -934,7 +1012,7 @@ describe("estimate and review", () => {
     await waitFor(() => within(payoutApp()).getByRole("img", { name: "Revolut" }), WAIT);
     fireEvent.change(amount, { target: { value: "250" } });
     await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
-    await waitFor(() => expect(payout()).toBe("You get ≈ 247.5"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 247.50"), WAIT);
     expect(screen.queryByText("Choose a payout app.")).toBeNull();
   });
 
@@ -950,7 +1028,7 @@ describe("estimate and review", () => {
       WAIT,
     );
     fireEvent.change(amount, { target: { value: "20" } });
-    await waitFor(() => expect(payout()).toBe("You get ≈ 19.8"), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 19.80"), WAIT);
     within(payoutApp()).getByRole("img", { name: "Revolut" });
   });
 
@@ -1629,7 +1707,7 @@ describe("payment app setup", () => {
       await waitFor(() => expect(reads).toHaveBeenCalledOnce(), WAIT);
       reviewAlone();
       await land();
-      await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+      await waitFor(() => expect(payout()).toBe("You get ≈ 49.50"), WAIT);
       reviewAlone();
     });
 
@@ -2086,7 +2164,11 @@ describe("reload", () => {
     expect(port.signed).toHaveLength(2);
   });
 
-  it("keeps a EUR order's currency and paid amount", async () => {
+  it.each([
+    ["2475", "24.75"],
+    ["2480", "24.80"],
+    ["2500", "25"],
+  ])("keeps a EUR order's currency and paid amount: %s cents", async (atomic, paid) => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port, undefined, "EUR");
     await chooseRail();
@@ -2100,10 +2182,10 @@ describe("reload", () => {
       unmatched: "0",
       filled: "25000000",
       closed: true,
-      deliveredFiat: { asset: { kind: "fiat", currency: "EUR", decimals: 2 }, atomic: "2475" },
+      deliveredFiat: { asset: { kind: "fiat", currency: "EUR", decimals: 2 }, atomic },
     });
     await mount(port);
-    await screen.findByText("24.75 EUR paid", {}, WAIT);
+    await screen.findByText(`${paid} EUR paid`, {}, WAIT);
   });
 
   it("shows no paid figure for USDC released by hand, and offers the rest back", async () => {

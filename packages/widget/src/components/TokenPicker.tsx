@@ -51,7 +51,7 @@ import {
 } from "@xochi/client";
 import { CANTON_RECEIVE_ROUTE } from "../constants.js";
 
-export interface TokenPickerProps extends TokenSearchModalProps {
+export interface TokenPickerProps extends Omit<TokenSearchModalProps, "initialChainId"> {
   /** Which leg: the title's "From" or "To". */
   side: "From" | "To";
   /**
@@ -322,7 +322,6 @@ export function TokenPicker({
   selectedToken,
   chainIds,
   tokensByChain,
-  initialChainId,
   classify,
   mode = "token",
   onChainSelect,
@@ -333,9 +332,7 @@ export function TokenPicker({
   transfer,
   restrictChainId = null,
 }: TokenPickerProps) {
-  // The chosen network in the network step: the chosen token's, else the
-  // network the opener names (Transfer's Pay from has no token to pass).
-  const chosenChainId = selectedToken?.chainId ?? initialChainId;
+  const chosenChainId = selectedToken?.chainId;
   const [symbol, setSymbol] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);

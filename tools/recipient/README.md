@@ -87,16 +87,19 @@ the signed tag only when it reports repository- or organization-owned enforcemen
 
 ## Round trip
 
+Paste into a new terminal after `exec bash`, not a nested `bash`: a failed step closes the shell.
+
 ```bash
+set -e
 # From the verified GitHub prerelease directory. Node 22.23.4 and npm 10.9.9 exactly.
 test "$(node --version)" = "v22.23.4"
 test "$(npm --version)" = "10.9.9"
 shasum -a 256 -c SHA256SUMS
-cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity-regexp 'github.com/xochi-fi/xochi-sdk' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 PACKAGE=./xochi-recipient-0.1.0-test.4.tgz
 EXPECTED_TAG=recipient-v0.1.0-test.4
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/xochi-fi/xochi-sdk/.github/workflows/recipient-release.yml@refs/tags/$EXPECTED_TAG" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 test -f "$PACKAGE"
 gh attestation verify "$PACKAGE" \
   --repo xochi-fi/xochi-sdk \
@@ -104,12 +107,12 @@ gh attestation verify "$PACKAGE" \
   --source-ref "refs/tags/$EXPECTED_TAG" \
   --deny-self-hosted-runners
 
-# Stage the extracted package root; the cache holds only the shrinkwrap's tarballs, npm ci is offline.
+# Stage the extracted package root. The cache holds only the shrinkwrap tarballs, npm ci is offline.
 RELEASE_DIR="$PWD"
 STAGE="$(mktemp -d)"
 CACHE="$(mktemp -d)"
 RECEIPT="$STAGE/closure-verification.json"
-tar -xzf ./xochi-recipient-*.tgz -C "$STAGE"
+tar -xzf "$PACKAGE" -C "$STAGE"
 test -f "$STAGE/package/package.json"
 test -f "$STAGE/package/npm-shrinkwrap.json"
 node "$STAGE/package/scripts/qualify-extracted-root.mjs" \
@@ -124,8 +127,10 @@ cd /path/to/xochi-sdk/tools/recipient
 npm ci
 npm run build
 
-export XOCHI_RECIPIENT_PASSPHRASE=... # or answer the prompt
-export XOCHI_JWT=...                  # source wallet's current Member session; never logged
+# Leave the passphrase unset to answer the prompt instead.
+export XOCHI_RECIPIENT_PASSPHRASE=...
+# The current Member session of the source wallet, never logged.
+export XOCHI_JWT=...
 DATA="${XDG_STATE_HOME:-$HOME/.local/state}/xochi-recipient"
 install -d -m 700 "$DATA"
 
@@ -144,7 +149,7 @@ node dist/cli.js enroll status --data-dir "$DATA" --api-url https://api.xochi.fi
 node dist/cli.js balance --data-dir "$DATA" --node-url "$NODE" \
   --oxide-token-artifact "$OXIDE_TOKEN_ARTIFACT"
 # After the widget shows "Paid on Aztec. Waiting for the recipient to confirm receipt."
-# (before spending that payout); the node URL and artifact path are the ones saved above:
+# and before spending that payout. The node URL and artifact path are the ones saved above:
 node dist/cli.js receipt "$INTENT_ID" --data-dir "$DATA"
 node dist/cli.js operations --data-dir "$DATA"
 # Exit on mainnet: EXIT_CLAIM_JSON is a second operator claim file, not the setup one.

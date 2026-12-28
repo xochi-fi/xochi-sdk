@@ -33,16 +33,12 @@ import { NO_FUNDS_MOVED_NOTICE } from "../lib/errorCategory.js";
 import { buildHistoryFailureRef } from "../lib/swapFlowPhase.js";
 import type { SelectableChainId, IntentStatus } from "../types/intent.js";
 import { UI } from "../constants.js";
-import {
-  APP_VERSION,
-  DEPOSIT_ATTESTATION_PIN,
-  RECIPIENT_RECEIPTS_LIVE,
-  WIDGET_LOOK,
-} from "../config.js";
+import { APP_VERSION, DEPOSIT_ATTESTATION_PIN, RECIPIENT_RECEIPTS_LIVE } from "../config.js";
 import { isAwaitingRecipient, receiptCommand } from "../lib/recipientReceipt.js";
 import { ReceiptCommand } from "./ReceiptCommand.js";
 import { useSettlements } from "../hooks/useSettlements.js";
 import { usePrices } from "../hooks/usePrices.js";
+import { useLook } from "../hooks/useLook.js";
 import { swapUsd, estimatedFeeUsd } from "../lib/activityValue.js";
 import {
   ActivityRow,
@@ -688,12 +684,13 @@ function SignInPrompt({
   onSignIn: () => void;
   compact?: boolean;
 }) {
+  const look = useLook();
   return (
     <div className={compact ? "activity-signin activity-signin--compact" : "activity-signin"}>
       <button className="btn btn--ghost btn--sm" onClick={onSignIn} disabled={isSigningIn}>
         {isSigningIn
           ? "Check wallet…"
-          : WIDGET_LOOK === "candidate-d"
+          : look === "candidate-d"
             ? "Load history (no gas)"
             : "Sign in to load history"}
       </button>
@@ -724,6 +721,7 @@ export function ActivityFeed({
   claimableCount: claimableOverride,
   embedded = false,
 }: ActivityFeedProps) {
+  const look = useLook();
   const [open, setOpen] = useState(false);
   const historyId = useId();
   const [expandedIds, setExpandedIds] = useState(new Set<string>());
@@ -849,7 +847,7 @@ export function ActivityFeed({
   const showSkeletons = isLoading && (historyRows?.length ?? count) === 0;
   // Candidate D: the history stays shut under a "History" toggle until asked
   // for (owner rule), like classic's summary row; a live swap still opens it.
-  const historyToggle = localHistory !== undefined && WIDGET_LOOK === "candidate-d" && !embedded;
+  const historyToggle = localHistory !== undefined && look === "candidate-d" && !embedded;
   const bodyShown = embedded || (localHistory !== undefined && !historyToggle) || open;
 
   return (
@@ -969,11 +967,7 @@ export function ActivityFeed({
                   <ActivitySkeleton />
                 ) : historyRows.length === 0 ? (
                   <div className="activity-empty">
-                    <p>
-                      {WIDGET_LOOK === "candidate-d"
-                        ? "Your first swap shows here."
-                        : "Nothing yet"}
-                    </p>
+                    <p>{look === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}</p>
                   </div>
                 ) : (
                   <ul className="activity-history">
@@ -1017,9 +1011,7 @@ export function ActivityFeed({
               </>
             ) : count === 0 ? (
               <div className="activity-empty">
-                <p>
-                  {WIDGET_LOOK === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}
-                </p>
+                <p>{look === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}</p>
               </div>
             ) : (
               <>

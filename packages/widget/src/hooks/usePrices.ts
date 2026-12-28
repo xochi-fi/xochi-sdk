@@ -27,11 +27,11 @@ export interface PriceResponse {
  * Oldest DeFi Llama print still treated as a market rate, in seconds. Llama's
  * `prices/current` answers with the latest print inside a 6-hour window, so a
  * served price is not necessarily a recent one. CoinGecko-keyed coins update
- * about every minute and contract-priced ones (RAXOL, EURe, ZCHF) were sampled
- * about 12 minutes old (2026-10-31); 30 minutes clears both with room for the
- * worker's 60s edge cache and this hook's 60s refetch.
+ * about every minute; EURe, ZCHF and tGBP every 30 minutes, and a few minutes
+ * late. 45 minutes covers both, the worker's 60s edge cache and this hook's 60s
+ * refetch, but not a missed print. RAXOL prints hours apart and is mostly unpriced.
  */
-export const PRICE_MAX_AGE_SECONDS = 30 * 60;
+export const PRICE_MAX_AGE_SECONDS = 45 * 60;
 
 /** A market rate: a DeFi Llama print and its timestamp (unix seconds). */
 export interface LivePrice {

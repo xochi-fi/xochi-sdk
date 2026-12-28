@@ -450,22 +450,214 @@
 }
 
 @media (max-width: 400px) {
-  /* Transfer: the same form, 6 px between its rows. */
+  /* Transfer: the same form, 6 px between its rows, less under several notices. */
   :root[data-look="candidate-d"] .launch-screen > .widget-panel .send-form--recipient {
-    gap: 6px;
-  }
-
-  :root[data-look="candidate-d"] .send-form--recipient .send-input {
-    padding-block: 2px;
+    gap: var(--send-row, 6px);
   }
 
   :root[data-look="candidate-d"] .send-form--recipient > .send-cta {
     margin-top: 0;
+    padding-block: 0;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient .send-input {
+    padding-block: 0;
+  }
+
+  /* Whom it goes to stands on the To line, as the balance on Amount's; the
+     notes under the field share lines where they fit. */
+  :root[data-look="candidate-d"] .send-form--recipient > .send-toolbar {
+    flex-wrap: nowrap;
+    min-height: 28px;
+  }
+
+  :root[data-look="candidate-d"] .send-details {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--send-line-gap, 1px) 6px;
+  }
+
+  :root[data-look="candidate-d"]
+    .send-details
+    :is(.send-recipient-announcement, .send-recipient-row, .send-mode, .send-invite) {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"] .send-recipient-row > .send-recipient {
+    position: absolute;
+    top: 0;
+    right: 0;
+    max-width: calc(100% - 28px);
+    min-height: 28px;
+    line-height: 14px;
+  }
+
+  :root[data-look="candidate-d"] .send-details :is(.send-note, .send-invite, .send-field__error) {
+    padding: 0;
+    font-size: 11px;
+    line-height: var(--send-line, 15px);
+    letter-spacing: -0.01em;
+  }
+
+  /* Two notices or more: the rows close up. Three, or an answer to the invite or
+     to Paste among them: the card does too. The slider's 44 px row always
+     clears its neighbours: it overhangs by exactly the gap. Only while Send shows:
+     its form stays in the panel, hidden, under Receive and the quote. */
+  :root[data-look="candidate-d"]
+    .launch-screen
+    > .widget-panel:has(.send-card:not([hidden]) .send-details .send-note ~ .send-note) {
+    --send-row: 4px;
+  }
+
+  :root[data-look="candidate-d"]
+    .launch-screen
+    > .widget-panel:is(
+      :has(.send-card:not([hidden]) .send-details > .send-note ~ .send-note ~ .send-note),
+      :has(.send-card:not([hidden]) .send-details > .send-note):has(
+        .send-card:not([hidden]) .send-mode .send-note ~ .send-note
+      ),
+      :has(.send-card:not([hidden]) .send-details .send-invite > [role="status"]),
+      :has(.send-card:not([hidden]) .send-details > .send-note[role="status"])
+    ) {
+    --send-row: 2px;
+    --send-line: 14px;
+    --send-line-gap: 0px;
+    gap: 4px;
+    padding-block: 4px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient > .amount-slider {
+    margin-block: calc(-1 * var(--send-row, 6px));
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient > .send-amount-head {
+    line-height: 16px;
+  }
+
+  :root[data-look="candidate-d"]
+    :is(.send-recipient-row > .send-recipient strong, .send-mode strong) {
+    gap: 4px;
+    font-size: 12px;
+    line-height: 15px;
+  }
+
+  /* The mode and what it shows first; then each notice on a line of its own, but
+     for "First time sending here", which the one action follows; last, what the
+     action answered. The action keeps its 44 px target: it overhangs the notes,
+     which take no tap. */
+  :root[data-look="candidate-d"]
+    .send-details
+    :is(.send-note:not(.send-first-time), .send-field__error, .send-invite > span) {
+    flex-basis: 100%;
+  }
+
+  :root[data-look="candidate-d"] .send-details > .send-note[role="status"] {
+    order: -3;
+  }
+
+  :root[data-look="candidate-d"] .send-details .send-mode strong {
+    order: -2;
+  }
+
+  :root[data-look="candidate-d"] .send-details .send-mode .send-note {
+    flex-basis: auto;
+    order: -1;
+  }
+
+  :root[data-look="candidate-d"]
+    .send-details:has(.send-mode .send-note + .send-note)
+    .send-recipient-row
+    > .send-note {
+    flex-basis: auto;
+    order: -1;
+  }
+
+  :root[data-look="candidate-d"] .send-details :is(.send-mode__action, .send-invite > button) {
+    order: 1;
+  }
+
+  :root[data-look="candidate-d"] .send-details .send-invite > [role="status"] {
+    order: 2;
+  }
+
+  /* Without its hint the invite would hang over the network to arrive on: beside it. */
+  :root[data-look="candidate-d"] .send-details:has(select.send-chip) .send-invite > button {
+    order: 0;
+  }
+
+  /* The network to arrive on: 44 px to tap, 2 px of it over the lines around it. */
+  :root[data-look="candidate-d"] .send-recipient-row > select.send-chip {
+    position: relative;
+    z-index: 1;
+    margin-block: -2px;
+  }
+
+  /* The largest balances: one line too. */
+  :root[data-look="candidate-d"] .send-form--recipient > .send-amount-head > .send-field__hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .send-details :is(.send-mode__action, .send-invite > button) {
+    position: relative;
+    z-index: 1;
+    min-height: 44px;
+    margin-block: -14px;
+    padding: 0;
+    font-size: 11px;
+    text-decoration: underline;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  /* Recent recipients: Send's own, denser. Swap's recipient sheet draws the same list. */
+  :root[data-look="candidate-d"] .send-form--recipient > .recent-recipients {
+    font-size: 11px;
+    line-height: 14px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient .recent-recipients__pick {
+    padding: 0 5px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient .recent-recipients__pick .send-recipient {
+    gap: 4px;
+  }
+
+  :root[data-look="candidate-d"] .send-form--recipient .recent-recipients__pick .send-identicon {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* The recipient on the To line: one line each, cut with "…". */
+  :root[data-look="candidate-d"]
+    .send-form--recipient
+    .send-recipient-row
+    > .send-recipient
+    :is(span, strong, small) {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Send's review and status unknown; Receive and Cash out keep theirs. */
+  :root[data-look="candidate-d"] .send-review--transfer {
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"] .send-review--transfer > p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
   }
 }
 
 @media (max-width: 400px) {
-  /* Transfer: the Stealth help's (i) on the To line; its words are read. */
+  /* Transfer: the recipient hint's (i) on the To line; its words are read. */
   :root[data-look="candidate-d"] .send-form--recipient {
     position: relative;
   }
@@ -474,7 +666,7 @@
      funding choice above and the clipboard button below). */
   :root[data-look="candidate-d"] .send-form--recipient > .send-stealth-help:has(.cd-info) {
     position: absolute;
-    top: -10px;
+    top: 1px;
     left: 20px;
     margin: 0;
   }
@@ -486,6 +678,15 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .cd-info--phone {
+    display: inline-flex;
+  }
+
+  /* That (i) is named by the same words: read once. They still describe the field. */
+  :root[data-look="candidate-d"] .send-stealth-help__text:has(+ .cd-info--phone) {
+    display: none;
   }
 
   /* Receive: the address first; its QR code on request. */

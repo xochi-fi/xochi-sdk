@@ -21,7 +21,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { SelectableChainId } from "@xochi/client";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub } from "./harness.js";
-import { SwapPanel } from "./SwapPanel.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { TokenPicker } from "../../components/TokenPicker.js";
 import { findTokenBySymbol } from "./config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -68,7 +68,7 @@ const check = (state: State): void => {
 
 const open = async (button: string, title: string): Promise<HTMLElement> => {
   vi.stubGlobal("fetch", apiStub({}));
-  await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+  await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
     connected: true,
     walletChainId: 8453,
     tokenBalance: 125_430_000n,

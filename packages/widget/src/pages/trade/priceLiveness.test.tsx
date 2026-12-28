@@ -84,6 +84,7 @@ const receiptProps: ReceiptProps = {
   settlement: "public",
   approval: "none",
   trustScore: 0,
+  look: "classic",
 };
 
 /** Render the receipt and resolve once the price feed has landed in the cache. */

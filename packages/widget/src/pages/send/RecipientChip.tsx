@@ -27,9 +27,12 @@ function verifiedName(recipient: ResolvedRecipient, stored: boolean): PrimaryNam
 export function RecipientChip({
   recipient,
   stored = false,
+  nameOnly = false,
 }: {
   recipient: ResolvedRecipient;
   stored?: boolean;
+  /** A named recipient's address is read out, and shown on hover only. */
+  nameOnly?: boolean;
 }) {
   const avatar = useNameAvatar(verifiedName(recipient, stored), recipient.address, "counterparty");
   const value =
@@ -37,11 +40,16 @@ export function RecipientChip({
   const short =
     value.startsWith("0x") || value.startsWith("st:eth:") ? checkedAddress(value) : value;
   return (
-    <span className="send-recipient">
+    // On the span, not the button around it, where it would be read out as well.
+    <span className="send-recipient" title={nameOnly && recipient.name ? value : undefined}>
       <AddressMark value={value} className="send-identicon" shape="round" sources={avatar} />
       <span>
         {recipient.name && <strong>{recipient.name}</strong>}
-        {short !== recipient.name && <small title={value}>{short}</small>}
+        {short !== recipient.name && (
+          <small title={value} className={nameOnly && recipient.name ? "sr-only" : undefined}>
+            {short}
+          </small>
+        )}
       </span>
     </span>
   );
