@@ -64,6 +64,10 @@ const PRICE_FEEDS = {
   /** 4 h 59 min and 5 h 01 min: either side of the loss check's own limit. */
   oldForCheck: () => aged(299 * 60),
   tooOldForCheck: () => aged(301 * 60),
+  /** An outage: the worker's last good prints, kept with their own source and time. */
+  kept: () => ({ ...aged(120 * 60), live: false }),
+  /** 30 seconds old, read on a device whose clock is 6 minutes slow. */
+  slowClock: () => aged(30 - 6 * 60),
 };
 
 // ============================================================
@@ -194,6 +198,8 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
   it.each([
     ["recent", "live"],
     ["4 h 59 min old", "oldForCheck"],
+    ["2 h old, kept through an outage,", "kept"],
+    ["fresh, dated ahead of a slow device clock,", "slowClock"],
   ] as const)("arms against a %s DeFi Llama print", async (_label, feed) => {
     await quoteLosingTrade(PRICE_FEEDS[feed]());
     await waitFor(() => expect(guard()).toEqual(BAD_RATE), WAIT);
