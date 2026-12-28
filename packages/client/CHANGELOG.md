@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- A quote refused over zk.money's limit per send keeps its reason, `amount_above_cap`. It was dropped, so a client could not say what the limit is.
+
 ## [0.15.0] - 2026-12-24
 
 Requires `@xochi/signer` ^0.18.0.
