@@ -356,7 +356,7 @@
     gap: 0;
   }
 
-  :root[data-look="candidate-d"] .high-fee-review {
+  :root[data-look="candidate-d"] .decline-guidance {
     padding-block: 2px;
   }
 

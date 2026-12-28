@@ -901,12 +901,16 @@
   margin-block: 0;
 }
 
+/* A refused amount's box, the high-fee review included. */
+:root[data-look="candidate-d"] .decline-guidance {
+  gap: 4px;
+  padding: 3px 8px;
+}
+
 /* The high-fee review: its two figures on one line, its two buttons on another. */
 :root[data-look="candidate-d"] .high-fee-review {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px;
-  padding: 4px 8px;
 }
 
 :root[data-look="candidate-d"] .high-fee-review > :not(.high-fee-review__action) {
