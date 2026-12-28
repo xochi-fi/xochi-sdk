@@ -17,6 +17,7 @@
 - Candidate D: Send from the wallet fits a 344 x 542 frame, the slider and the main button included. The resolved recipient is on the "To" line, a long name is cut with "…" and read in full. "Invite a friend" is an underlined action, as "Send with Stealth" is. For a host that sends to addresses only, "Address, ENS, .wei or .gwei" is behind the (i) beside "To" on a phone.
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
+- A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
 
 ### Fixed
 

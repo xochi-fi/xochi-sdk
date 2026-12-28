@@ -136,7 +136,7 @@ export function formatGapPct(pct: number): string {
 /**
  * Age of a reference price for the spot-price row: "40s ago", "12m ago". A
  * print timestamped ahead of this device's clock reads "0s ago", never a
- * negative age. Live prints are at most PRICE_MAX_AGE_SECONDS (30 minutes) old,
+ * negative age. Live prints are at most PRICE_MAX_AGE_SECONDS (45 minutes) old,
  * so minutes are the coarsest unit needed (xochi#568).
  */
 export function formatPriceAge(ageSeconds: number): string {

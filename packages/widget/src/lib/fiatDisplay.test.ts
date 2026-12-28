@@ -23,6 +23,8 @@ const NOW = 1_800_000_000;
 
 describe("display currency", () => {
   it("shows dollars when the feed's GBP rate is too old or a fallback", () => {
+    // A print every 30 minutes, a few minutes late, never lapses.
+    expect(formatUsdIn(128, "GBP", feed(35 * 60))).toBe("£100.00");
     expect(formatUsdIn(128, "GBP", feed(PRICE_MAX_AGE_SECONDS))).toBe("£100.00");
     expect(formatUsdIn(128, "GBP", feed(PRICE_MAX_AGE_SECONDS + 1))).toBe("$128.00");
     expect(convertedFiat(128, "GBP", feed(PRICE_MAX_AGE_SECONDS + 1))).toBeNull();
