@@ -1195,3 +1195,26 @@
     }
   }
 }
+
+/* A wider frame's tallest forms, with a recipient field or a payment to approve: To's last
+   line closes up, and the quote's rows, by what the slider takes above them. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"]
+    .trade-card:has(.recipient-field, .cd-quote__row--payment:not([data-routine])) {
+    & .cd-field--folds {
+      padding-bottom: 4px;
+    }
+
+    & .cd-field--folds > .cd-field__foot {
+      margin-top: -10px;
+    }
+
+    & .cd-quote__row {
+      min-height: 22px;
+    }
+
+    & .cd-quote__row .cd-info {
+      margin-block: -1px;
+    }
+  }
+}

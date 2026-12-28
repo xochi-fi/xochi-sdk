@@ -212,6 +212,12 @@
     column-gap: 6px;
   }
 
+  /* As tall as the row's other words. */
+  :root[data-look="candidate-d"] .cd-quote__row .cd-fit {
+    height: 1.25em;
+    line-height: 1.25;
+  }
+
   /* Transfer's privacy line is behind the (i) on a phone. */
   :root[data-look="candidate-d"] .cd-quote__privacy {
     display: none;

@@ -55,6 +55,9 @@ const PHONES = [
   { name: "375x667", frame: 359, budget: 667 - 45 - 53 },
 ] as const;
 
+/** The embed's default frame in a 1280 x 720 window, which leaves it 629 px. */
+const DESKTOP = { name: "1280x720", frame: 460, budget: 629 } as const;
+
 /** Sheets over the page: they size to the visible frame, not the page. */
 const OVERLAY_PAGES = new Set(["page:cashoutRails", "page:tokenPicker", "page:walletPicker"]);
 
@@ -79,9 +82,10 @@ function pages(): Page[] {
   for (const [name, body] of Object.entries(sweep))
     if (!OVERLAY_PAGES.has(`page:${name}`) && !OVER.has(`page:${name}`))
       all.push({ name: `page:${name}`, body });
-  // A firm long-tail sale; without the Trust row, as production shows it.
-  for (const [name, body] of Object.entries(fixture("magic-sale-dom")))
-    all.push({ name: `sale:${name}`, body });
+  // A firm long-tail sale: production's page on a phone, staging's on a desktop.
+  const sale = fixture("magic-sale-dom").quoted;
+  all.push({ name: "sale", body: sale });
+  all.push({ name: "desktop:sale", body: sale, trust: sweep.trustRows });
   for (const [name, body] of Object.entries(fixture("ramp-fit-dom")))
     all.push({ name: `cash:${name}`, body });
   for (const [name, body] of Object.entries(fixture("candidate-d-other-dom")))
@@ -115,13 +119,16 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
     await browser?.close();
   });
 
-  it.each(PHONES)("every state at $name, under the host's header and bar", async (phone) => {
+  it.each([
+    ...PHONES.map((phone) => ({ ...phone, what: "every state", only: /^(?!desktop:)/ })),
+    { ...DESKTOP, what: "a quoted sale", only: /^desktop:/ },
+  ])("$what at $name, under the host's header and bar", async (phone) => {
     const context = await browser.newContext({
       viewport: { width: phone.frame, height: phone.budget },
     });
     const over: string[] = [];
     try {
-      for (const page of pages()) {
+      for (const page of pages().filter(({ name }) => phone.only.test(name))) {
         const tab = await context.newPage();
         await tab.setContent(
           `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
