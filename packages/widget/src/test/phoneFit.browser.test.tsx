@@ -11,7 +11,8 @@
  * also run with the host's Trust row, which staging shows; Buy, Cash out and
  * Transfer flow states run inside the Buy page's card, as the widget nests
  * them. An open (i) panel in Buy's steps must stay inside the frame and above
- * the step's main button.
+ * the step's main button. In a quote, "Payment" keeps its line, and the (i)
+ * nearest the main button keeps 43.75 px to tap.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -78,6 +79,9 @@ function pages(): Page[] {
   for (const [name, body] of Object.entries(sweep))
     if (!OVERLAY_PAGES.has(`page:${name}`) && !OVER.has(`page:${name}`))
       all.push({ name: `page:${name}`, body });
+  // A firm long-tail sale; without the Trust row, as production shows it.
+  for (const [name, body] of Object.entries(fixture("magic-sale-dom")))
+    all.push({ name: `sale:${name}`, body });
   for (const [name, body] of Object.entries(fixture("ramp-fit-dom")))
     all.push({ name: `cash:${name}`, body });
   for (const [name, body] of Object.entries(fixture("candidate-d-other-dom")))
@@ -153,6 +157,25 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
             const below = main?.getBoundingClientRect().top ?? Infinity;
             if (r.top < 0 || r.right > innerWidth || r.left < 0 || r.bottom > below)
               misplaced = `panel ${Math.round(r.top)}..${Math.round(r.bottom)}, button at ${Math.round(below)}`;
+          }
+          const payment = document.querySelector(".cd-quote__row--payment dt");
+          if (payment !== null) {
+            const text = document.createRange();
+            text.selectNodeContents(payment);
+            const lines = new Set(Array.from(text.getClientRects(), (r) => Math.round(r.top)));
+            if (lines.size > 1) misplaced = "breaks the word Payment";
+          }
+          const info = Array.from(document.querySelectorAll(".cd-quote .cd-info")).at(-1);
+          if (info !== undefined) {
+            // The card slides in: measured where it comes to rest.
+            for (const slide of document.getAnimations()) slide.finish();
+            info.scrollIntoView({ block: "center" });
+            const r = info.getBoundingClientRect();
+            const middle = r.top + r.height / 2;
+            let taps = 0;
+            for (let y = middle - 40; y < middle + 40; y += 0.25)
+              if (info.contains(document.elementFromPoint(r.left + r.width / 2, y))) taps += 0.25;
+            if (taps < 43.75) misplaced = `(i) ${taps} px to tap`;
           }
           return {
             height: Math.ceil(document.getElementById("root")!.getBoundingClientRect().height),
