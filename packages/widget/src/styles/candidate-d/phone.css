@@ -266,6 +266,10 @@
     align-items: baseline;
   }
 
+  :root[data-look="candidate-d"] .cd-quote__row--payment dt {
+    flex: none;
+  }
+
   :root[data-look="candidate-d"] .cd-quote__row--payment dd {
     text-wrap: balance;
   }
@@ -283,6 +287,13 @@
   /* "Payment: Gasless" when there is nothing to approve: the usual case, unsaid. */
   :root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
     display: none;
+  }
+
+  /* The last row shown sits on the main button: its (i) reaches up, not down. */
+  :root[data-look="candidate-d"]
+    .cd-quote__row:nth-last-child(1 of :not([data-routine]))
+    .cd-info::after {
+    inset: -18px -10px -2px;
   }
 }
 
