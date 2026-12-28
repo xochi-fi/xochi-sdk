@@ -11,6 +11,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { apiStub, renderTrade } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { candidateD } from "../../test/look.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
@@ -95,5 +96,15 @@ describe("high-fee review in the swap panel", () => {
     expect(screen.queryByText("High fee for this small transfer")).toBeNull();
     expect(field("swap-receive-amount").value).toBe("");
     expect(document.querySelector(".submit-btn")).not.toBeNull();
+  });
+
+  it("says a failed sign-in in the title's place, not on a line of its own", async () => {
+    await renderTrade(<SwapPanelD enableHighFeeAcknowledgement />, { connected: true });
+    fireEvent.change(field("swap-pay-amount"), { target: { value: "2" } });
+    await screen.findByText("High fee for this small transfer", undefined, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to review high fees" }));
+    const failed = await screen.findByText("Sign-in failed. Try again.", undefined, WAIT);
+    expect(failed.getAttribute("role")).toBe("status");
+    expect(screen.queryByText("High fee for this small transfer")).toBeNull();
   });
 });

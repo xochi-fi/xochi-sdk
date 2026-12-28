@@ -30,6 +30,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { encodeAbiParameters, parseAbiParameters } from "viem";
 import { QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import DEPLOYMENT from "../../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -120,6 +121,7 @@ const PAGES = [
   "swapDeclined",
   "swapUnderMinimum",
   "swapShielded",
+  "swapShieldedShort",
   "tokenPicker",
   "buy",
   "cashout",
@@ -141,6 +143,7 @@ const PAGES = [
   "transferRetryAddress",
   "transferRetryInvited",
   "sendQuote",
+  "sendShielded",
   "claim",
   "activity",
   "trustRows",
@@ -566,6 +569,53 @@ describe("Candidate D sweep pages", () => {
     check("swapShielded");
   }, 60_000);
 
+  // 6% short after a 3% fee: every line a Shielded quote can have.
+  it("matches a Shielded quote at its tallest", async () => {
+    const payout = "18800000000000000000";
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/intent/quote": {
+          answer: (request) =>
+            quoteWire({
+              to_amount: payout,
+              min_to_amount: payout,
+              cost_bps: 300,
+              recipient_tag: (request as Record<string, unknown>).recipient_tag,
+              recipient_address: "0x2222222222222222222222222222222222222222",
+            }),
+        },
+      }),
+    );
+    const { config } = await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    // zk.money's lookup, answered for any tag.
+    const mainnet = config.getClient({ chainId: 1 });
+    const request = mainnet.request;
+    const owner = "0x2222222222222222222222222222222222222222";
+    const answer = encodeAbiParameters(parseAbiParameters("bytes, address"), [
+      encodeAbiParameters(parseAbiParameters("address"), [owner]),
+      owner,
+    ]);
+    vi.spyOn(mainnet, "request").mockImplementation((args, options) => {
+      const { params } = args as { params?: [{ to?: string }] };
+      return params?.[0]?.to?.toLowerCase() === "0x64969fb44091a7e5fa1213d30d7a7e8488edf693"
+        ? Promise.resolve(answer)
+        : request(args, options);
+    });
+    const pay = document.querySelector("#swap-pay-amount") as HTMLInputElement;
+    fireEvent.change(pay, { target: { value: "20" } });
+    fireEvent.click(await screen.findByRole("radio", { name: /Shielded/ }, WAIT));
+    fireEvent.change(await screen.findByLabelText("zk.money @tag or link", {}, WAIT), {
+      target: { value: "mira" },
+    });
+    await waitFor(() => expect(document.querySelector(".cd-quote")).not.toBeNull(), WAIT);
+    check("swapShieldedShort");
+  });
+
   it("matches Ramp's Buy and Cash out", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />);
     await tab("Ramp");
@@ -826,6 +876,38 @@ describe("Candidate D sweep pages", () => {
     await form.findByText("Paste into To directly", {}, WAIT);
     await form.findByRole("slider", {}, WAIT);
     check("transferRetryInvited");
+  });
+
+  it("matches Transfer's Shielded quote", async () => {
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/intent/quote": {
+          answer: () =>
+            quoteWire({
+              to_amount: "4990000000000000000",
+              min_to_amount: "4990000000000000000",
+              cost_bps: 22,
+              recipient_tag: "mira",
+              recipient_address: "0x2222222222222222222222222222222222222222",
+            }),
+        },
+      }),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 10_000_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "5" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: "mira.zk.money" } });
+    await waitFor(() => expect(form.queryByText("Looking up…")).toBeNull(), WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Send" }));
+    const card = await screen.findByRole("region", { name: "Send quote" }, WAIT);
+    await waitFor(() => expect(card.querySelector(".cd-quote")).not.toBeNull(), WAIT);
+    check("sendShielded");
   });
 
   it("matches Transfer's send quote", async () => {

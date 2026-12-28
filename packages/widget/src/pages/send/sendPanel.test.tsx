@@ -1057,7 +1057,11 @@ describe("send with Stealth to someone else", () => {
     };
   }
 
-  async function openOther(asset: "USDC" | "WETH" = "USDC", signable = false) {
+  async function openOther(
+    asset: "USDC" | "WETH" = "USDC",
+    signable = false,
+    refusal = "no_liquidity",
+  ) {
     const bodies: Record<string, unknown>[] = [];
     const calls = stubWallet(
       {},
@@ -1102,7 +1106,7 @@ describe("send with Stealth to someone else", () => {
             return quoteWire({
               can_solve: false,
               error: "No fill",
-              error_category: "no_liquidity",
+              error_category: refusal,
             });
           },
         },
@@ -1353,6 +1357,31 @@ describe("send with Stealth to someone else", () => {
       expect(body.recipient_tag).toBe("mira");
       expect(body).not.toHaveProperty("stealth_meta_address");
     }
+  });
+
+  // Transfer's quote has no tag field to say it under, so the message is whole here.
+  it.each([
+    ["tag_unresolved", "@mira not found. Check the spelling."],
+    ["tag_resolution_unavailable", "Can't look up @mira. Try again."],
+  ])("says in full on the quote what became of its tag: %s", async (category, words) => {
+    const { panel } = await openOther("USDC", false, category);
+    await fillAddressForm("5", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".error-title")?.textContent).toBe(words), WAIT);
+    const retry = within(card).queryAllByRole("button", { name: "Retry lookup" });
+    expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
+  });
+
+  it("keeps the privacy line on a Shielded quote", async () => {
+    const { panel } = await openOther("USDC", true);
+    await fillAddressForm("5", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".quote-details")).not.toBeNull(), WAIT);
+    expect(card.querySelector(".quote-details")?.textContent).toContain(
+      "Amounts and participants hidden inside zk.money.",
+    );
   });
 });
 

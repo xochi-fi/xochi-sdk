@@ -76,6 +76,7 @@ export function HighFeeReviewCard({
     );
     return () => clearTimeout(timeout);
   }, [highFeeReview]);
+  const signInFailed = reviewSignIn?.review === highFeeReview && reviewSignIn.state === "failed";
   const notNow = (
     <button type="button" className="btn btn--secondary high-fee-review__action" onClick={dismiss}>
       Not now
@@ -83,7 +84,13 @@ export function HighFeeReviewCard({
   );
   return (
     <div className={`decline-guidance ${candidateD ? "high-fee-review" : ""}`.trim()}>
-      <p className="decline-guidance__title">High fee for this small transfer</p>
+      {candidateD && signInFailed ? (
+        <p className="decline-guidance__title high-fee-review__failed" role="status">
+          Sign-in failed. Try again.
+        </p>
+      ) : (
+        <p className="decline-guidance__title">High fee for this small transfer</p>
+      )}
       <dl className="high-fee-review__terms">
         {candidateD ? (
           <>
@@ -109,9 +116,7 @@ export function HighFeeReviewCard({
           </>
         )}
       </dl>
-      {reviewSignIn?.review === highFeeReview && reviewSignIn.state === "failed" && (
-        <p role="status">Sign-in failed. Try again.</p>
-      )}
+      {!candidateD && signInFailed && <p role="status">Sign-in failed. Try again.</p>}
       {candidateD && notNow}
       <button
         type="button"

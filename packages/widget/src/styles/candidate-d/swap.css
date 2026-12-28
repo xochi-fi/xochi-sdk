@@ -907,7 +907,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px;
-  padding: 6px 8px;
+  padding: 4px 8px;
 }
 
 :root[data-look="candidate-d"] .high-fee-review > :not(.high-fee-review__action) {
@@ -1165,6 +1165,22 @@
   & > input {
     flex-basis: 8rem;
   }
+}
+
+/* A message on two lines breaks evenly, never to a one-word orphan. */
+:root[data-look="candidate-d"] .trade-card .error-title {
+  text-wrap: balance;
+}
+
+/* A failed sign-in or set-up reads as one, not as the line it stands in for. */
+:root[data-look="candidate-d"] .high-fee-review > .high-fee-review__failed.high-fee-review__failed,
+:root[data-look="candidate-d"] .settlement-caption__failed {
+  color: var(--color-error);
+}
+
+:root[data-look="candidate-d"] .settlement-caption__failed {
+  display: block;
+  text-wrap: balance;
 }
 
 /* A wider frame, as on a phone: To's own balance goes where its line has no room for it

@@ -727,11 +727,11 @@
   transition: left 0.4s ease;
 }
 
-.submit-btn:hover:not(:disabled)::before {
+.submit-btn:hover:not(:disabled, [aria-disabled="true"])::before {
   left: 100%;
 }
 
-.submit-btn:hover:not(:disabled) {
+.submit-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: linear-gradient(
     135deg,
     var(--coral-30) 0%,
@@ -746,12 +746,12 @@
   color: #fff;
 }
 
-.submit-btn:active:not(:disabled) {
+.submit-btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: translateY(0) scale(0.98);
   box-shadow: 0 2px 8px rgba(168, 154, 128, 0.1);
 }
 
-.submit-btn:disabled {
+.submit-btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
   cursor: not-allowed;
 }

@@ -104,6 +104,7 @@
   .trade-card
   .submit-btn:is(
     :disabled,
+    [aria-disabled="true"],
     .loading,
     [data-state="quoting"],
     [data-state="signing"],
@@ -119,7 +120,7 @@
   border-color: var(--cd-edge);
 }
 
-:root[data-look="candidate-d"] .trade-card .submit-btn:disabled {
+:root[data-look="candidate-d"] .trade-card .submit-btn:is(:disabled, [aria-disabled="true"]) {
   color: var(--cd-t2);
 }
 

@@ -9,8 +9,9 @@
  * view can reuse the exact same friendly copy.
  */
 
-import { useMemo, useState, useEffect, type ReactNode } from "react";
+import { useMemo, useRef, useState, useEffect, type ReactNode } from "react";
 import type { StructuredError } from "@xochi/client";
+import { useLook } from "../hooks/useLook.js";
 import {
   getErrorInfo,
   MAY_HAVE_MOVED_NOTICE,
@@ -53,6 +54,8 @@ interface ErrorDisplayProps {
   notExecuted?: boolean;
   /** The caller's own way out, inside the box. */
   action?: ReactNode;
+  /** The caller's own button is the retry, and shows its wait: none in the box. */
+  retryBelow?: boolean;
 }
 
 // ============================================================
@@ -71,22 +74,20 @@ export function computeRemaining(retryAfter?: number): number | null {
 }
 
 /**
- * Live countdown to an absolute unix-seconds `retryAfter`. Seeds from
- * computeRemaining so the first render already reflects the wait, then ticks each
- * second. Shared by ErrorDisplay and the swap result view.
+ * Live countdown to an absolute unix-seconds `retryAfter`, read at every render, so
+ * an error and its wait show together, and re-rendered each second. Shared by
+ * ErrorDisplay, Trade's main button and the swap result view.
  */
 export function useCountdown(retryAfter?: number): number | null {
-  const [remaining, setRemaining] = useState<number | null>(() => computeRemaining(retryAfter));
+  const [, tick] = useState(0);
 
   useEffect(() => {
-    setRemaining(computeRemaining(retryAfter));
     if (!retryAfter) return;
-
-    const interval = setInterval(() => setRemaining(computeRemaining(retryAfter)), 1000);
+    const interval = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(interval);
   }, [retryAfter]);
 
-  return remaining;
+  return computeRemaining(retryAfter);
 }
 
 // ============================================================
@@ -106,7 +107,9 @@ export function ErrorDisplay({
   mayHaveMoved = false,
   notExecuted = false,
   action,
+  retryBelow = false,
 }: ErrorDisplayProps) {
+  const candidateD = useLook() === "candidate-d";
   const errorInfo = useMemo(() => {
     if (!error) return null;
     return getErrorInfo(error, originTokens, errorCategory, quoteFailure);
@@ -114,8 +117,26 @@ export function ErrorDisplay({
 
   const countdown = useCountdown(errorInfo?.retryAfter);
   const isWaitingForRetry = countdown !== null && countdown > 0;
+  // The length of this error's wait, said once: a figure that ticks is not.
+  const wait = useRef<{ error: unknown; seconds: number }>(undefined);
+  if (isWaitingForRetry && wait.current?.error !== error) {
+    wait.current = { error, seconds: countdown };
+  }
+  const waited = wait.current?.error === error ? wait.current.seconds : null;
 
-  if (!error || !errorInfo) return null;
+  // Candidate D says it through one region that is there before the failure is, and
+  // stays the same element: first here with a failure and without one.
+  const withSpoken = (words: readonly (string | null | undefined | false)[], box?: ReactNode) => (
+    <>
+      {candidateD && (
+        <div className="sr-only" role="status">
+          {words.filter(Boolean).join(" ")}
+        </div>
+      )}
+      {box}
+    </>
+  );
+  if (!error || !errorInfo) return withSpoken([]);
 
   // A liquidity decline that names what this route takes replaces the generic
   // copy with one short line (and its "Use $X"), or the `0` state.
@@ -127,7 +148,33 @@ export function ErrorDisplay({
         }
       : null;
 
-  return (
+  const offersRetry =
+    !mayHaveMoved && !ceiling && Boolean(onRetry) && (notExecuted || errorInfo.canRetry);
+  const retryLabel = notExecuted ? "New quote" : (errorInfo.retryLabel ?? "Retry");
+  // Candidate D: what an unsupported route takes is the message. "Try again" is
+  // on the button, so it is not said again; "Sign in again." is something else to do.
+  const routeRefused =
+    candidateD && errorInfo.message === "Route not supported" && Boolean(errorInfo.suggestion);
+  const title = mayHaveMoved
+    ? MAY_HAVE_MOVED_NOTICE.title
+    : ceiling
+      ? ceiling.title
+      : routeRefused
+        ? errorInfo.suggestion
+        : errorInfo.message;
+  const suggestion = mayHaveMoved
+    ? MAY_HAVE_MOVED_NOTICE.detail
+    : ceiling || routeRefused || (candidateD && offersRetry && errorInfo.category !== "auth")
+      ? null
+      : errorInfo.suggestion;
+  const reason = mayHaveMoved || ceiling ? null : errorInfo.reason;
+  const safe = !mayHaveMoved && !ceiling && notExecuted ? NO_FUNDS_MOVED_NOTICE : null;
+
+  return withSpoken(
+    [
+      ...(waited !== null && !isWaitingForRetry ? [] : [title, reason, suggestion, safe]),
+      offersRetry && waited !== null && (isWaitingForRetry ? `Retry in ${waited}s` : retryLabel),
+    ],
     <div className={`error-display error-display--${errorInfo.category} ${className}`.trim()}>
       <div className="error-content">
         <span className="error-icon" aria-hidden="true">
@@ -136,24 +183,14 @@ export function ErrorDisplay({
         <div className="error-text">
           {/* The numeric HTTP code is kept off the title: it reads as jargon to a
               normie and SwapResult already omits it, so this stays consistent. */}
-          <span className="error-title">
-            {mayHaveMoved
-              ? MAY_HAVE_MOVED_NOTICE.title
-              : ceiling
-                ? ceiling.title
-                : errorInfo.message}
-          </span>
-          {mayHaveMoved ? (
-            <span className="error-suggestion">{MAY_HAVE_MOVED_NOTICE.detail}</span>
-          ) : ceiling ? null : (
-            <>
-              {errorInfo.reason && <span className="error-reason">{errorInfo.reason}</span>}
-              {errorInfo.suggestion && (
-                <span className="error-suggestion">{errorInfo.suggestion}</span>
-              )}
-              {notExecuted && <span className="error-suggestion">{NO_FUNDS_MOVED_NOTICE}</span>}
-              {isWaitingForRetry && <span className="error-countdown">Retry in {countdown}s</span>}
-            </>
+          <span className="error-title">{title}</span>
+          {reason && <span className="error-reason">{reason}</span>}
+          {suggestion && <span className="error-suggestion">{suggestion}</span>}
+          {safe && <span className="error-suggestion">{safe}</span>}
+          {isWaitingForRetry && !mayHaveMoved && !ceiling && !retryBelow && (
+            <span className="error-countdown" role="timer">
+              Retry in {countdown}s
+            </span>
           )}
         </div>
       </div>
@@ -168,21 +205,16 @@ export function ErrorDisplay({
           {ceiling.cta}
         </button>
       )}
-      {onRetry && (notExecuted || errorInfo.canRetry) && !mayHaveMoved && !ceiling && (
+      {offersRetry && !retryBelow && (
         <button
           className="btn btn--ghost btn--sm error-retry-btn"
           onClick={onRetry}
           disabled={isRetrying || isWaitingForRetry}
         >
-          {isRetrying
-            ? "..."
-            : isWaitingForRetry
-              ? `${countdown}s`
-              : notExecuted
-                ? "New quote"
-                : (errorInfo.retryLabel ?? "Retry")}
+          {/* Candidate D has the seconds beside it already. */}
+          {isRetrying ? "..." : isWaitingForRetry && !candidateD ? `${countdown}s` : retryLabel}
         </button>
       )}
-    </div>
+    </div>,
   );
 }

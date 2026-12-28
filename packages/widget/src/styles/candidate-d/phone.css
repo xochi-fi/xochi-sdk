@@ -390,7 +390,7 @@
   }
 
   :root[data-look="candidate-d"] .trade-card .error-display {
-    margin-top: 8px;
+    margin-top: 4px;
     padding-block: 7px;
   }
 
@@ -402,7 +402,11 @@
   :root[data-look="candidate-d"] .error-display > .cd-chip {
     position: absolute;
     right: 12px;
-    bottom: 4px;
+    bottom: 3px;
+
+    &::before {
+      inset: -15px -1px -7px;
+    }
   }
 
   :root[data-look="candidate-d"] .trade-card .cd-quote {
@@ -418,6 +422,10 @@
     & .cd-info {
       margin-block: -3px;
     }
+  }
+
+  :root[data-look="candidate-d"] .high-fee-review {
+    padding-block: 2px;
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn {
@@ -881,6 +889,34 @@
 
     & .cd-field__label.cd-field__label {
       top: 11px;
+    }
+  }
+
+  /* A message's title at the line height of its 12 px, not the page's 1.7. */
+  :root[data-look="candidate-d"] .trade-card .error-title {
+    line-height: 16px;
+  }
+
+  /* Two lines of 14 px in a 44 px button, which 12 px of padding made 54. */
+  :root[data-look="candidate-d"] .high-fee-review__action {
+    padding-block: 7px;
+  }
+
+  /* A refused Shielded quote: "0" with no dollar value or timer under it, and a token
+     that takes no tap, need no 44 px. A long balance above takes those 8 px. */
+  :root[data-look="candidate-d"]
+    .trade-card:has(.trade-card__actions .error-display)
+    .cd-field:has(> .zkmoney-recipient):not(:has(.cd-note)) {
+    & .cd-field__row,
+    & .amount-fit,
+    & .amount-input,
+    & .cd-token {
+      min-height: 36px;
+      height: 36px;
+    }
+
+    & .amount-input {
+      padding-bottom: 8px;
     }
   }
 }

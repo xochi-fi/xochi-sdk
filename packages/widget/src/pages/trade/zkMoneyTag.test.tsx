@@ -56,6 +56,9 @@ const originalDepositSigner = DEPOSIT_ATTESTATION_PIN.signer;
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
 
 const TAG = "memory-rocky";
+/** Where the answer about a tag stands: Candidate D's line under it, or classic's box. */
+const tagAnswer = () =>
+  document.querySelector(candidateD() ? ".zkmoney-recipient__error" : ".error-title");
 const BOUND_ADDRESS = "0x2222222222222222222222222222222222222222";
 const CAPABILITY_CHAIN_IDS = [8453, 1, 42161] as const;
 const capabilityToken = (symbol: string, roles: readonly string[]) => {
@@ -315,8 +318,9 @@ describe("zk.money destination", () => {
     }
 
     const receipt = document.querySelector(".quote-details")?.textContent ?? "";
-    expect(receipt).toContain(`@${TAG} receives 998`);
-    expect(receipt).toContain("DAI");
+    // Candidate D: To holds the tag and the amount.
+    expect(receipt?.includes(`@${TAG} receives 998`)).toBe(!candidateD());
+    expect(receiveField().value).toBe("998");
     expect(receipt).toContain("zk.money takes about $0.40");
   });
 
@@ -349,7 +353,8 @@ describe("zk.money destination", () => {
   });
 
   it.each([
-    [undefined, "—"],
+    // Candidate D: the empty field, read as its placeholder's 0.
+    [undefined, candidateD() ? "" : "—"],
     ["0", "0"],
   ])("distinguishes an omitted tagged payout from a known zero (%s)", async (payout, display) => {
     const bodies = await quoteToTag(
@@ -611,16 +616,17 @@ describe("zk.money destination", () => {
     await quoteToTag(unresolved, true);
 
     await waitFor(
-      () =>
-        expect(document.querySelector(".error-title")?.textContent).toBe(
-          `@${TAG} not found. Check the spelling.`,
-        ),
+      () => expect(tagAnswer()?.textContent).toBe(`@${TAG} not found. Check the spelling.`),
       WAIT,
     );
     // The Worker's verdict is final: no Retry is offered for it.
     expect(document.querySelector(".error-retry-btn")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
     expect(document.querySelector(".error-suggestion")).toBeNull();
-    expect(document.querySelector(".error-display")?.textContent).not.toContain("No funds moved");
+    expect(document.body.textContent).not.toContain("No funds moved");
+    expect(Boolean(document.querySelector(".error-display"))).toBe(!candidateD());
+    // Whoever has no account gets zk.money's sign-up back.
+    expect(screen.getByRole("link", { name: /Create account/ })).toBeTruthy();
     expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
   });
@@ -632,20 +638,22 @@ describe("zk.money destination", () => {
       { name: "Retry lookup" },
       WAIT,
     );
-    expect(document.querySelector(".error-title")?.textContent).toBe(
-      `Can't look up @${TAG}. Try again.`,
+    // Candidate D: the main button is the one retry, so its line does not repeat it.
+    expect(tagAnswer()?.textContent).toBe(
+      candidateD() ? `Can't look up @${TAG}.` : `Can't look up @${TAG}. Try again.`,
     );
+    expect(retry.classList.contains("submit-btn")).toBe(candidateD());
     expect(document.querySelector(".error-suggestion")).toBeNull();
     expect(document.querySelector(".error-reason")).toBeNull();
     expect(screen.queryByRole("button", { name: "New quote" })).toBeNull();
     expect(document.querySelector(".error-countdown")).toBeNull();
     expect(document.querySelector(".quote-details")).toBeNull();
-    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(!candidateD());
     expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
     expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
     expect(bodies).toHaveLength(1);
-    const errorText = document.querySelector(".error-display")?.textContent ?? "";
+    const errorText = tagAnswer()?.textContent ?? "";
     expect(errorText).not.toMatch(/HTTP|RPC|provider|stack|network|busy|quote_id/i);
 
     vi.useFakeTimers();
@@ -665,7 +673,37 @@ describe("zk.money destination", () => {
     expect(bodies[1]?.recipient_tag).toBe(TAG);
     expect(bodies[1]).not.toHaveProperty("recipient_address");
     expect(document.querySelector(".error-display")).toBeNull();
-    expect(document.querySelector(".quote-details")?.textContent).toContain(`@${TAG} receives`);
+    expect(tagAnswer()).toBeNull();
+  });
+
+  it("says zk.money's most per send, in place of a wrong reason", async () => {
+    await quoteToTag(
+      quoteWire({
+        can_solve: false,
+        error: "above the cap",
+        error_category: "amount_above_cap",
+        settlement_options: [],
+      }),
+      true,
+    );
+    await waitFor(
+      () =>
+        expect(document.querySelector(".error-title")?.textContent).toBe(
+          "Maximum 4,900 DAI per send.",
+        ),
+      WAIT,
+    );
+    expect(document.body.textContent).not.toContain("Quote expired");
+  });
+
+  it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {
+    const long = "a-very-long-zk-money-tag-of-many-characters";
+    await quoteToTag(unresolved, true, 200, `@${long}`);
+    await waitFor(() => expect(tagAnswer()).not.toBeNull(), WAIT);
+    expect(tagAnswer()?.textContent).toBe(
+      `@${candidateD() ? "a-very-lon…ters" : long} not found. Check the spelling.`,
+    );
+    expect(tagField().value).toBe(`@${long}`);
   });
 
   it("guides an invalid tag without requesting a quote", async () => {
@@ -710,7 +748,7 @@ describe("zk.money destination", () => {
     expect(document.querySelector(".zkmoney-destination")).toBeNull();
   });
 
-  it("hints the tag with its placeholder alone, Create account beside zk.money (item 545)", async () => {
+  it("hints the tag with its placeholder alone, Create account while it is empty (item 545)", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/capabilities": CAPABILITIES }));
     await renderTrade(<SwapPanel />);
     fireEvent.click(await offeredZkMoneyShortcut());
@@ -720,7 +758,10 @@ describe("zk.money destination", () => {
     expect(field.labels?.[0]?.className).toBe("sr-only");
     expect(document.body.textContent).not.toContain("profile link like");
     const account = screen.getByRole("link", { name: /Create account/ });
-    expect(account.closest(".zkmoney-destination")).toBeTruthy();
+    // Classic: beside zk.money. Candidate D: under the field, until a tag is typed.
+    expect(Boolean(account.closest(".zkmoney-destination"))).toBe(!candidateD());
+    fireEvent.change(field, { target: { value: TAG } });
+    expect(Boolean(screen.queryByRole("link", { name: /Create account/ }))).toBe(!candidateD());
   });
 
   it("keeps Shielded: the receive leg opens no picker (item 545)", async () => {

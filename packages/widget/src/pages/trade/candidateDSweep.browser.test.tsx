@@ -178,6 +178,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:swapDeclined",
         "page:swapUnderMinimum",
         "page:swapShielded",
+        "page:swapShieldedShort",
         "page:tokenPicker",
         "page:buy",
         "page:cashout",
@@ -199,6 +200,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:transferRetryAddress",
         "page:transferRetryInvited",
         "page:sendQuote",
+        "page:sendShielded",
         "page:claim",
         "page:activity",
         "page:trustRows",
@@ -334,16 +336,19 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     ["swapDeclined", 1280, 629],
     ["swapUnderMinimum", 1280, 629],
     ["swapShielded", 1280, 629],
+    ["swapShieldedShort", 1280, 629],
     ["swapQuoted", 460, 603],
     ["swapQuotedTall", 460, 629],
     ["swapDeclined", 460, 629],
     ["swapUnderMinimum", 460, 629],
     ["swapShielded", 460, 629],
+    ["swapShieldedShort", 460, 629],
     ["swapQuoted", 344, 542],
     ["swapQuotedTall", 344, 542],
     ["swapDeclined", 344, 542],
     ["swapUnderMinimum", 344, 542],
     ["swapShielded", 344, 542],
+    ["swapShieldedShort", 344, 542],
   ] as const)("fits Swap: %s at %i wide in %i px", async (name, width, limit) => {
     const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
     if (body === undefined) throw new Error(`no fixture ${name}`);
@@ -380,6 +385,52 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     }, trust);
     expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(limit);
     await context.close();
+  });
+
+  // What a line leaves out where it has no room, and what never gives way.
+  it.each([
+    ["swapQuotedTall", 344, "Fee", { Gasless: false }],
+    ["swapQuotedTall", 1280, "Fee (incl. network)", { Gasless: false }],
+    ["sendShielded", 344, "Fee", { "Amounts and participants hidden inside zk.money.": false }],
+    [
+      "sendShielded",
+      1280,
+      "Fee (incl. network)",
+      { "Amounts and participants hidden inside zk.money.": true },
+    ],
+  ] as const)("shows whole words on %s's quote at %i: %s", async (name, width, fee, lines) => {
+    const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+    const context = await browser.newContext({ viewport: { width, height: 1600 } });
+    const tab = await context.newPage();
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}${fonts}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const seen = await tab.evaluate(async () => {
+      await document.fonts.ready;
+      const drawn = (part: Element) => {
+        const [own, line] = [part, part.parentElement ?? part].map((e) =>
+          e.getBoundingClientRect(),
+        );
+        return (
+          own !== undefined &&
+          line !== undefined &&
+          own.width > 1 &&
+          own.top < line.bottom &&
+          getComputedStyle(part).clipPath === "none"
+        );
+      };
+      const words = Array.from(
+        document.querySelectorAll(".cd-quote__row--fee dt .cd-fit > span"),
+      ).filter(drawn);
+      return {
+        fee: words.map((part) => part.textContent).join(""),
+        card: document.querySelector<HTMLElement>(".cd-quote")?.innerText ?? "",
+      };
+    });
+    await context.close();
+    expect(seen.fee).toBe(fee);
+    for (const [line, shown] of Object.entries(lines)) expect(seen.card.includes(line)).toBe(shown);
   });
 
   // Send with real recents too: a sent one has a name over its address.
