@@ -85,6 +85,10 @@ describe("shownPrices", () => {
     };
     expect(shownPrices(feed)).toEqual({ USDG: 1, RAXOL: 0.0009 });
   });
+
+  it("shows a price without a source for a dollar coin only", () => {
+    expect(shownPrices({ prices: { ETH: 3200, USDC: 1 }, live: true })).toEqual({ USDC: 1 });
+  });
 });
 
 describe("totalUsd", () => {

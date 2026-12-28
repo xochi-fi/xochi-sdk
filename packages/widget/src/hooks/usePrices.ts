@@ -78,12 +78,14 @@ export function livePriceMap(
 
 /**
  * The prices to show: the feed's, less the fixed ones it serves for a token it
- * has no print for. Only a dollar coin's (FALLBACK_PRICES) may stand in.
+ * has no print for, or names no source for. Only a dollar coin's
+ * (FALLBACK_PRICES) may stand in.
  */
 export function shownPrices(feed: PriceResponse): Record<string, number> {
   return Object.fromEntries(
     Object.entries(feed.prices).filter(
-      ([symbol]) => feed.sources?.[symbol] !== "fallback" || symbol in FALLBACK_PRICES,
+      ([symbol]) =>
+        (feed.sources?.[symbol] ?? "fallback") !== "fallback" || symbol in FALLBACK_PRICES,
     ),
   );
 }
