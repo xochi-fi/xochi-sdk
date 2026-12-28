@@ -19,7 +19,7 @@
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
 - A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
 - Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
-- Cash out switches to USD by itself when no app pays the visitor's display currency for the amount and one pays USD. A currency the host set or the visitor picked is never changed.
+- Cash out switches to USD by itself when, for a typed amount, Peer lists no app in the visitor's display currency and an app pays USD. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be read, or under an estimate or account entry whose amount stays the same.
 
 ### Fixed
 

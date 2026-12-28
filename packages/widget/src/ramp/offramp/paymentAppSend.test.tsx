@@ -425,6 +425,13 @@ describe("estimate and review", () => {
 
     describe("switches to USD when no app pays it", () => {
       type Rails = Partial<Record<string, readonly string[]>>;
+      /** What Peer's reader makes of an answer that lists no app. */
+      const UNLISTED = {
+        offers: [],
+        estimates: [],
+        availability: { state: "availability_unknown", reason_code: "capability_unavailable" },
+        code: "capability_unavailable",
+      } as const;
       /** Peer with these apps per currency, the currencies it was asked for, and a gate on USD. */
       async function peer(rails: Rails) {
         const port = memoryOfframpPort({
@@ -443,13 +450,36 @@ describe("estimate and review", () => {
         provider.capabilities = async (intent, signal) => {
           asked.push(intent.fiat.currency);
           if (intent.fiat.currency === "USD") await gate.usd;
-          return read(intent, signal);
+          return rails[intent.fiat.currency]?.length ? read(intent, signal) : UNLISTED;
         };
         return { port, asked, gate, rails };
       }
       const type = (value: string) => fireEvent.change(line(), { target: { value } });
       const reviewed = () => screen.findByRole("region", { name: "Review cash-out" }, WAIT);
-      const NONE = "No payout apps available";
+      /** What an answer that lists no app reads as. */
+      const NONE = "Not confirmed by Peer";
+      /** Revolut's estimate in EUR, Wise's offer run out and EUR empty by the next read. */
+      async function wiseRanOut() {
+        const stub = await peer({ EUR: ["revolut", "wise"], USD: ["venmo"] });
+        const evidence = stub.port.maker.evidence;
+        stub.port.maker.evidence = (intent, rail, wallet) => {
+          const value = evidence(intent, rail, wallet);
+          if (rail === "wise") value.valid_until = new Date(stub.port.now() + 1_000).toISOString();
+          return value;
+        };
+        await framed("EUR", undefined, stub.port);
+        await chooseRail("25", /Revolut/);
+        await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
+        enterPayee();
+        stub.rails.EUR = [];
+        await act(() => new Promise((done) => setTimeout(done, 1_100)));
+        const before = stub.asked.length;
+        await openRampPicker("Payout app");
+        // The list reads the offers again, with the screen left as it is.
+        await waitFor(() => expect(stub.asked.length).toBeGreaterThan(before), WAIT);
+        return { ...stub, reread: () => stub.asked.slice(before) };
+      }
+      const settle = () => act(() => new Promise((done) => setTimeout(done, 50)));
 
       it.each(["EUR", "GBP"])("no app in %s, one in USD", async (currency) => {
         const { port, asked, gate } = await peer({ USD: ["venmo"] });
@@ -471,21 +501,22 @@ describe("estimate and review", () => {
         expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
         expect(payout()).toBe("You get ≈ 24.75");
         watch.disconnect();
-        expect([...said].filter((text) => text.includes(NONE))).toEqual([]);
+        // Straight from the check to the app: no empty answer, no app to choose.
+        expect(
+          [...said].filter((text) =>
+            [NONE, "No payout apps available", "Choose a payout app."].some((s) =>
+              text.includes(s),
+            ),
+          ),
+        ).toEqual([]);
         // The switch asks nothing again: the last read is the estimate's own.
         expect(asked).toEqual([currency, "USD", "USD"]);
       });
 
-      it("Peer lists no app at all in EUR, for an account not registered yet", async () => {
+      it("for an account not registered yet", async () => {
         const { port } = await peer({ USD: ["venmo"] });
         port.maker.ready.sellerSetup = "required";
         port.maker.credential = "missing";
-        const { provider } = await port.runtime(TEST_ACCOUNT);
-        const read = provider.capabilities.bind(provider);
-        provider.capabilities = async (intent, signal) =>
-          intent.fiat.currency === "USD"
-            ? read(intent, signal)
-            : { offers: [], code: "capability_unavailable" };
         await framed("EUR", undefined, port);
         type("25");
         await screen.findByRole("form", { name: /^Set up .* with Peer$/ }, WAIT);
@@ -543,6 +574,74 @@ describe("estimate and review", () => {
         await waitFor(() => expect(within(section()).queryByText("Checking…")).toBeNull(), WAIT);
         expect(opened()).toBe("EUR");
         expect(asked).toEqual(["EUR"]);
+      });
+
+      it("asks a USD visitor once when no app pays USD", async () => {
+        const { port, asked } = await peer({});
+        await framed("USD", undefined, port);
+        type("25");
+        await within(section()).findByText(NONE, {}, WAIT);
+        expect(asked).toEqual(["USD"]);
+      });
+
+      it("keeps EUR when its apps are listed but their terms cannot be read", async () => {
+        const { port, asked } = await peer({ EUR: ["unreadable"], USD: ["venmo"] });
+        await framed("EUR", undefined, port);
+        type("25");
+        await within(section()).findByText("No payout apps available", {}, WAIT);
+        expect(opened()).toBe("EUR");
+        expect(asked).toEqual(["EUR"]);
+      });
+
+      it("keeps the estimate and the typed account when the app list reads again", async () => {
+        const { reread } = await wiseRanOut();
+        await settle();
+        expect(reread()).toEqual(["EUR"]);
+        expect(opened()).toBe("EUR");
+        expect(payout()).toBe("You get ≈ 24.75");
+        expect(screen.getByLabelText<HTMLInputElement>(/Your own .* account/).value).toBe(PAYEE);
+      });
+
+      it("keeps what is being confirmed when the USD answer lands", async () => {
+        const { port, gate } = await wiseRanOut();
+        let answer = () => {};
+        gate.usd = new Promise((resolve) => (answer = resolve));
+        // The confirm's own reads wait too, so the hold is under way when USD answers.
+        const { client } = await port.runtime(TEST_ACCOUNT);
+        const approve = client.approve.bind(client);
+        let go = () => {};
+        const held = new Promise<void>((resolve) => (go = resolve));
+        client.approve = async (...args) => {
+          await held;
+          return approve(...args);
+        };
+        fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
+        answer();
+        await settle();
+        expect(opened()).toBe("EUR");
+        expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+        screen.getByRole("region", { name: "Review cash-out" });
+        go();
+      });
+
+      it("keeps the currency under a running registration when the USD answer lands", async () => {
+        const { port, asked, gate, rails } = await peer({ EUR: ["revolut"], USD: ["venmo"] });
+        port.maker.ready.sellerSetup = "required";
+        port.maker.credential = "missing";
+        let answer = () => {};
+        gate.usd = new Promise((resolve) => (answer = resolve));
+        port.maker.registerOwnPayee = () => new Promise(() => {});
+        await framed("EUR", undefined, port);
+        type("25");
+        const form = await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+        fireEvent.change(within(form).getByRole("textbox"), { target: { value: PAYEE } });
+        rails.EUR = [];
+        type("30");
+        await waitFor(() => expect(asked).toEqual(["EUR", "EUR", "USD"]), WAIT);
+        fireEvent.click(screen.getByRole("button", { name: "Register with Peer" }));
+        answer();
+        await settle();
+        expect(opened()).toBe("EUR");
       });
 
       it("stays in USD for another amount and another display currency", async () => {

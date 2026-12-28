@@ -7,9 +7,10 @@
  * the previous read's result; a timer re-reads the clock at the next expiry so
  * a stale offer stops being selectable in place.
  *
- * With a `fallback` currency, a read that finds no app is asked once more in
- * that currency before anything is shown; its answer lands together with the
- * switch, which is not read again.
+ * With a `fallback` currency, the first read of an edited amount that finds no
+ * app is asked once more in that currency before anything is shown; its answer
+ * lands together with the switch, which is not read again. A later read of the
+ * same amount never switches: an estimate or an account entry may be on screen.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -46,10 +47,13 @@ export interface CurrencyFallback {
   currency: string;
   /** Called in the update that brings the offers, with those that take the cash-out: the
    * caller shows `currency` from then on. */
-  onSwitch: (takers: readonly RampOffer[]) => void;
+  onSwitch: (takers: readonly RampOffer[], estimates: readonly PeerOfferEstimate[]) => void;
 }
 
-/** One read, the offers in it that take the cash-out, and whether Peer answered at all. */
+/**
+ * One read, the offers in it that take the cash-out, and whether Peer says that
+ * none does. An app whose own terms could not be read says nothing either way.
+ */
 async function readRails(
   port: OfframpPort,
   { provider }: OfframpRuntime,
@@ -59,7 +63,7 @@ async function readRails(
 ): Promise<{
   read: Extract<OfframpRailsState, { status: "done" }>;
   takers: readonly RampOffer[];
-  answered: boolean;
+  none: boolean;
 }> {
   try {
     const raw = (await provider.capabilities(intent, signal)) as PeerDiscoveryResult;
@@ -81,7 +85,8 @@ async function readRails(
       takers: offers.filter(
         (o) => wantsAccount(o) || railCard(o, intent, settlement, now).selectable,
       ),
-      answered: raw.code !== "provider_timeout" && raw.code !== "capabilities_unavailable",
+      // The one code of an answer that lists no app.
+      none: raw.code === "capability_unavailable",
     };
   } catch {
     return {
@@ -94,7 +99,7 @@ async function readRails(
         availability: UNREACHABLE,
       },
       takers: [],
-      answered: false,
+      none: false,
     };
   }
 }
@@ -109,10 +114,12 @@ export function useOfframpRails(input: {
   enabled: boolean;
   /** The amount is being dragged: nothing is read, and its release reads at once. */
   dragging: boolean;
-  /** Where to look when no app pays `currency`. */
+  /** Where to look when no app pays `currency`; taken away while an app or account is acted on. */
   fallback: CurrencyFallback | undefined;
+  /** Counts the user's changes of the amount. */
+  edits: number;
 }) {
-  const { port, runtime, settlement, account, amount, currency, enabled, dragging } = input;
+  const { port, runtime, settlement, account, amount, currency, enabled, dragging, edits } = input;
   const [state, setState] = useState<OfframpRailsState>({ status: "idle" });
   const [nonce, setNonce] = useState(0);
   const [now, setNow] = useState(() => port.now());
@@ -125,6 +132,8 @@ export function useOfframpRails(input: {
   });
   /** What a switch was answered for: the effect it re-runs has nothing to read. */
   const switched = useRef("");
+  /** The edit last read for. */
+  const settled = useRef<number>(undefined);
 
   useEffect(() => {
     const keep = quiet.current;
@@ -161,17 +170,23 @@ export function useOfframpRails(input: {
       void (async () => {
         const first = await read(currency);
         let next = first.read;
-        const other =
-          !stale && first.answered && first.takers.length === 0 ? fallback.current : undefined;
-        if (other) {
-          const second = await read(other.currency);
-          if (!stale && second.takers.length > 0) {
+        const asked =
+          !stale && first.none && settled.current !== edits
+            ? fallback.current?.currency
+            : undefined;
+        if (asked !== undefined) {
+          const second = await read(asked);
+          // Asked for again: a hold or a registration may have begun meanwhile.
+          const other = fallback.current;
+          if (!stale && other?.currency === asked && second.takers.length > 0) {
             next = second.read;
-            switched.current = inputs(other.currency);
-            other.onSwitch(second.takers);
+            switched.current = inputs(asked);
+            other.onSwitch(second.takers, next.estimates);
           }
         }
-        if (stale || (keep && next.offers.length === 0)) return;
+        if (stale) return;
+        settled.current = edits;
+        if (keep && next.offers.length === 0) return;
         setNow(port.now());
         setState(next);
       })();
@@ -181,7 +196,7 @@ export function useOfframpRails(input: {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [port, runtime, settlement, account, amount, currency, enabled, dragging, nonce]);
+  }, [port, runtime, settlement, account, amount, currency, enabled, dragging, nonce, edits]);
 
   const offers = state.status === "done" ? state.offers : undefined;
   useEffect(() => {

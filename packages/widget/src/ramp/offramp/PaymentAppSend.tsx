@@ -505,6 +505,7 @@ function EditStep({
     // A changed app replaces the shown estimate.
     if (reviewing) flow.edit();
   }
+  const [edits, setEdits] = useState(0);
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
   // Enforced before any rail read or review: an over-cap amount is never estimated.
@@ -525,6 +526,7 @@ function EditStep({
     const next = parseRampAmount(text);
     // "25", "25." and "25.00" are one amount: nothing to read again.
     if (next === amount) return;
+    setEdits((n) => n + 1);
     flow.clearSetupNotice();
     // The review stays while a new amount is priced; one that cannot be drops it.
     if (
@@ -565,12 +567,22 @@ function EditStep({
         ? undefined
         : {
             currency: fallback,
-            onSwitch: (takers) => {
+            onSwitch: (takers, estimates) => {
               onFallback(fallback);
               // An app without an offer in it gives way to one that has.
-              if (!takers.some((offer) => offer.rail.id === selected)) selectApp();
+              if (takers.some((offer) => offer.rail.id === selected)) return;
+              selectApp(
+                preferredRail({
+                  direction: "offramp",
+                  choices: takers.map((o) => ({ id: o.rail.id, offerId: o.offer_id })),
+                  estimates,
+                  last: lastRampRail("offramp"),
+                }),
+              );
+              picked.current = false;
             },
           },
+    edits,
   });
 
   const checked =
