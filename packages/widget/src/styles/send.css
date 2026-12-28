@@ -939,10 +939,11 @@
   background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
   border: 1px solid var(--panel-border-hover);
   border-radius: 6px;
-  pointer-events: none;
 }
 
-.send-form:not(:has(.send-to > input:focus, .send-names:hover)) .send-names__note {
+/* It covers buttons, so it takes a tap itself, which closes it: its own hover
+   must not hold it open. */
+.send-form:not(:has(.send-to > input:focus, .send-names > .send-name:hover)) .send-names__note {
   visibility: hidden;
 }
 
