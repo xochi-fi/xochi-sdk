@@ -47,6 +47,7 @@ type HighFeeReview = NonNullable<UseIntentReturn["highFeeReview"]>;
 
 export function HighFeeReviewCard({
   candidateD = false,
+  saysPay = false,
   highFeeReview,
   reviewedTerms,
   acknowledge,
@@ -56,6 +57,8 @@ export function HighFeeReviewCard({
 }: {
   /** Less what its From and To cards show just above, and side by side. */
   candidateD?: boolean;
+  /** From does not show the reviewed amount: the one to receive was typed. */
+  saysPay?: boolean;
   highFeeReview: HighFeeReview;
   reviewedTerms: NonNullable<ReturnType<typeof highFeeTerms>>;
   acknowledge: UseIntentReturn["acknowledgeHighFee"];
@@ -94,6 +97,12 @@ export function HighFeeReviewCard({
       <dl className="high-fee-review__terms">
         {candidateD ? (
           <>
+            {saysPay && (
+              <div>
+                <dt>You pay</dt>
+                <dd>{reviewedTerms.pay}</dd>
+              </div>
+            )}
             <div>
               <dt>All-in fee</dt>
               <dd>{reviewedTerms.feeUsd}</dd>

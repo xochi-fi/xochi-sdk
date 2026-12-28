@@ -7,9 +7,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { apiStub, renderTrade } from "./harness.js";
+import { L1_STEALTH_CAPABILITIES, apiStub, renderTrade } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { candidateD } from "../../test/look.js";
@@ -97,6 +97,38 @@ describe("high-fee review in the swap panel", () => {
     expect(field("swap-receive-amount").value).toBe("");
     expect(document.querySelector(".submit-btn")).not.toBeNull();
   });
+
+  it.each(["classic", "candidate-d"])(
+    "says what the user pays when they typed the amount to receive (%s)",
+    async (look) => {
+      const body = structuredClone(L1_STEALTH_CAPABILITIES.body) as {
+        capabilities: { routes: Record<string, unknown>[] };
+      };
+      for (const route of body.capabilities.routes) route.exact_output = true;
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/capabilities": { body },
+          "/api/intent/quote": {
+            answer: (request) => ({
+              ...review(request as Record<string, unknown>),
+              from_amount: "3500000",
+              to_amount: "2000000",
+              min_to_amount: "2000000",
+              estimated_gas_cost: "1.50",
+            }),
+          },
+        }),
+      );
+      const Panel = look === "classic" ? SwapPanel : SwapPanelD;
+      await renderTrade(<Panel enableHighFeeAcknowledgement />, { connected: true });
+      await waitFor(() => expect(field("swap-receive-amount").readOnly).toBe(false), WAIT);
+      fireEvent.change(field("swap-receive-amount"), { target: { value: "2" } });
+      await screen.findByText("High fee for this small transfer", undefined, WAIT);
+      expect(field("swap-pay-amount").value).toBe("");
+      expect(screen.getByText("You pay").nextElementSibling?.textContent).toBe("3.5 USDC");
+    },
+  );
 
   it("says a failed sign-in in the title's place, not on a line of its own", async () => {
     await renderTrade(<SwapPanelD enableHighFeeAcknowledgement />, { connected: true });

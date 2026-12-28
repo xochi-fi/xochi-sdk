@@ -2166,6 +2166,7 @@ export function SwapPanel({
           {highFeeCardOpen && highFeeReview && reviewedTerms && (
             <HighFeeReviewCard
               candidateD={candidateD}
+              saysPay={highFeeReview.quote.fromAmount !== amountBigInt.toString()}
               highFeeReview={highFeeReview}
               reviewedTerms={reviewedTerms}
               acknowledge={intent.acknowledgeHighFee}
