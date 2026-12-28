@@ -1214,6 +1214,11 @@
   .launch-screen {
     --send-group: 12px;
   }
+
+  /* Candidate D: Pay with where the row has room. */
+  .send-source__label {
+    display: none;
+  }
 }
 
 @media (max-width: 375px) {
@@ -1235,13 +1240,6 @@
 
   .send-source svg {
     margin-right: 3px;
-  }
-}
-
-/* Candidate D: Pay with where the row has room. */
-@media (max-width: 400px) {
-  .send-source__label {
-    display: none;
   }
 }
 
