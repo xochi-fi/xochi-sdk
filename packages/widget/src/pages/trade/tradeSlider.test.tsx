@@ -9,6 +9,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { XOCHI_TYPES } from "@xochi/signer";
+import type { PreferenceCurrency } from "@xochi/widget-lib";
+import { PreferencesContext } from "../../hooks/usePreferences.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import {
@@ -459,17 +461,30 @@ describe("Trade's amount slider", () => {
     expect(pay().value).toBe("0");
   });
 
-  it.runIf(candidateD())("keeps both dollar values from 1,000 up", async () => {
-    venue({ "/api/prices": PRICES() });
-    await renderTrade(<SwapPanel />, { ...connected, tokenBalance: 4_000_000_000n });
+  it.runIf(candidateD()).each<[PreferenceCurrency, string[]]>([
+    ["USD", ["≈ $4,000.00", "≈ $2,000.00"]],
+    ["EUR", ["≈ €3,200.00", "≈ €1,600.00"]],
+    // No live rate: dollars, as the token picker shows them.
+    ["CHF", ["≈ $4,000.00", "≈ $2,000.00"]],
+  ])("keeps both values from 1,000 up, in %s", async (currency, values) => {
+    const prices = PRICES();
+    Object.assign(prices.body.prices, { EURe: 1.25 });
+    Object.assign(prices.body.sources, { EURe: "defillama" });
+    Object.assign(prices.body.updated_at, { EURe: prices.body.updated_at.USDC });
+    venue({ "/api/prices": prices });
+    await renderTrade(
+      <PreferencesContext
+        value={{ preferences: { country: "US", locale: "en-US", currency }, lang: "en-US" }}
+      >
+        <SwapPanel />
+      </PreferencesContext>,
+      { ...connected, tokenBalance: 4_000_000_000n },
+    );
     fireEvent.change(slider(), { target: { value: slider().max } });
     await quoted("2,000");
     expect(pay().value).toBe("4,000");
-    const dollars = Array.from(document.querySelectorAll(".cd-note--usd"), (n) => n.textContent);
-    expect(dollars).toEqual([
-      expect.stringContaining("$4,000.00"),
-      expect.stringContaining("$2,000.00"),
-    ]);
+    const notes = Array.from(document.querySelectorAll(".cd-note--usd"), (n) => n.textContent);
+    expect(notes).toEqual(values);
   });
 
   it("ends with the token it was for: flipped mid-drag, it asks for nothing of the old one", async () => {

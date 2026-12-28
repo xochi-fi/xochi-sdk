@@ -330,7 +330,7 @@ export function SwapPanel({
       ? highFeeTerms(highFeeReview.quote, fromToken, toToken)
       : null;
   const { connector } = useAccount();
-  // Candidate D: each side's value in dollars, from live prints only (never
+  // Candidate D: each side's value in USD, from live prints only (never
   // a fallback price stated as a value).
   const { livePrices } = usePrices();
   const usdOf = (value: string, symbol: string): number | null => {
@@ -1370,7 +1370,7 @@ export function SwapPanel({
                   ) : fromNote === "balance" ? (
                     <FieldNote kind="balance" />
                   ) : (
-                    <UsdNote value={usdOf(amount, fromToken.symbol)} />
+                    <UsdNote value={usdOf(amount, fromToken.symbol)} livePrices={livePrices} />
                   )}
                 </span>
                 {isConnected && (
@@ -1626,7 +1626,7 @@ export function SwapPanel({
                 </div>
                 <div className="cd-field__foot">
                   <span className="cd-field__notes">
-                    <UsdNote value={usdOf(receiveValue, toToken.symbol)} />
+                    <UsdNote value={usdOf(receiveValue, toToken.symbol)} livePrices={livePrices} />
                     {landsInClaim ? (
                       <span className="cd-note cd-note--status">Lands in Claim once filled.</span>
                     ) : showTimer && refreshIn !== null ? (
