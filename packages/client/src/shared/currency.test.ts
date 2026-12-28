@@ -9,9 +9,14 @@ import { TOKENS } from "./tokens.js";
 /**
  * Tokens deliberately left without a fiat currency (fee class volatile on
  * every leg). Adding a token to TOKENS forces a ruling: dollar stablecoin
- * (STABLE_SYMBOLS), non-USD fiat (a currency tag in currency.ts), or here.
+ * (STABLE_SYMBOLS), non-USD fiat (a currency tag in currency.ts), or here,
+ * with whether it is long-tail (`TokenInfo.longTail`).
  */
-const KNOWN_VOLATILE: readonly string[] = ["WETH", "RAXOL", "MAGIC"];
+const KNOWN_VOLATILE = new Map([
+  ["WETH", false],
+  ["RAXOL", false],
+  ["MAGIC", true],
+]);
 
 describe("token fee-class coverage", () => {
   it("classifies every TOKENS symbol explicitly", () => {
@@ -22,9 +27,15 @@ describe("token fee-class coverage", () => {
         (symbol) =>
           !isStableSymbol(symbol) &&
           !(currencyOf(symbol) !== null && currencyOf(symbol) !== "USD") &&
-          !KNOWN_VOLATILE.includes(symbol),
+          !KNOWN_VOLATILE.has(symbol),
       );
     expect(unclassified).toEqual([]);
+  });
+
+  it("marks exactly the tokens ruled long-tail", () => {
+    for (const { symbol, longTail = false } of Object.values(TOKENS).flat()) {
+      expect([symbol, longTail]).toEqual([symbol, KNOWN_VOLATILE.get(symbol) ?? false]);
+    }
   });
 });
 

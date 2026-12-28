@@ -1620,7 +1620,11 @@ function acceptQuote(
     next = transition(m, fx, "quoted", { ...quoteState, pollExhausted: false });
   }
   // Only if it landed: a refused move leaves the old quote, and its trade, held.
-  if (next.intent.quote === quote) next = { ...next, quotedTrade: tradeKey(flight.ctx) };
+  if (next.intent.quote === quote) {
+    next = { ...next, quotedTrade: tradeKey(flight.ctx) };
+    // A firm quote for the form as it stands answers a re-ask still waiting to go out.
+    if (flight.silent && !quote.preview && holdsCurrentQuote(next)) clearTimer(fx, "debounce");
+  }
 
   const refreshMs = computeRefreshDelayMs(quote.expiry, now, QUOTE_REFRESH_BUFFER_MS);
   if (refreshMs > 0) {
@@ -1644,6 +1648,24 @@ function acceptQuote(
 // Timers
 // ============================================================
 
+/**
+ * The preview upgrade already asked the firm quote the form now asks for: that
+ * request answers the form, failures shown, since each firm quote takes a venue
+ * hold. Null when none is in the air.
+ */
+function adoptFirmFlight(m: Model, fx: Effect[]): Model | null {
+  const flight = m.flights.find(
+    (f) =>
+      f.silent &&
+      !f.preview &&
+      f.receiveCeiling === undefined &&
+      f.amount === m.amount &&
+      f.side === m.amountSide &&
+      tradeKey(f.ctx) === tradeKey(m.ctx),
+  );
+  return flight ? putFlight(transition(m, fx, "quoting"), { ...flight, silent: false }) : null;
+}
+
 function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
   switch (timer) {
     case "debounce":
@@ -1652,7 +1674,7 @@ function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
         log(fx, "debug", `${LOG} Ignoring quote request during`, m.intent.status);
         return m;
       }
-      return m.amount ? startQuote(m, fx, now, quoteOpts(m)) : m;
+      return m.amount ? (adoptFirmFlight(m, fx) ?? startQuote(m, fx, now, quoteOpts(m))) : m;
 
     case "refresh": {
       const plan = m.refresh;

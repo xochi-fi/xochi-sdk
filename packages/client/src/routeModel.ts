@@ -22,10 +22,15 @@ import {
   type SelectableChainId,
 } from "./shared/chains.js";
 import { validateAddressForVm } from "./shared/vmValidation.js";
-import { getTokenInfoForChain, type TokenInfo } from "./shared/tokens.js";
-import { advertisedLongTailSellersPinned } from "./shared/longTailSellers.js";
+import {
+  findTokenByAddress,
+  findTokenBySymbol,
+  getTokenInfoForChain,
+  type TokenInfo,
+} from "./shared/tokens.js";
+import { pinnedAdvertisedSellers, type LongTailSellerWindow } from "./shared/longTailSellers.js";
 import { sellerPins, type LongTailSellerConfig } from "./longTailPins.js";
-export interface RouteToken extends TokenInfo {
+export interface RouteToken extends Omit<TokenInfo, "longTail"> {
   chainId: ExtendedChainId;
   logoUri?: string;
 }
@@ -78,7 +83,7 @@ export interface ExpandedRoutePolicy {
   /** The row's settlement method. */
   settlement?: string;
   /** The seller windows advertised for a firm long-tail row's origin chain. */
-  sellers?: unknown;
+  sellers?: readonly LongTailSellerWindow[];
 }
 
 export type ResolvedRouteAvailability =
@@ -194,6 +199,28 @@ function presentationToken(
   );
 }
 
+/** The registry marks the token at `address`, or the one of that symbol, long-tail. */
+function markedLongTail(chainId: number, address: string | undefined, symbol: string): boolean {
+  return (
+    isChainId(chainId) &&
+    (findTokenBySymbol(chainId, symbol)?.longTail === true ||
+      (address !== undefined && findTokenByAddress(chainId, address)?.longTail === true))
+  );
+}
+
+/**
+ * A long-tail origin is the token the registry has under that address and that
+ * symbol. A preview signs nothing, so it may also name one the registry has under neither.
+ */
+function longTailOriginNamed(origin: RouteToken, quote: ExpandedRoutePolicy["quote"]): boolean {
+  if (!isChainId(origin.chainId)) return false;
+  const registered = findTokenByAddress(origin.chainId, origin.address);
+  return (
+    registered === findTokenBySymbol(origin.chainId, origin.symbol) &&
+    (registered !== undefined || quote === "preview")
+  );
+}
+
 function validatedTokensByChain(
   chainIds: readonly SelectableChainId[],
   capabilities: SolverCapabilities,
@@ -238,9 +265,9 @@ function validatedTokensByChain(
             capability.native !== true ||
             address?.toLowerCase() !== NATIVE_ETH_ASSET_ID.toLowerCase())) ||
         (capability.symbol === "WETH" && capability.native === true) ||
-        (capability.originClass === "long_tail" &&
-          role === "origin" &&
-          options.expandedRoutes?.longTail !== true) ||
+        (options.expandedRoutes?.longTail !== true &&
+          ((capability.originClass === "long_tail" && role === "origin") ||
+            markedLongTail(chainId, address, capability.symbol))) ||
         symbolCounts.get(capability.symbol.toLowerCase()) !== 1 ||
         !capability.roles.includes(role) ||
         (role === "destination" && capability.symbol === "USDC_E") ||
@@ -477,6 +504,10 @@ function expandedRoutePolicy(
   const newEthPayout =
     destination.symbol === "ETH" ||
     (destination.symbol === "WETH" && origin.symbol !== "WETH" && !longTail);
+  const sellers =
+    longTail && quote !== "preview"
+      ? pinnedAdvertisedSellers(caps.raw.long_tail_sellers, origin.chainId, sellerPins(options))
+      : undefined;
   if (
     (isChainId(origin.chainId) && capabilityVmType(caps, origin.chainId) !== "evm") ||
     (isChainId(destination.chainId) && capabilityVmType(caps, destination.chainId) !== "evm") ||
@@ -487,12 +518,8 @@ function expandedRoutePolicy(
     (longTail &&
       (options.expandedRoutes?.longTail !== true ||
         (advertisedPull !== undefined && advertisedPull !== "permit2") ||
-        (quote !== "preview" &&
-          !advertisedLongTailSellersPinned(
-            caps.raw.long_tail_sellers,
-            origin.chainId,
-            sellerPins(options),
-          )))) ||
+        !longTailOriginNamed(origin, quote) ||
+        sellers === null)) ||
     (newEthPayout && (options.expandedRoutes?.eth !== true || settlement !== "inventory")) ||
     !sameAssetId(origin.chainId, origin.address, fromAssetId) ||
     !sameAssetId(destination.chainId, destination.address, toAssetId)
@@ -513,10 +540,7 @@ function expandedRoutePolicy(
     newCorridor: provider || newEthPayout || longTail,
     longTail,
     settlement,
-    ...(longTail &&
-      quote === "firm" && {
-        sellers: (caps.raw.long_tail_sellers as Record<string, unknown>)[origin.chainId],
-      }),
+    ...(sellers && { sellers }),
   };
 }
 

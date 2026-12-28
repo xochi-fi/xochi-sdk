@@ -705,11 +705,18 @@ describe("a long-tail sale paid in WETH", () => {
     row: unknown,
     options: Partial<RouteModelOptions> = {},
     longTailSellers: unknown = { [ARBITRUM]: [PINNED] },
+    token: Record<string, unknown> = magic,
   ) =>
     resolveExecutableRouteModel(
       parsed({
         chains: chainIds.map(chainRow),
-        tokens: [magic, eth, wireToken("WETH", chainIds), wireToken("USDC", chainIds)],
+        tokens: [
+          token,
+          eth,
+          wireToken("WETH", chainIds),
+          // A second entry at one address would drop the row by itself.
+          wireToken("USDC", token === magic ? chainIds : [ETHEREUM, BASE]),
+        ],
         routes: [row],
         stealth_chains: [ETHEREUM, BASE],
         spec_version: "0.15.0",
@@ -744,6 +751,44 @@ describe("a long-tail sale paid in WETH", () => {
       privacyModes,
       expanded: { longTail: true, quote: "quote" in over ? over.quote : "firm" },
     });
+  });
+
+  it("sells only the token the registry has under that address and symbol", () => {
+    const listed = (symbol: string, address: string, over: Record<string, unknown> = {}) => {
+      const token = { ...magic, symbol, addresses: { [ARBITRUM]: address } };
+      const usdc = address === configuredToken(ARBITRUM, "USDC").address;
+      const origin = { chain_id: ARBITRUM, token: symbol, asset_id: address };
+      return model(sale(ETHEREUM, { origin, ...over }), {}, undefined, {
+        ...token,
+        ...(usdc && { decimals: 6 }),
+      }).listedRoutes.length;
+    };
+    const unknown = "0x1234567890123456789012345678901234567890";
+    const usdc = configuredToken(ARBITRUM, "USDC").address;
+    expect([listed("MAGIC", MAGIC), listed("MAGIC", MAGIC, PREVIEW)]).toEqual([1, 1]);
+    expect([listed("MAGIC", unknown), listed("MAGIC", unknown, PREVIEW)]).toEqual([0, 0]);
+    expect([listed("MAGIC", usdc), listed("MAGIC", usdc, PREVIEW)]).toEqual([0, 0]);
+    expect([listed("OTHER", MAGIC), listed("OTHER", MAGIC, PREVIEW)]).toEqual([0, 0]);
+    // In the registry under neither: an indicative price, never a firm sale.
+    expect([listed("OTHER", unknown), listed("OTHER", unknown, PREVIEW)]).toEqual([0, 1]);
+  });
+
+  it("lists a token the registry marks long-tail nowhere with the setting off", () => {
+    const token = { ...magic, roles: ["origin", "destination"] };
+    const row = sale(ETHEREUM, { settlement: "inventory" });
+    const tokens = (longTail: boolean) => {
+      const { originTokens, destinationTokens } = model(
+        row,
+        { expandedRoutes: { longTail, eth: true } },
+        undefined,
+        token,
+      );
+      return [originTokens, destinationTokens].map((byChain) =>
+        [...byChain.values()].flat().some(({ symbol }) => symbol === "MAGIC"),
+      );
+    };
+    expect(tokens(false)).toEqual([false, false]);
+    expect(tokens(true)[0]).toBe(true);
   });
 
   it("drops a firm row without public", () => {
@@ -907,6 +952,9 @@ it("attaches no expanded route to a firm Tron-origin row of a 0.15 document", ()
   });
   expect(resolve(TRON_CHAIN_ID, { quote: "preview", execute: false })).toMatchObject({
     expanded: { quote: "preview", execute: false },
+  });
+  expect(resolve(TRON_CHAIN_ID, { execute: false })).toMatchObject({
+    expanded: { quote: "firm", execute: false },
   });
   expect(resolve(ARBITRUM)).toMatchObject({ expanded: { quote: "firm", execute: true } });
 });

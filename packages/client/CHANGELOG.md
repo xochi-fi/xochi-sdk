@@ -14,11 +14,15 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 ### Fixed
 
 - A token the matrix states with other decimals than the registry entry at its address is dropped. The stated precision used to be the one amounts were shown and typed in.
+- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two.
+- `trustedLongTailSellerPins(null, pins)` from an untyped caller trusts none; it threw.
 - A Tron-origin quote taken from a 0.15 matrix goes out as it does from a 0.14 one: the route model attaches no `ExpandedRoutePolicy` to a firm row with a deposit-funded origin, so the request is not marked `spec_version=0.15`, which the Worker refuses there.
 - Without a wallet, an ordinary firm row of a 0.15 matrix is priced as a preview again, and upgrades to the firm quote once a wallet connects. Only a firm row of a new kind (Bitcoin or Solana payout, ETH payout, long-tail sale) still asks for the wallet first.
 
 ### Changed
 
+- A long-tail sale is listed only for a token the registry has under that address and symbol; a preview may also name one the registry has under neither. A new long-tail token needs a registry entry before a firm sale of it is offered.
+- With `expandedRoutes.longTail` off, a token the registry marks `longTail` is listed nowhere, whatever class the matrix gives it.
 - A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
 - A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.
 - This client does not place Shielded long-tail orders: `shielded` on a long-tail route is refused before the quote request and before every wallet prompt. The route model still lists a row that offers it.

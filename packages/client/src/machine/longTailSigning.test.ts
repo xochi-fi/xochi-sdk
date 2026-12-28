@@ -156,21 +156,20 @@ it.each([false, true])("rechecks seller validity after approval with stepwise=%s
   expect(apiCalls(after, "execute")).toEqual([]);
 });
 
-it("drops a pull signature that returns after the seller window", () => {
-  const { session, elapse } = setup();
-  const intent = only(walletCalls(session.send({ type: "SignRequested" }), "signTypedData"));
+/** From the intent prompt's answer, through the approval, to the pull prompt. */
+function toPull(session: Session, flow: string) {
   const approval = only(
     walletCalls(
       session.send({
         type: "SignReplied",
-        flow: intent.flow,
+        flow,
         purpose: "intent",
         result: { ok: true, signature: "0x1" },
       }),
       "ensureApproval",
     ),
   );
-  const pull = only(
+  return only(
     walletCalls(
       session.send({
         type: "ApprovalReplied",
@@ -180,6 +179,12 @@ it("drops a pull signature that returns after the seller window", () => {
       "signTypedData",
     ),
   );
+}
+
+it("drops a pull signature that returns after the seller window", () => {
+  const { session, elapse } = setup();
+  const intent = only(walletCalls(session.send({ type: "SignRequested" }), "signTypedData"));
+  const pull = toPull(session, intent.flow);
   elapse();
   expect(
     apiCalls(
@@ -203,27 +208,7 @@ it.each(["public", "stealth"] as const)(
       toChainId: 1,
       settlementPreference: settlement,
     });
-    const approval = only(
-      walletCalls(
-        session.send({
-          type: "SignReplied",
-          flow: intent.flow,
-          purpose: "intent",
-          result: { ok: true, signature: "0x1" },
-        }),
-        "ensureApproval",
-      ),
-    );
-    const pull = only(
-      walletCalls(
-        session.send({
-          type: "ApprovalReplied",
-          flow: approval.flow,
-          result: { ok: true, approved: true },
-        }),
-        "signTypedData",
-      ),
-    );
+    const pull = toPull(session, intent.flow);
     expect(pull.typedData.message).toMatchObject({ spender: SOLVER });
     const executed = session.send({
       type: "SignReplied",
