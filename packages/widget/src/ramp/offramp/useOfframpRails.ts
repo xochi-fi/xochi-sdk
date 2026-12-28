@@ -9,8 +9,9 @@
  *
  * With a `fallback` currency, the first read of an edited amount that finds no
  * app is asked once more in that currency before anything is shown; its answer
- * lands together with the switch, which is not read again. A later read of the
- * same amount never switches: an estimate or an account entry may be on screen.
+ * lands together with the switch, which is not read again. Once Peer answered for
+ * an amount, or an app or account was acted on, no later read of it switches: an
+ * estimate or an account entry may be on screen.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -113,8 +114,10 @@ export function useOfframpRails(input: {
   enabled: boolean;
   /** The amount is being dragged: nothing is read, and its release reads at once. */
   dragging: boolean;
-  /** Where to look when no app pays `currency`; taken away while an app or account is acted on. */
+  /** Where to look when no app pays `currency`. */
   fallback: CurrencyFallback | undefined;
+  /** An app or account is being acted on: this amount keeps its currency from here on. */
+  acting: boolean;
   /** Counts the user's changes of the amount. */
   edits: number;
 }) {
@@ -126,13 +129,14 @@ export function useOfframpRails(input: {
   const quiet = useRef(false);
   const dragged = useRef(false);
   const fallback = useRef(input.fallback);
-  useLayoutEffect(() => {
-    fallback.current = input.fallback;
-  });
   /** What a switch was answered for: the effect it re-runs has nothing to read. */
   const switched = useRef("");
-  /** The edit last read for. */
+  /** The edit whose currency stays: Peer answered for it, or it was acted on. */
   const settled = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    fallback.current = input.fallback;
+    if (input.acting) settled.current = edits;
+  });
 
   useEffect(() => {
     const keep = quiet.current;
@@ -140,13 +144,13 @@ export function useOfframpRails(input: {
     const wait = dragged.current && !dragging ? 0 : port.debounceMs;
     dragged.current = dragging;
     const inputs = (code: string) => JSON.stringify([account, amount, code, nonce, dragging]);
-    const answered = switched.current === inputs(currency);
+    const known = switched.current === inputs(currency);
     switched.current = "";
     if (!enabled || !runtime || !settlement || !account || amount === undefined) {
       setState({ status: "idle" });
       return;
     }
-    if (answered) return;
+    if (known) return;
     if (!keep) setState({ status: "loading" });
     if (dragging) return;
     let stale = false;
@@ -169,22 +173,23 @@ export function useOfframpRails(input: {
       void (async () => {
         const first = await read(currency);
         let next = first.read;
-        const asked =
-          !stale && first.answered && first.takers.length === 0 && settled.current !== edits
-            ? fallback.current?.currency
-            : undefined;
+        let { answered } = first;
+        const open = () => (stale || settled.current === edits ? undefined : fallback.current);
+        const asked = answered && first.takers.length === 0 ? open()?.currency : undefined;
         if (asked !== undefined) {
           const second = await read(asked);
+          answered = second.answered;
           // Asked for again: a hold or a registration may have begun meanwhile.
-          const other = fallback.current;
-          if (!stale && other?.currency === asked && second.takers.length > 0) {
+          const other = open();
+          if (other?.currency === asked && second.takers.length > 0) {
             next = second.read;
             switched.current = inputs(asked);
             other.onSwitch(second.takers, next.estimates);
           }
         }
         if (stale) return;
-        settled.current = edits;
+        // No answer settles nothing: the next read may still switch.
+        if (answered) settled.current = edits;
         if (keep && next.offers.length === 0) return;
         setNow(port.now());
         setState(next);

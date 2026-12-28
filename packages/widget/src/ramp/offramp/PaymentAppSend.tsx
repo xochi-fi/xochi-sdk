@@ -573,7 +573,7 @@ function EditStep({
     enabled: active,
     dragging: drag !== undefined,
     fallback:
-      fallback === undefined || frozen
+      fallback === undefined
         ? undefined
         : {
             currency: fallback,
@@ -593,6 +593,7 @@ function EditStep({
               picked.current = false;
             },
           },
+    acting: frozen,
     edits,
   });
 

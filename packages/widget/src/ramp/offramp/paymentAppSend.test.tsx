@@ -596,6 +596,30 @@ describe("estimate and review", () => {
         expect(asked).toEqual(["EUR"]);
       });
 
+      it.each(["EUR", "USD"])("switches on Check again after no answer in %s", async (down) => {
+        const { port, asked } = await peer({ USD: ["venmo"] });
+        const { provider } = await port.runtime(TEST_ACCOUNT);
+        const read = provider.capabilities.bind(provider);
+        let out = true;
+        provider.capabilities = async (intent, signal) => {
+          const answer = await read(intent, signal);
+          return out && intent.fiat.currency === down
+            ? { offers: [], code: "capabilities_unavailable" }
+            : answer;
+        };
+        await framed("EUR", undefined, port);
+        type("25");
+        const again = await screen.findByRole("button", { name: "Check again" }, WAIT);
+        expect(opened()).toBe("EUR");
+        out = false;
+        asked.length = 0;
+        fireEvent.click(again);
+        await reviewed();
+        expect(opened()).toBe("USD");
+        expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
+        expect(asked).toEqual(["EUR", "USD", "USD"]);
+      });
+
       it("asks a USD visitor once when no app pays USD", async () => {
         const { port, asked } = await peer({});
         await framed("USD", undefined, port);
@@ -672,6 +696,28 @@ describe("estimate and review", () => {
         answer();
         await settle();
         expect(opened()).toBe("EUR");
+      });
+
+      it("keeps the currency once an account is registered before the USD answer lands", async () => {
+        const { port, asked, gate, rails } = await peer({ EUR: ["revolut"], USD: ["venmo"] });
+        port.maker.ready.sellerSetup = "required";
+        port.maker.credential = "missing";
+        let answer = () => {};
+        gate.usd = new Promise((resolve) => (answer = resolve));
+        await framed("EUR", undefined, port);
+        type("25");
+        const form = await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+        fireEvent.change(within(form).getByRole("textbox"), { target: { value: PAYEE } });
+        rails.EUR = [];
+        type("30");
+        await waitFor(() => expect(asked).toEqual(["EUR", "EUR", "USD"]), WAIT);
+        fireEvent.click(screen.getByRole("button", { name: "Register with Peer" }));
+        // Registered: EUR is read again, with USD's first answer still out.
+        await waitFor(() => expect(asked.length).toBeGreaterThan(3), WAIT);
+        answer();
+        await settle();
+        expect(opened()).toBe("EUR");
+        expect(asked).toEqual(["EUR", "EUR", "USD", "EUR"]);
       });
 
       it("stays in USD for another amount and another display currency", async () => {
