@@ -16,7 +16,7 @@ export const candidateD = (): boolean => WIDGET_LOOK === "candidate-d";
 /** Classic's section names and Candidate D's for the same sections. */
 const SECTIONS = {
   Trade: "Swap",
-  Send: "Transfer",
+  Transfer: "Transfer",
   Activity: "Activity",
   Claims: "Claim",
 } as const;

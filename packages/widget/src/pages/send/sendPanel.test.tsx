@@ -176,7 +176,7 @@ const prompts = (calls: readonly WalletCall[]): string[] =>
     );
 
 /** A section's tab by its classic name, in the bar of the look under test. */
-const topTab = (name: "Trade" | "Send" | "Activity" | "Claims"): HTMLElement =>
+const topTab = (name: "Trade" | "Transfer" | "Activity" | "Claims"): HTMLElement =>
   within(screen.getByRole("tablist", { name: "Widget sections" })).getByRole("tab", {
     name: new RegExp(`^${sectionName(name)}`),
   });
@@ -201,7 +201,7 @@ async function openSend(
   } = {},
 ) {
   await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, ...options });
-  fireEvent.click(topTab("Send"));
+  fireEvent.click(topTab("Transfer"));
   await screen.findByRole("form", { name: "Send" }, WAIT);
 }
 
@@ -811,7 +811,7 @@ describe("Receive", () => {
       () => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Receive" })),
       WAIT,
     );
-    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    expect(topTab("Transfer").getAttribute("aria-selected")).toBe("true");
     const receive = () => within(screen.getByRole("region", { name: "Receive" }));
     expect(receive().getByRole("button", { name: "Connect wallet" })).toBeTruthy();
     fireEvent.click(topTab("Trade"));
@@ -857,7 +857,7 @@ describe("Receive", () => {
   it("keeps Receive open as the guest connects a wallet", async () => {
     stubWallet();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
-    fireEvent.click(topTab("Send"));
+    fireEvent.click(topTab("Transfer"));
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     expect(await screen.findByText("Connect to receive with Stealth.", {}, WAIT)).toBeTruthy();
 
@@ -887,7 +887,7 @@ describe("Receive", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
       await renderTrade(<Trade look={FULL_LOOK} />);
-      fireEvent.click(topTab("Send"));
+      fireEvent.click(topTab("Transfer"));
       fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       vi.stubGlobal("location", new URL("https://widget.xochi.fi/embed?ref=PRIVATE"));
       fireEvent.click(screen.getByRole("button", { name: "Invite a friend" }));
@@ -921,7 +921,7 @@ describe("Receive", () => {
         return rest(input, init);
       });
       await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, config });
-      fireEvent.click(topTab("Send"));
+      fireEvent.click(topTab("Transfer"));
       fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       const setup = await screen.findByRole<HTMLButtonElement>(
         "button",
@@ -1177,7 +1177,7 @@ describe("send with Stealth to someone else", () => {
     expect(panel.getByText("Stealth")).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
-    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    expect(topTab("Transfer").getAttribute("aria-selected")).toBe("true");
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(
       () =>
@@ -1464,7 +1464,7 @@ describe("recipient input", () => {
       connected: true,
       tokenBalance: 10_000_000n,
     });
-    fireEvent.click(topTab("Send"));
+    fireEvent.click(topTab("Transfer"));
     const panel = sendForm();
     expect(
       panel.getByRole("textbox", {
@@ -1484,7 +1484,7 @@ describe("recipient input", () => {
       connected: true,
       tokenBalance: 10_000_000n,
     });
-    fireEvent.click(topTab("Send"));
+    fireEvent.click(topTab("Transfer"));
     expect(
       sendForm().getByRole("textbox", {
         name: "To",

@@ -4,7 +4,7 @@
  * The widget's in-frame tabs and account chip (xochi-fi/xochi-widget#20).
  *
  * The widget is served alone, so what used to sit below the card on one long
- * page is now tabs at the card's width (Trade / Send / Activity / Claims, the
+ * page is now tabs at the card's width (Trade / Transfer / Activity / Claims, the
  * peer-send-tab addendum). What must stay true, checked against the real
  * provider stack and the rendered DOM:
  *   - the top row is a WAI-ARIA tablist: click selects, arrows move and select
@@ -148,7 +148,7 @@ afterEach(() => {
 const topTabs = (): HTMLElement[] =>
   within(screen.getByRole("tablist", { name: "Widget sections" })).getAllByRole("tab");
 
-const tab = (name: "Trade" | "Send" | "Activity" | "Claims"): HTMLElement =>
+const tab = (name: "Trade" | "Transfer" | "Activity" | "Claims"): HTMLElement =>
   within(screen.getByRole("tablist", { name: "Widget sections" })).getByRole("tab", {
     name: new RegExp(`^${name}`),
   });
@@ -249,7 +249,7 @@ describe("Trade navigation", () => {
       await renderTrade(<Trade look={FULL_LOOK} />);
       expect(selectedMode()).toBe("Buy");
       expect(screen.getByLabelText<HTMLInputElement>("USDC to receive").value).toBe("23");
-      fireEvent.click(tab("Send"));
+      fireEvent.click(tab("Transfer"));
       fireEvent.click(receiveControl("Receive"));
       expect(window.location.search).toBe("?theme=dim&initialTab=send&toChain=42161&receive=1");
       expect(window.location.hash).toBe("#peer-buy?amount=23&currency=USD&rail=venmo");
@@ -266,7 +266,7 @@ describe("Trade navigation", () => {
         window.history.back();
         await traversed;
       });
-      expect(selectedTab()).toBe("Send");
+      expect(selectedTab()).toBe("Transfer");
       expect(receiveControl("Receive").getAttribute("aria-pressed")).toBe("true");
       expect(window.history.length).toBe(historyLength + 1);
     } finally {
@@ -302,24 +302,24 @@ describe("Trade navigation", () => {
     apply({ tab: "trade", mode: "offramp" });
     expect(selectedMode()).toBe("Swap");
     apply({ tab: "send", receive: true });
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(receiveControl("Receive").getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(receiveControl("Send"));
     expect(emitNavigation).toHaveBeenCalledExactlyOnceWith({ tab: "send", receive: false });
     emitNavigation.mockClear();
 
     apply({ tab: "claims" });
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(screen.queryByRole("region", { name: "Stealth funds" })).toBeNull();
     const reconnect = () => connect(config, { connector: config.connectors[0], chainId: 8453 });
     await act(reconnect);
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
     await act(() => disconnect(config));
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(screen.queryByRole("region", { name: "Stealth funds" })).toBeNull();
     await act(reconnect);
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
     expect(emitNavigation).not.toHaveBeenCalled();
     expect(window.location.href).toBe(url);
@@ -346,8 +346,8 @@ describe("tablist", () => {
     // The card is still mounted, only hidden: that is what keeps a swap alive.
     expect(document.querySelector(".trade-card")?.closest("[hidden]")).not.toBeNull();
 
-    fireEvent.click(tab("Send"));
-    expect(selectedTab()).toBe("Send");
+    fireEvent.click(tab("Transfer"));
+    expect(selectedTab()).toBe("Transfer");
     expect(within(visiblePanel()).getByRole("textbox", { name: "To" })).toBeTruthy();
 
     fireEvent.click(tab("Trade"));
@@ -358,7 +358,7 @@ describe("tablist", () => {
   it("moves with the arrow keys, wraps, and jumps with Home/End", async () => {
     stubApi();
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
-    expect(tabNames()).toEqual(["Trade", "Send", "Activity", "Claims"]);
+    expect(tabNames()).toEqual(["Trade", "Transfer", "Activity", "Claims"]);
 
     const key = (k: string): void => {
       fireEvent.keyDown(document.activeElement as HTMLElement, { key: k });
@@ -366,8 +366,8 @@ describe("tablist", () => {
     tab("Trade").focus();
 
     key("ArrowRight");
-    expect(selectedTab()).toBe("Send");
-    expect(document.activeElement).toBe(tab("Send"));
+    expect(selectedTab()).toBe("Transfer");
+    expect(document.activeElement).toBe(tab("Transfer"));
 
     key("ArrowRight");
     expect(selectedTab()).toBe("Activity");
@@ -487,7 +487,7 @@ describe("tablist", () => {
         .getAllByRole("tab")
         .map((t) => t.textContent),
     ).toEqual(["Swap"]);
-    fireEvent.click(tab("Send"));
+    fireEvent.click(tab("Transfer"));
     expect(screen.getByRole("textbox", { name: "To" })).toBeTruthy();
     cleanup();
 
@@ -637,7 +637,7 @@ describe("tablist", () => {
     await renderTrade(<Trade look={FULL_LOOK} />);
     // A disconnected visitor can neither set up stealth keys nor claim, so the
     // tab would open on an empty panel.
-    expect(tabNames()).toEqual(["Trade", "Send", "Activity"]);
+    expect(tabNames()).toEqual(["Trade", "Transfer", "Activity"]);
   });
 });
 
@@ -734,7 +734,7 @@ describe("claim paths land in Receive", () => {
     expect(screen.getByRole("tab", { name: /^Claims.*1 ready to claim/ })).toBeTruthy();
 
     fireEvent.click(nudge);
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
   });
 
@@ -772,7 +772,7 @@ describe("claim paths land in Receive", () => {
     fireEvent.click(tab("Activity"));
     await expandActivityRow();
     fireEvent.click(screen.getByRole("button", { name: "View Stealth funds" }));
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
   });
 
@@ -803,7 +803,7 @@ describe("claim paths land in Receive", () => {
 
     fireEvent.click(claim);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
-    expect(selectedTab()).toBe("Send");
+    expect(selectedTab()).toBe("Transfer");
     expect(screen.getByRole("region", { name: "Stealth funds" })).toBeTruthy();
   });
 });
@@ -1016,7 +1016,7 @@ describe("Claims with locked keys", () => {
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
 
     await screen.findByRole("button", { name: /^Claim 4\.98 DAI/ }, WAIT);
-    fireEvent.click(tab("Send"));
+    fireEvent.click(tab("Transfer"));
     fireEvent.click(within(visiblePanel()).getByRole("button", { name: "Receive" }));
     expect(
       within(visiblePanel()).getByText("4.98 DAI waiting on Base. Sign to unlock and claim."),
@@ -1042,7 +1042,7 @@ describe("Claims with locked keys", () => {
   it("tells a never-set-up wallet to set up, then signs in, sets up and scans in one click", async () => {
     stubClaims();
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });
-    fireEvent.click(tab("Send"));
+    fireEvent.click(tab("Transfer"));
     fireEvent.click(within(visiblePanel()).getByRole("button", { name: "Receive" }));
     expect(within(visiblePanel()).queryByText(/Keys locked/)).toBeNull();
 
@@ -1083,6 +1083,6 @@ describe("account chip", () => {
 
     await waitFor(() => expect(screen.queryByRole("button", { name: chipName })).toBeNull(), WAIT);
     // Claims needs a wallet, so it goes with it.
-    expect(tabNames()).toEqual(["Trade", "Send", "Activity"]);
+    expect(tabNames()).toEqual(["Trade", "Transfer", "Activity"]);
   });
 });

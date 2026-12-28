@@ -54,7 +54,7 @@ if (!available && process.env.CI) {
 const tabs = candidateDNav({
   tabs: [
     { id: "trade", label: "Trade" },
-    { id: "send", label: "Send" },
+    { id: "send", label: "Transfer" },
     { id: "activity", label: "Activity" },
     { id: "claims", label: "Claims", count: 3, countLabel: "ready to claim" },
   ],
@@ -63,7 +63,7 @@ const tabs = candidateDNav({
 
 const classicTabs = [
   { id: "trade", label: "Trade" },
-  { id: "send", label: "Send" },
+  { id: "send", label: "Transfer" },
   { id: "activity", label: "Activity" },
   { id: "claims", label: "Claims", count: 3, countLabel: "ready to claim" },
 ] as const;
