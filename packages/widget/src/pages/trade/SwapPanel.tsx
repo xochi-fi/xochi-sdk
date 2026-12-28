@@ -826,7 +826,9 @@ export function SwapPanel({
     !flowReopenable &&
     zkMoneyDestination &&
     zkMoneyLookupUnavailable &&
-    !zkMoneyLookupPending;
+    !zkMoneyLookupPending &&
+    // Under the minimum, the amount comes first ("Adjust amount").
+    (!orderOutOfBounds || sliding);
   const mainRetry =
     retriesRoutes && routeCheck.status === "unknown"
       ? {
@@ -1018,11 +1020,11 @@ export function SwapPanel({
     livePrices,
   );
   // What the existing live region says about the notes (the timer is a
-  // role="timer" and never announced per tick). Under the minimum, the
-  // "Amount out of range" status below already says it: not twice.
+  // role="timer" and never announced per tick). Candidate D has no other word
+  // of the minimum; classic, which never reads this, has its status below.
   const noteAnnouncement = [
-    fromNote === "limits" && !orderOutOfBounds
-      ? `${FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim()
+    fromNote === "limits"
+      ? `${orderOutOfBounds ? "Amount out of range" : FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim()
       : null,
     fromNote === "balance" ? `${FIELD_NOTE_TEXT.balance}.` : null,
   ]
@@ -1360,7 +1362,11 @@ export function SwapPanel({
               <div className="cd-field__foot">
                 <span className="cd-field__notes">
                   {fromNote === "limits" ? (
-                    <FieldNote kind="limits" detail={limitsDetail} />
+                    <FieldNote
+                      kind="limits"
+                      detail={orderOutOfBounds ? null : limitsDetail}
+                      says={orderOutOfBounds ? limitsDetail : null}
+                    />
                   ) : fromNote === "balance" ? (
                     <FieldNote kind="balance" />
                   ) : (
@@ -2081,8 +2087,9 @@ export function SwapPanel({
           )}
 
           {/* Order-size guidance (pre-quote): the entered amount is below the
-          solver's stable USD minimum, so guide instead of quoting. */}
-          {!routeBlocked && orderOutOfBounds && (
+          solver's stable USD minimum, so guide instead of quoting. Candidate D
+          says it under the amount. */}
+          {!candidateD && !routeBlocked && orderOutOfBounds && (
             <div className="error-display error-display--liquidity" role="status">
               <div className="error-content">
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>

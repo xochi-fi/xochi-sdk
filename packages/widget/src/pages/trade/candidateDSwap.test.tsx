@@ -354,13 +354,13 @@ describe("Candidate D swap card", () => {
     fireEvent.change(payAmount(), { target: { value: "1" } });
     await waitFor(
       () =>
-        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+        expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Minimum order is $5."),
       WAIT,
     );
-    // The "Amount out of range" status already announces the minimum: the
-    // note's own line stays out of the live caption, so it is said once.
-    await waitFor(() => expect(regionsSaying("Minimum order is $5.")).toHaveLength(1), WAIT);
-    expect(liveRegion().textContent).not.toContain("Outside limits");
+    // The note under the amount is all there is to see; the live caption says it once.
+    expect(document.querySelector(".error-display")).toBeNull();
+    expect(regionsSaying("Minimum order is $5.")).toEqual([liveRegion()]);
+    expect(liveRegion().textContent).toBe("Amount out of range. Minimum order is $5.");
   });
 
   it("clears the earlier quote when the amount drops under the minimum", async () => {
@@ -386,7 +386,7 @@ describe("Candidate D swap card", () => {
     fireEvent.change(payAmount(), { target: { value: "1" } });
     await waitFor(
       () =>
-        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+        expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Minimum order is $5."),
       WAIT,
     );
     await waitFor(() => expect(receive()?.value ?? "").not.toBe("19.9"), WAIT);

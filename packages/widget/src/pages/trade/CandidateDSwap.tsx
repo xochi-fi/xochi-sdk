@@ -315,7 +315,7 @@ export function UsdNote({ value }: { value: number | null }) {
 /** One inline note: icon and words, never colour alone. A hidden timer keeps its place. */
 export function FieldNote(
   props:
-    | { kind: "limits" | "balance"; detail?: string | null }
+    | { kind: "limits" | "balance"; detail?: string | null; says?: string | null }
     | { kind: "timer"; seconds: number; total: number; short?: boolean; hidden?: boolean },
 ) {
   if (props.kind === "timer") {
@@ -345,7 +345,7 @@ export function FieldNote(
   return (
     <span className="cd-note cd-note--warn" title={props.detail ?? undefined}>
       <WarnIcon />
-      <span>{FIELD_NOTE_TEXT[props.kind]}</span>
+      <span>{props.says ?? FIELD_NOTE_TEXT[props.kind]}</span>
       {props.detail && <span className="sr-only">: {props.detail}</span>}
     </span>
   );

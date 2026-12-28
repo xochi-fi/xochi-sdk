@@ -558,7 +558,7 @@ describe("Candidate D sweep pages", () => {
       },
       "1",
     );
-    await screen.findByText("Amount out of range", undefined, WAIT);
+    await screen.findByText("Minimum order is $5.", undefined, WAIT);
     await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
     check("swapUnderMinimum");
     cleanup();

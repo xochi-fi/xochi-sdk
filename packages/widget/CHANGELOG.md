@@ -25,6 +25,7 @@
 - Candidate D: a declined Stealth set-up shows its answer until the next press, which brings the warning back before the wallet asks. A failed sign-in for a high fee stands in the review's title.
 - Candidate D: a swap the check against a loss of over 50% stops says why in the quote's card, with the fee, in place of a box of its own. The rest of the quote is behind its (i) or back once the quote can be used. "Increase the amount." shows only before a wallet connects.
 - Candidate D: the (i) on a stablecoin quote says "mostly network cost. Increase the amount." only when the fee is at least half of what is lost. It said so of a bad rate too.
+- Candidate D: an amount under the minimum says "Minimum order is $25." under the amount, once, in place of "Outside limits" and a box. The main button reads "Adjust amount" there after a failed tag lookup too; it read "Retry lookup".
 - The classic look's `Send` tab reads `Transfer`, as Candidate D's does. Its id, `send`, and every URL parameter and event are the same.
 - Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
 - Send shows what the recipient lookup says ("Looking up…", "Not found", "Lookup unavailable" with `Retry`) on the "To" line, in place of rows of its own.

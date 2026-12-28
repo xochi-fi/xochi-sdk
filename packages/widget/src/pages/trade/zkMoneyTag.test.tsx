@@ -689,6 +689,31 @@ describe("zk.money destination", () => {
     expect(tagAnswer()).toBeNull();
   });
 
+  it("asks for the amount before the tag, under the minimum", async () => {
+    const capabilities = {
+      body: {
+        ...CAPABILITIES.body,
+        capabilities: { ...CAPABILITIES.body.capabilities, order_bounds_usd: { min: 5 } },
+      },
+    };
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, [], 200, capabilities));
+    const { config } = await renderTrade(<SwapPanel />, { connected: true });
+    stubTagLookup(config).resolveAlias.mockRejectedValue(new Error("no RPC"));
+    fireEvent.click(await offeredZkMoneyShortcut());
+    fireEvent.change(tagField(), { target: { value: `@${TAG}` } });
+    const main = () => document.querySelector<HTMLButtonElement>(".submit-btn");
+    const pay = (value: string) =>
+      fireEvent.change(screen.getByLabelText(payLabel()), { target: { value } });
+    await screen.findByRole("button", { name: "Retry lookup" }, WAIT);
+    pay("1");
+    await waitFor(() => expect(main()?.textContent).toBe("Adjust amount"), WAIT);
+    expect(main()?.disabled).toBe(true);
+    pay("20");
+    await waitFor(() => expect(main()?.textContent).not.toBe("Adjust amount"), WAIT);
+    const retry = screen.getByRole("button", { name: "Retry lookup" });
+    expect(retry === main()).toBe(candidateD());
+  });
+
   it("says zk.money's most per send, in place of a wrong reason", async () => {
     await quoteToTag(
       quoteWire({
