@@ -344,7 +344,7 @@ describe("estimate and review", () => {
     expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
   });
 
-  describe("opens in the currency the figures show", () => {
+  describe("opens in the chosen display currency", () => {
     type Bridge = NonNullable<Parameters<typeof usePreferencesSource>[0]>;
     type Shown = ReturnType<Bridge["preferences"]>;
 
@@ -379,7 +379,7 @@ describe("estimate and review", () => {
     const opened = () => screen.getByLabelText<HTMLSelectElement>("Receive in").value;
 
     it.each([
-      // [figures, the host's URL, Cash out]
+      // [display currency, the host's URL, Cash out]
       ["GBP", undefined, "GBP"],
       ["EUR", undefined, "EUR"],
       ["USD", undefined, "USD"],
@@ -387,7 +387,7 @@ describe("estimate and review", () => {
       ["GBP", "EUR", "EUR"],
       ["GBP", "USD", "USD"],
       ["GBP", "CAD", "USD"],
-    ])("figures in %s, host %s: %s", async (figures, url, expected) => {
+    ])("display currency %s, host %s: %s", async (figures, url, expected) => {
       await framed(figures, url);
       expect(opened()).toBe(expected);
     });

@@ -173,7 +173,7 @@ function WalletPaymentAppSend({
   const [drag, setDrag] = useState<Drag>();
   const currencies = port.payoutCurrencies();
   const [editCurrency, setEditCurrency] = useState<string>();
-  // The host's currency, else the one the figures show; still once an app or an amount is in.
+  // The host's currency, else the chosen display currency; still once an app or an amount is in.
   const { preferences } = usePreferences();
   const opening = fiatCurrency ?? preferences.currency;
   const [held, setHeld] = useState(opening);

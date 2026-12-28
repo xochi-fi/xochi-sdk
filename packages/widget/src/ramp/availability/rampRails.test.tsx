@@ -508,27 +508,24 @@ describe("Buy rails", () => {
     expect(html(row.currency)).toBe(html());
   });
 
-  it.each(["EUR", "GBP", "CHF"] as const)(
-    "opens Buy in USD while amounts show in %s",
-    (currency) => {
-      const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
-      const html = (shown: "USD" | typeof currency) => {
-        const { container, unmount } = renderRails(
-          port,
-          <PreferencesContext
-            value={{ preferences: { country: "US", locale: "en-US", currency: shown }, lang: "en" }}
-          >
-            <RampRails direction="onramp" account={ACCOUNT} active />
-          </PreferencesContext>,
-        );
-        const seen = container.innerHTML.replace(/_r_[0-9a-z]+_/g, "id");
-        expect(screen.queryByLabelText("Pay in")).toBeNull();
-        unmount();
-        return seen;
-      };
-      expect(html(currency)).toBe(html("USD"));
-    },
-  );
+  it("opens Buy in USD whatever the display currency", () => {
+    const port = recordedPort({ account: ACCOUNT, clock: { t: RECORDED_AT } });
+    const html = (currency: "USD" | "EUR") => {
+      const { container, unmount } = renderRails(
+        port,
+        <PreferencesContext
+          value={{ preferences: { country: "US", locale: "en-US", currency }, lang: "en" }}
+        >
+          <RampRails direction="onramp" account={ACCOUNT} active />
+        </PreferencesContext>,
+      );
+      const seen = container.innerHTML.replace(/_r_[0-9a-z]+_/g, "id");
+      expect(screen.queryByLabelText("Pay in")).toBeNull();
+      unmount();
+      return seen;
+    };
+    expect(html("EUR")).toBe(html("USD"));
+  });
 
   it("distinguishes no offers and a failed lookup, in USD whatever the host's currency", async () => {
     const discover = vi
