@@ -238,6 +238,21 @@
   margin: 0;
 }
 
+/* This sale can already be linked: the line lights up once. Paint only, so nothing moves. */
+.stealth-send__linked {
+  --ss-linked: color-mix(in srgb, var(--ss-warn) 22%, transparent);
+  border-radius: 2px;
+  animation: stealth-send-linked 2.4s ease-in-out;
+}
+
+@keyframes stealth-send-linked {
+  15%,
+  65% {
+    background: var(--ss-linked);
+    box-shadow: 0 0 0 2px var(--ss-linked);
+  }
+}
+
 .stealth-send__unchecked {
   display: flex;
   flex-wrap: wrap;
@@ -498,5 +513,11 @@
   .stealth-send__progress::after {
     animation: none;
     left: 35%;
+  }
+
+  .stealth-send__linked {
+    background: var(--ss-linked);
+    box-shadow: 0 0 0 2px var(--ss-linked);
+    animation: none;
   }
 }

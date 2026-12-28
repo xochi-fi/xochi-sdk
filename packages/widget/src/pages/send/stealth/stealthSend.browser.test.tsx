@@ -533,6 +533,61 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
     await context.close();
   });
 
+  it.each(THEMES)("highlights the linked line without moving anything (%s)", async (theme) => {
+    const ready = { status: "ready", fee: 13_700n, stays: 336_300n, gets: "≈ 19.65 USD" } as const;
+    const measure = async (linked: boolean, reducedMotion: "reduce" | "no-preference") => {
+      const tab = await browser.newPage({ viewport: { width: 360, height: 900 }, reducedMotion });
+      await tab.setContent(
+        `<!doctype html><html data-look="candidate-d" data-theme="${theme}"><head><style>${css}</style></head>` +
+          `<body style="margin:0;background:var(--obsidian)"><div class="send-card">` +
+          `${withImages(renderToStaticMarkup(cashout({ ...ready, linked })))}</div></body></html>`,
+      );
+      const seen = await tab.evaluate(() => {
+        // Its middle, where the tint is full.
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 1_000;
+        }
+        const canvas = document.createElement("canvas").getContext("2d", {
+          willReadFrequently: true,
+        })!;
+        const paint = (layers: Element[], text?: Element) => {
+          for (const el of layers) {
+            canvas.fillStyle = getComputedStyle(el).backgroundColor;
+            canvas.fillRect(0, 0, 1, 1);
+          }
+          if (text) {
+            canvas.fillStyle = getComputedStyle(text).color;
+            canvas.fillRect(0, 0, 1, 1);
+          }
+          return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        };
+        const line = document.querySelectorAll(".stealth-send__warnings > p")[1]!;
+        const card = document.querySelector(".send-card")!;
+        const layers = [document.body, card, line];
+        return {
+          boxes: [...card.querySelectorAll("*")].map((el) =>
+            JSON.stringify(el.getBoundingClientRect()),
+          ),
+          plain: paint([document.body, card]),
+          back: paint(layers),
+          text: paint(layers, line),
+        };
+      });
+      await tab.close();
+      return seen;
+    };
+    const plain = await measure(false, "no-preference");
+    expect(plain.back).toEqual(plain.plain);
+    for (const motion of ["no-preference", "reduce"] as const) {
+      const lit = await measure(true, motion);
+      expect(lit.boxes).toEqual(plain.boxes);
+      expect(lit.back).not.toEqual(lit.plain);
+      const [text, back] = [lit.text, lit.back].map((rgb) => [...rgb, 1] as Rgba);
+      expect(contrast(text!, back!), motion).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   // Classic nests the claims in Receive's card: phones leave them 160 to 210 px.
   it("keeps numbers whole in narrow cards at double text", async () => {
     const tab = await browser.newPage();

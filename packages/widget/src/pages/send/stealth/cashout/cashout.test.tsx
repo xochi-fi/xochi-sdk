@@ -453,6 +453,27 @@ describe("cash out", () => {
     expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
   });
 
+  it.each([
+    ["elsewhere", true],
+    ["not_seen", false],
+    ["unknown", false],
+    ["another_value", false],
+    [7, false],
+    [undefined, false],
+  ])("marks the linked line only for payeeSeen %s, and never holds the sale", async (seen, lit) => {
+    const { riddler, view } = mount({ stub: { serve: (body) => ({ ...body, payeeSeen: seen }) } });
+    await review();
+    const lines = [...view.container.querySelectorAll(".stealth-send__warnings > p")];
+    expect(lines.map((line) => [line.textContent, line.className])).toEqual([
+      ["Buyer sees your name, tied to this payment.", ""],
+      ["All sales to this account are publicly linked.", lit ? "stealth-send__linked" : ""],
+      ["Tip: use a payout account only for private sales.", ""],
+    ]);
+    await confirm("Hold to cash out", "Cash out");
+    expect(await screen.findByText("Finding a buyer")).toBeTruthy();
+    expect(riddler.requests.submit).toHaveLength(1);
+  });
+
   it("finds an open sale with nothing stored, and Withdraw brings Send back", async () => {
     world.open();
     const row = { ...held, amount: world.balance };

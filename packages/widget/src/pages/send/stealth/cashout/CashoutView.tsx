@@ -16,12 +16,14 @@ export type CashoutState =
   /**
    * `stays` is left at the address; `gets` is what the sale brings, as shown ("≈ 19.98 USD").
    * At the live rate that is only today's value: `market` has the rate now and the floor.
+   * `linked`: another address already sold to this account, so that warning is highlighted.
    */
   | {
       status: "ready";
       fee: bigint;
       stays: bigint;
       gets: string;
+      linked?: boolean;
       market?: { rate: string; min: string };
     };
 
@@ -160,7 +162,13 @@ export function CashoutView({
           </svg>
           <div className="stealth-send__warnings">
             <p>{COPY.buyerSees}</p>
-            <p>{COPY.linksPayout}</p>
+            <p
+              className={
+                state.status === "ready" && state.linked ? "stealth-send__linked" : undefined
+              }
+            >
+              {COPY.linksPayout}
+            </p>
             <p>{COPY.privateAccountTip}</p>
           </div>
         </div>

@@ -115,7 +115,7 @@ export interface HeldSaleRequest extends Partial<HeldMarketRequest> {
 
 /**
  * `POST /xochi/claim/held/cashout/prepare` (item 719, Riddler item 720); answers as a
- * held-move prepare, whose extra fields (`reserve`, `lockedAmount`, `freesAt`) are unused.
+ * held-move prepare, whose other extra fields (`reserve`, `lockedAmount`, `freesAt`) are unused.
  */
 export type HeldCashoutRequest = {
   chainId: number;
@@ -147,6 +147,11 @@ export const heldPrepareSchema = z.object({
       z.null(),
     ])
     .optional(),
+  /**
+   * An open only: whether another address ever listed this payout account on Peer. It only
+   * colours a line, so anything else is read as absent and never fails the prepare.
+   */
+  payeeSeen: z.enum(["elsewhere", "not_seen", "unknown"]).optional().catch(undefined),
 });
 
 export type HeldPrepared = z.infer<typeof heldPrepareSchema>;

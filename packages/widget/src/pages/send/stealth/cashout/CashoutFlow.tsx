@@ -166,7 +166,7 @@ export function OpenSale({
           }
         }
         if (!answer.ok) return settle(refusedOpen(refusalOf(answer)));
-        const { feeCap } = answer.quote.prepared;
+        const { feeCap, payeeSeen } = answer.quote.prepared;
         const at = (perUsdc: bigint) => (amount * perUsdc) / 10n ** 18n;
         return settle(
           {
@@ -174,6 +174,7 @@ export function OpenSale({
             fee: feeCap,
             stays: balance - amount - feeCap,
             gets: formatEstimate(at(rate).toString(), currency, 6),
+            linked: payeeSeen === "elsewhere",
             ...(terms.market && {
               market: {
                 rate: `${formatTokenAmount(rate, 18, 4)} ${currency}`,
