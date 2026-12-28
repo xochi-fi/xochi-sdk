@@ -974,6 +974,16 @@ function receiveCeiling(m: Model, ctx: Context, opts: QuoteOpts): string | undef
     : undefined;
 }
 
+/**
+ * A quote refused before anything was sent. No answer is coming, so a form that
+ * was loading one goes back to idle, without the quote it was replacing.
+ */
+function refuseUnsent(m: Model, fx: Effect[], opts: QuoteOpts, error: string): Model {
+  endAllocation(fx, opts, false);
+  const loading = m.intent.status === "quoting";
+  return patch(m, loading ? { status: "idle", quote: null, error } : { error });
+}
+
 function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model {
   // "May have moved" holds until Reset: no quote lands over it and offers the
   // trade again before the user has checked what the last order did.
@@ -1016,8 +1026,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   }
   if (shieldedLongTail(ctx)) {
     log(fx, "error", `${LOG} ${SHIELDED_LONG_TAIL}`);
-    endAllocation(fx, opts, false);
-    return patch(m, { error: "This route is not available right now." });
+    return refuseUnsent(m, fx, opts, "This route is not available right now.");
   }
   const access = quoteAccessDecision({
     connected: !!address,
@@ -1027,8 +1036,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   });
   const firmCorridor = ctx.expandedRoute?.quote === "firm" && ctx.expandedRoute.newCorridor;
   if (access === "needs_wallet" || (!address && firmCorridor)) {
-    endAllocation(fx, opts, false);
-    return patch(m, { error: "Connect a wallet to quote this route" });
+    return refuseUnsent(m, fx, opts, "Connect a wallet to quote this route");
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const ceiling = receiveCeiling(m, ctx, opts);

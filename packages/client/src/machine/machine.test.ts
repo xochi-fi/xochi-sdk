@@ -168,6 +168,29 @@ describe("preview and connect", () => {
     expect(apiCalls(fx, "quote")).toHaveLength(0);
     expect(s.intent.error).toBe("Connect a wallet to quote this route");
   });
+
+  it("stops loading, without the old quote, when the wallet leaves a stealth quote", () => {
+    const stealthMetaAddress = {
+      spendingPubKey: `0x02${"11".repeat(32)}`,
+      viewingPubKey: `0x03${"22".repeat(32)}`,
+      chainId: 8453,
+    } as const;
+    const stealth = ctx({ settlementPreference: "stealth", stealthMetaAddress });
+    const s = new Session(stealth);
+    s.quoteWith(quote());
+    s.requestQuote("2500000");
+    expect(s.intent.status).toBe("quoting");
+    s.send({
+      type: "ContextChanged",
+      ctx: { ...stealth, wallet: ctx({}, { address: null }).wallet },
+    });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    expect(s.intent).toMatchObject({
+      status: "idle",
+      quote: null,
+      error: "Connect a wallet to quote this route",
+    });
+  });
 });
 
 describe("quote", () => {
