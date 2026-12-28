@@ -1001,7 +1001,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* "Gasless" is the usual case, unsaid, as on a phone. */
+/* "Gasless" is the usual case, unsaid. */
 :root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
   display: none;
 }

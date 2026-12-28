@@ -691,7 +691,7 @@ export function QuoteDetails({
           {(() => {
             const words = paymentWords(paymentMethod, Boolean(quote.pullAuthorization), approval);
             return (
-              // Plain "Gasless" (nothing to approve) is the row a phone drops (phone.css).
+              // Plain "Gasless" (nothing to approve) is the row no width shows (swap.css).
               <div
                 className="cd-quote__row cd-quote__row--payment"
                 data-routine={words === "Gasless" ? "" : undefined}
