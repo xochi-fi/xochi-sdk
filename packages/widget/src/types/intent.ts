@@ -53,6 +53,7 @@ export interface Token {
   decimals: number;
   chainId: ExtendedChainId;
   logoUri?: string;
+  longTail?: true;
 }
 
 // FeeBreakdown is defined in @xochi/client so the worker, the derive helper,

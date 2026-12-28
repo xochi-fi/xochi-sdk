@@ -7,7 +7,7 @@
  * order details" and the report.
  */
 
-import { getTokenInfoForChain } from "@xochi/client";
+import { listedTokenInfo } from "./tokenInfo.js";
 import type { IntentStatus } from "../types/intent.js";
 import type { SwapActivityItem } from "../types/activity.js";
 
@@ -124,10 +124,8 @@ export function buildHistoryFailureRef(
     fromChainId: item.data.fromChainId,
     toChainId: item.data.toChainId,
     fromToken:
-      getTokenInfoForChain(item.data.fromToken, item.data.fromChainId)?.symbol ??
-      item.data.fromToken,
-    toToken:
-      getTokenInfoForChain(item.data.toToken, item.data.toChainId)?.symbol ?? item.data.toToken,
+      listedTokenInfo(item.data.fromToken, item.data.fromChainId)?.symbol ?? item.data.fromToken,
+    toToken: listedTokenInfo(item.data.toToken, item.data.toChainId)?.symbol ?? item.data.toToken,
     fromAmount: item.data.fromAmount,
     wallet,
     appVersion,

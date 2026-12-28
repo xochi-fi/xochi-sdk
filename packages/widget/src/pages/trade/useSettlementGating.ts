@@ -418,8 +418,7 @@ export function useSettlementGating({
       settlementRouteAuthorized &&
       !(requestedSettlement === "stealth" && !stealthRecipient && holdStealthQuote) &&
       !recipientInvalid &&
-      hostRecipientCurrent &&
-      (!expandedRoute || !capabilitiesFetching),
+      hostRecipientCurrent,
     trustScore,
     slippageBps,
     recipientAddress: isNonEvmDest ? sentRecipient : publicRecipient,

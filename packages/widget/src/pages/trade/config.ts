@@ -19,6 +19,7 @@ import {
   type SelectableChainId,
   type TokenInfo,
 } from "@xochi/client";
+import { tokenListed } from "../../lib/tokenInfo.js";
 import { ARC_BROWSER_ENABLED as ARC_LIVE, CANTON_DESTINATION_LIVE } from "../../config.js";
 
 // The configurator preview imports it from here.
@@ -262,7 +263,7 @@ export const DEFAULT_TO_CHAIN_ID: ChainId = 42161;
  * `planResume`) could not express a Tron leg and refused the whole trade.
  */
 export const findTokenBySymbol = (chainId: SelectableChainId, symbol: string): Token | undefined =>
-  TOKENS[chainId]?.find((t) => t.symbol === symbol);
+  TOKENS[chainId]?.find((t) => t.symbol === symbol && tokenListed(t));
 
 /**
  * The tokens a fresh panel opens on: USDC on both default chains, a route the

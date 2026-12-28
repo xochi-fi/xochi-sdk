@@ -79,11 +79,16 @@ export interface WidgetSettings {
   >;
   arcRpcUrl?: string;
   arcLive?: boolean;
+  /**
+   * Offers long-tail tokens (MAGIC) to sell, on routes the live matrix lists.
+   * A firm sale also needs `longTailDeployment`. Default off: such a token
+   * appears nowhere in the widget.
+   */
   longTailOriginsLive?: boolean;
   /**
    * Operator-pinned sellers from a reviewed deployment, keyed by origin chain.
    * Narrows `TRUSTED_LONG_TAIL_SELLERS` (@xochi/client); a window it does not
-   * cover is dropped, never trusted.
+   * cover is dropped, never trusted. Unset narrows nothing; `{}` trusts none.
    */
   longTailSellers?: LongTailSellerPins;
   /**
@@ -91,6 +96,11 @@ export interface WidgetSettings {
    * that deployment's sellers in `TRUSTED_LONG_TAIL_SELLERS`; unset trusts none.
    */
   longTailDeployment?: string;
+  /**
+   * Offers payouts in ETH, and in WETH bought with another token, on the
+   * expanded routes the live matrix lists. WETH from a long-tail sale needs
+   * only `longTailOriginsLive`. Default off.
+   */
   ethDestinationsLive?: boolean;
   btcSolDestinationsLive?: boolean;
   gnosisLive?: boolean;
@@ -377,28 +387,30 @@ export function configureWidget(settings: WidgetSettings): void {
     erc3009ByChain: erc3009AllowlistByChain,
     ...(solverPin.permit2Allowlist ? { permit2: normalize(solverPin.permit2Allowlist) } : {}),
   });
-  LONG_TAIL_SELLERS = Object.freeze(
-    Object.fromEntries(
-      Object.entries(settings.longTailSellers ?? {}).map(([chainId, windows]) => {
-        if (
-          !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
-          !Array.isArray(windows) ||
-          windows.length === 0 ||
-          !windows.every(isLongTailSellerWindow)
-        ) {
-          throw new Error("Invalid long-tail origin seller pin windows");
-        }
-        return [
-          chainId,
-          Object.freeze(
-            windows.map(({ seller, valid_from, valid_until }) =>
-              Object.freeze({ seller, valid_from, valid_until }),
+  LONG_TAIL_SELLERS =
+    settings.longTailSellers &&
+    Object.freeze(
+      Object.fromEntries(
+        Object.entries(settings.longTailSellers).map(([chainId, windows]) => {
+          if (
+            !SUPPORTED_CHAIN_IDS.some((id) => String(id) === chainId) ||
+            !Array.isArray(windows) ||
+            windows.length === 0 ||
+            !windows.every(isLongTailSellerWindow)
+          ) {
+            throw new Error("Invalid long-tail origin seller pin windows");
+          }
+          return [
+            chainId,
+            Object.freeze(
+              windows.map(({ seller, valid_from, valid_until }) =>
+                Object.freeze({ seller, valid_from, valid_until }),
+              ),
             ),
-          ),
-        ];
-      }),
-    ),
-  );
+          ];
+        }),
+      ),
+    );
   LONG_TAIL_DEPLOYMENT = settings.longTailDeployment;
   PULL_RECIPIENTS = pullRecipients;
   SOLVER_PIN = solverPinFor(pullRecipients);

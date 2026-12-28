@@ -30,6 +30,16 @@
       "details": "Unmodified Canton Coin profile image for CoinMarketCap asset 37263. The same mark appears on the Cantonscan CC token profile and CoinGecko Canton profile, both of which identify CC and link the official Canton Network. Rights-holder redistribution permission remains unverified."
     },
     {
+      "path": "src/assets/tokens/magic.png",
+      "status": "project-exception",
+      "evidence": "https://s2.coinmarketcap.com/static/img/coins/128x128/14783.png",
+      "profile": "https://coinmarketcap.com/currencies/magic-token/",
+      "crossCheck": "https://www.coingecko.com/en/coins/magic",
+      "sha256": "b81943d7c0ebcfb8d5cd57cd9a4d1c4f5e4afc6a4b9e6f11b08022552932aeb9",
+      "ownerDecision": "Item 664: owner answered yes, in this SDK change, to adding MAGIC to the token list with its icon.",
+      "details": "Unmodified Treasure (MAGIC) profile image for CoinMarketCap asset 14783, whose profile names the Arbitrum One contract 0x539bdE0d7Dbd336b79148AA742883198BBF60342. Token identity only. No licence was found; rights-holder redistribution permission remains unverified."
+    },
+    {
       "path": "src/assets/fonts/*.woff2",
       "status": "cleared",
       "license": "OFL-1.1",

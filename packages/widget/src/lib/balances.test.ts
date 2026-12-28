@@ -149,7 +149,7 @@ describe("public wallet asset discovery", () => {
     if (!capabilities) throw new Error("Capability fixture is invalid");
     const tokens = publicBalanceTokens(capabilities);
     for (const chainId of SUPPORTED_CHAIN_IDS) {
-      for (const token of TOKENS[chainId]) {
+      for (const token of TOKENS[chainId].filter(({ longTail }) => !longTail)) {
         expect(tokens).toContainEqual(expect.objectContaining({ chainId, ...token }));
       }
     }

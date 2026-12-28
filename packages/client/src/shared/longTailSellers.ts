@@ -153,23 +153,35 @@ export function isPinnedLongTailSellerWindow(
 }
 
 /**
- * Whether a venue's advertised seller windows for `chainId` may admit a firm
- * long-tail quote: at least one is advertised, and EVERY advertised window is
- * pinned. One unpinned window refuses the chain, since the venue may pick any
- * advertised seller for the next quote.
+ * A venue's advertised seller windows for `chainId` when they may admit a firm
+ * long-tail quote, else null: at least one is advertised, and EVERY advertised
+ * window is pinned. One unpinned window refuses the chain, since the venue may
+ * pick any advertised seller for the next quote.
  */
+export function pinnedAdvertisedSellers(
+  advertised: unknown,
+  chainId: number,
+  pins: LongTailSellerPinMap,
+): readonly LongTailSellerWindow[] | null {
+  if (typeof advertised !== "object" || advertised === null) return null;
+  const windows: unknown = (advertised as Record<string, unknown>)[String(chainId)];
+  return Array.isArray(windows) &&
+    windows.length > 0 &&
+    windows.every(
+      (window): window is LongTailSellerWindow =>
+        isLongTailSellerWindowShape(window) && isPinnedLongTailSellerWindow(window, chainId, pins),
+    )
+    ? windows
+    : null;
+}
+
+/** Whether `pinnedAdvertisedSellers` admits the chain. */
 export function advertisedLongTailSellersPinned(
   advertised: unknown,
   chainId: number,
   pins: LongTailSellerPinMap,
 ): boolean {
-  if (typeof advertised !== "object" || advertised === null) return false;
-  const windows: unknown = (advertised as Record<string, unknown>)[String(chainId)];
-  return (
-    Array.isArray(windows) &&
-    windows.length > 0 &&
-    windows.every((window) => isPinnedLongTailSellerWindow(window, chainId, pins))
-  );
+  return pinnedAdvertisedSellers(advertised, chainId, pins) !== null;
 }
 
 /**
@@ -202,7 +214,7 @@ export function pinnedLongTailSeller(
 /**
  * Narrow caller-supplied seller pins (a host's configuration) to the pinned
  * allowlist: a caller can drop windows, never add one. Undefined means "no
- * narrowing", so the allowlist itself applies.
+ * narrowing", so the allowlist itself applies; an untyped caller's null pins none.
  */
 export function trustedLongTailSellerPins(
   callerPins: LongTailSellerPinMap | undefined,
@@ -210,7 +222,7 @@ export function trustedLongTailSellerPins(
 ): LongTailSellerPinMap {
   if (callerPins === undefined) return pins;
   const out: Record<number, readonly LongTailSellerWindow[]> = {};
-  for (const [key, windows] of Object.entries(callerPins)) {
+  for (const [key, windows] of Object.entries(callerPins ?? {})) {
     const chainId = Number(key);
     if (!Number.isSafeInteger(chainId) || !Array.isArray(windows)) continue;
     const kept = windows.filter((window) => isPinnedLongTailSellerWindow(window, chainId, pins));

@@ -11,7 +11,12 @@
 
 import { describe, it, expect } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
-import { buildDepositAttestationMessage, type DepositAttestationFields } from "@xochi/signer";
+import {
+  buildDepositAttestationMessage,
+  parseCapabilities,
+  type DepositAttestationFields,
+} from "@xochi/signer";
+import { resolveRouteModel } from "../routeModel.js";
 import { TRON_CHAIN_ID, trustedPullRecipients } from "../shared/index.js";
 import type { Context, Effect, MachineConfig } from "./machine.js";
 import { verifyStoredDeposit } from "./deposit.js";
@@ -641,6 +646,66 @@ describe("deposit attestation verified by the signer at ingest", () => {
     expect(s.intent.attestedDeposit).toEqual({ attested: fields, attestation });
     expect(s.model.seenDepositAddresses).toEqual({ [DEPOSIT_ADDRESS]: "xi_dep1" });
     // No signature on a deposit route: Confirm reveals the address.
+    s.send({ type: "SignRequested" });
+    expect(s.intent.status).toBe("awaiting_deposit");
+  });
+
+  it("quotes a Tron row of a 0.15 matrix unmarked, through to the deposit address", async () => {
+    const usdtArbitrum = "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9";
+    const matrix = parseCapabilities({
+      spec_version: "0.15.0",
+      chains: [
+        { chain_id: TRON_CHAIN_ID, vm_type: "tvm" },
+        { chain_id: 42161, vm_type: "evm" },
+      ],
+      tokens: [
+        {
+          symbol: "USDT",
+          decimals: 6,
+          roles: ["origin", "destination"],
+          addresses: { [TRON_CHAIN_ID]: TRON_USDT, 42161: usdtArbitrum },
+        },
+      ],
+      routes: [
+        {
+          origin: { chain_id: TRON_CHAIN_ID, token: "USDT", asset_id: TRON_USDT },
+          destination: { kind: "chain", chain_id: 42161, token: "USDT", asset_id: usdtArbitrum },
+          privacy_modes: ["public"],
+          settlement: "inventory",
+          quote: "firm",
+          execute: true,
+        },
+      ],
+    })!;
+    const model = resolveRouteModel(matrix, "live", {
+      chainEnabledForRole: () => true,
+      presentationTokens: {},
+      requestedSpecVersion: "0.15",
+      expandedRoutes: { longTail: true },
+    });
+    const route = model.resolve(
+      { chainId: TRON_CHAIN_ID, token: model.originTokens.get(TRON_CHAIN_ID)![0]! },
+      { kind: "chain", chainId: 42161, token: model.destinationTokens.get(42161)![0]! },
+    );
+    if (route.status !== "available") throw new Error(route.reason);
+
+    const fields = signedFields({ to_token: usdtArbitrum });
+    const s = new Session(
+      { ...depositCtx(), toToken: usdtArbitrum, expandedRoute: route.expanded },
+      DEPOSIT_CONFIG,
+    );
+    s.send({ type: "QuoteRequested", amount: AMOUNT });
+    const price = only(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }), "quote"));
+    const session = only(
+      walletCalls(s.send({ type: "AllocateRequested", key: "k1", ref: "r1" }), "ensureSession"),
+    );
+    const order = only(
+      apiCalls(s.send({ type: "SessionReplied", flight: session.flight, result: "ok" }), "quote"),
+    );
+    expect(price.request).not.toHaveProperty("expandedQuote");
+    expect(order.request).not.toHaveProperty("expandedQuote");
+    const served = depositQuote(fields, await attest(fields));
+    s.send({ type: "QuoteReplied", flight: order.flight, result: { ok: true, quote: served } });
     s.send({ type: "SignRequested" });
     expect(s.intent.status).toBe("awaiting_deposit");
   });

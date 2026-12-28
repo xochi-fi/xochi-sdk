@@ -15,7 +15,8 @@
  */
 
 import { useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
-import { CHAIN_NAMES, getTokenInfoForChain } from "@xochi/client";
+import { CHAIN_NAMES } from "@xochi/client";
+import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { announcedPayout, ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
 import type { ChainId } from "../types/intent.js";
@@ -271,7 +272,7 @@ function tokenInfo(token: string, chainId: number): TokenInfo | undefined {
   const lower = token.toLowerCase();
   return lower === ERC5564_NATIVE_TOKEN
     ? { symbol: "ETH", decimals: 18 }
-    : getTokenInfoForChain(lower, chainId);
+    : listedTokenInfo(lower, chainId);
 }
 
 function tokenAmount(amount: bigint, token: string, chainId: number): string | null {
@@ -341,7 +342,7 @@ function groupPayments(payments: ChainStealthPayment[]) {
     const tokenInfo =
       token === ERC5564_NATIVE_TOKEN
         ? { symbol: "ETH", decimals: 18 }
-        : token && getTokenInfoForChain(token, payment.chainId);
+        : token && listedTokenInfo(token, payment.chainId);
     groups.set(key, {
       chainId: payment.chainId,
       symbol: tokenInfo ? tokenInfo.symbol : "Unknown asset",
