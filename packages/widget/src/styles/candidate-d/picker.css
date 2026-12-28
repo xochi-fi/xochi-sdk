@@ -450,7 +450,7 @@
   color: var(--cd-t2);
 }
 
-:root[data-look="candidate-d"] .cd-picker__row:not(:last-child) {
+:root[data-look="candidate-d"] .cd-picker__item > .cd-picker__row:not(:last-child) {
   padding-inline-end: 44px;
 }
 
@@ -462,11 +462,10 @@
   position: absolute;
   inset-block: 0;
   inset-inline-end: 0;
-  display: flex;
-  align-items: center;
 }
 
 :root[data-look="candidate-d"] .cd-picker__copy > .icon-btn {
+  height: 100%;
   color: var(--cd-t2);
 }
 

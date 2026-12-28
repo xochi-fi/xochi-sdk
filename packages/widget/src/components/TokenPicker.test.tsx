@@ -307,6 +307,8 @@ describe("TokenPicker", () => {
     expect(base.textContent).toContain("Transfer possible");
     expect(base.getAttribute("aria-disabled")).toBeNull();
     expect(base.querySelector("svg")).not.toBeNull();
+    // Its line stands where the address would: no copy button either.
+    expect(screen.queryByRole("button", { name: "Copy address, USDC Base" })).toBeNull();
     fireEvent.click(base);
     expect(onTransfer).toHaveBeenCalledTimes(1);
     expect(onSelect).not.toHaveBeenCalled();
@@ -360,7 +362,7 @@ describe("TokenPicker", () => {
     // No live price: never a stand-in.
     expect(holding(options()[0])).toEqual(["1,013", "--"]);
     expect(options()[0]?.getAttribute("aria-label")).toBe(
-      "USDC, USD Coin, on Base, Arbitrum, Ethereum, balance 1,013 USDC",
+      "USDC, USD Coin, on Base, Arbitrum, Ethereum, balance 1,013 USDC, --",
     );
     // A price arrives, then the display currency changes, while it is open.
     rerender(draw("USD", { USDC: live(1) }));
@@ -383,6 +385,38 @@ describe("TokenPicker", () => {
       ["Arbitrum", "1,000", "€800.00"],
       ["Ethereum"],
     ]);
+  });
+
+  it.each([
+    ["USD", 1, "<$0.01"],
+    ["EUR", 1, "<€0.01"],
+    ["USD", 0, "--"],
+    ["USD", -1, "--"],
+  ] as const)("values 0.001 USDC in %s at a price of %d as %s", (currency, price, shown) => {
+    const wallet = walletWith(
+      { [`${BASE}-USDC`]: 1_000n },
+      { USDC: { price, updatedAt: 0 }, EURe: { price: 1.25, updatedAt: 0 } },
+    );
+    render(
+      <PreferencesContext
+        value={{ preferences: { country: "US", locale: "en-US", currency }, lang: "en-US" }}
+      >
+        <TokenPicker {...props({ wallet })} />
+      </PreferencesContext>,
+    );
+    expect(options()[0]?.querySelector(".cd-picker__value")?.textContent).toBe(shown);
+  });
+
+  it("gives a token that can't be picked its reason, with no address, copy or arrow", () => {
+    const classify = (t: Token): PairAvailability =>
+      t.symbol === "USDC" ? available() : { state: "unsupported", reason: "No route." };
+    render(<TokenPicker {...props({ classify })} />);
+    // USDT is on two networks, DAI on one.
+    for (const option of options().slice(1)) {
+      expect(option.querySelector(".cd-picker__muted")?.textContent).toBe("No route.");
+      expect(option.querySelector(".cd-picker__chevron")).toBeNull();
+    }
+    expect(screen.queryByRole("button", { name: /^Copy address/ })).toBeNull();
   });
 
   it("writes a lone network's address on the row, and every network's on its step", () => {
@@ -483,6 +517,54 @@ describe("TokenPicker", () => {
     expect(document.activeElement).toBe(options()[2]);
     key("ArrowUp");
     expect(document.activeElement).toBe(options()[1]);
+  });
+
+  it("goes from a copy to the row itself with Home and End, and where a row has no copy", () => {
+    // DAI and USDT are on one network, USDC between them on two.
+    const tokensByChain = new Map<SelectableChainId, readonly Token[]>([
+      [ETHEREUM, [token(1, "DAI"), token(1, "USDC"), token(1, "USDT")]],
+      [BASE, [token(8453, "USDC")]],
+    ]);
+    render(<TokenPicker {...props({ tokensByChain })} />);
+    const from = (start: HTMLElement, key: string) => {
+      act(() => start.focus());
+      fireEvent.keyDown(start, { key });
+      return document.activeElement;
+    };
+    expect(from(copy("DAI Ethereum"), "ArrowDown")).toBe(options()[1]);
+    expect(from(copy("DAI Ethereum"), "End")).toBe(options()[2]);
+    expect(from(copy("USDT Ethereum"), "Home")).toBe(options()[0]);
+  });
+
+  it("keeps its place when balances arrive and the rows move", () => {
+    const { rerender } = render(<TokenPicker {...props()} />);
+    const wallet = walletWith({ [`${ETHEREUM}-DAI`]: 9n * 10n ** 18n });
+    act(() => copy("DAI Ethereum").focus());
+    rerender(<TokenPicker {...props({ wallet })} />);
+    const names = () => options().map((option) => option.getAttribute("aria-label")?.slice(0, 4));
+    expect(names()).toEqual(["DAI,", "USDC", "USDT"]);
+    expect(options().map((option) => option.tabIndex)).toEqual([0, -1, -1]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(options()[0]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(options()[1]);
+  });
+
+  it("keeps a row in Tab's reach when a network chip shortens the list", () => {
+    render(<TokenPicker {...props({ selectedToken: token(42161, "USDT") })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Base" }));
+    expect(options().map((option) => option.tabIndex)).toEqual([0]);
+  });
+
+  it("leaves the browser's Back and Forward keys alone", () => {
+    render(<TokenPicker {...props()} />);
+    const press = (init: object) => fireEvent.keyDown(options()[0]!, { key: "ArrowLeft", ...init });
+    // false: the picker took the key.
+    expect([press({}), press({ altKey: true }), press({ metaKey: true })]).toEqual([
+      false,
+      true,
+      true,
+    ]);
   });
 
   it("renders nothing while closed", () => {

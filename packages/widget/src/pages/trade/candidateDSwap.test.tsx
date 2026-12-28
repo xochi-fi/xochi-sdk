@@ -26,7 +26,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { SwapPanelD } from "../../test/SwapPanelD.js";
-import { SettlementSegments } from "./CandidateDSwap.js";
+import { SettlementSegments, UsdNote } from "./CandidateDSwap.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
@@ -518,5 +518,15 @@ describe("Candidate D swap card", () => {
     expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
       "true",
     );
+  });
+
+  it("says a value under one cent is under it, as the token picker does, and none for no value", () => {
+    const note = (value: number | null) => {
+      const { container, unmount } = render(<UsdNote value={value} livePrices={{}} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect([0.001, 0.01, 0, -1, null].map(note)).toEqual(["<$0.01", "≈ $0.01", "", "", ""]);
   });
 });

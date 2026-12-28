@@ -57,6 +57,23 @@ export function formatUsdIn(
   return rate === null ? formatFiat(usd, "USD") : formatFiat(usd / rate, currency);
 }
 
+/** `formatFiat`, but a positive amount under one cent reads "<€0.01", never zero. */
+const formatCents = (amount: number, currency: string): string =>
+  amount > 0 && amount < 0.005 ? `<${formatFiat(0.01, currency)}` : formatFiat(amount, currency);
+
+/**
+ * What an amount of a token is worth, as the picker and Trade show it: as
+ * `formatUsdIn`, but "<€0.01" under one cent, and "--" at a price of 0 or less.
+ */
+export function formatValueIn(
+  usd: number | null,
+  currency: PreferenceCurrency,
+  livePrices: Readonly<Record<string, LivePrice>>,
+): string {
+  if (usd === null || !(usd > 0)) return "--";
+  return convertedFiat(usd, currency, livePrices) ?? formatCents(usd, "USD");
+}
+
 /**
  * A USD value in `currency` for a figure that also has a USD wording of its
  * own: null when `currency` is USD or has no live rate, so the caller keeps
@@ -70,8 +87,5 @@ export function convertedFiat(
   if (currency === "USD") return null;
   const rate = usdPerUnit(currency, livePrices);
   if (rate === null) return null;
-  const amount = usd / rate;
-  return amount > 0 && amount < 0.005
-    ? `<${formatFiat(0.01, currency)}`
-    : formatFiat(amount, currency);
+  return formatCents(usd / rate, currency);
 }

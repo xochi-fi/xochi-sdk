@@ -3,7 +3,7 @@
  * stylesheet, on the real picker markup (`candidate-d-picker-dom.json`, kept
  * current by candidateDPickerDom.test.tsx): the From token step, its network
  * step, the To network step with Transfer possible, and the network-only
- * step, at 440 and 360 px and a 360 px widget at 125 % (288 CSS px), in the
+ * step, at 440, 360 and 344 px and a 360 px widget at 125 % (288 CSS px), in the
  * dim, light and dark (high contrast) themes, plus two long variants (the
  * network step with PYUSD on Robinhood and a seven-digit balance; the token
  * step with PYUSD, "+12" badges and an eight-digit balance):
@@ -15,7 +15,10 @@
  *     more;
  *   - a row that can't be picked has a dashed edge, not only a colour, and
  *     its reason wraps rather than being cut;
- *     Transfer possible shows its icon beside its words.
+ *     Transfer possible shows its icon beside its words;
+ *   - a row's name, figures and copy button never overlap, its copy button
+ *     fills it, its figures line up with the other rows', and a one-network
+ *     token's address is whole or absent.
  * Classic is held unchanged by candidateDShell.browser.test.tsx.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
@@ -50,7 +53,7 @@ if (!available && process.env.CI) {
 const PICKERS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-picker-dom.json"), "utf8"),
 ) as Record<string, string>;
-const CAPTURED = ["from-token", "from-network", "to-network", "chain"] as const;
+const CAPTURED = ["from-token", "from-network", "to-network", "chain", "one-network"] as const;
 const STATES = [...CAPTURED, "long", "long-token"] as const;
 
 /** The network step at its longest: PYUSD on Robinhood with a large balance. */
@@ -177,7 +180,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
 
   it.each(
     STATES.flatMap((state) =>
-      [440, 360, 320, 288].flatMap((width) =>
+      [440, 360, 344, 320, 288].flatMap((width) =>
         (["dim", "light", "dark"] as const).map((theme) => ({ state, width, theme })),
       ),
     ),
@@ -231,6 +234,43 @@ describe.skipIf(!available)("Candidate D picker", () => {
           );
         })
         .map((element) => element.textContent);
+      const rowFaults = Array.from(document.querySelectorAll(".cd-picker__item")).flatMap(
+        (item) => {
+          const parts = Array.from(
+            item.querySelectorAll(
+              ".cd-picker__symbol, .cd-picker__badges > *, .cd-picker__amount, .cd-picker__value, .cd-picker__chevron, .icon-btn",
+            ),
+          )
+            // What a row has no room for is under its edge, unseen.
+            .filter((part) => {
+              const line = part.closest(".cd-picker__badges");
+              return line === null || box(part).top < box(line).bottom;
+            });
+          const over = parts.flatMap((a, index) =>
+            parts
+              .slice(index + 1)
+              .filter(
+                (b) =>
+                  Math.min(box(a).right, box(b).right) - Math.max(box(a).left, box(b).left) > 0.5 &&
+                  Math.min(box(a).bottom, box(b).bottom) - Math.max(box(a).top, box(b).top) > 0.5,
+              )
+              .map((b) => `${a.className} over ${b.className}`),
+          );
+          const button = item.querySelector(".icon-btn");
+          const row = box(item.querySelector(".cd-picker__row")!);
+          const line = item.querySelector(".cd-picker__badges");
+          return [
+            ...over,
+            ...(button && box(button).height < row.height - 0.5 ? ["copy shorter than row"] : []),
+            ...(line && box(line).height > 16.5 ? [`badges ${box(line).height}`] : []),
+          ];
+        },
+      );
+      const amountEdges = new Set(
+        Array.from(document.querySelectorAll(".cd-picker__amount"), (e) =>
+          Math.round(box(e).right),
+        ),
+      ).size;
       const transfer = document.querySelector(".cd-picker__transfer");
       // Network badges: 16 px marks with a gap, never overlapped (item 527).
       const badgeFaults = Array.from(
@@ -248,6 +288,8 @@ describe.skipIf(!available)("Candidate D picker", () => {
       });
       return {
         badgeFaults,
+        rowFaults,
+        amountEdges,
         panelWidth: box(panel).width,
         panelInside: box(panel).left >= 0 && box(panel).right <= window.innerWidth,
         pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -279,6 +321,9 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.reasonsCut).toEqual([]);
     expect(result.spilled).toEqual([]);
     expect(result.badgeFaults).toEqual([]);
+    expect(result.rowFaults).toEqual([]);
+    // Under that a long figure drops below the name, and the arrow below it.
+    if (width >= 320) expect(result.amountEdges).toBeLessThanOrEqual(1);
     if (state === "chain") expect(result.disabled.length).toBeGreaterThan(0);
     if (state === "to-network")
       expect(result.transfer).toEqual({ icon: true, text: "Transfer possible" });

@@ -47,7 +47,7 @@ import { useFocusTrap } from "../hooks/useFocusTrap.js";
 import { useFocusKeeper } from "../hooks/useFocusKeeper.js";
 import { usePreferences } from "../hooks/usePreferences.js";
 import { formatHolding } from "../lib/balances.js";
-import { formatUsdIn } from "../lib/fiatDisplay.js";
+import { formatValueIn } from "../lib/fiatDisplay.js";
 import { heldToken, type PickerWallet } from "../lib/heldTokens.js";
 import {
   isSelectable,
@@ -419,7 +419,8 @@ export function TokenPicker({
   const chosenChainId = selectedToken?.chainId;
   const [symbol, setSymbol] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The list's tab stop by its row's key, not its place: rows move as balances arrive.
+  const [activeKey, setActiveKey] = useState<string | number | null>(null);
   // The token step's network filter: null is All (the default on every open).
   const [chainFilter, setChainFilter] = useState<SelectableChainId | null>(null);
   const [allChainsShown, setAllChainsShown] = useState(false);
@@ -438,7 +439,6 @@ export function TokenPicker({
     if (!open) return;
     setSymbol(null);
     setQuery("");
-    setActive(0);
     setChainFilter(null);
     setAllChainsShown(false);
   }, [open, mode]);
@@ -524,8 +524,12 @@ export function TokenPicker({
     side,
   ]);
 
-  const count = step === "token" ? tokens.length : networks.length;
-  // The list's tab stop: the chosen row, else the first (APG grid).
+  const keys: (string | number)[] =
+    step === "token"
+      ? tokens.map((row) => row.symbol)
+      : networks.map((row) => (row.kind === "deployment" ? row.token.chainId : row.chainId));
+  const count = keys.length;
+  // Until a listed row has had focus, the tab stop is the chosen row, else the first (APG grid).
   const selectedIndex =
     step === "token"
       ? tokens.findIndex((row) =>
@@ -538,10 +542,9 @@ export function TokenPicker({
             ? selectedToken !== undefined && sameDeployment(row.token, selectedToken)
             : chosenChainId === row.chainId,
         );
-  useEffect(() => {
-    setActive(Math.max(0, selectedIndex));
-    // Only when the list itself changes: moving the tab stop is the keys' job.
-  }, [open, step, query]);
+  const activeIndex = activeKey === null ? -1 : keys.indexOf(activeKey);
+  const active = activeIndex === -1 ? Math.max(0, selectedIndex) : activeIndex;
+  useEffect(() => setActiveKey(null), [open, step, query]);
 
   // Focus stays in the picker (focus outside, or on the body, comes back).
   useFocusKeeper(open, trapRef, searchRef);
@@ -558,9 +561,8 @@ export function TokenPicker({
       (sum, entry) => (sum === null || entry.usd === null ? null : sum + entry.usd),
       0,
     );
-    const value = formatUsdIn(usd, currency, wallet.livePrices);
-    const balance = `balance ${amount} ${held[0]!.token.symbol}`;
-    return { amount, value, spoken: usd === null ? balance : `${balance}, ${value}` };
+    const value = formatValueIn(usd, currency, wallet.livePrices);
+    return { amount, value, spoken: `balance ${amount} ${held[0]!.token.symbol}, ${value}` };
   };
   const copyOf = (token: Token, address: string) => ({
     label: `Copy address, ${token.symbol} ${chainName(token.chainId)}`,
@@ -629,9 +631,7 @@ export function TokenPicker({
       Array.from(row.querySelectorAll("button")),
     );
   const moveTo = (index: number, column = 0): void => {
-    const next = Math.max(0, Math.min(index, count - 1));
-    setActive(next);
-    const cells = grid()[next] ?? [];
+    const cells = grid()[Math.max(0, Math.min(index, count - 1))] ?? [];
     const cell = cells[Math.max(0, Math.min(column, cells.length - 1))];
     const list = listRef.current;
     if (!cell || !list) return;
@@ -650,7 +650,8 @@ export function TokenPicker({
       End: [count - 1, 0],
     };
     const to = keys[event.key];
-    if (!to) return;
+    // Alt or Command with an arrow is the browser's Back and Forward.
+    if (!to || event.altKey || event.metaKey) return;
     event.preventDefault();
     if (event.key === "ArrowUp" && active === 0) searchRef.current?.focus();
     else moveTo(...to);
@@ -685,7 +686,7 @@ export function TokenPicker({
   const cell = (index: number) => ({
     id: `${listId}-${index}`,
     active: index === active,
-    onFocus: () => setActive(index),
+    onFocus: () => setActiveKey(keys[index] ?? null),
   });
 
   return createPortal(
@@ -875,7 +876,9 @@ export function TokenPicker({
                   : row.transfer || isSelectable(row.availability)
                     ? null
                     : pairAvailabilityHint(row.availability);
-              const address = token && reason === null ? tokenContractAddress(token) : null;
+              // Another line in the address's place takes its copy button too.
+              const address =
+                token && reason === null && !transferRow ? tokenContractAddress(token) : null;
               return (
                 <PickerRow
                   key={chainId}

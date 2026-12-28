@@ -25,7 +25,7 @@ import { WalletSheet, type WalletSheetStep } from "./WalletSheet.js";
 import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
 import { usePreferences } from "../../hooks/usePreferences.js";
 import type { LivePrice } from "../../hooks/usePrices.js";
-import { formatUsdIn } from "../../lib/fiatDisplay.js";
+import { formatValueIn } from "../../lib/fiatDisplay.js";
 
 export { SETTLEMENT_ICONS };
 
@@ -315,8 +315,9 @@ export function UsdNote({
 }) {
   const { currency } = usePreferences().preferences;
   if (value === null || !(value > 0)) return null;
+  const worth = formatValueIn(value, currency, livePrices);
   return (
-    <span className="cd-note cd-note--usd">{`≈ ${formatUsdIn(value, currency, livePrices)}`}</span>
+    <span className="cd-note cd-note--usd">{worth.startsWith("<") ? worth : `≈ ${worth}`}</span>
   );
 }
 

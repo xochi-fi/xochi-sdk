@@ -23,6 +23,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { TokenPicker } from "../../components/TokenPicker.js";
+import { PreferencesContext } from "../../hooks/usePreferences.js";
 import { findTokenBySymbol } from "./config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
@@ -30,7 +31,7 @@ vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-picker-dom.json");
-type State = "from-token" | "from-network" | "to-network" | "chain";
+type State = "from-token" | "from-network" | "to-network" | "chain" | "one-network";
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Partial<Record<State, string>>;
 const captured: Partial<Record<State, string>> = {};
 const update = process.env.UPDATE_FIXTURES === "1";
@@ -128,5 +129,50 @@ describe("Candidate D picker fixture", () => {
       />,
     );
     check("chain");
+  });
+
+  it("matches a held token on one network, between one on two and one that can't be picked", () => {
+    const [eth, base] = [1, 8453] as SelectableChainId[] as [SelectableChainId, SelectableChainId];
+    const on = (chainId: SelectableChainId, symbol: string) => findTokenBySymbol(chainId, symbol)!;
+    const live = (price: number) => ({ price, updatedAt: 0 });
+    render(
+      <PreferencesContext
+        value={{
+          preferences: { country: "CH", locale: "en-US", currency: "CHF" },
+          lang: "en-US",
+        }}
+      >
+        <TokenPicker
+          open
+          side="From"
+          onClose={() => undefined}
+          onSelect={() => undefined}
+          chainIds={[eth, base]}
+          tokensByChain={
+            new Map([
+              [eth, [on(eth, "USDC"), on(eth, "USDT"), on(eth, "DAI")]],
+              [base, [on(base, "USDC")]],
+            ])
+          }
+          classify={(token) =>
+            token.symbol === "DAI"
+              ? { state: "unsupported", reason: "No route." }
+              : { state: "available" }
+          }
+          wallet={{
+            readBalanceOf: (chainId, address) =>
+              address === on(eth, "DAI").address
+                ? 12n * 10n ** 18n
+                : chainId === eth
+                  ? 99_999_999_000_000n
+                  : null,
+            livePrices: { USDC: live(1), USDT: live(1), DAI: live(1), ZCHF: live(1.1) },
+            isLoading: false,
+            isError: false,
+          }}
+        />
+      </PreferencesContext>,
+    );
+    check("one-network");
   });
 });
