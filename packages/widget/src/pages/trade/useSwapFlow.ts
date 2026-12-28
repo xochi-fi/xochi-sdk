@@ -51,7 +51,7 @@ import {
   type ExpandedRoutePolicy,
   type SelectableChainId,
 } from "@xochi/client";
-import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import { findTokenBySymbol } from "./config.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
@@ -388,8 +388,8 @@ export function useSwapFlow({
       return;
     }
 
-    const fromInfo = getTokenInfoForChain(prefill.fromToken, prefill.fromChainId);
-    const toInfo = getTokenInfoForChain(prefill.toToken, prefill.toChainId);
+    const fromInfo = listedTokenInfo(prefill.fromToken, prefill.fromChainId);
+    const toInfo = listedTokenInfo(prefill.toToken, prefill.toChainId);
     const nextFromToken = fromInfo
       ? findTokenBySymbol(prefill.fromChainId, fromInfo.symbol)
       : undefined;

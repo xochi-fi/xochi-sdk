@@ -93,6 +93,7 @@ const fixture = (
   spec = "0.15.0",
   advertised: unknown = { [ARBITRUM]: [PINNED] },
   ordinary: Record<string, unknown> = {},
+  magic: Record<string, unknown> = {},
 ) => ({
   source: "live",
   capabilities: {
@@ -122,6 +123,7 @@ const fixture = (
         roles: ["origin"],
         origin_class: "long_tail",
         pull_methods: { [BASE]: "permit2", [ARBITRUM]: "permit2" },
+        ...magic,
       },
       asset("ETH", ARBITRUM, NATIVE_ETH_ASSET_ID, 18, true),
       {
@@ -199,6 +201,22 @@ function firm(request: Record<string, unknown>, fields: Record<string, unknown> 
   });
 }
 
+function previewQuote(amount: string, fields: Record<string, unknown> = {}, lifetime = 60) {
+  const expires = Math.floor(Date.now() / 1000) + lifetime;
+  return quoteWire({
+    preview: true,
+    quote_kind: "preview",
+    to_amount: amount,
+    expected_to_amount: amount,
+    expires_at: expires,
+    expiry: new Date(expires * 1000).toISOString(),
+    ...fields,
+  });
+}
+
+const ordinaryQuote = (request: Record<string, unknown>) =>
+  firm(request, { expected_to_amount: "204900", delivery: "exact" });
+
 async function setup(
   rows: unknown[],
   answer = (request: Record<string, unknown>) => firm(request),
@@ -208,9 +226,15 @@ async function setup(
     advertised,
     chain = BASE,
     connected = true,
-  }: { advertised?: unknown; chain?: number; connected?: boolean } = {},
+    magic,
+  }: {
+    advertised?: unknown;
+    chain?: number;
+    connected?: boolean;
+    magic?: Record<string, unknown>;
+  } = {},
 ) {
-  let capabilities = fixture(rows, spec, advertised);
+  let capabilities = fixture(rows, spec, advertised, {}, magic);
   // What the next capabilities answer, and the next signature, wait for.
   const held: { capabilities?: Promise<void>; wallet?: Promise<void> } = {};
   const quotes: Record<string, unknown>[] = [];
@@ -350,18 +374,7 @@ it("uses the connected preview path without a firm request or minimum", async ()
   flags.btcSol = true;
   const { quotes, quoteUrls, executions } = await setup(
     [payout(BTC, "BTC", "native", "preview", false)],
-    (request) => {
-      const expires = Math.floor(Date.now() / 1000) + 60;
-      return quoteWire({
-        preview: true,
-        quote_kind: "preview",
-        to_amount: "204900",
-        expected_to_amount: "204900",
-        expires_at: expires,
-        expiry: new Date(expires * 1000).toISOString(),
-        recipient_address: request.recipient_address,
-      });
-    },
+    ({ recipient_address }) => previewQuote("204900", { recipient_address }),
   );
   const recipient = await chooseBitcoin();
   fireEvent.change(recipient, { target: { value: bitcoinRecipient } });
@@ -513,6 +526,53 @@ it.each([
   expect(await originSymbols()).not.toContain("MAGIC");
 });
 
+it.each([
+  ["an unknown address", "0x1234567890123456789012345678901234567890", {}],
+  ["USDT's address", findTokenBySymbol(ARBITRUM, "USDT")!.address, { decimals: 6 }],
+])("offers no MAGIC at %s, and signs nothing", async (_, address, fields) => {
+  flags.longTail = true;
+  const sale = magicForWeth();
+  const { quotes, walletMethods } = await setup(
+    [{ ...sale, origin: { ...sale.origin, asset_id: address } }],
+    wethSale,
+    undefined,
+    "public",
+    { chain: ARBITRUM, magic: { addresses: { [ARBITRUM]: address }, ...fields } },
+  );
+  expect(await originSymbols()).not.toContain("MAGIC");
+  expect(quotes).toEqual([]);
+  expect(walletMethods).not.toContain("eth_signTypedData_v4");
+});
+
+it("lists MAGIC nowhere with the setting off, whatever class the document gives it", async () => {
+  const bought = payout(ARBITRUM, "WETH", weth);
+  await setup([{ ...bought, origin: magicForWeth().origin }], undefined, undefined, "public", {
+    magic: { addresses: { [ARBITRUM]: MAGIC }, origin_class: undefined },
+  });
+  expect(await originSymbols()).not.toContain("MAGIC");
+});
+
+it("asks one firm quote when a preview route turns firm", async () => {
+  flags.longTail = true;
+  const trade = await setup(
+    [magicForWeth("preview")],
+    (request) => (request.preview ? previewQuote("20490000000000000") : wethSale(request)),
+    undefined,
+    "public",
+    { chain: ARBITRUM },
+  );
+  await chooseToken("MAGIC", "pay", true);
+  fireEvent.change(pay(), { target: { value: "0.1" } });
+  await waitFor(() => expect(screen.getByText(/^Indicative payout/)).toBeTruthy(), WAIT);
+  await refreshTo(trade, [magicForWeth()]);
+  await waitFor(() => expect(submit().disabled).toBe(false), WAIT);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  expect(trade.quotes.map(({ preview }) => preview)).toEqual([true, false]);
+  expect(submit().disabled).toBe(false);
+});
+
 it("refuses a firm long-tail pull to a seller that is not pinned", async () => {
   flags.longTail = true;
   const refusal = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -602,19 +662,13 @@ it.each([
   flags.longTail = true;
   const { quotes } = await setup(
     [],
-    () => {
-      const expires = Math.floor(Date.now() / 1000) + 60;
-      return quoteWire({
-        preview: true,
-        to_amount: "99000000",
-        expiry: new Date(expires * 1000).toISOString(),
-        ...(spec === "0.15.0" && {
-          quote_kind: "preview",
-          expected_to_amount: "99000000",
-          expires_at: expires,
-        }),
-      });
-    },
+    () =>
+      previewQuote(
+        "99000000",
+        spec === "0.14.0"
+          ? { quote_kind: undefined, expected_to_amount: undefined, expires_at: undefined }
+          : {},
+      ),
     spec,
     "public",
     { connected: false },
@@ -651,17 +705,6 @@ it("shows a firm floor in BTC base-unit precision and invalidates execution when
   expect(trade.walletMethods).not.toContain("eth_signTypedData_v4");
   expect(trade.executions).toEqual([]);
 });
-
-const ordinaryQuote = (request: Record<string, unknown>) =>
-  firm(request, { expected_to_amount: "204900", delivery: "exact" });
-const anotherRoute = {
-  origin: { ...origin, asset_id: fromAsset },
-  destination: { kind: "chain", chain_id: ARBITRUM, token: "WETH", asset_id: weth },
-  privacy_modes: ["public"],
-  settlement: "inventory",
-  quote: "firm",
-  execute: true,
-};
 
 const deferred = () => {
   let release = () => {};
@@ -716,7 +759,7 @@ it.each(["ordinary", "MAGIC"] as const)(
     await refreshTo(trade, trade.rows, {}, reviewable);
     reviewable();
     // Another route appearing is no change to this one.
-    await refreshTo(trade, [...trade.rows, anotherRoute], {}, reviewable);
+    await refreshTo(trade, [...trade.rows, payout(ARBITRUM, "WETH", weth)], {}, reviewable);
     reviewable();
     expect(trade.quotes).toHaveLength(quoted);
     fireEvent.click(confirmButton()!);
@@ -782,12 +825,7 @@ it.each(CHANGES)("drops a signature when the refresh brings %s", async (_, kind,
 it("quotes ETH and WETH using their separate advertised asset IDs", async () => {
   flags.eth = true;
   const routes = [payout(ARBITRUM, "ETH", NATIVE_ETH_ASSET_ID), payout(ARBITRUM, "WETH", weth)];
-  const { quotes } = await setup(routes, (request) =>
-    firm(request, {
-      expected_to_amount: "204900",
-      delivery: "exact",
-    }),
-  );
+  const { quotes } = await setup(routes, ordinaryQuote);
   await chooseToken("ETH", "receive");
   fireEvent.change(pay(), { target: { value: "100" } });
   await waitFor(() => expect(quotes[0]?.to_token).toBe(NATIVE_ETH_ASSET_ID), WAIT);
@@ -846,9 +884,7 @@ it("requires a Solana recipient and keeps firm pricing separate from execution",
 
 it("quotes legacy USDC on a negotiated row through SwapPanel", async () => {
   flags.btcSol = true;
-  const { reads, quotes, quoteUrls } = await setup([], (request) =>
-    firm(request, { expected_to_amount: "204900", delivery: "exact" }),
-  );
+  const { reads, quotes, quoteUrls } = await setup([], ordinaryQuote);
   fireEvent.change(pay(), { target: { value: "100" } });
   await waitFor(() => expect(screen.getByText("Minimum payout 0.2049 USDC")).toBeTruthy(), WAIT);
   expect(reads[0]).toContain("spec_version=0.15");
@@ -863,18 +899,7 @@ it(
     flags.btcSol = true;
     const { executions, walletMethods } = await setup(
       [payout(BTC, "BTC", "native", "preview", false)],
-      (request) => {
-        const expires = Math.floor(Date.now() / 1000) - 1;
-        return quoteWire({
-          preview: true,
-          quote_kind: "preview",
-          to_amount: "204900",
-          expected_to_amount: "204900",
-          expires_at: expires,
-          expiry: new Date(expires * 1000).toISOString(),
-          recipient_address: request.recipient_address,
-        });
-      },
+      ({ recipient_address }) => previewQuote("204900", { recipient_address }, -1),
     );
     const recipient = await chooseBitcoin();
     fireEvent.change(recipient, { target: { value: bitcoinRecipient } });
@@ -897,23 +922,10 @@ it.each([
   "picks a MAGIC to WETH preview under the long-tail gate alone ($longTail/$eth)",
   async (gates) => {
     Object.assign(flags, gates);
-    const route = {
-      ...longTail("preview"),
-      destination: { kind: "chain", chain_id: ARBITRUM, token: "WETH", asset_id: weth },
-    };
-    const { quotes, executions, walletMethods } = await setup(
-      [route, payout(ARBITRUM, "WETH", weth)],
-      () => {
-        const expires = Math.floor(Date.now() / 1000) + 60;
-        return quoteWire({
-          preview: true,
-          quote_kind: "preview",
-          to_amount: "2049000000000000",
-          expected_to_amount: "2049000000000000",
-          expires_at: expires,
-          expiry: new Date(expires * 1000).toISOString(),
-        });
-      },
+    const bought = payout(ARBITRUM, "WETH", weth);
+    const route = { ...longTail("preview"), destination: bought.destination };
+    const { quotes, executions, walletMethods } = await setup([route, bought], () =>
+      previewQuote("2049000000000000"),
     );
 
     if (!gates.longTail) {

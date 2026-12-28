@@ -13,7 +13,7 @@ import {
   type RampProvider,
   type RampSnapshot,
 } from "@xochi/client";
-import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import {
   CLAIM_IN_XOCHI_APP,
   useClaimInXochiApp,
@@ -296,7 +296,7 @@ function ConnectedOnrampRoute({
     state === "processing" || state === "in_doubt" || state === "completed"
       ? (findOnrampRoute(wallet, snapshot.operation_id, received) ?? restored)
       : undefined;
-  const recordToken = record && getTokenInfoForChain(record.data.toToken, record.data.toChainId);
+  const recordToken = record && listedTokenInfo(record.data.toToken, record.data.toChainId);
   const arriving =
     preview ??
     (intent.quote && target ? { receive: { asset, atomic: intent.quote.toAmount } } : undefined);

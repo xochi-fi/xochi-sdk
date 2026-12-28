@@ -5,7 +5,7 @@ import { ActivityFeed } from "../../components/ActivityFeed.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { publicBalanceTokens } from "../../lib/balances.js";
 import { FALLBACK_CAPABILITIES } from "../../lib/capabilities.js";
-import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import { WAIT } from "../../test/waitBudget.js";
 import type { SwapActivityItem } from "../../types/activity.js";
 import { Trade } from "../Trade.js";
@@ -136,7 +136,7 @@ it.each([true, false])("lists MAGIC in the wallet's balances only: long-tail %s"
   expect(publicBalanceTokens().some(isMagic)).toBe(on);
   expect(publicBalanceTokens(advertised).some(isMagic)).toBe(on);
   expect(findTokenBySymbol(ARBITRUM, "MAGIC") !== undefined).toBe(on);
-  expect(getTokenInfoForChain(MAGIC, ARBITRUM)).toEqual(
+  expect(listedTokenInfo(MAGIC, ARBITRUM)).toEqual(
     on ? { symbol: "MAGIC", decimals: 18 } : undefined,
   );
 

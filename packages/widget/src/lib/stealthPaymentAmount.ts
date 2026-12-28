@@ -1,5 +1,5 @@
 import { announcedPayout } from "@xochi/signer";
-import { getTokenInfoForChain } from "./tokenInfo.js";
+import { listedTokenInfo } from "./tokenInfo.js";
 import { formatTokenAmount } from "../utils/format.js";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 
@@ -12,7 +12,7 @@ function paymentToken(
   const token = announced?.token ?? payment.tokenAddress;
   const amount = announced ? announced.amount : payment.amount ? BigInt(payment.amount) : undefined;
   if (!token || amount === undefined) return null;
-  const info = getTokenInfoForChain(token, payment.chainId);
+  const info = listedTokenInfo(token, payment.chainId);
   return info ? { ...info, amount } : null;
 }
 

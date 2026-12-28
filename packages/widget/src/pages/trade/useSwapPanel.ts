@@ -39,7 +39,7 @@ import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useTrustScore } from "../../hooks/useTrustScore.js";
 import { DEFAULT_SLIPPAGE_BPS } from "@xochi/client";
-import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { flipCarry, legKey, type AmountEntry, type EntryPayout } from "./flipCarry.js";
 import type { SettlementType } from "../../types/index.js";
@@ -137,8 +137,8 @@ export function useSwapPanel(
   const admittedPrefill = useMemo(() => {
     if (!prefill) return prefill;
     if (refusedNonce.current === prefill.nonce) return null;
-    const fromToken = getTokenInfoForChain(prefill.fromToken, prefill.fromChainId);
-    const toToken = getTokenInfoForChain(prefill.toToken, prefill.toChainId);
+    const fromToken = listedTokenInfo(prefill.fromToken, prefill.fromChainId);
+    const toToken = listedTokenInfo(prefill.toToken, prefill.toChainId);
     if (!fromToken || !toToken) {
       refusedNonce.current = prefill.nonce;
       return null;

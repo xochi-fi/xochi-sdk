@@ -16,7 +16,7 @@
  */
 
 import { isCantonDestinationChainId, type SelectableChainId } from "@xochi/client";
-import { getTokenInfoForChain } from "../../lib/tokenInfo.js";
+import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import { formatTokenAmount, parseTokenAmount } from "../../utils/format.js";
 import { findTokenBySymbol } from "./config.js";
 import type { Token } from "../../types/intent.js";
@@ -101,8 +101,8 @@ export function planResume(record: SwapActivityItem | null | undefined): ResumeP
   if (!isOfferedChainId(fromChainId) || !isOfferedChainId(toChainId)) return null;
   if (isCantonDestinationChainId(fromChainId)) return null;
 
-  const fromInfo = getTokenInfoForChain(fromToken, fromChainId);
-  const toInfo = getTokenInfoForChain(toToken, toChainId);
+  const fromInfo = listedTokenInfo(fromToken, fromChainId);
+  const toInfo = listedTokenInfo(toToken, toChainId);
   const nextFromToken = fromInfo ? findTokenBySymbol(fromChainId, fromInfo.symbol) : undefined;
   const nextToToken = toInfo ? findTokenBySymbol(toChainId, toInfo.symbol) : undefined;
   if (!nextFromToken || !nextToToken) return null;

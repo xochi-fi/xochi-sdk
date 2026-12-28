@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
 import type { PublicClient } from "viem";
-import { getTokenInfoForChain } from "../../../lib/tokenInfo.js";
+import { listedTokenInfo } from "../../../lib/tokenInfo.js";
 import { ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { pendingReads } from "../../../lib/heldMove/deps.js";
 import type { TokenInfo } from "./rows.js";
@@ -22,7 +22,7 @@ export function useStealthChains() {
     (token: string, chainId: number): TokenInfo | undefined => {
       const chain = config.chains.find((chain) => chain.id === chainId);
       if (!chain) return undefined;
-      if (token.toLowerCase() !== ERC5564_NATIVE_TOKEN) return getTokenInfoForChain(token, chainId);
+      if (token.toLowerCase() !== ERC5564_NATIVE_TOKEN) return listedTokenInfo(token, chainId);
       return { symbol: chain.nativeCurrency.symbol, decimals: chain.nativeCurrency.decimals };
     },
     [config],

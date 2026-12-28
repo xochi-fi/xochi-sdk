@@ -60,7 +60,7 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { TRUSTED_7702_DELEGATES, type ClaimErrorCategory } from "@xochi/client";
-import { getTokenInfoForChain } from "../lib/tokenInfo.js";
+import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { bytesToHex, erc20Abi, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
@@ -960,7 +960,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           paymaster.toLowerCase() === zeroAddress ||
           !verified.ok ||
           verified.decoded.token.toLowerCase() === destination.toLowerCase() ||
-          !getTokenInfoForChain(verified.decoded.token, payment.chainId) ||
+          !listedTokenInfo(verified.decoded.token, payment.chainId) ||
           verified.decoded.amount <= 0n ||
           (full === null && verified.decoded.amount !== verified.announced.amount)
         )
