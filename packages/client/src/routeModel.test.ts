@@ -822,6 +822,36 @@ describe("a long-tail sale paid in WETH", () => {
     expect(model(sale(ETHEREUM, PREVIEW), {}, null).listedRoutes).toHaveLength(1);
   });
 
+  it.each([{}, { execute: false }])("needs a Permit2 pull and pinned sellers (%o)", (over) => {
+    const row = sale(ETHEREUM, over);
+    const pulled = (method: string) =>
+      model(row, {}, undefined, { ...magic, pull_methods: { [ARBITRUM]: method } });
+    expect(pulled("permit2").listedRoutes).toHaveLength(1);
+    expect(pulled("erc3009").listedRoutes).toEqual([]);
+    const other = { ...PINNED, seller: "0x2222222222222222222222222222222222222222" };
+    expect(model(row, {}, { [ARBITRUM]: [other] }).listedRoutes).toEqual([]);
+  });
+
+  it("shows no token the matrix classes long-tail to pay with, setting off and routes unread", () => {
+    const pyusd = { ...wireToken("PYUSD", [ARBITRUM]), origin_class: "long_tail" };
+    const shown = (longTail: boolean) => {
+      const { originTokens, destinationTokens } = resolveExecutableRouteModel(
+        { ...parsed({ chains: [chainRow(ARBITRUM)], tokens: [pyusd], routes: [] }), routes: null },
+        "fallback",
+        {
+          chainEnabledForRole: () => true,
+          presentationTokens: TOKENS,
+          expandedRoutes: { longTail },
+        },
+      );
+      return [originTokens.size, destinationTokens.size];
+    };
+    expect([shown(false), shown(true)]).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+  });
+
   it("leaves ETH, and WETH bought any other way, behind the ETH setting", () => {
     const ethSale = sale(ETHEREUM, {
       destination: {
