@@ -76,7 +76,7 @@ import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.j
 import { useOfframpRails, wantsAccount } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
 import { minimumPayout } from "../peer/marketRate.js";
-import { isPayoutCurrency } from "../peer/payouts.js";
+import { isPayoutCurrency, SMALLEST_PURCHASE } from "../peer/payouts.js";
 import { usePreferences } from "../../hooks/usePreferences.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
 
@@ -547,13 +547,8 @@ function EditStep({
     )
       flow.edit();
   }
-  const limits = port.limits(selected);
-  const least = BigInt(limits.minimum);
-  const most =
-    max !== null && limits.maximum !== undefined && max > BigInt(limits.maximum)
-      ? BigInt(limits.maximum)
-      : max;
-  const ends = most !== null && most > least ? { least, most } : undefined;
+  /** The slider's right end, once a balance over the least gives it one. */
+  const most = max !== null && max > SMALLEST_PURCHASE ? max : undefined;
   const payPart = useRef<HTMLSpanElement>(null);
   const outPart = useRef<HTMLSpanElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
@@ -939,11 +934,11 @@ function EditStep({
       </div>
       {/* One line in every state: what the cash-out waits for, or its terms.
           Above it the slider, once a balance gives it its ends. */}
-      <div className={ends ? "cash-meta cash-meta--slider" : "cash-meta"}>
-        {ends && (
+      <div className={most !== undefined ? "cash-meta cash-meta--slider" : "cash-meta"}>
+        {most !== undefined && (
           <AmountSlider
-            low={ends.least}
-            high={ends.most}
+            low={SMALLEST_PURCHASE}
+            high={most}
             text={amountText}
             amount={amount === undefined ? undefined : BigInt(amount)}
             format={(value) => usdcDecimal(value.toString())}
