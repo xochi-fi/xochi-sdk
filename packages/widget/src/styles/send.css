@@ -1049,6 +1049,7 @@
 :is(.send-text-action, .send-details .send-invite button) {
   position: relative;
   z-index: 1;
+  min-height: 44px;
   margin-block: -14px;
   padding: 0;
   font-size: var(--send-note);
