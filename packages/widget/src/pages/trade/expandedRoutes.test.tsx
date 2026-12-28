@@ -118,11 +118,10 @@ const fixture = (
         addresses: { [BASE]: fromAsset, [ARBITRUM]: toAsset },
       },
       {
-        ...asset("MAGIC", BASE, MAGIC, 18, false),
-        addresses: { [BASE]: MAGIC, [ARBITRUM]: MAGIC },
+        ...asset("MAGIC", ARBITRUM, MAGIC, 18, false),
         roles: ["origin"],
         origin_class: "long_tail",
-        pull_methods: { [BASE]: "permit2", [ARBITRUM]: "permit2" },
+        pull_methods: { [ARBITRUM]: "permit2" },
         ...magic,
       },
       asset("ETH", ARBITRUM, NATIVE_ETH_ASSET_ID, 18, true),
@@ -406,12 +405,6 @@ const magicForWeth = (quote: "preview" | "firm" = "firm") => ({
   swap_kinds: ["exact_input"],
 });
 
-const longTail = (quote: "preview" | "firm", execute = quote === "firm") => ({
-  ...payout(ARBITRUM, "USDC", toAsset, quote, execute),
-  origin: { chain_id: BASE, token: "MAGIC", asset_id: MAGIC },
-  settlement: "liquidate_then_pay",
-});
-
 // The picker opens on the leg's own network.
 const showAllNetworks = (picker: HTMLElement) =>
   fireEvent.click(picker.querySelector(".token-search-chain-item")!);
@@ -434,13 +427,13 @@ async function chooseToken(symbol: string, side: "pay" | "receive", allNetworks 
 it("keeps a private selection after selecting a public-only long-tail origin", async () => {
   flags.longTail = true;
   const { quotes, walletMethods } = await setup(
-    [longTail("preview")],
+    [{ ...magicForWeth("preview"), privacy_modes: ["public"] }],
     undefined,
     undefined,
     "stealth",
   );
   // The origin remains available to select while the privacy choice stays Stealth.
-  await chooseToken("MAGIC", "pay");
+  await chooseToken("MAGIC", "pay", true);
   vi.useFakeTimers();
   fireEvent.change(pay(), { target: { value: "100" } });
   await act(async () => vi.advanceTimersByTimeAsync(1_000));
@@ -923,9 +916,9 @@ it.each([
   async (gates) => {
     Object.assign(flags, gates);
     const bought = payout(ARBITRUM, "WETH", weth);
-    const route = { ...longTail("preview"), destination: bought.destination };
-    const { quotes, executions, walletMethods } = await setup([route, bought], () =>
-      previewQuote("2049000000000000"),
+    const { quotes, executions, walletMethods } = await setup(
+      [magicForWeth("preview"), bought],
+      () => previewQuote("2049000000000000"),
     );
 
     if (!gates.longTail) {
@@ -938,7 +931,7 @@ it.each([
       return;
     }
 
-    await chooseToken("MAGIC", "pay");
+    await chooseToken("MAGIC", "pay", true);
     expect(screen.getByRole("button", { name: "WETH - Change token" })).toBeTruthy();
     fireEvent.change(pay(), { target: { value: "100" } });
     await waitFor(
@@ -946,7 +939,7 @@ it.each([
       WAIT,
     );
     expect(quotes).toHaveLength(1);
-    expect(quotes[0]).toMatchObject({ preview: true, from_token: MAGIC, to_token: weth });
+    expect(quotes[0]).toMatchObject({ preview: true, from_token: MAGIC, to_token: wethBase });
     fireEvent.click(submit());
     expect(screen.queryByRole("button", { name: "Confirm swap" })).toBeNull();
     expect(walletMethods).not.toContain("eth_signTypedData_v4");

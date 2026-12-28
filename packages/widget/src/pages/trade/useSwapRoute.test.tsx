@@ -644,9 +644,10 @@ describe("live route discovery", () => {
     expect(result.current.toToken).toEqual(restored.toToken);
   });
 
-  it("recanonicalizes a selected deployment when its address changes on the same chain", async () => {
+  it("withdraws the route of a selected token served at an address that is not its own", async () => {
     const address = "0x9999999999999999999999999999999999999999";
     const { result, client } = routeHook();
+    expect(result.current.routeCheck).toEqual({ status: "supported" });
     const refreshed = parseWidgetCapabilities({
       ...matrix,
       tokens: matrix.tokens.map((capability) =>
@@ -671,16 +672,8 @@ describe("live route discovery", () => {
       });
     });
 
-    await waitFor(() => {
-      expect(result.current.toChainId).toBe(42161);
-      expect(result.current.toToken).toMatchObject({
-        symbol: "USDC",
-        chainId: 42161,
-        address,
-        decimals: 6,
-      });
-      expect(result.current.routeCheck).toEqual({ status: "supported" });
-    });
+    await waitFor(() => expect(result.current.routeCheck.status).toBe("unsupported"));
+    expect(result.current.toToken.address).not.toBe(address);
   });
 
   it("repairs the opposite leg to the nearest exact route", () => {
