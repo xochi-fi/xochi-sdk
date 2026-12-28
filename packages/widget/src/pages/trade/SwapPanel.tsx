@@ -2028,7 +2028,7 @@ export function SwapPanel({
               sendRecipientLabel={flowDestination.sendRecipientDisplay?.label}
               sendMode={sendRecipient ? sendMode : undefined}
               look={look}
-              loss={lossInQuote ? lossShown : undefined}
+              loss={lossInQuote || (!candidateD && excessiveSlippage) ? lossShown : undefined}
             />
           </div>
         )}

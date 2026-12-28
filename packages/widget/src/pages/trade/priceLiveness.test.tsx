@@ -261,6 +261,13 @@ describe("what the guard says", () => {
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
     expect(submit?.textContent).toBe(says[0]);
     expect(submit?.disabled).toBe(true);
+    // Classic's card says the loss too: costs are named only where they are the cause.
+    if (candidateD()) return;
+    expect(document.querySelector(".quote-rate-flag")?.textContent).toMatch(
+      says === BAD_RATE
+        ? /% less than you send\.$/
+        : /% less than you send, mostly network cost\. Increase the amount\.$/,
+    );
   });
 
   it("says to increase the amount while no wallet is connected", async () => {
