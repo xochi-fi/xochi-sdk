@@ -247,10 +247,7 @@ function SwapRow({
   // Fee is reconstructed from the stored rate (usdIn * feeRate%), so it is
   // marked approximate: the exact figure is not persisted in history.
   const inUsd = fromToken ? usd(data.fromAmount, fromToken.decimals, fromToken.symbol) : null;
-  const feeRate = Number.isFinite(data.feeRate) ? data.feeRate : 0;
-  const feeUsd = estimatedFeeUsd(inUsd, feeRate);
-  const feeLabel =
-    feeUsd !== null ? fmtFeeUsd(feeUsd) : fromToken && inUsd === null && feeRate > 0 ? "--" : null;
+  const feeUsd = estimatedFeeUsd(inUsd, Number.isFinite(data.feeRate) ? data.feeRate : 0);
 
   const send = data.sendRecipientDisplay;
   const swapPayee = data.swapRecipientLabel ?? (recipientTag && `@${recipientTag}`);
@@ -332,7 +329,7 @@ function SwapRow({
       type={send ? "Send" : item.rampOperationId !== undefined ? "Move" : "Swap"}
       meta={
         <>
-          {feeLabel !== null && status === "Done" && <span>Fee ≈ {feeLabel}</span>}
+          {feeUsd != null && status === "Done" && <span>Fee ≈ {fmtFeeUsd(feeUsd)}</span>}
           {item.initiator === "agent" && item.agentLabel && <span>via {item.agentLabel}</span>}
         </>
       }

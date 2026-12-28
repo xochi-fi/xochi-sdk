@@ -118,7 +118,7 @@ it("reads -- in the holdings strip with the feed down", async () => {
   expect(row?.querySelector(".assets-strip__usd")?.textContent).toBe("--");
 });
 
-it("reads -- for the fee and volume of a past WETH swap with the feed down", async () => {
+it("reads -- for the volume of a past WETH swap with the feed down, and hides its fee", async () => {
   noFeed("down");
   const none = () => {};
   await renderTrade(
@@ -161,5 +161,8 @@ it("reads -- for the fee and volume of a past WETH swap with the feed down", asy
   fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
   expect(document.querySelector(".activity-strip__stat")?.textContent).toContain("-- traded");
   fireEvent.click(document.querySelector("button.activity-line")!);
-  expect(screen.getByText("Fee ≈ --")).toBeTruthy();
+  expect(document.querySelector("button.activity-line")?.getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(document.body.textContent).not.toContain("Fee ≈");
 });
