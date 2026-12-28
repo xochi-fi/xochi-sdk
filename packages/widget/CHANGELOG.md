@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
+
+- With `longTailOriginsLive` on, a MAGIC sale shows its symbol and amount in Activity, Retry rebuilds it, and a reload reopens it. MAGIC also shows in the wallet balance lists; tapping it there pairs it with WETH. With the setting off it appears nowhere.
+
+### Changed
+
+- A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
+
+### Fixed
+
+- A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
+- An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
+- With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
+- In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
+
 ## [0.21.0] - 2026-12-27
 
 ### Added

@@ -131,7 +131,8 @@ import {
   getWalletToken,
   hasWalletSession,
 } from "../lib/walletSession.js";
-import { getTokenInfoForChain, isChainId } from "@xochi/client";
+import { isChainId } from "@xochi/client";
+import { listedTokenInfo } from "../lib/tokenInfo.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
 import {
@@ -295,10 +296,9 @@ export function Trade({
   const handleSwapComplete = useCallback(
     (item: SwapActivityItem): void => {
       const from =
-        getTokenInfoForChain(item.data.fromToken, item.data.fromChainId)?.symbol ??
-        item.data.fromToken;
+        listedTokenInfo(item.data.fromToken, item.data.fromChainId)?.symbol ?? item.data.fromToken;
       const to =
-        getTokenInfoForChain(item.data.toToken, item.data.toChainId)?.symbol ?? item.data.toToken;
+        listedTokenInfo(item.data.toToken, item.data.toChainId)?.symbol ?? item.data.toToken;
       const send = item.data.sendRecipientDisplay;
       showToast(
         send
@@ -722,12 +722,16 @@ export function Trade({
       }
       retryNonce.current += 1;
       const fromDefaultDestination = chainId === DEFAULT_TO_CHAIN_ID;
+      const toChainId = fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID;
+      // A held long-tail token opens against WETH; its USDC sales stay in the picker.
+      const saleToken = fromToken.longTail && findTokenBySymbol(toChainId, "WETH");
       setRetryPrefill({
         nonce: retryNonce.current,
         fromChainId: chainId,
-        toChainId: fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID,
+        toChainId,
         fromToken: fromToken.address,
-        toToken: (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN).address,
+        toToken: (saleToken || (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN))
+          .address,
         fromAmount: "0",
       });
       selectNavigation({ tab: "trade", mode: "swap" });
