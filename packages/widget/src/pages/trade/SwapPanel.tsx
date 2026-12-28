@@ -1952,16 +1952,16 @@ export function SwapPanel({
                   </span>
                 ) : cantonDestination ? (
                   <span className="recipient-field__hint">{CANTON_RECIPIENT_HINT}</span>
-                ) : recipientBalance.available ? (
-                  // Confirmation that the address is real and in use. A zero is
-                  // normal (fresh address, first payment), so it is stated
-                  // plainly and never styled as a problem.
-                  <span className="recipient-field__hint">
-                    Holds {formatBalance(recipientBalance.balance ?? 0n, toToken.decimals)}{" "}
-                    {toToken.symbol}.
-                  </span>
                 ) : (
-                  <span className="recipient-field__hint">Paste the receiving address.</span>
+                  recipientBalance.available && (
+                    // Confirmation that the address is real and in use. A zero is
+                    // normal (fresh address, first payment), so it is stated
+                    // plainly and never styled as a problem.
+                    <span className="recipient-field__hint">
+                      Holds {formatBalance(recipientBalance.balance ?? 0n, toToken.decimals)}{" "}
+                      {toToken.symbol}.
+                    </span>
+                  )
                 )}
                 {cantonDestination && (
                   <>

@@ -15,7 +15,7 @@
 ### Changed
 
 - Candidate D: Trade's From and To cards are shorter. A balance too long for its line loses its symbol or the word "Balance:", never a digit.
-- Candidate D: Trade with its slider is no taller than before on a phone. An ordinary quote fits a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, except USDT on Tron. A swap the loss check stops, and some states under the minimum, are still taller.
+- Candidate D: Trade with its slider is no taller than before on a phone. An ordinary quote fits a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, except USDT on Tron. So do a swap the loss check stops and an amount under the minimum.
 - With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)". A screen reader hears the amount: "Max: 2.61 USDC". Over both the balance and the most the route fills, one `Max` shows, for the smaller of the two.
 - Candidate D: Trade's high-fee review leaves out "You receive", which To shows just above it, and "You pay" unless From does not show that amount. The classic look still shows both.
 - Candidate D: both dollar values on Trade stay from 1,000 up. To's was missing there, and From's once the whole balance was filled in.
@@ -26,6 +26,7 @@
 - Candidate D: a swap the check against a loss of over 50% stops says why in the quote's card, with the fee, in place of a box of its own. The rest of the quote is behind its (i) or back once the quote can be used. "Increase the amount." shows only before a wallet connects.
 - Candidate D: the (i) on a stablecoin quote says "mostly network cost. Increase the amount." only when the fee is at least half of what is lost. It said so of a bad rate too.
 - Candidate D: an amount under the minimum says "Minimum order is $25." under the amount, once, in place of "Outside limits" and a box. The main button reads "Adjust amount" there after a failed tag lookup too; it read "Retry lookup".
+- Trade's recipient address field, for a token on a network the wallet has no address on, no longer says "Paste the receiving address." under it.
 - The classic look's `Send` tab reads `Transfer`, as Candidate D's does. Its id, `send`, and every URL parameter and event are the same.
 - Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
 - Send shows what the recipient lookup says ("Looking up…", "Not found", "Lookup unavailable" with `Retry`) on the "To" line, in place of rows of its own.
