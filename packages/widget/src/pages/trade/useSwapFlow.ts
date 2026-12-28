@@ -14,8 +14,8 @@
  * from the live toggle), the execution clock, and the local activity capture.
  *
  * Deliberately does NOT own the quote (it receives the intent), the flow-modal
- * flag (`flowOpen` also pauses the quote refresh and suppresses the re-quote,
- * so the composition holds it) or the restored payout record (`resumed`, read
+ * flag (`flowOpen` also makes the quote refresh silent and suppresses the
+ * re-quote, so the composition holds it) or the restored payout record (`resumed`, read
  * by the amount group for its payout line).
  */
 
@@ -1110,6 +1110,12 @@ export function useSwapFlow({
       invalidateHeldQuote();
       return;
     }
+    // The quote refreshed under the open review and now loses too much: back to
+    // the panel, which holds that quote and says why.
+    if (excessiveSlippage) {
+      setFlowOpen(false);
+      return;
+    }
     setExecutionStartTime(Date.now());
     setExecutedDestination(quotedDestination);
     setExecutedPayee(stealthPayee);
@@ -1118,8 +1124,10 @@ export function useSwapFlow({
     hasCurrentSettlementAuthority,
     intent.canSign,
     quoteStale,
+    excessiveSlippage,
     intent.sign,
     invalidateHeldQuote,
+    setFlowOpen,
     quotedDestination,
     stealthPayee,
   ]);

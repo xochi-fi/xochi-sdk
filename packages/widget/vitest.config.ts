@@ -59,6 +59,7 @@ export const LOOK_SUITES = [
   "src/pages/trade/zkMoneyTag.test.tsx",
   "src/pages/trade/stealthDestinations.test.tsx",
   "src/pages/trade/stealthSignOnce.test.tsx",
+  "src/pages/trade/lossAtConfirm.test.tsx",
 ];
 
 // `npm test`: unit tests. The credential-proof suite (*.anvil.test.ts: anvil,
