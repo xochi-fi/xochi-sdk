@@ -57,7 +57,8 @@ export function SendPanel({
     <>
       <div
         className="widget-bar send-bar"
-        data-paired={canSendStealthFunds && !receive && !showQuote ? "" : undefined}
+        // One width on Send, Receive and the quote: it never grows under a finger.
+        data-paired={stealthFunds && destinations.includes("address") ? "" : undefined}
       >
         <div
           className="order-type-toggle widget-tabs trade-modes"
