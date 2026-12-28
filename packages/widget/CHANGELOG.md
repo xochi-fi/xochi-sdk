@@ -21,7 +21,7 @@
 - A token without a price reads "--" in the account overview, the holdings, the swap confirmation and Activity. While the price feed was down, and on every page load until it answered, ETH and WETH showed a fixed price at about twice the market. The total reads "--" too while a held token waits for its price. Dollar coins still count as $1.
 - A quote that loses over 50% because of its rate says "Rate too low" and "Over 50% below market." One that would pass without its fees still says "Amount too small".
 - The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
-- The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. On Swap, the value beside each amount and the market line keep the 45-minute limit.
+- The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. On Swap, the value beside each amount and the market line keep the 45-minute limit. A quote that pays out nothing is blocked too.
 - Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
 
 ### Fixed

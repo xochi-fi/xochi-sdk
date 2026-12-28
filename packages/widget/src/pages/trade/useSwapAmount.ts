@@ -267,9 +267,13 @@ export function useSwapAmount({
   const sameToken = fromToken.symbol === toToken.symbol;
   const fromRate = sameToken ? 1 : lossCheckPrices[fromToken.symbol]?.price;
   const toRate = sameToken ? 1 : lossCheckPrices[toToken.symbol]?.price;
-  const refusedFromAmount = intent.quote?.canSolve === false ? intent.quote.fromAmount : undefined;
+  const refused = intent.quote?.canSolve === false;
+  const refusedFromAmount = refused ? intent.quote?.fromAmount : undefined;
   const priceImpactPct = useMemo(() => {
     if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;
+    // A payout of nothing is a total loss at any rate. A refused quote's 0 only
+    // means it names no payout, and its own reason is what to show.
+    if (Number(intent.quote.toAmount) <= 0) return refused ? 0 : 100;
     return calculatePriceImpact(
       refusedFromAmount ?? intent.quotedFromAmount ?? amountBigInt.toString(),
       intent.quote.toAmount,
@@ -280,6 +284,7 @@ export function useSwapAmount({
     );
   }, [
     intent.quote?.toAmount,
+    refused,
     refusedFromAmount,
     intent.quotedFromAmount,
     amountBigInt,

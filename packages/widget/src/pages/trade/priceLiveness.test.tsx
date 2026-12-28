@@ -152,7 +152,12 @@ const payAmount = (): HTMLInputElement => {
  */
 async function quoteLosingTrade(
   feed: unknown,
-  { buy = "USDT", costBps }: { buy?: string; costBps?: number } = {},
+  {
+    buy = "USDT",
+    costBps,
+    toAmount = "100000000",
+    canSolve = true,
+  }: { buy?: string; costBps?: number; toAmount?: string; canSolve?: boolean } = {},
 ): Promise<void> {
   window.history.replaceState({}, "", `/?fromChain=8453&toChain=42161&sell=USDC&buy=${buy}`);
   vi.stubGlobal(
@@ -161,7 +166,12 @@ async function quoteLosingTrade(
       "/api/prices": { body: feed },
       "/api/intent/quote": {
         body: QuoteResponseSchema.parse(
-          quoteWire({ to_amount: "100000000", min_to_amount: "99000000", cost_bps: costBps }),
+          quoteWire({
+            to_amount: toAmount,
+            min_to_amount: toAmount,
+            cost_bps: costBps,
+            ...(!canSolve && { can_solve: false, error: "No liquidity." }),
+          }),
         ),
       },
     }),
@@ -207,6 +217,20 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
   it("needs no price for the same token on both sides", async () => {
     await quoteLosingTrade({ prices: {}, live: false }, { buy: "USDC" });
     await waitFor(() => expect(guard()).toEqual(BAD_RATE), WAIT);
+  });
+});
+
+describe("a payout of nothing", () => {
+  it("is a total loss, with no rate needed", async () => {
+    await quoteLosingTrade(PRICE_FEEDS.fallback(), { toAmount: "0" });
+    await waitFor(() => expect(guard()).toEqual(BAD_RATE), WAIT);
+    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
+  });
+
+  it("on a refused quote leaves the refusal's own reason", async () => {
+    await quoteLosingTrade(PRICE_FEEDS.live(), { toAmount: "0", canSolve: false });
+    await waitFor(() => expect(document.querySelector(".error-title")).not.toBeNull(), WAIT);
+    expect(guard()).toBeNull();
   });
 });
 
