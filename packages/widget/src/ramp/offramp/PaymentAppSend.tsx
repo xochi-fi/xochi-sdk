@@ -73,7 +73,7 @@ import {
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { Chevron } from "../../components/Chevron.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
-import { useOfframpRails } from "./useOfframpRails.js";
+import { useOfframpRails, wantsAccount } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
 import { minimumPayout } from "../peer/marketRate.js";
 import { isPayoutCurrency } from "../peer/payouts.js";
@@ -182,6 +182,12 @@ function WalletPaymentAppSend({
     currencies.find((code) => code === editCurrency) ??
     currencies.find((code) => code === held) ??
     currencies[0];
+  // No app pays the display currency: USD, once Peer says an app pays that.
+  // Never in place of a currency the host set or the user picked.
+  const fallback =
+    editCurrency === undefined && fiatCurrency === undefined && currency !== currencies[0]
+      ? currencies[0]
+      : undefined;
   // The line above the hold is all that says what it signs: any difference stops it.
   const repricing =
     shownQuote !== undefined &&
@@ -209,6 +215,8 @@ function WalletPaymentAppSend({
           setDrag={setDrag}
           currency={currency}
           setCurrency={setEditCurrency}
+          fallback={fallback}
+          onFallback={setHeld}
           selected={app}
           setSelected={setApp}
           onConnectRequest={onConnectRequest}
@@ -376,6 +384,8 @@ function EditStep({
   setDrag,
   currency,
   setCurrency,
+  fallback,
+  onFallback,
   selected,
   setSelected,
   quote,
@@ -402,6 +412,9 @@ function EditStep({
   setDrag: (drag: Drag) => void;
   currency: string;
   setCurrency: (value: string) => void;
+  /** Shown instead of `currency` when only this one has an app. */
+  fallback: string | undefined;
+  onFallback: (value: string) => void;
   selected: string | undefined;
   setSelected: (rail: string | undefined) => void;
 }) {
@@ -547,6 +560,17 @@ function EditStep({
     currency,
     enabled: active,
     dragging: drag !== undefined,
+    fallback:
+      fallback === undefined || frozen
+        ? undefined
+        : {
+            currency: fallback,
+            onSwitch: (takers) => {
+              onFallback(fallback);
+              // An app without an offer in it gives way to one that has.
+              if (!takers.some((offer) => offer.rail.id === selected)) selectApp();
+            },
+          },
   });
 
   const checked =
@@ -564,11 +588,7 @@ function EditStep({
       : [];
   const selectable = cards.filter((c) => c.card.selectable);
   const blocked = cards.filter((c) => !c.card.selectable);
-  const setup = blocked.filter(
-    ({ offer }) =>
-      offer.availability.state === "setup_required" &&
-      offer.availability.requirement_codes.includes("maker_account_setup"),
-  );
+  const setup = blocked.filter(({ offer }) => wantsAccount(offer));
   const chosen = selectable.find((c) => c.card.id === selected);
   const setupFound = setup.find(({ card }) => card.id === selected);
   // The app stays put, and its card with it, until a new read lands.
