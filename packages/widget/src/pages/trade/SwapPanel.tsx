@@ -2185,9 +2185,12 @@ export function SwapPanel({
                     typeof intent.error === "string" ? intent.error : intent.error.message,
                   )}
                 </p>
-                {locked("amount") ? (
+                {/* A Transfer's amount is locked too, but the user typed it one step before. */}
+                {policy.locks.includes("amount") ? (
                   <p className="decline-guidance__hint">This site sets the amount.</p>
-                ) : amountGuidance.prefillAmount !== null && amountGuidance.minimumUsd !== null ? (
+                ) : !locked("amount") &&
+                  amountGuidance.prefillAmount !== null &&
+                  amountGuidance.minimumUsd !== null ? (
                   <button
                     type="button"
                     className="btn btn--primary btn--sm decline-guidance__cta"

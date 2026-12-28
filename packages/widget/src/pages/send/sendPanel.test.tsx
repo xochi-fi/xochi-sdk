@@ -1107,6 +1107,7 @@ describe("send with Stealth to someone else", () => {
               can_solve: false,
               error: "No fill",
               error_category: refusal,
+              ...(refusal === "amount_too_small" ? { minimum_amount_usd: 6 } : {}),
             });
           },
         },
@@ -1371,6 +1372,17 @@ describe("send with Stealth to someone else", () => {
     await waitFor(() => expect(card.querySelector(".error-title")?.textContent).toBe(words), WAIT);
     const retry = within(card).queryAllByRole("button", { name: "Retry lookup" });
     expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
+  });
+
+  it("never says the site sets an amount the user typed", async () => {
+    const { panel } = await openOther("USDC", false, "amount_too_small");
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(card.querySelector(".decline-guidance")?.textContent).toBe(
+      "Amount too small for this route.",
+    );
   });
 
   it("keeps the privacy line on a Shielded quote", async () => {

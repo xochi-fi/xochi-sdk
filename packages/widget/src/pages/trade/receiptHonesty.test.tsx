@@ -59,6 +59,7 @@ beforeEach(() => {
   intentAPI.clearQuoteCache();
 });
 afterEach(() => {
+  window.history.replaceState({}, "", "/");
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -602,10 +603,10 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
 });
 
 describe("amount-too-small guidance (R7)", () => {
-  it("names the served minimum and suppresses the generic error (xochi#419)", async () => {
-    // The real wire shape of the worker's cost-guard decline: a 200 with
-    // can_solve false, the machine key, and the smallest order that clears.
-    const declined = QuoteResponseSchema.parse({
+  // The real wire shape of the worker's cost-guard decline: a 200 with
+  // can_solve false, the machine key, and the smallest order that clears.
+  const declined = () =>
+    QuoteResponseSchema.parse({
       success: true,
       intent_id: "33333333-3333-3333-3333-333333333333",
       quote_id: "44444444-4444-4444-4444-444444444444",
@@ -617,7 +618,9 @@ describe("amount-too-small guidance (R7)", () => {
       min_fillable_usd: 10.07,
       settlement_options: [],
     });
-    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined } }));
+
+  it("names the served minimum and suppresses the generic error (xochi#419)", async () => {
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
     await renderTrade(<SwapPanel />);
     fireEvent.change(payAmount(), { target: { value: "20" } });
 
@@ -638,6 +641,14 @@ describe("amount-too-small guidance (R7)", () => {
     // one that has to yield.
     expect(document.querySelectorAll(".error-display").length).toBe(0);
     expect(screen.queryByText("Amount too small")).toBeNull();
+  });
+
+  it("says the site sets the amount where the host locked it, and offers no other", async () => {
+    window.history.replaceState({}, "", "/?amount=20&lock=amount");
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
+    await renderTrade(<SwapPanel />);
+    await screen.findByText("This site sets the amount.", {}, WAIT);
+    expect(screen.queryByRole("button", { name: /^Increase to at least/ })).toBeNull();
   });
 });
 
