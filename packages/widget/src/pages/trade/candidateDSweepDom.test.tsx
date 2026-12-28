@@ -228,10 +228,10 @@ const pickUsdcOn = (network: string): void => {
   fireEvent.click(screen.getByRole("option", { name: new RegExp(`^${network}, `) }));
 };
 
-const quoted = () =>
+const quoted = (toAmount = "19900000") =>
   apiStub({
     "/api/intent/quote": {
-      body: QuoteResponseSchema.parse(quoteWire({ to_amount: "19900000", cost_bps: 22 })),
+      body: QuoteResponseSchema.parse(quoteWire({ to_amount: toAmount, cost_bps: 22 })),
     },
   });
 
@@ -678,7 +678,8 @@ describe("Candidate D sweep pages", () => {
   });
 
   it("matches Swap with the wallet on an unsupported network", async () => {
-    vi.stubGlobal("fetch", quoted());
+    // 12% short: over the shortfall line's 2%, under the loss check's 50%.
+    vi.stubGlobal("fetch", quoted("880000000"));
     await renderTrade(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 31337,

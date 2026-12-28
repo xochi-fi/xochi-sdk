@@ -54,7 +54,7 @@ import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
-import { calculatePriceImpact } from "../../lib/priceImpact.js";
+import { calculatePriceImpact, excessiveLossCopy, type LossCopy } from "../../lib/priceImpact.js";
 import { isAmountTooSmall } from "../../lib/errorCategory.js";
 import {
   amountTooLargeGuidance,
@@ -156,6 +156,8 @@ export interface UseSwapAmountResult {
   orderOutOfBounds: boolean;
   orderBoundsNotice: string | null;
   excessiveSlippage: boolean;
+  /** What to say while `excessiveSlippage` is set. */
+  lossCopy: LossCopy;
   amountGuidance: AmountTooSmallGuidance | null;
   handleIncreaseToMinimum: () => void;
   /**
@@ -232,7 +234,7 @@ export function useSwapAmount({
   exactOutputAvailable = false,
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
-  const { estimateUsd, prices, livePrices } = usePrices();
+  const { estimateUsd, prices, livePrices, lossCheckPrices } = usePrices();
   const { readBalanceOf, isLoading: balancesLoading, isError: balancesError } = usePublicBalances();
 
   const [amount, setPayText] = useState(initialAmount);
@@ -307,32 +309,47 @@ export function useSwapAmount({
   // Paired with the amount the HELD quote was requested at, never the live
   // field: mid-edit the live amount belongs to the next quote, and pairing it
   // with this one's output grades a fill nobody is about to sign.
-  const fromLivePrice = livePrices[fromToken.symbol]?.price;
-  const toLivePrice = livePrices[toToken.symbol]?.price;
+  // A refused quote states its own: `quotedFromAmount` is still the last
+  // solvable quote's.
+  // The same token on both sides trades one for one: no rate needed. These two
+  // rates are the check's alone: they can be hours old, and that 1 is no price.
+  const sameToken = fromToken.symbol === toToken.symbol;
+  const fromRate = sameToken ? 1 : lossCheckPrices[fromToken.symbol]?.price;
+  const toRate = sameToken ? 1 : lossCheckPrices[toToken.symbol]?.price;
+  const refused = intent.quote?.canSolve === false;
+  const refusedFromAmount = refused ? intent.quote?.fromAmount : undefined;
   const priceImpactPct = useMemo(() => {
     if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;
+    // A payout of nothing is a total loss at any rate. A refused quote's 0 only
+    // means it names no payout, and its own reason is what to show.
+    if (Number(intent.quote.toAmount) <= 0) return refused ? 0 : 100;
     return calculatePriceImpact(
-      intent.quotedFromAmount ?? amountBigInt.toString(),
+      refusedFromAmount ?? intent.quotedFromAmount ?? amountBigInt.toString(),
       intent.quote.toAmount,
       fromToken.decimals,
       toToken.decimals,
-      fromLivePrice,
-      toLivePrice,
+      fromRate,
+      toRate,
     );
   }, [
     intent.quote?.toAmount,
+    refused,
+    refusedFromAmount,
     intent.quotedFromAmount,
     amountBigInt,
     fromToken.decimals,
     toToken.decimals,
-    fromLivePrice,
-    toLivePrice,
+    fromRate,
+    toRate,
   ]);
+  const fromLivePrice = livePrices[fromToken.symbol]?.price;
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
   const excessiveSlippage = useHeld(
     intent.quote != null && priceImpactPct > MAX_PRICE_IMPACT_PERCENT,
     sliding,
   );
+  // Held with the check it explains: a slide never changes its words.
+  const lossCopy = useHeld(excessiveLossCopy(priceImpactPct, intent.quote?.costBps), sliding);
 
   // Clearing an input revokes pre-dispatch allocation identity without quoting
   // zero. Never clear an issued deposit or an in-flight settlement this way.
@@ -840,6 +857,7 @@ export function useSwapAmount({
     orderOutOfBounds,
     orderBoundsNotice,
     excessiveSlippage,
+    lossCopy,
     amountGuidance,
     handleIncreaseToMinimum,
     amountCapGuidance,

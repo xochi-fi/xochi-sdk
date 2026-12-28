@@ -47,7 +47,6 @@ import {
   findTokenBySymbol,
   isCantonPartyId,
   isTronChainId,
-  MAX_PRICE_IMPACT_PERCENT,
   QUOTE_BUSY_STATES,
   QUOTE_REFRESH_BUFFER_MS,
 } from "@xochi/client";
@@ -265,6 +264,7 @@ export function SwapPanel({
     orderOutOfBounds,
     orderBoundsNotice,
     excessiveSlippage,
+    lossCopy,
     amountGuidance,
     handleIncreaseToMinimum,
     amountCapGuidance,
@@ -2118,18 +2118,16 @@ export function SwapPanel({
             </div>
           )}
 
-          {/* Excessive-cost guard (post-quote): the fill would lose more than the
-          protection ceiling to fees + fixed network minimum + slippage. Block it
-          and explain, rather than let the user sign an uneconomical trade. */}
+          {/* Excessive-loss guard (post-quote): the fill would lose more than the
+          protection ceiling, to costs or to its rate. Block it and say which
+          (`excessiveLossCopy`), rather than let the user sign it. */}
           {!routeBlocked && !orderOutOfBounds && excessiveSlippage && (
             <div className="error-display error-display--liquidity" role="status">
               <div className="error-content">
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
                 <div className="error-text">
-                  <span className="error-title">Amount too small</span>
-                  <span className="error-suggestion">
-                    Over {MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.
-                  </span>
+                  <span className="error-title">{lossCopy.title}</span>
+                  <span className="error-suggestion">{lossCopy.line}</span>
                 </div>
               </div>
             </div>

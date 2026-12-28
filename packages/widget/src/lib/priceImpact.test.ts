@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   calculatePriceImpact,
+  excessiveLossCopy,
   servedCostSeverity,
   marketGapSeverity,
   formatPriceAge,
@@ -260,6 +261,23 @@ describe("formatImpliedRate", () => {
     expect(formatImpliedRate(Number.POSITIVE_INFINITY, "USDC", "USDC", "Base", "Ethereum")).toBe(
       null,
     );
+  });
+});
+
+describe("excessiveLossCopy", () => {
+  // The rate alone loses 1 - (1 - loss) / (1 - fees); at most 50% names the costs.
+  it.each([
+    ["fees 25%, rate 35% off", 51.25, 2500, "Amount too small"],
+    ["fees 60%, rate 55% off", 82, 6000, "Rate too low"],
+    ["fees 20%, rate exactly 50% off", 60, 2000, "Amount too small"],
+    ["fees 20%, rate just over 50% off", 60.01, 2000, "Rate too low"],
+    ["fees 75%, rate at market", 75, 7500, "Amount too small"],
+    ["no fees", 50.01, 0, "Rate too low"],
+    ["fees unknown", 90, undefined, "Rate too low"],
+    ["fees take the whole amount", 100, 10_000, "Amount too small"],
+    ["pays nothing, fees 0.22%", 100, 22, "Rate too low"],
+  ])("%s", (_label, lossPct, costBps, title) => {
+    expect(excessiveLossCopy(lossPct, costBps).title).toBe(title);
   });
 });
 

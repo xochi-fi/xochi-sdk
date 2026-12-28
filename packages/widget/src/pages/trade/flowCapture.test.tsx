@@ -136,6 +136,7 @@ function FlowProbe({
     balanceFills: true,
     routeMaxOffered: false,
     excessiveSlippage: false,
+    lossCopy: { title: "", line: "" },
     orderOutOfBounds: false,
     setAmount: noop,
     anchorReceive: noop,

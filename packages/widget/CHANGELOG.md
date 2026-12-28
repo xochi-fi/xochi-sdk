@@ -32,6 +32,10 @@
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
 - A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
+- A token without a price reads "--" in the account overview, the holdings, the swap confirmation and Activity. While the price feed was down, and on every page load until it answered, ETH and WETH showed a fixed price at about twice the market. The total reads "--" too while a held token waits for its price. Dollar coins still count as $1.
+- A quote that loses over 50% because of its rate says "Rate too low" and "Over 50% below market." One that would pass without its fees still says "Amount too small".
+- The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
+- The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. On Swap, the value beside each amount and the market line keep the 45-minute limit. A quote that pays out nothing is blocked too.
 - Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
 - Cash out switches to USD by itself when no app can pay the visitor's display currency at the typed amount and one pays USD. The currency is ringed for a second when it does. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be reached, or under an estimate or account entry whose amount stays the same.
 - A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
@@ -41,6 +45,7 @@
 - Shielded over zk.money's limit says "Maximum 4,900 DAI per send."; it said "Quote expired". Needs the next `@xochi/client`.
 - Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
 - `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
+- A swap refused for its costs shows "High fee for this small transfer" when a larger amount was quoted before it. It said "Amount too small", and the fee could not be accepted.
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it, as it now hears "This is a token contract, not a wallet".
