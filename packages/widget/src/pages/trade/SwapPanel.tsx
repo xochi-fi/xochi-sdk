@@ -735,6 +735,17 @@ export function SwapPanel({
   // flashes a receipt built from the declined quote's empty figures.
   const { receipt } = intent;
   const showReceipt = receipt.quote.kind === "ready";
+  // Candidate D says a fired loss check in the quote's own card, where that is up. With a
+  // wallet connected the reason stands alone: the button may be `Max`, which lowers the amount.
+  const lossInQuote =
+    candidateD &&
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    excessiveSlippage &&
+    sendQuoteMatches &&
+    Boolean(intent.quote) &&
+    showReceipt;
+  const lossShown = candidateD && isConnected ? { ...lossCopy, line: lossCopy.reason } : lossCopy;
   const receiptRefreshing =
     receipt.quote.kind === "ready" && (receipt.quote.refreshing || quoteOutslid);
   // The Trust row's view of the order on screen: the server's fee breakdown,
@@ -2011,6 +2022,7 @@ export function SwapPanel({
               sendRecipientLabel={flowDestination.sendRecipientDisplay?.label}
               sendMode={sendRecipient ? sendMode : undefined}
               look={look}
+              loss={lossInQuote ? lossShown : undefined}
             />
           </div>
         )}
@@ -2085,13 +2097,13 @@ export function SwapPanel({
           {/* Excessive-loss guard (post-quote): the fill would lose more than the
           protection ceiling, to costs or to its rate. Block it and say which
           (`excessiveLossCopy`), rather than let the user sign it. */}
-          {!routeBlocked && !orderOutOfBounds && excessiveSlippage && (
+          {!routeBlocked && !orderOutOfBounds && excessiveSlippage && !lossInQuote && (
             <div className="error-display error-display--liquidity" role="status">
               <div className="error-content">
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
                 <div className="error-text">
-                  <span className="error-title">{lossCopy.title}</span>
-                  <span className="error-suggestion">{lossCopy.line}</span>
+                  <span className="error-title">{lossShown.title}</span>
+                  <span className="error-suggestion">{lossShown.line}</span>
                 </div>
               </div>
             </div>

@@ -40,6 +40,7 @@ import {
   marketGapAmount,
   marketRate,
   stablePairShortfallPct,
+  type LossCopy,
 } from "../lib/priceImpact.js";
 import { quoteRefreshCountdown } from "../lib/quoteCountdown.js";
 import { quoteCost } from "../lib/quoteCost.js";
@@ -113,6 +114,8 @@ interface QuoteDetailsProps {
    * the artboard's rows (`CdQuoteRows` below); classic is unchanged.
    */
   look: WidgetLook;
+  /** The fired loss check (Candidate D): its line leads the card, with only the fee beside it. */
+  loss?: LossCopy;
 }
 
 function WarnIcon() {
@@ -159,6 +162,7 @@ export function QuoteDetails({
   sendRecipientLabel,
   sendMode,
   look,
+  loss,
 }: QuoteDetailsProps) {
   const { prices, livePrices } = usePrices();
   // Live prints only: `prices` may hold a dollar coin's assumed $1, and an assumed
@@ -447,12 +451,24 @@ export function QuoteDetails({
         <span> (incl. network)</span>
       </span>
     );
-    // The stablecoin shortfall, said once: what it is and what to do.
-    const shortfallAdvice = rateFlagged
-      ? `You get about ${stableShortfall?.toFixed(1)}% less than you send, mostly network cost. ${
-          sendMode ? "Increase it in Send." : "Increase the amount."
-        }`
-      : null;
+    // The stablecoin shortfall, said once: what it is and what to do. Costs are named
+    // only where they are the cause: what the check found, or at least half of it.
+    const shortfallFromCosts = loss
+      ? loss.cause === "costs"
+      : servedBps !== null && stableShortfall !== null && servedBps / 100 >= stableShortfall / 2;
+    const shortfallAdvice = !rateFlagged
+      ? null
+      : [
+          `You get about ${stableShortfall?.toFixed(1)}% less than you send${
+            shortfallFromCosts ? ", mostly network cost." : "."
+          }`,
+          shortfallFromCosts &&
+            // The panel gives the reason alone where the step is not one to take.
+            (loss === undefined || loss.line !== loss.reason) &&
+            (sendMode ? "Increase it in Send." : "Increase the amount."),
+        ]
+          .filter(Boolean)
+          .join(" ");
     // One line at most above the rows (review round 3 NIT 3: the tallest
     // quote still fits 1280x720), its detail behind an (i):
     // - the gap to market (graded, or plain at rest), its parts, the rate,
@@ -562,6 +578,49 @@ export function QuoteDetails({
         {foldsFee && <p>Fee (incl. network) {feesLabel}</p>}
       </>
     );
+    // A blocked swap: why, and what it costs; the rest is behind the one (i).
+    if (loss !== undefined) {
+      const tagged = recipientTag !== undefined;
+      const hasNote = tagged || warnLine !== null || Boolean(rateLabel);
+      return (
+        <div className="quote-details cd-quote">
+          {sendMode === "Shielded" && (
+            <p className="cd-quote__note cd-quote__privacy">{SHIELDED_DESCRIPTION}</p>
+          )}
+          <p className="cd-quote__warn cd-quote__loss">
+            <WarnIcon />
+            <span role="status">
+              {/* The main button shows the title. */}
+              <span className="sr-only">{loss.title}. </span>
+              {loss.line}
+            </span>
+            {hasNote && (
+              <InfoTip label={tagged ? "About Shielded" : (warnLine?.label ?? "About the rate")}>
+                {tagged && (
+                  <p>
+                    {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE} {ZKMONEY_ARRIVAL_NOTE}
+                  </p>
+                )}
+                {warnLine !== null ? (
+                  warnNote
+                ) : (
+                  <>
+                    {rateLabel && <p>{rateLabel}</p>}
+                    {rateNote}
+                  </>
+                )}
+              </InfoTip>
+            )}
+          </p>
+          <dl className="cd-quote__rows">
+            <div className="cd-quote__row cd-quote__row--fee">
+              <dt>{foldsFee ? foldedFeeLabel : feeTitle}</dt>
+              <dd>{shortFee ? formatCostPct(servedBps) : feesLabel}</dd>
+            </div>
+          </dl>
+        </div>
+      );
+    }
     return (
       <div className="quote-details cd-quote">
         {/* The To well already shows what the wallet receives: a headline only

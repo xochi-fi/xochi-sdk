@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { XOCHI_TYPES } from "@xochi/signer";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
+import { candidateD, lossWords } from "../../test/look.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { findTokenBySymbol } from "./config.js";
 import { apiStub, harnessTokenBalance, L1_STEALTH_CAPABILITIES, renderTrade } from "./harness.js";
@@ -102,14 +103,11 @@ const refresh = async (quotes: { count: number }) => {
   await waitFor(() => expect(quotes.count).toBeGreaterThan(before), WAIT);
   await act(() => vi.advanceTimersByTimeAsync(500));
 };
-/** The check's own words, on the page and not in a dialog. */
-const guard = () =>
-  Array.from(
-    document.querySelector(".error-display--liquidity .error-text")?.children ?? [],
-    (el) => el.textContent,
-  );
 const RATE = ["Rate too low", "Over 50% below market."];
-const COSTS = ["Amount too small", "Over 50% would go to costs. Increase the amount."];
+const COSTS = [
+  "Amount too small",
+  candidateD() ? "Over 50% would go to costs." : "Over 50% would go to costs. Increase the amount.",
+];
 
 it.each([
   ["a bad rate", { payout: "2000000" }, RATE],
@@ -126,9 +124,9 @@ it.each([
   await refresh(quotes);
   fireEvent.click(review.getByRole("button", { name: "Confirm swap" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
-  expect(guard()).toEqual(words);
+  expect(lossWords()).toEqual(words);
   await act(() => vi.advanceTimersByTimeAsync(1_000));
-  expect(guard()).toEqual(words);
+  expect(lossWords()).toEqual(words);
   expect(signed).toEqual([]);
 });
 
@@ -169,6 +167,6 @@ it("signs nothing on Transfer's quote page either", async () => {
   await refresh(quotes);
   fireEvent.click(review.getByRole("button", { name: /^Confirm/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
-  expect(guard()).toEqual(RATE);
+  expect(lossWords()).toEqual(RATE);
   expect(signed).toEqual([]);
 });

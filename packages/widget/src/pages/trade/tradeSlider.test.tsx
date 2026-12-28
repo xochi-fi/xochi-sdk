@@ -23,7 +23,7 @@ import { useSwapPanel } from "./useSwapPanel.js";
 import { STEALTH_SETUP_CONFIRM, STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 import { TOKENS } from "./config.js";
 import { testBudget } from "../../test/waitBudget.js";
-import { candidateD, settlementOption } from "../../test/look.js";
+import { candidateD, lossWords, settlementOption } from "../../test/look.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -648,21 +648,21 @@ describe("Trade's amount slider", () => {
     expect(panel().amount).toBe("10");
   });
 
-  it("keeps the loss check's box and its words until it is let go", async () => {
+  it("keeps the loss check's words until it is let go", async () => {
     venue({
       "/api/prices": PRICES(),
       answer: (r: Request) => ({ ...quoteFor(r), to_amount: "1000" }),
     });
     await renderTrade(<SwapPanel />, connected);
     type("20");
-    const box = () => document.querySelector(".error-display--liquidity");
-    await until(() => expect(box()?.textContent).toContain("Rate too low"));
+    const words = ["Rate too low", "Over 50% below market."];
+    await until(() => expect(lossWords()).toEqual(words));
     press(20);
     moveTo(0);
-    // An amount of 0 loses nothing: read live, the box would blame the costs.
-    expect(box()?.textContent).toContain("Rate too low");
+    // An amount of 0 loses nothing: read live, it would blame the costs.
+    expect(lossWords()).toEqual(words);
     lift(0);
-    expect(box()).toBeNull();
+    expect(lossWords()).toBeNull();
   });
 
   it("leaves a high-fee review nothing to press while held", async () => {

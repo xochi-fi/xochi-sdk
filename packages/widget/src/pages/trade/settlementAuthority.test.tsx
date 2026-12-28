@@ -343,7 +343,7 @@ function FlowAuthorityProbe({
     balanceFills: true,
     routeMaxOffered: false,
     excessiveSlippage: false,
-    lossCopy: { title: "", line: "" },
+    lossCopy: { title: "", line: "", reason: "", cause: "rate" },
     orderOutOfBounds: false,
     setAmount: noop,
     anchorReceive: noop,

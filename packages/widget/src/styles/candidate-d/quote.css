@@ -246,3 +246,23 @@
     }
   }
 }
+
+/* The fired loss check in the quote's card: its line whole, never cut. */
+:root[data-look="candidate-d"] .trade-card .cd-quote:has(> .cd-quote__loss) {
+  gap: 0;
+}
+
+:root[data-look="candidate-d"] .cd-quote__loss {
+  line-height: 13px;
+
+  & > [role="status"] {
+    flex: 1 1 0;
+    min-width: 0;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  & > svg {
+    margin-top: 0;
+  }
+}

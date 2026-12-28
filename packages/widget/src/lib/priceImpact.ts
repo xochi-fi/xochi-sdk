@@ -313,8 +313,11 @@ export function stablePairShortfallPct(
 export interface LossCopy {
   /** The notice's title and the main button. */
   title: string;
-  /** The line under the title. */
+  /** The line under the title: the reason, and what to do about it. */
   line: string;
+  /** The reason alone. */
+  reason: string;
+  cause: "costs" | "rate";
 }
 
 /**
@@ -326,10 +329,15 @@ export interface LossCopy {
  */
 export function excessiveLossCopy(lossPct: number, costBps: number | undefined): LossCopy {
   const inputLeftPct = 100 - (costBps ?? 0) / 100;
-  return 100 - lossPct >= inputLeftPct * (1 - MAX_PRICE_IMPACT_PERCENT / 100)
-    ? {
-        title: "Amount too small",
-        line: `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
-      }
-    : { title: "Rate too low", line: `Over ${MAX_PRICE_IMPACT_PERCENT}% below market.` };
+  if (100 - lossPct >= inputLeftPct * (1 - MAX_PRICE_IMPACT_PERCENT / 100)) {
+    const reason = `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs.`;
+    return {
+      title: "Amount too small",
+      line: `${reason} Increase the amount.`,
+      reason,
+      cause: "costs",
+    };
+  }
+  const reason = `Over ${MAX_PRICE_IMPACT_PERCENT}% below market.`;
+  return { title: "Rate too low", line: reason, reason, cause: "rate" };
 }

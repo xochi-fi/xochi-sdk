@@ -136,7 +136,7 @@ describe("Candidate D quote rows", () => {
     render(
       <QueryClientProvider client={client}>
         <QuoteDetails
-          quote={quote({ toAmount: "9600000", minToAmount: "9600000" })}
+          quote={quote({ toAmount: "9600000", minToAmount: "9600000", costBps: 300 })}
           fromAmount="10000000"
           fromSymbol="USDC"
           fromDecimals={6}
@@ -157,7 +157,78 @@ describe("Candidate D quote rows", () => {
     expect(line.querySelector("svg")).not.toBeNull();
     fireEvent.click(within(line).getByRole("button", { name: "About the shortfall" }));
     const advice = screen.getByText(/about 4\.0% less than you send/);
-    expect(advice.textContent).toContain("Increase the amount.");
+    expect(advice.textContent).toBe(
+      "You get about 4.0% less than you send, mostly network cost. Increase the amount.",
+    );
+  });
+
+  /** The open (i)'s sentence on what is lost. */
+  const lossLine = () => {
+    fireEvent.click(screen.getByRole("button", { name: /^About/ }));
+    return screen.getByText(/less than you send/).textContent;
+  };
+  const rate = {
+    title: "Rate too low",
+    line: "Over 50% below market.",
+    reason: "Over 50% below market.",
+    cause: "rate",
+  } as const;
+  const costs = {
+    title: "Amount too small",
+    line: "Over 50% would go to costs. Increase the amount.",
+    reason: "Over 50% would go to costs.",
+    cause: "costs",
+  } as const;
+  const lost = { toAmount: "4000000", minToAmount: "4000000" };
+  const lostDai = { toAmount: "4000000000000000000", minToAmount: "4000000000000000000" };
+  const shielded = { toSymbol: "DAI", toDecimals: 18, toChainId: 1, recipientTag: "mira" } as const;
+
+  it.each([
+    ["USDC", {}, { toSymbol: "USDC", toDecimals: 6 }],
+    ["USDT", {}, {}],
+    ["Shielded DAI", lostDai, shielded],
+  ] as const)("does not blame network cost for a bad rate to %s", (_, served, more) => {
+    rows("candidate-d", { ...lost, ...served }, more);
+    expect(lossLine()).toBe("You get about 60.0% less than you send.");
+    cleanup();
+    rows("candidate-d", { ...lost, ...served }, { ...more, loss: rate });
+    expect(lossLine()).toBe("You get about 60.0% less than you send.");
+  });
+
+  it("says a fired loss check and the fee, and nothing else", () => {
+    const { container } = rows(
+      "candidate-d",
+      { ...lost, costBps: 6000, feeBreakdown: breakdown, paymentMethod: "approval" },
+      { loss: costs },
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "Amount too small. Over 50% would go to costs. Increase the amount.",
+    );
+    // One warning sign and one (i); the fee has neither.
+    expect(container.querySelectorAll(".cd-quote__loss > svg")).toHaveLength(1);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    const row = container.querySelector(".cd-quote__rows");
+    expect(row?.children).toHaveLength(1);
+    expect(row?.textContent).toMatch(/^Fee \(incl\. network\).*60\.00%\)?$/);
+    expect(row?.querySelector("svg, .cd-quote__graded")).toBeNull();
+    expect(lossLine()).toBe(
+      "You get about 60.0% less than you send, mostly network cost. Increase the amount.",
+    );
+  });
+
+  it("gives no step behind the (i) where the line gives none", () => {
+    rows("candidate-d", { ...lost, costBps: 6000 }, { loss: { ...costs, line: costs.reason } });
+    expect(lossLine()).toBe("You get about 60.0% less than you send, mostly network cost.");
+  });
+
+  it("shows no more of a Shielded fee's label than its folded one does", () => {
+    const { container } = rows("candidate-d", lostDai, { ...shielded, loss: rate });
+    const label = container.querySelector(".cd-quote__row--fee dt");
+    expect(label?.querySelector(".sr-only")?.textContent).toBe(" (incl. network)");
+    fireEvent.click(screen.getByRole("button", { name: "About Shielded" }));
+    expect(document.querySelector(".cd-info-note")?.textContent).toContain(
+      "zk.money takes about $0.40",
+    );
   });
 
   /** 9.4 of 10 paid out, in DAI to a zk.money tag. */
