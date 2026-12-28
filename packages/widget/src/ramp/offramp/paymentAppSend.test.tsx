@@ -42,6 +42,7 @@ import { listLocalOfframps } from "./localOfframps.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
 import { onlineManager } from "@tanstack/react-query";
 import { TIMEOUTS } from "../../config.js";
+import { PreferencesContext, usePreferencesSource } from "../../hooks/usePreferences.js";
 import type { RampIntent } from "@xochi/client";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 2, waits: 12 }) });
@@ -341,6 +342,83 @@ describe("estimate and review", () => {
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
     await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
     expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
+  });
+
+  describe("opens in the currency the figures show", () => {
+    type Bridge = NonNullable<Parameters<typeof usePreferencesSource>[0]>;
+    type Shown = ReturnType<Bridge["preferences"]>;
+
+    /** Cash out in a frame whose host names a currency by message, as xochi.fi's header does. */
+    async function framed(currency: string, url?: string) {
+      let shown = { country: "US", locale: "en-US", currency } as Shown;
+      const listeners = new Set<() => void>();
+      const bridge = {
+        preferences: () => shown,
+        onPreferences: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      } as unknown as Bridge;
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["venmo", "revolut"] });
+      function Frame() {
+        return (
+          <PreferencesContext value={usePreferencesSource(bridge)}>
+            <OfframpPortContext value={port}>
+              <PaymentAppSend active fiatCurrency={url} />
+            </OfframpPortContext>
+          </PreferencesContext>
+        );
+      }
+      await renderTrade(<Frame />, { connected: true });
+      return (next: string) =>
+        act(async () => {
+          shown = { ...shown, currency: next } as Shown;
+          for (const listener of listeners) listener();
+        });
+    }
+    const opened = () => screen.getByLabelText<HTMLSelectElement>("Receive in").value;
+
+    it.each([
+      // [figures, the host's URL, Cash out]
+      ["GBP", undefined, "GBP"],
+      ["EUR", undefined, "EUR"],
+      ["USD", undefined, "USD"],
+      ["CHF", undefined, "USD"],
+      ["GBP", "EUR", "EUR"],
+      ["GBP", "USD", "USD"],
+      ["GBP", "CAD", "USD"],
+    ])("figures in %s, host %s: %s", async (figures, url, expected) => {
+      await framed(figures, url);
+      expect(opened()).toBe(expected);
+    });
+
+    it("follows a change until an app or an amount is in, then holds still", async () => {
+      const change = await framed("USD");
+      await change("EUR");
+      expect(opened()).toBe("EUR");
+      await change("USD");
+      const amount = screen.getByLabelText("USDC to cash out");
+      fireEvent.change(amount, { target: { value: "2" } });
+      await change("GBP");
+      expect(opened()).toBe("USD");
+      await chooseRail("25", /Venmo/);
+      await change("EUR");
+      // Venmo pays USD only.
+      expect(opened()).toBe("USD");
+      expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
+      expect(payout()).toBe("You get ≈ 24.75");
+      // The app stays chosen while the amount is retyped.
+      fireEvent.change(amount, { target: { value: "" } });
+      await change("GBP");
+      expect(opened()).toBe("USD");
+    });
+
+    it("keeps the currency picked by hand", async () => {
+      const change = await framed("GBP");
+      fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+      await change("USD");
+      expect(opened()).toBe("EUR");
+    });
   });
 
   it("always lists every currency, and leaves an app that does not pay the picked one", async () => {

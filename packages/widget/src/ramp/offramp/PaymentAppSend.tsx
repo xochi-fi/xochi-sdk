@@ -77,6 +77,7 @@ import { useOfframpRails } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
 import { minimumPayout } from "../peer/marketRate.js";
 import { isPayoutCurrency } from "../peer/payouts.js";
+import { usePreferences } from "../../hooks/usePreferences.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
 
 type Flow = ReturnType<typeof useOfframp>;
@@ -86,7 +87,7 @@ interface PaymentAppSendProps {
   /** Whether this surface is the visible one; hidden surfaces read nothing. */
   active: boolean;
   recoveryOnly?: boolean;
-  /** Host payout default, honored only when supported by this port. */
+  /** Host payout default; else the display currency. Either only when this port pays it. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
   swapToBaseUsdcHref?: string;
@@ -172,9 +173,14 @@ function WalletPaymentAppSend({
   const [drag, setDrag] = useState<Drag>();
   const currencies = port.payoutCurrencies();
   const [editCurrency, setEditCurrency] = useState<string>();
+  // The host's currency, else the one the figures show; still once an app or an amount is in.
+  const { preferences } = usePreferences();
+  const opening = fiatCurrency ?? preferences.currency;
+  const [held, setHeld] = useState(opening);
+  if (held !== opening && app === undefined && editAmount === "") setHeld(opening);
   const currency =
     currencies.find((code) => code === editCurrency) ??
-    currencies.find((code) => code === fiatCurrency) ??
+    currencies.find((code) => code === held) ??
     currencies[0];
   // The line above the hold is all that says what it signs: any difference stops it.
   const repricing =
