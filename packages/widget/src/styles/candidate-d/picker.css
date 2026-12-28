@@ -2,10 +2,8 @@
    `components/TokenPicker.tsx`). A sub-page over the widget: the page colour
    behind one frame like the swap card's (up to 440 px, 10 px padding, 8 px
    radius), holding:
-   - the head: Back (44 px) and "Select Token · From" / "Select Network · To";
-   - Popular: one-tap chips, the token's logo with its network's badge, 44 px;
-   - the search ("Token symbol, name, or address" / "Name or chain ID") in the
-     well, 44 px;
+   - the search and Close, over the network chips; on the network step Back and
+     "Select Network · To", then the token, then the search;
    - the rows, 52 px at every width: the logo, the symbol over its networks'
      badges (a lone network's address beside its badge) or the reason it can't
      be picked, the balance over its value, then an arrow or a copy button;
@@ -24,7 +22,6 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  box-sizing: border-box;
   padding: 12px max(8px, env(safe-area-inset-right, 0px)) 12px
     max(8px, env(safe-area-inset-left, 0px));
   overflow: hidden;
@@ -36,7 +33,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-sizing: border-box;
   width: 100%;
   max-width: 440px;
   max-height: 100%;
@@ -57,12 +53,11 @@
   min-width: 0;
 }
 
-:root[data-look="candidate-d"] .cd-picker__back {
+:root[data-look="candidate-d"] :is(.cd-picker__back, .cd-picker__close) {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
   width: 44px;
   height: 44px;
   padding: 0;
@@ -73,7 +68,11 @@
   cursor: pointer;
 }
 
-:root[data-look="candidate-d"] .cd-picker__back:hover {
+:root[data-look="candidate-d"] .cd-picker__close {
+  border-color: transparent;
+}
+
+:root[data-look="candidate-d"] :is(.cd-picker__back, .cd-picker__close):hover {
   background: var(--cd-sel-bg);
   border-color: var(--cd-sel-bd);
 }
@@ -110,26 +109,6 @@
   min-width: 0;
 }
 
-:root[data-look="candidate-d"] .cd-picker__close {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  color: var(--cd-t4);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-:root[data-look="candidate-d"] .cd-picker__close:hover {
-  background: var(--cd-sel-bg);
-  border-color: var(--cd-sel-bd);
-}
-
 /* Networks: All, a square chip per network's mark, More. One row; More
    opens the rest onto more rows (the list under them is what scrolls). */
 :root[data-look="candidate-d"] .cd-picker__chains {
@@ -148,7 +127,6 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
   min-width: 44px;
   height: 44px;
   padding: 0 10px;
@@ -198,34 +176,17 @@
   }
 }
 
-/* A token's logo, with its network's badge. */
-
 :root[data-look="candidate-d"] .cd-picker__icon {
-  position: relative;
   display: inline-flex;
   flex-shrink: 0;
   width: 28px;
   height: 28px;
 }
 
-:root[data-look="candidate-d"] .cd-picker__icon--small {
-  width: 22px;
-  height: 22px;
-}
-
 :root[data-look="candidate-d"] .cd-picker__logo {
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
-}
-
-:root[data-look="candidate-d"] .cd-picker__badge {
-  position: absolute;
-  right: -3px;
-  bottom: -2px;
-  width: 12px;
-  height: 12px;
   border-radius: 50%;
 }
 
@@ -252,7 +213,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  box-sizing: border-box;
   /* 44 px inside its 1 px edge: the field itself is the 44 px target. */
   min-height: 46px;
   padding: 0 12px 0 10px;
@@ -273,7 +233,6 @@
   align-items: center;
   justify-content: flex-start;
   flex-shrink: 0;
-  box-sizing: border-box;
   width: 22px;
   height: 24px;
   color: var(--cd-t2);
@@ -333,7 +292,6 @@
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
-  box-sizing: border-box;
   width: 100%;
   min-height: 52px;
   padding: 6px 8px;
@@ -444,7 +402,6 @@
 /* The row's 44 px end: an arrow, a copy button over the row, or nothing beside
    an amount, so amounts line up. */
 :root[data-look="candidate-d"] .cd-picker__chevron {
-  flex-shrink: 0;
   margin-inline: 5px 13px;
   rotate: -90deg;
   color: var(--cd-t2);

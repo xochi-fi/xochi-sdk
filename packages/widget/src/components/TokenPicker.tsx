@@ -48,7 +48,7 @@ import { useFocusKeeper } from "../hooks/useFocusKeeper.js";
 import { usePreferences } from "../hooks/usePreferences.js";
 import { formatHolding } from "../lib/balances.js";
 import { formatValueIn } from "../lib/fiatDisplay.js";
-import { heldToken, type PickerWallet } from "../lib/heldTokens.js";
+import { byValue, heldToken, type PickerWallet } from "../lib/heldTokens.js";
 import {
   isSelectable,
   pairAvailabilityHint,
@@ -155,46 +155,26 @@ export function rankByHoldings(
   wallet: PickerWallet | undefined,
 ): SymbolRow[] {
   if (!wallet) return [...rows];
-  const value = (row: SymbolRow): { held: boolean; usd: number | null } => {
-    let held = false;
-    let usd: number | null = null;
-    for (const { token, availability } of row.deployments) {
-      if (!isSelectable(availability)) continue;
-      const entry = heldToken(token, wallet);
-      if (!entry) continue;
-      held = true;
-      if (entry.usd !== null) usd = (usd ?? 0) + entry.usd;
-    }
-    return { held, usd };
-  };
-  const ranked = rows.map((row) => ({
-    row: {
-      ...row,
-      deployments: [
-        ...row.deployments.filter(
-          ({ token, availability }) => isSelectable(availability) && heldToken(token, wallet),
-        ),
-        ...row.deployments.filter(
-          ({ token, availability }) => !(isSelectable(availability) && heldToken(token, wallet)),
-        ),
-      ],
-    },
-    ...value(row),
-    pickable: row.deployments.some(({ availability }) => isSelectable(availability)),
-  }));
-  const held = ranked
-    .filter((entry) => entry.pickable && entry.held)
-    .sort((a, b) => {
-      if (a.usd !== null && b.usd !== null) return b.usd - a.usd;
-      if (a.usd !== null) return -1;
-      if (b.usd !== null) return 1;
-      return 0;
-    });
-  return [
-    ...held,
-    ...ranked.filter((entry) => entry.pickable && !entry.held),
-    ...ranked.filter((entry) => !entry.pickable),
-  ].map((entry) => entry.row);
+  const holding = ({ token, availability }: SymbolRow["deployments"][number]) =>
+    isSelectable(availability) ? heldToken(token, wallet) : null;
+  const ranked = rows.map((row) => {
+    const held = row.deployments.flatMap((entry) => holding(entry) ?? []);
+    const values = held.flatMap(({ usd }) => usd ?? []);
+    return {
+      row: {
+        ...row,
+        deployments: [
+          ...row.deployments.filter(holding),
+          ...row.deployments.filter((entry) => !holding(entry)),
+        ],
+      },
+      held: held.length > 0,
+      usd: values.length > 0 ? values.reduce((sum, usd) => sum + usd, 0) : null,
+    };
+  });
+  return [...byValue(ranked.filter(({ held }) => held)), ...ranked.filter(({ held }) => !held)].map(
+    ({ row }) => row,
+  );
 }
 
 /** On the receive side, Canton (receive only) first, as the classic list. */
@@ -324,7 +304,6 @@ function PickerRow({
   opens = false,
   copy,
   label,
-  id,
   active,
   selected,
   disabled,
@@ -339,7 +318,6 @@ function PickerRow({
   opens?: boolean;
   copy: { label: string; done: boolean; onCopy: () => void } | null;
   label: string;
-  id: string;
   active: boolean;
   selected: boolean;
   disabled: boolean;
@@ -354,7 +332,6 @@ function PickerRow({
         role="gridcell"
         className="cd-picker__row"
         aria-label={holding ? `${label}, ${holding.spoken}` : label}
-        id={id}
         tabIndex={tabIndex}
         aria-selected={selected}
         aria-disabled={disabled || undefined}
@@ -529,18 +506,14 @@ export function TokenPicker({
       ? tokens.map((row) => row.symbol)
       : networks.map((row) => (row.kind === "deployment" ? row.token.chainId : row.chainId));
   const count = keys.length;
+  const isSelected = (token: Token): boolean =>
+    selectedToken !== undefined && sameDeployment(token, selectedToken);
   // Until a listed row has had focus, the tab stop is the chosen row, else the first (APG grid).
   const selectedIndex =
     step === "token"
-      ? tokens.findIndex((row) =>
-          row.deployments.some(
-            ({ token }) => selectedToken && sameDeployment(token, selectedToken),
-          ),
-        )
+      ? tokens.findIndex((row) => row.deployments.some(({ token }) => isSelected(token)))
       : networks.findIndex((row) =>
-          row.kind === "deployment"
-            ? selectedToken !== undefined && sameDeployment(row.token, selectedToken)
-            : chosenChainId === row.chainId,
+          row.kind === "deployment" ? isSelected(row.token) : chosenChainId === row.chainId,
         );
   const activeIndex = activeKey === null ? -1 : keys.indexOf(activeKey);
   const active = activeIndex === -1 ? Math.max(0, selectedIndex) : activeIndex;
@@ -557,10 +530,7 @@ export function TokenPicker({
     if (!wallet || held.length === 0) return null;
     const amount = formatHolding(held.reduce((sum, entry) => sum + entry.amount, 0));
     // One symbol has one price: every network's balance is valued, or none is.
-    const usd = held.reduce<number | null>(
-      (sum, entry) => (sum === null || entry.usd === null ? null : sum + entry.usd),
-      0,
-    );
+    const usd = held.reduce((sum, entry) => sum + (entry.usd ?? 0), 0);
     const value = formatValueIn(usd, currency, wallet.livePrices);
     return { amount, value, spoken: `balance ${amount} ${held[0]!.token.symbol}, ${value}` };
   };
@@ -576,11 +546,6 @@ export function TokenPicker({
       }
     },
   });
-  const isSelected = (token: Token): boolean =>
-    selectedToken !== undefined && sameDeployment(token, selectedToken);
-  const selectToken = (token: Token): void => {
-    onSelect(token);
-  };
 
   /** The send token's own deployment is listed here: Transfer, not a swap. */
   const transferOffered = (row: SymbolRow): boolean =>
@@ -606,7 +571,7 @@ export function TokenPicker({
     const fromSide = transferOffered(row);
     // One network and nothing else to say there: pick it now.
     if (row.deployments.length === 1 && pickable.length === 1 && !fromSide) {
-      selectToken(row.deployments[0]!.token);
+      onSelect(row.deployments[0]!.token);
       return;
     }
     setSymbol(row.symbol);
@@ -622,7 +587,7 @@ export function TokenPicker({
       transfer.onTransfer();
       return;
     }
-    if (isSelectable(row.availability)) selectToken(row.token);
+    if (isSelectable(row.availability)) onSelect(row.token);
   };
 
   /** Every row's buttons: the row itself, then its copy. */
@@ -684,7 +649,6 @@ export function TokenPicker({
   const portalRoot = portalTarget?.ownerDocument.body ?? document.body;
 
   const cell = (index: number) => ({
-    id: `${listId}-${index}`,
     active: index === active,
     onFocus: () => setActiveKey(keys[index] ?? null),
   });
