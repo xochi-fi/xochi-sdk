@@ -437,7 +437,10 @@ function WalletSendForm({
               </span>
             )}
             {(recipient || retry) && !refused && (
-              <p className="send-note send-mode">
+              <p
+                className="send-note send-mode"
+                data-shielded={displayedMode === "Shielded" ? "" : undefined}
+              >
                 <strong>
                   {modeIcon(displayedMode)}
                   {displayedMode}

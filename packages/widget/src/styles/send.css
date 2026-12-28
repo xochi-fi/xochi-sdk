@@ -1034,6 +1034,10 @@
   letter-spacing: -0.02em;
 }
 
+:root[data-theme="light"]:not([data-look]) .send-mode[data-shielded] {
+  color: var(--text-secondary);
+}
+
 .send-mode strong {
   margin-right: 1px;
   color: var(--pearl-cream);
