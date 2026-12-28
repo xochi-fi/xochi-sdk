@@ -15,7 +15,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { FeeBreakdown, QuoteResponse } from "../types/intent.js";
 import { QuoteDetails } from "./QuoteDetails.js";
@@ -243,7 +243,11 @@ describe("Candidate D quote rows", () => {
       fireEvent.click(info());
       for (const next of [stopped, good]) {
         const before = info();
+        const focus = vi.spyOn(HTMLElement.prototype, "focus");
         rerender(next);
+        // The page does not scroll to it.
+        expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+        focus.mockRestore();
         expect(before.isConnected).toBe(false);
         expect(document.activeElement).toBe(info());
       }
@@ -264,6 +268,29 @@ describe("Candidate D quote rows", () => {
     expect(box?.hasAttribute("tabindex")).toBe(false);
     rerender(stopped);
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("leaves focus and the caret in the amount field when the card with an (i) changes", () => {
+    const page = (quoted: ReturnType<typeof card>) => (
+      <>
+        <input aria-label="Amount" defaultValue="1234" />
+        {quoted}
+      </>
+    );
+    const short = { toAmount: "9400000", minToAmount: "9400000", feeBreakdown: breakdown };
+    const good = page(card("candidate-d", short));
+    const stopped = page(card("candidate-d", lost, { loss: rate }));
+    const { rerender } = render(good);
+    const amount = screen.getByRole<HTMLInputElement>("textbox", { name: "Amount" });
+    amount.focus();
+    amount.setSelectionRange(2, 2);
+    for (const next of [stopped, good]) {
+      const before = screen.getByRole("button", { name: /^About/ });
+      rerender(next);
+      expect(before.isConnected).toBe(false);
+      expect(document.activeElement).toBe(amount);
+      expect([amount.selectionStart, amount.selectionEnd]).toEqual([2, 2]);
+    }
   });
 
   it("gives no step behind the (i) where the line gives none", () => {
