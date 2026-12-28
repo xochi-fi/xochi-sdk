@@ -59,13 +59,13 @@ const quote = (over: Partial<QuoteResponse> = {}): QuoteResponse =>
     ...over,
   }) as QuoteResponse;
 
-function rows(
+function card(
   look: "classic" | "candidate-d",
   served: Partial<QuoteResponse> = {},
   more: Partial<ComponentProps<typeof QuoteDetails>> = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
-  return render(
+  return (
     <QueryClientProvider client={client}>
       <QuoteDetails
         quote={quote(served)}
@@ -83,9 +83,11 @@ function rows(
         look={look}
         {...more}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
 }
+
+const rows = (...args: Parameters<typeof card>) => render(card(...args));
 
 describe("Candidate D quote rows", () => {
   it("shows the served layers with an amount behind the fee's (i)", () => {
@@ -222,6 +224,46 @@ describe("Candidate D quote rows", () => {
     expect(lossLine()).toBe(
       "You get about 60.0% less than you send, mostly network cost. Increase the amount.",
     );
+  });
+
+  it.each([
+    ["Public", {}, {}],
+    ["Shielded", { dai: true }, shielded],
+  ] as const)(
+    "keeps focus on the (i) when a %s quote is stopped, and back",
+    (_, { dai }: { dai?: boolean }, more) => {
+      const short = dai
+        ? { toAmount: "9400000000000000000", minToAmount: "9400000000000000000" }
+        : { toAmount: "9400000", minToAmount: "9400000" };
+      const good = card("candidate-d", { ...short, feeBreakdown: breakdown }, more);
+      const stopped = card("candidate-d", dai ? lostDai : lost, { ...more, loss: rate });
+      const { rerender } = render(good);
+      const info = () => screen.getByRole("button", { name: /^About/ });
+      info().focus();
+      fireEvent.click(info());
+      for (const next of [stopped, good]) {
+        const before = info();
+        rerender(next);
+        expect(before.isConnected).toBe(false);
+        expect(document.activeElement).toBe(info());
+      }
+    },
+  );
+
+  it("puts focus on the card where the new one has no (i), and takes none it had not", () => {
+    const same = { toSymbol: "USDC" } as const;
+    const good = card("candidate-d", {}, same);
+    const stopped = card("candidate-d", lost, { ...same, loss: rate });
+    const { rerender, container } = render(stopped);
+    const box = container.querySelector(".cd-quote");
+    screen.getByRole("button", { name: "About the shortfall" }).focus();
+    rerender(good);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(document.activeElement).toBe(box);
+    (document.activeElement as HTMLElement).blur();
+    expect(box?.hasAttribute("tabindex")).toBe(false);
+    rerender(stopped);
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("gives no step behind the (i) where the line gives none", () => {
