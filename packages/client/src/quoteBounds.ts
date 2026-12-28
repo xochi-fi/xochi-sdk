@@ -161,15 +161,15 @@ export function amountAboveMaximumRetry(
   const candidates: AmountAboveMaximumRetry[] = [];
   if (unitCap !== null) {
     const units = underBy(unitCap, MAX_FROM_AMOUNT_MARGIN_BPS);
-    if (units > 0n) candidates.push({ units, source: "max_from_amount" });
+    candidates.push({ units, source: "max_from_amount" });
   }
   if (usdCap !== null) {
     const units = underBy(usdCap, MAX_ORDER_USD_MARGIN_BPS);
-    if (units > 0n) candidates.push({ units, source: "max_order_usd" });
+    candidates.push({ units, source: "max_order_usd" });
   }
   if (candidates.length === 0) return null;
   // Ties go to the unit cap, pushed first.
   const best = candidates.reduce((low, next) => (next.units < low.units ? next : low));
-  // Never offer the amount that declined, or more.
-  return best.units < input.fromAmount ? best : null;
+  // A cap that floors to zero rules out every positive retry.
+  return best.units > 0n && best.units < input.fromAmount ? best : null;
 }

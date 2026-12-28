@@ -160,6 +160,45 @@ describe("amountTooLargeGuidance", () => {
     ).toBe("594");
   });
 
+  it.each([
+    [undefined, "99"],
+    [999_999.99, "99"],
+    [1_000_000, "99"],
+    [1_000_000.01, null],
+    [5e9, null],
+    [Infinity, null],
+    [NaN, null],
+    [0, null],
+    [-1, null],
+  ] as const)(
+    "checks a served USD cap (%s) even with a usable unit cap",
+    (maxOrderUsd, expected) => {
+      const guidance = amountTooLargeGuidance({
+        quote: over({ maxFromAmount: "100", maxOrderUsd }),
+        fromSymbol: "USDC",
+        fromDecimals: 0,
+        fromPriceUsd: 1,
+        fromAmount: "200",
+      });
+      expect(guidance).toEqual(
+        expected === null ? null : { displayAmount: expected, prefillAmount: expected },
+      );
+    },
+  );
+
+  it.each([undefined, 0, -1, NaN, Infinity])(
+    "withholds a two-cap retry without a usable RAXOL price (%s)",
+    (fromPriceUsd) => {
+      expect(
+        amountTooLargeGuidance({
+          ...raxol,
+          quote: over({ maxFromAmount: RAXOL_MAX.toString(), maxOrderUsd: 250 }),
+          fromPriceUsd,
+        }),
+      ).toBeNull();
+    },
+  );
+
   it("drops an implausible max_order_usd even with a price", () => {
     const usdt = {
       fromSymbol: "USDT",
