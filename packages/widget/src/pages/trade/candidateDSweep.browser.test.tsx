@@ -144,6 +144,7 @@ const TARGETS = [
   '[role="tab"]',
   '[role="radio"]',
   '[role="option"]',
+  '[role="gridcell"]',
   '[role="menuitem"]',
   '[role="menuitemradio"]',
   '[role="checkbox"]',

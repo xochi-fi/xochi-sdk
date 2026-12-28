@@ -451,7 +451,7 @@ describe("Candidate D swap card", () => {
     fireEvent.click(from);
     const picker = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
     expect(document.querySelector(".token-search-modal")).toBeNull();
-    expect(within(picker).getByRole("listbox", { name: "Tokens" })).toBeTruthy();
+    expect(within(picker).getByRole("grid", { name: "Tokens" })).toBeTruthy();
     fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(from);
@@ -469,8 +469,8 @@ describe("Candidate D swap card", () => {
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
     const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-    fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
-    const base = within(picker).getByRole("option", { name: /^Base, Transfer possible/ });
+    fireEvent.click(within(picker).getByRole("gridcell", { name: /^USDC,/ }));
+    const base = within(picker).getByRole("gridcell", { name: /^Base, Transfer possible/ });
     expect(base.querySelector(".cd-picker__transfer svg")).not.toBeNull();
     fireEvent.click(base);
     expect(onTransfer).toHaveBeenCalledTimes(1);
@@ -483,8 +483,8 @@ describe("Candidate D swap card", () => {
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
     const plain = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-    fireEvent.click(within(plain).getByRole("option", { name: /^USDC,/ }));
-    expect(within(plain).queryByRole("option", { name: /Transfer possible/ })).toBeNull();
+    fireEvent.click(within(plain).getByRole("gridcell", { name: /^USDC,/ }));
+    expect(within(plain).queryByRole("gridcell", { name: /Transfer possible/ })).toBeNull();
   });
 
   it("keeps classic on its own token modal", async () => {

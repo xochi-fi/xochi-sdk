@@ -5,8 +5,10 @@
  *   - one row per symbol, matched by symbol, name or contract address, the
  *     pickable ones first; networks matched by name or chain ID;
  *   - a focus-trapped dialog named "Select Token, From" with the search
- *     focused; the rows a listbox that arrows, Home and End move through
- *     (ArrowDown from the search to the first row);
+ *     focused; the rows a grid that arrows, Home and End move through
+ *     (ArrowDown from the search to the first row), Left and Right to a row's
+ *     copy button, which copies the whole address and says so;
+ *   - a balance over its value in the display currency, "--" without a price;
  *   - a symbol on one network picked at once, on several the network step
  *     ("Select Network", "Name or chain ID"), Back and Escape stepping back;
  *   - Popular chips pick in one tap;
@@ -30,9 +32,16 @@ import {
   TokenPicker,
   type TokenPickerProps,
 } from "./TokenPicker.js";
+import type { PreferenceCurrency } from "@xochi/widget-lib";
 import { CANTON_RECEIVE_ROUTE } from "../constants.js";
+import { PreferencesContext } from "../hooks/usePreferences.js";
+import { shortAddress, tokenContractAddress } from "../lib/tokenAddress.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const token = (chainId: SelectableChainId, symbol: string): Token => {
   const found = findTokenBySymbol(chainId, symbol);
@@ -82,7 +91,15 @@ const walletWith = (
   isError: false,
 });
 
-const options = (): HTMLElement[] => within(screen.getByRole("listbox")).getAllByRole("option");
+/** Each row's own cell (its copy is a second one). */
+const options = (): HTMLElement[] =>
+  within(screen.getByRole("grid"))
+    .getAllByRole("row")
+    .map((row) => within(row).getAllByRole("gridcell")[0]!);
+const copy = (name: string): HTMLButtonElement =>
+  screen.getByRole<HTMLButtonElement>("button", { name: `Copy address, ${name}` });
+const clipboard = (writeText: (text: string) => Promise<void>) =>
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
 const search = (): HTMLInputElement => screen.getByRole("textbox") as HTMLInputElement;
 
 describe("symbolRows and networkMatches", () => {
@@ -323,21 +340,149 @@ describe("TokenPicker", () => {
     expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
   });
 
-  it("shows the wallet's balance on a row and on each network", () => {
-    const wallet = {
-      readBalanceOf: (chainId: number, address: string) =>
-        address.toLowerCase() === token(8453, "USDC").address.toLowerCase() && chainId === 8453
-          ? 12_500_000n
-          : null,
-      livePrices: {},
-      isLoading: false,
-      isError: false,
-    };
-    render(<TokenPicker {...props({ wallet })} />);
-    expect(options()[0]?.textContent).toContain("Balance 12.50 USDC");
+  it("shows a balance over its value on a row and on each network, in the display currency", () => {
+    const holding = (option?: HTMLElement) =>
+      Array.from(option?.querySelectorAll(".cd-picker__holding > *") ?? [], (el) => el.textContent);
+    const live = (price: number) => ({ price, updatedAt: 0 });
+    const wallet = (prices: Record<string, { price: number; updatedAt: number }>) =>
+      walletWith({ [`${BASE}-USDC`]: 12_500_000n, [`${ARBITRUM}-USDC`]: 1_000_000_000n }, prices);
+    const draw = (
+      currency: PreferenceCurrency,
+      prices: Record<string, { price: number; updatedAt: number }>,
+    ) => (
+      <PreferencesContext
+        value={{ preferences: { country: "US", locale: "en-US", currency }, lang: "en-US" }}
+      >
+        <TokenPicker {...props({ wallet: wallet(prices) })} />
+      </PreferencesContext>
+    );
+    const { rerender } = render(draw("USD", {}));
+    // No live price: never a stand-in.
+    expect(holding(options()[0])).toEqual(["1,013", "--"]);
+    expect(options()[0]?.getAttribute("aria-label")).toBe(
+      "USDC, USD Coin, on Base, Arbitrum, Ethereum, balance 1,013 USDC",
+    );
+    // A price arrives, then the display currency changes, while it is open.
+    rerender(draw("USD", { USDC: live(1) }));
+    expect(holding(options()[0])).toEqual(["1,013", "$1,012.50"]);
+    rerender(draw("EUR", { USDC: live(1), EURe: live(1.25) }));
+    expect(holding(options()[0])).toEqual(["1,013", "€810.00"]);
+    expect(options()[0]?.getAttribute("aria-label")).toMatch(/, balance 1,013 USDC, €810\.00$/);
+    // No live euro rate: dollars, not a guess.
+    rerender(draw("EUR", { USDC: live(1) }));
+    expect(holding(options()[0])).toEqual(["1,013", "$1,012.50"]);
+
+    rerender(draw("EUR", { USDC: live(1), EURe: live(1.25) }));
     fireEvent.click(options()[0]!);
-    const base = options().find((option) => option.textContent?.includes("Base"))!;
-    expect(base.textContent).toContain("Balance 12.50 USDC");
+    const shown = options().map((option) => [
+      option.querySelector(".cd-picker__symbol")?.textContent,
+      ...holding(option),
+    ]);
+    expect(shown).toEqual([
+      ["Base", "12.50", "€10.00"],
+      ["Arbitrum", "1,000", "€800.00"],
+      ["Ethereum"],
+    ]);
+  });
+
+  it("writes a lone network's address on the row, and every network's on its step", () => {
+    const line = (option?: HTMLElement) => option?.querySelector(".cd-picker__muted")?.textContent;
+    const classify = (t: Token): PairAvailability =>
+      t.chainId === ARBITRUM ? { state: "unsupported", reason: "No route." } : available();
+    render(<TokenPicker {...props({ classify })} />);
+    const short = (chainId: SelectableChainId, symbol: string) =>
+      shortAddress(tokenContractAddress(token(chainId, symbol))!);
+    // USDC is on three networks: its marks, an arrow, no address and no copy.
+    expect(line(options()[0])).toBeUndefined();
+    expect(options()[0]?.querySelector(".cd-picker__chevron")).not.toBeNull();
+    expect(line(options()[2])).toBe(short(ETHEREUM, "DAI"));
+    expect(screen.getAllByRole("button", { name: /^Copy address/ })).toEqual([
+      copy("DAI Ethereum"),
+    ]);
+    fireEvent.click(options()[0]!);
+    // A network that can't be picked says why in the address's place, with no copy.
+    expect(options().map(line).sort()).toEqual(
+      ["No route.", short(ETHEREUM, "USDC"), short(BASE, "USDC")].sort(),
+    );
+    expect(screen.queryByRole("button", { name: "Copy address, USDC Arbitrum" })).toBeNull();
+  });
+
+  it("copies the whole address, says so once per copy, and picks nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard(writeText);
+    const onSelect = vi.fn();
+    render(<TokenPicker {...props({ onSelect })} />);
+    fireEvent.click(options()[0]!);
+    const said = () => screen.queryByText("Copied");
+    const press = async (name: string) => {
+      fireEvent.click(copy(name));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    };
+    expect(said()).toBeNull();
+    const idle = copy("USDC Base").innerHTML;
+    await press("USDC Base");
+    expect(writeText).toHaveBeenLastCalledWith(tokenContractAddress(token(8453, "USDC")));
+    expect(copy("USDC Base").innerHTML).not.toBe(idle);
+    const first = said()!;
+    expect(first.closest("[aria-live]")).not.toBeNull();
+    expect(first.closest("button, [role=grid]")).toBeNull();
+
+    // A second copy is announced anew, and the first one's timer never ends it.
+    await act(() => vi.advanceTimersByTimeAsync(1_500));
+    await press("USDC Arbitrum");
+    expect(writeText).toHaveBeenLastCalledWith(tokenContractAddress(token(42161, "USDC")));
+    expect(said()).not.toBe(first);
+    expect(copy("USDC Base").innerHTML).toBe(idle);
+    await act(() => vi.advanceTimersByTimeAsync(1_500));
+    expect(said()).not.toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(said()).toBeNull();
+    expect(copy("USDC Arbitrum").innerHTML).toBe(idle);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("opens again with no copy left showing", async () => {
+    clipboard(() => Promise.resolve());
+    const { rerender } = render(<TokenPicker {...props()} />);
+    const idle = copy("DAI Ethereum").innerHTML;
+    fireEvent.click(copy("DAI Ethereum"));
+    await screen.findByText("Copied");
+    rerender(<TokenPicker {...props({ open: false })} />);
+    rerender(<TokenPicker {...props()} />);
+    expect(screen.queryByText("Copied")).toBeNull();
+    expect(copy("DAI Ethereum").innerHTML).toBe(idle);
+  });
+
+  it("never claims a copy the browser refused", async () => {
+    clipboard(() => Promise.reject(new Error("refused")));
+    render(<TokenPicker {...props()} />);
+    const idle = copy("DAI Ethereum").innerHTML;
+    fireEvent.click(copy("DAI Ethereum"));
+    await act(async () => {});
+    expect(copy("DAI Ethereum").innerHTML).toBe(idle);
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
+  it("moves between a row and its copy with Left and Right, and by row in the same column", () => {
+    render(<TokenPicker {...props()} />);
+    const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+    fireEvent.click(options()[0]!);
+    key("ArrowDown"); // The chosen network, Base.
+    key("ArrowRight");
+    expect(document.activeElement).toBe(copy("USDC Base"));
+    // Tab reaches the active row's copy, and no other row's.
+    expect([copy("USDC Ethereum"), copy("USDC Base")].map((b) => b.tabIndex)).toEqual([-1, 0]);
+    key("ArrowRight");
+    expect(document.activeElement).toBe(copy("USDC Base"));
+    key("ArrowDown");
+    expect(document.activeElement).toBe(copy("USDC Arbitrum"));
+    key("ArrowLeft");
+    expect(document.activeElement).toBe(options()[2]);
+    key("ArrowLeft");
+    expect(document.activeElement).toBe(options()[2]);
+    key("ArrowUp");
+    expect(document.activeElement).toBe(options()[1]);
   });
 
   it("renders nothing while closed", () => {
@@ -370,12 +515,12 @@ describe("TokenPicker", () => {
     expect(screen.getByRole("group", { name: "Network" })).toBeTruthy();
   });
 
-  it("says when nothing matches, outside the listbox", () => {
+  it("says when nothing matches, outside the grid", () => {
     render(<TokenPicker {...props()} />);
     fireEvent.change(search(), { target: { value: "zzz" } });
     const empty = screen.getByRole("status");
     expect(empty.textContent).toBe("No tokens found");
-    expect(empty.closest('[role="listbox"]')).toBeNull();
+    expect(empty.closest('[role="grid"]')).toBeNull();
   });
 
   it("says when the wallet's balances are loading or failed", () => {
@@ -408,7 +553,7 @@ describe("TokenPicker", () => {
       />,
     );
     fireEvent.click(options()[0]!);
-    expect(within(screen.getByRole("listbox")).queryByText("Transfer possible")).toBeNull();
+    expect(within(screen.getByRole("grid")).queryByText("Transfer possible")).toBeNull();
     expect(onTransfer).not.toHaveBeenCalled();
   });
 

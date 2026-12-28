@@ -6,13 +6,13 @@
    - Popular: one-tap chips, the token's logo with its network's badge, 44 px;
    - the search ("Token symbol, name, or address" / "Name or chain ID") in the
      well, 44 px;
-   - the listbox: 52 px rows (logo, symbol over name or the reason it can't be
-     picked, the networks' badges and the balance), the chosen one lit
-     (--cd-sel-bg with its hairline), the focused one ringed; a row that can't
-     be picked keeps t1 text and a dashed edge, never colour alone. The list
-     scrolls inside the frame; the page never scrolls sideways. Under 320 px
-     of frame, a row's badges and balance go under its name, the balance
-     wraps, and the word "Balance" gives way (the option's name keeps it).
+   - the rows, 52 px at every width: the logo, the symbol over its networks'
+     badges (a lone network's address beside its badge) or the reason it can't
+     be picked, the balance over its value, then an arrow or a copy button;
+     the chosen one lit (--cd-sel-bg with its hairline), the focused one
+     ringed; a row that can't be picked keeps t1 text and a dashed edge, never
+     colour alone. The list scrolls inside the frame; the page never scrolls
+     sideways.
    - One status line when the wallet's balances are loading or failed.
    - "Transfer possible" on the receive side: info icon and words in the link
      colour. */
@@ -48,7 +48,6 @@
   border: 1px solid var(--cd-edge);
   border-radius: 8px;
   box-shadow: var(--shadow-md);
-  container: cd-picker / inline-size;
 }
 
 :root[data-look="candidate-d"] .cd-picker__head {
@@ -311,7 +310,7 @@
   }
 }
 
-/* The listbox */
+/* The rows */
 :root[data-look="candidate-d"] .cd-picker__list {
   display: flex;
   flex-direction: column;
@@ -322,6 +321,11 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+:root[data-look="candidate-d"] .cd-picker__item {
+  position: relative;
+  flex-shrink: 0;
 }
 
 :root[data-look="candidate-d"] .cd-picker__row {
@@ -340,6 +344,21 @@
   border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
+}
+
+/* A symbol or a network's name is never cut: a figure with no room beside it
+   goes under it (a 360 px widget at 125 %). Only the name holds that room. */
+:root[data-look="candidate-d"] .cd-picker__item > .cd-picker__row {
+  flex-wrap: wrap;
+}
+
+:root[data-look="candidate-d"] .cd-picker__item .cd-picker__text {
+  min-width: min-content;
+}
+
+:root[data-look="candidate-d"] .cd-picker__item .cd-picker__text > .cd-picker__muted {
+  width: 0;
+  min-width: 100%;
 }
 
 :root[data-look="candidate-d"] .cd-picker__row:hover:not([aria-disabled="true"]) {
@@ -402,18 +421,66 @@
   color: var(--cd-t2);
 }
 
-:root[data-look="candidate-d"] .cd-picker__end {
+:root[data-look="candidate-d"] .cd-picker__holding {
   display: flex;
   flex-shrink: 0;
+  margin-inline-start: auto;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-picker__amount {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--cd-t4);
+}
+
+/* The row's 44 px end: an arrow, a copy button over the row, or nothing beside
+   an amount, so amounts line up. */
+:root[data-look="candidate-d"] .cd-picker__chevron {
+  flex-shrink: 0;
+  margin-inline: 5px 13px;
+  rotate: -90deg;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-picker__row:not(:last-child) {
+  padding-inline-end: 44px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__row:last-child > .cd-picker__holding:last-child {
+  margin-inline-end: 36px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__copy {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+}
+
+:root[data-look="candidate-d"] .cd-picker__copy > .icon-btn {
+  color: var(--cd-t2);
 }
 
 :root[data-look="candidate-d"] .cd-picker__badges {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* A lone network's address: with no room beside the mark it goes whole, never cut. */
+:root[data-look="candidate-d"] .cd-picker__badges:has(> .cd-picker__muted) {
+  flex-wrap: wrap;
+  height: 16px;
+  overflow: hidden;
 }
 
 /* Network marks sit side by side, 16 px with a 4 px gap: an overlapped stack
@@ -427,19 +494,6 @@
 :root[data-look="candidate-d"] .cd-picker__more {
   font-size: 11px;
   color: var(--cd-t2);
-}
-
-:root[data-look="candidate-d"] .cd-picker__balance {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  white-space: nowrap;
-  color: var(--cd-t2);
-}
-
-:root[data-look="candidate-d"] .cd-picker__balance > svg {
-  flex-shrink: 0;
 }
 
 :root[data-look="candidate-d"] .cd-picker__transfer {
@@ -466,35 +520,4 @@
   padding: 16px 8px;
   font-size: 12px;
   color: var(--cd-t2);
-}
-
-/* A narrow frame (a 360 px widget at 125 %): the balance and badges go under
-   the name, so neither a symbol nor a network name is ever cut. */
-@container cd-picker (max-width: 320px) {
-  :root[data-look="candidate-d"] .cd-picker__row {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-
-  :root[data-look="candidate-d"] .cd-picker__end {
-    flex-basis: 100%;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 4px 10px;
-    min-width: 0;
-    padding-left: 38px;
-  }
-
-  /* The figure and symbol carry it; the option's name still says "balance". */
-  :root[data-look="candidate-d"] .cd-picker__balance-word {
-    display: none;
-  }
-
-  :root[data-look="candidate-d"] .cd-picker__balance {
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }

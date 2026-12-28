@@ -93,15 +93,15 @@ describe("Candidate D picker fixture", () => {
 
   it("matches the From network step", async () => {
     const dialog = await open("USDC on Base - Change token", "Select Token, From");
-    fireEvent.click(within(dialog).getByRole("option", { name: /^USDC,/ }));
+    fireEvent.click(within(dialog).getByRole("gridcell", { name: /^USDC,/ }));
     await screen.findByRole("dialog", { name: "Select Network, From" }, WAIT);
     check("from-network");
   });
 
   it("matches the To network step, with Transfer possible", async () => {
     const dialog = await open("USDC on Arbitrum - Change token", "Select Token, To");
-    fireEvent.click(within(dialog).getByRole("option", { name: /^USDC,/ }));
-    within(dialog).getByRole("option", { name: /^Base, Transfer possible/ });
+    fireEvent.click(within(dialog).getByRole("gridcell", { name: /^USDC,/ }));
+    within(dialog).getByRole("gridcell", { name: /^Base, Transfer possible/ });
     check("to-network");
   });
 

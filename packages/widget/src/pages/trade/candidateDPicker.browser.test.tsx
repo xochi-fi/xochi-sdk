@@ -58,17 +58,18 @@ const long = (html: string): string =>
   html
     .replace(/class="cd-picker__symbol">Ethereum</, 'class="cd-picker__symbol">Robinhood<')
     .replaceAll("USDC", "PYUSD")
-    .replace(/(cd-picker__balance-word">Balance <\/span>)125\.43/g, "$11,234,567");
+    .replaceAll('cd-picker__amount">125.43<', 'cd-picker__amount">1,234,567<');
 
 /**
  * The token step at its longest: PYUSD, three badges and "+12", and an
- * eight-digit balance on every row.
+ * eight-digit balance over its value in francs on every row.
  */
 const longToken = (html: string): string =>
   html
     .replaceAll("USDC", "PYUSD")
     .replace(/cd-picker__more">\+\d+</g, 'cd-picker__more">+12<')
-    .replace(/(cd-picker__balance-word">Balance <\/span>)[\d.,]+/g, "$112,345,678");
+    .replace(/(cd-picker__amount">)[^<]+/g, "$112,345,678")
+    .replace(/(cd-picker__value">)[^<]+/g, "$1CHF 12,345,678.90");
 
 const picker = (state: (typeof STATES)[number]): string =>
   state === "long"
@@ -81,7 +82,8 @@ const TARGETS = [
   ".cd-picker__back",
   ".cd-picker__chip",
   ".cd-picker__search",
-  '.cd-picker__list [role="option"]',
+  ".cd-picker__row",
+  ".cd-picker__copy button",
 ].join(", ");
 
 describe.skipIf(!available)("Candidate D picker", () => {
@@ -117,8 +119,8 @@ describe.skipIf(!available)("Candidate D picker", () => {
   it("has every state captured", () => {
     expect(Object.keys(PICKERS).sort()).toEqual([...CAPTURED].sort());
     expect(picker("long")).toContain(">Robinhood<");
-    expect(picker("long")).toContain("1,234,567 PYUSD");
-    expect(picker("long-token")).toContain("12,345,678 PYUSD");
+    expect(picker("long")).toContain(">1,234,567<");
+    expect(picker("long-token")).toContain(">CHF 12,345,678.90<");
     expect(picker("long-token")).toContain('cd-picker__more">+12<');
     expect(picker("to-network")).toContain("Transfer possible");
   });
@@ -205,20 +207,20 @@ describe.skipIf(!available)("Candidate D picker", () => {
         .map((element) => element.className);
       const reasonsCut = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[role="option"][aria-disabled="true"] .cd-picker__muted',
+          '.cd-picker__row[aria-disabled="true"] .cd-picker__muted',
         ),
       )
         .filter((element) => element.scrollWidth > element.clientWidth + 0.5)
         .map((element) => element.textContent);
       const disabled = Array.from(
-        document.querySelectorAll<HTMLElement>('[role="option"][aria-disabled="true"]'),
+        document.querySelectorAll<HTMLElement>('.cd-picker__row[aria-disabled="true"]'),
       ).map((row) => getComputedStyle(row).borderTopStyle);
       // Every balance and badge group inside its row, never cut.
       const spilled = Array.from(
-        document.querySelectorAll<HTMLElement>(".cd-picker__balance, .cd-picker__badges"),
+        document.querySelectorAll<HTMLElement>(".cd-picker__holding, .cd-picker__badges"),
       )
         .filter((element) => {
-          const row = element.closest('[role="option"]');
+          const row = element.closest(".cd-picker__row");
           if (!row) return false;
           const r = box(row);
           const e = box(element);
