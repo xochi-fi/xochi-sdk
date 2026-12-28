@@ -122,6 +122,7 @@ const PAGES = [
   "swapUnderMinimum",
   "swapShielded",
   "swapShieldedShort",
+  "swapShieldedLoss",
   "tokenPicker",
   "buy",
   "cashout",
@@ -569,52 +570,71 @@ describe("Candidate D sweep pages", () => {
     check("swapShielded");
   }, 60_000);
 
-  // 6% short after a 3% fee: every line a Shielded quote can have.
-  it("matches a Shielded quote at its tallest", async () => {
-    const payout = "18800000000000000000";
-    vi.stubGlobal(
-      "fetch",
-      apiStub({
-        "/api/intent/quote": {
-          answer: (request) =>
-            quoteWire({
-              to_amount: payout,
-              min_to_amount: payout,
-              cost_bps: 300,
-              recipient_tag: (request as Record<string, unknown>).recipient_tag,
-              recipient_address: "0x2222222222222222222222222222222222222222",
-            }),
-        },
-      }),
-    );
-    const { config } = await renderTrade(<Trade look={FULL_LOOK} />, {
-      connected: true,
-      walletChainId: 8453,
-      tokenBalance: 125_430_000n,
-    });
-    // zk.money's lookup, answered for any tag.
-    const mainnet = config.getClient({ chainId: 1 });
-    const request = mainnet.request;
-    const owner = "0x2222222222222222222222222222222222222222";
-    const answer = encodeAbiParameters(parseAbiParameters("bytes, address"), [
-      encodeAbiParameters(parseAbiParameters("address"), [owner]),
-      owner,
-    ]);
-    vi.spyOn(mainnet, "request").mockImplementation((args, options) => {
-      const { params } = args as { params?: [{ to?: string }] };
-      return params?.[0]?.to?.toLowerCase() === "0x64969fb44091a7e5fa1213d30d7a7e8488edf693"
-        ? Promise.resolve(answer)
-        : request(args, options);
-    });
-    const pay = document.querySelector("#swap-pay-amount") as HTMLInputElement;
-    fireEvent.change(pay, { target: { value: "20" } });
-    fireEvent.click(await screen.findByRole("radio", { name: /Shielded/ }, WAIT));
-    fireEvent.change(await screen.findByLabelText("zk.money @tag or link", {}, WAIT), {
-      target: { value: "mira" },
-    });
-    await waitFor(() => expect(document.querySelector(".cd-quote")).not.toBeNull(), WAIT);
-    check("swapShieldedShort");
-  });
+  it.each([
+    // 6% short after a 3% fee: every line a Shielded quote can have.
+    ["swapShieldedShort", "18800000000000000000", 300, {}],
+    // 60% to costs: stopped, its reason and its fee in one card.
+    [
+      "swapShieldedLoss",
+      "8000000000000000000",
+      6000,
+      {
+        prices: { USDC: 1, DAI: 1 },
+        live: true,
+        sources: { USDC: "defillama", DAI: "defillama" },
+        updated_at: { USDC: Date.now() / 1000, DAI: Date.now() / 1000 },
+      },
+    ],
+  ] as const)(
+    "matches a Shielded quote at its tallest: %s",
+    async (page, payout, costBps, prices) => {
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          ...("live" in prices && { "/api/prices": { body: prices } }),
+          "/api/intent/quote": {
+            answer: (request) =>
+              quoteWire({
+                to_amount: payout,
+                min_to_amount: payout,
+                cost_bps: costBps,
+                recipient_tag: (request as Record<string, unknown>).recipient_tag,
+                recipient_address: "0x2222222222222222222222222222222222222222",
+              }),
+          },
+        }),
+      );
+      const { config } = await renderTrade(<Trade look={FULL_LOOK} />, {
+        connected: true,
+        walletChainId: 8453,
+        tokenBalance: 125_430_000n,
+      });
+      // zk.money's lookup, answered for any tag.
+      const mainnet = config.getClient({ chainId: 1 });
+      const request = mainnet.request;
+      const owner = "0x2222222222222222222222222222222222222222";
+      const answer = encodeAbiParameters(parseAbiParameters("bytes, address"), [
+        encodeAbiParameters(parseAbiParameters("address"), [owner]),
+        owner,
+      ]);
+      vi.spyOn(mainnet, "request").mockImplementation((args, options) => {
+        const { params } = args as { params?: [{ to?: string }] };
+        return params?.[0]?.to?.toLowerCase() === "0x64969fb44091a7e5fa1213d30d7a7e8488edf693"
+          ? Promise.resolve(answer)
+          : request(args, options);
+      });
+      const pay = document.querySelector("#swap-pay-amount") as HTMLInputElement;
+      fireEvent.change(pay, { target: { value: "20" } });
+      fireEvent.click(await screen.findByRole("radio", { name: /Shielded/ }, WAIT));
+      fireEvent.change(await screen.findByLabelText("zk.money @tag or link", {}, WAIT), {
+        target: { value: "mira" },
+      });
+      await waitFor(() => expect(document.querySelector(".cd-quote")).not.toBeNull(), WAIT);
+      if (page === "swapShieldedLoss")
+        await waitFor(() => expect(document.querySelector(".cd-quote__loss")).not.toBeNull(), WAIT);
+      check(page);
+    },
+  );
 
   it("matches Ramp's Buy and Cash out", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />);

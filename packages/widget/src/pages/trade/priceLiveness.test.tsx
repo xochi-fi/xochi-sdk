@@ -256,6 +256,8 @@ describe("what the guard says", () => {
   ] as const)("names the %s", async (_cause, costBps, says) => {
     await quoteLosingTrade(PRICE_FEEDS.live(), { costBps });
     await waitFor(() => expect(lossWords()).toEqual(says), WAIT);
+    // Candidate D says it in the quote's card.
+    expect(document.querySelector(".cd-quote .cd-quote__loss") !== null).toBe(candidateD());
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
     expect(submit?.textContent).toBe(says[0]);
     expect(submit?.disabled).toBe(true);
