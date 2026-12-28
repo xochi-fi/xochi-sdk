@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { longTailSellerPinsFor } from "@xochi/client";
 import { ActivityFeed } from "../../components/ActivityFeed.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { publicBalanceTokens } from "../../lib/balances.js";
+import { parseWidgetCapabilities } from "../../hooks/useCapabilities.js";
 import { FALLBACK_CAPABILITIES } from "../../lib/capabilities.js";
 import { listedTokenInfo } from "../../lib/tokenInfo.js";
 import { WAIT } from "../../test/waitBudget.js";
 import type { SwapActivityItem } from "../../types/activity.js";
 import { Trade } from "../Trade.js";
+import { previewPlan } from "../configurator/previewQuote.js";
 import { sendTokens } from "../send/addressSend.js";
 import { findTokenBySymbol } from "./config.js";
-import { embedOffer, FULL_LOOK, legChainAllowed, resolveEmbedDefaults } from "./embedParams.js";
+import {
+  embedOffer,
+  FULL_LOOK,
+  legChainAllowed,
+  resolveEmbedDefaults,
+  restrictOffer,
+} from "./embedParams.js";
 import { apiStub, renderTrade, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 
@@ -22,6 +31,7 @@ const { flags, host } = vi.hoisted(() => ({
 vi.mock("../../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config.js")>()),
   expandedTradeRoutes: flags,
+  LONG_TAIL_DEPLOYMENT: "https://riddler.axol.io",
   get WIDGET_LOOK() {
     return host.look;
   },
@@ -152,6 +162,46 @@ it.each([true, false])("lists MAGIC in the wallet's balances only: long-tail %s"
     const policy = { ...opened, locks: [], fromChains: null, sellTokens: ["MAGIC"] };
     expect(legChainAllowed(policy, "sell", ARBITRUM, { chainId: BASE, symbol: "USDC" })).toBe(on);
   }
+});
+
+it.each([true, false])("a host that lists only MAGIC is held to it: long-tail %s", (on) => {
+  flags.longTail = on;
+  const capabilities = parseWidgetCapabilities({
+    spec_version: "0.15.0",
+    long_tail_sellers: { [ARBITRUM]: longTailSellerPinsFor("https://riddler.axol.io")[ARBITRUM] },
+    chains: [ARBITRUM, BASE].map((chain_id) => ({ chain_id, chain_name: "x", vm_type: "evm" })),
+    tokens: [
+      { symbol: "MAGIC", decimals: 18, roles: ["origin"], addresses: { [ARBITRUM]: MAGIC } },
+      { symbol: "WETH", decimals: 18, roles: ["destination"], addresses: { [BASE]: WETH } },
+    ],
+    routes: [
+      {
+        origin: { chain_id: ARBITRUM, token: "MAGIC", asset_id: MAGIC },
+        destination: { kind: "chain", chain_id: BASE, token: "WETH", asset_id: WETH },
+        privacy_modes: ["public"],
+        settlement: "liquidate_then_pay",
+        quote: "firm",
+        execute: true,
+        swap_kinds: ["exact_input"],
+      },
+    ],
+  })!;
+  const { lists, ignored } = restrictOffer(embedOffer(capabilities, "live"), {
+    sellTokens: ["MAGIC"],
+  });
+  expect(lists.sellTokens).toEqual(on ? ["MAGIC"] : null);
+  expect(Object.keys(ignored)).toEqual(on ? [] : ["sellTokens"]);
+
+  if (!on) return;
+  // The configurator's panel asks for no such quote: its request is not a negotiated one.
+  const config = resolveEmbedDefaults(
+    { sellTokens: ["MAGIC"], amount: "1" },
+    embedOffer(capabilities, "live"),
+  );
+  expect([config.fromToken.symbol, config.toToken.symbol]).toEqual(["MAGIC", "WETH"]);
+  expect(
+    previewPlan(config, { capabilities, capabilityState: "live", prices: {}, pricesLive: false }),
+  ).toMatchObject({ kind: "unconfirmed", reason: "route" });
 });
 
 it.each([true, false])(

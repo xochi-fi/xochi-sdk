@@ -90,7 +90,6 @@ import {
   EXTENDED_CHAIN_NAMES,
   originTokenSymbols,
   destinationTokenSymbols,
-  resolveRouteModel,
   stealthDestinationChains,
   type CapabilityState,
   type ResolvedRouteModel,
@@ -126,6 +125,7 @@ import {
   DEFAULT_TO_TOKEN,
   STEALTH_SETTLEMENT_LIVE,
   chainEnabledForRole,
+  hostRouteModel,
 } from "./config.js";
 import { pickDefaultToken } from "./useSwapRoute.js";
 
@@ -334,10 +334,7 @@ export function embedOffer(
 ): EmbedOffer {
   const capabilityState: CapabilityState =
     typeof state === "boolean" ? (state ? "live" : "fallback") : state;
-  const routeModel = resolveRouteModel(capabilities, capabilityState, {
-    chainEnabledForRole,
-    presentationTokens: TOKENS,
-  });
+  const routeModel = hostRouteModel(capabilities, capabilityState);
   return {
     sourceChainIds: routeModel.originChainIds,
     destinationChainIds: routeModel.destinationChainIds,
@@ -471,10 +468,7 @@ export function stealthOffered(
   capabilityState: CapabilityState,
 ): boolean {
   if (!STEALTH_SETTLEMENT_LIVE) return false;
-  const availability = resolveRouteModel(capabilities, capabilityState, {
-    chainEnabledForRole,
-    presentationTokens: TOKENS,
-  }).resolve(
+  const availability = hostRouteModel(capabilities, capabilityState).resolve(
     { chainId: route.fromChainId, token: route.fromToken },
     { kind: "chain", chainId: route.toChainId, token: route.toToken },
   );

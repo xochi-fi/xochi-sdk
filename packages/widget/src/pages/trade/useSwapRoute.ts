@@ -1,4 +1,3 @@
-import { expandedTradeRoutes, LONG_TAIL_DEPLOYMENT, LONG_TAIL_SELLERS } from "../../config.js";
 /**
  * useSwapRoute
  *
@@ -39,8 +38,7 @@ import {
   DEFAULT_TO_CHAIN_ID,
   DEFAULT_FROM_TOKEN,
   DEFAULT_TO_TOKEN,
-  chainEnabledForRole,
-  TOKENS,
+  hostRouteModel,
 } from "./config.js";
 import type { ExtendedChainId } from "./Selectors.js";
 import {
@@ -52,7 +50,6 @@ import {
 } from "./embedParams.js";
 import { CANTON_PUBLIC_ONLY_LINE } from "./canton.js";
 import {
-  resolveRouteModel,
   type CapabilityState,
   type ChainDestination,
   type ResolvedRouteAvailability,
@@ -405,15 +402,7 @@ export function useSwapRoute({
         ? "stale"
         : "fallback";
   const routeModel = useMemo(
-    () =>
-      resolveRouteModel(capabilities, capabilityState, {
-        chainEnabledForRole,
-        presentationTokens: TOKENS,
-        expandedRoutes: expandedTradeRoutes,
-        longTailSellers: LONG_TAIL_SELLERS,
-        longTailDeployment: LONG_TAIL_DEPLOYMENT,
-        requestedSpecVersion: Object.values(expandedTradeRoutes).some(Boolean) ? "0.15" : undefined,
-      }),
+    () => hostRouteModel(capabilities, capabilityState),
     [capabilities, capabilityState],
   );
 
