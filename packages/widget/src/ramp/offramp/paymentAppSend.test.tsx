@@ -380,6 +380,8 @@ describe("estimate and review", () => {
         });
     }
     const opened = () => screen.getByLabelText<HTMLSelectElement>("Receive in").value;
+    /** Whether the currency is ringed, as it is when it changed by itself. */
+    const ringed = () => section().querySelector(".cash-line__currency--switched") !== null;
 
     it.each([
       // [display currency, the host's URL, Cash out]
@@ -399,6 +401,7 @@ describe("estimate and review", () => {
       const change = await framed("USD");
       await change("EUR");
       expect(opened()).toBe("EUR");
+      expect(ringed()).toBe(false);
       await change("USD");
       const amount = screen.getByLabelText("USDC to cash out");
       fireEvent.change(amount, { target: { value: "2" } });
@@ -495,9 +498,11 @@ describe("estimate and review", () => {
         // Still what an offer check shows, in the currency it began in.
         expect(opened()).toBe(currency);
         within(section()).getByText("Checking…");
+        expect(ringed()).toBe(false);
         answer();
+        await waitFor(() => expect(opened()).toBe("USD"), WAIT);
+        expect(ringed()).toBe(true);
         await reviewed();
-        expect(opened()).toBe("USD");
         expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
         expect(payout()).toBe("You get ≈ 24.75");
         watch.disconnect();
@@ -511,6 +516,11 @@ describe("estimate and review", () => {
         ).toEqual([]);
         // The switch asks nothing again: the last read is the estimate's own.
         expect(asked).toEqual([currency, "USD", "USD"]);
+        // Once: the renders since have not started it again.
+        await waitFor(() => expect(ringed()).toBe(false), WAIT);
+        type("30");
+        await waitFor(() => expect(payout()).toBe("You get ≈ 29.70"), WAIT);
+        expect(ringed()).toBe(false);
       });
 
       it("for an account not registered yet", async () => {
@@ -521,6 +531,15 @@ describe("estimate and review", () => {
         type("25");
         await screen.findByRole("form", { name: /^Set up .* with Peer$/ }, WAIT);
         expect(opened()).toBe("USD");
+      });
+
+      it("drops the ring when the user picks a currency under it", async () => {
+        const { port } = await peer({ USD: ["venmo"] });
+        await framed("EUR", undefined, port);
+        type("25");
+        await waitFor(() => expect(ringed()).toBe(true), WAIT);
+        fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "GBP" } });
+        expect(ringed()).toBe(false);
       });
 
       it("no app in EUR nor in USD: nothing changes", async () => {
@@ -548,6 +567,7 @@ describe("estimate and review", () => {
         type("25");
         await within(section()).findByText(NONE, {}, WAIT);
         expect(opened()).toBe(shown);
+        expect(ringed()).toBe(false);
         expect(asked).toEqual([shown]);
       });
 

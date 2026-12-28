@@ -371,6 +371,9 @@ function EstimateFacts({
   );
 }
 
+/** How long the ring stays; its fade in offramp.css ends with it. */
+const SWITCHED_MS = 1_000;
+
 function EditStep({
   flow,
   account,
@@ -506,6 +509,13 @@ function EditStep({
     if (reviewing) flow.edit();
   }
   const [edits, setEdits] = useState(0);
+  /** The currency just changed by itself: its control is ringed, once. */
+  const [switched, setSwitched] = useState(false);
+  useEffect(() => {
+    if (!switched) return;
+    const timer = setTimeout(() => setSwitched(false), SWITCHED_MS);
+    return () => clearTimeout(timer);
+  }, [switched]);
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
   // Enforced before any rail read or review: an over-cap amount is never estimated.
@@ -569,6 +579,7 @@ function EditStep({
             currency: fallback,
             onSwitch: (takers, estimates) => {
               onFallback(fallback);
+              setSwitched(true);
               // An app without an offer in it gives way to one that has.
               if (takers.some((offer) => offer.rail.id === selected)) return;
               selectApp(
@@ -893,13 +904,20 @@ function EditStep({
                 {getting ? <Pending like={gets} /> : gets}
               </span>
             )}
-            <span className="cash-line__currency">
+            <span
+              className={
+                switched
+                  ? "cash-line__currency cash-line__currency--switched"
+                  : "cash-line__currency"
+              }
+            >
               <select
                 aria-label="Receive in"
                 value={currency}
                 disabled={frozen}
                 onChange={(e) => {
                   setCurrency(e.target.value);
+                  setSwitched(false);
                   const pays =
                     selected !== undefined &&
                     port.payoutCurrencies(selected).some((code) => code === e.target.value);
