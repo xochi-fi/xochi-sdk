@@ -15,7 +15,7 @@
 ### Changed
 
 - Candidate D: Trade's From and To cards are shorter. A balance too long for its line loses its symbol or the word "Balance:", never a digit.
-- Candidate D: Trade with its slider is no taller than before on a phone. A swap the loss check stops and an amount under the minimum fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, and so does nearly every ordinary quote. With the Trust line, a Stealth swap to an entered recipient and some approvals do not, by up to 30 px. USDT on Tron does not always.
+- Candidate D: Trade with its slider is no taller than before on a phone. A swap the loss check stops and an amount under the minimum order fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, and so does nearly every ordinary quote. With the Trust line, a Stealth swap to an entered recipient and some approvals do not, by up to 30 px. An amount the venue refuses as too small fits both without the Trust line; with it, it is over on a phone by up to 31 px. USDT on Tron, a MAGIC sale to an entered Stealth recipient, and Transfer's quote page do not always fit.
 - With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)". A screen reader hears the amount: "Max: 2.61 USDC". Over both the balance and the most the route fills, one `Max` shows, for the smaller of the two.
 - Candidate D: Trade's high-fee review leaves out "You receive", which To shows just above it, and "You pay" unless From does not show that amount. The classic look still shows both.
 - Candidate D: both dollar values on Trade stay from 1,000 up. To's was missing there, and From's once the whole balance was filled in.
@@ -59,6 +59,9 @@
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
 - `Confirm` on a swap whose quote refreshed to a loss of over 50%, or to a payout of nothing, while its review was open signs nothing. The review closes and the page says why.
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
+- A refused amount says "This site sets the amount." only where the site locks it. Every refusal on Transfer said so.
+- Cash out in EUR or GBP: `Minimum` names its currency ("24.50 EUR").
+- The classic look: a swap stopped for its rate no longer says that most of the loss is network cost.
 
 ## [0.21.0] - 2026-12-27
 
