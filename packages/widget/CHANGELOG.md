@@ -17,6 +17,7 @@
 - A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
 - An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
+- In the candidate-d look, a quoted long-tail sale fits a 344x542 phone without scrolling. The quote's rows are closer together there, and "Goes to your one-time stealth address." is read out instead of shown: the To side already names the Stealth address.
 
 ## [0.21.0] - 2026-12-27
 

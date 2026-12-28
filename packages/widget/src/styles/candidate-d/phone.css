@@ -206,7 +206,11 @@
 
   :root[data-look="candidate-d"] .trade-card .cd-quote {
     margin-top: 2px;
-    padding-block: 4px;
+    padding-block: 2px;
+  }
+
+  :root[data-look="candidate-d"] .cd-quote__rows {
+    gap: 0;
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn {
@@ -240,6 +244,40 @@
 
   :root[data-look="candidate-d"] .cd-quote__warn {
     line-height: 1.25;
+  }
+
+  /* Quote rows as tall as their text: an (i)'s box overhangs its line, as its
+     44 px tap does. "Payment" and its words share a line, which may wrap. */
+  :root[data-look="candidate-d"] .cd-quote__row {
+    min-height: 0;
+    line-height: 1.25;
+  }
+
+  :root[data-look="candidate-d"] .cd-quote__row dd {
+    row-gap: 0;
+  }
+
+  :root[data-look="candidate-d"] .cd-quote__row .cd-info {
+    margin-block: -5px;
+  }
+
+  :root[data-look="candidate-d"] .cd-quote__row--payment {
+    flex-wrap: nowrap;
+    align-items: baseline;
+  }
+
+  :root[data-look="candidate-d"] .cd-quote__row--payment dd {
+    text-wrap: balance;
+  }
+
+  /* Where a Stealth order goes is said by its To side: read, not shown. */
+  :root[data-look="candidate-d"] .cd-quote__note--private {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* "Payment: Gasless" when there is nothing to approve: the usual case, unsaid. */
