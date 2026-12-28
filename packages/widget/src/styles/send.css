@@ -1308,8 +1308,8 @@
 }
 
 @media (max-width: 400px) {
-  :root:not([data-look])
-    .launch-screen:has(> .widget-panel:not([hidden]) > .send-card--out:not([hidden])) {
+  /* On every tab, so the tabs hold still when Send opens. */
+  :root:not([data-look]) .launch-screen:has(> .widget-bar .widget-tabs) {
     padding-top: 4px;
   }
 
