@@ -154,7 +154,7 @@ export function AmountSlider({
           press.current = { id, x: event.clientX, text, moved: false, changed: false };
           const { signal } = (stopListening.current = new AbortController());
           const listen = (
-            type: "pointermove" | "pointerup" | "pointercancel",
+            type: "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture",
             then: (x: number) => void,
           ) =>
             window.addEventListener(
@@ -176,6 +176,17 @@ export function AmountSlider({
             if (press.current?.changed) latest.current.onCancel(press.current.text);
             latest.current.release();
           });
+          // A release that never came. The browser holds the pointer to the control until it
+          // lifts (its own "lost" follows the lift), and a new first finger means none is down.
+          listen("lostpointercapture", () => latest.current.release());
+          const { pointerType } = event;
+          window.addEventListener(
+            "pointerdown",
+            (next) => {
+              if (next.isPrimary && next.pointerType === pointerType) latest.current.release();
+            },
+            { signal, capture: true },
+          );
         }}
         onKeyDown={({ key }) => {
           // The thumb is already there, so the browser reports no change.

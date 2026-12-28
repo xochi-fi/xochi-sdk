@@ -219,6 +219,39 @@ describe("AmountSlider", () => {
     expect(picked.mock.calls).toEqual([["25"]]);
   });
 
+  it.each<[string, () => void]>([
+    [
+      "the browser lets the pointer go",
+      () => fireEvent.lostPointerCapture(window, { pointerId: 1 }),
+    ],
+    [
+      "a new first finger lands anywhere",
+      () =>
+        fireEvent.pointerDown(document.body, {
+          pointerId: 2,
+          pointerType: "touch",
+          isPrimary: true,
+        }),
+    ],
+  ])("ends a drag whose release was never seen when %s", (_, then) => {
+    render(<Field start={63} />);
+    fireEvent.pointerDown(slider(), {
+      clientX: x(63),
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+    });
+    moveTo(40);
+    expect(dragged.mock.calls).toEqual([[true]]);
+    then();
+    expect(dragged.mock.calls).toEqual([[true], [false]]);
+    // What was picked stays, and the next finger is followed.
+    expect(cancelled).not.toHaveBeenCalled();
+    press(27, 2);
+    lift(27, 2);
+    expect(picked.mock.calls).toEqual([["40"], ["25"]]);
+  });
+
   it("leaves other mouse buttons alone", () => {
     render(<Field start={63} />);
     press(27, 1, 2);
