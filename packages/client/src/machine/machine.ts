@@ -1631,7 +1631,7 @@ function acceptQuote(
   if (next.intent.quote === quote) {
     next = { ...next, quotedTrade: tradeKey(flight.ctx) };
     // A firm quote for the form as it stands answers a re-ask still waiting to go out.
-    if (flight.silent && !quote.preview && holdsCurrentQuote(next)) clearTimer(fx, "debounce");
+    if (flight.silent && !quote.preview) clearTimer(fx, "debounce");
   }
 
   const refreshMs = computeRefreshDelayMs(quote.expiry, now, QUOTE_REFRESH_BUFFER_MS);
@@ -1657,20 +1657,12 @@ function acceptQuote(
 // ============================================================
 
 /**
- * The preview upgrade already asked the firm quote the form now asks for: that
- * request answers the form, failures shown, since each firm quote takes a venue
- * hold. Null when none is in the air.
+ * A firm quote in the air already asks what the form now asks for (a changed
+ * amount or trade drops every flight): that request answers the form, failures
+ * shown, since each firm quote takes a venue hold. Null when none is in the air.
  */
 function adoptFirmFlight(m: Model, fx: Effect[]): Model | null {
-  const flight = m.flights.find(
-    (f) =>
-      f.silent &&
-      !f.preview &&
-      f.receiveCeiling === undefined &&
-      f.amount === m.amount &&
-      f.side === m.amountSide &&
-      tradeKey(f.ctx) === tradeKey(m.ctx),
-  );
+  const flight = m.flights.find((f) => !f.allocate && !f.preview && f.receiveCeiling === undefined);
   return flight ? putFlight(transition(m, fx, "quoting"), { ...flight, silent: false }) : null;
 }
 

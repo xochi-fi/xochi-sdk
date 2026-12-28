@@ -14,7 +14,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 ### Fixed
 
 - A token the matrix states with other decimals than the registry entry at its address is dropped. The stated precision used to be the one amounts were shown and typed in.
-- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two.
+- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two. So does a form that asks again while its own firm quote is loading.
 - A refusal to a request marked `spec_version=0.15` is read, with its reason, whether or not it states `quote_kind`; it used to end in "Invalid response format" when the kind was left out. A kind other than the one asked for, and a solvable quote without one, are still refused.
 - A quote refused without a reason this client knows reads "This trade could not be quoted." and is final: `classifyFailure` returns `declined`, not `quote_expired`, and it no longer reads the prose of the `unknown` category.
 - When a quote is loading and the form can no longer ask for one (the wallet left a private quote, a long-tail sale turned Shielded), the intent goes back to `idle` without the old quote. It used to stay `quoting`.

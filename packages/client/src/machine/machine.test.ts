@@ -161,6 +161,15 @@ describe("preview and connect", () => {
     });
   });
 
+  it("asks one firm quote when the form re-asks while its own is in the air", () => {
+    const s = new Session();
+    const { flight } = s.requestQuote();
+    s.send({ type: "QuoteRequested", amount: AMOUNT });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    s.send({ type: "QuoteReplied", flight, result: { ok: true, quote: quote() } });
+    expect(s.receipt.signing).toEqual({ kind: "ready", signatures: 1 });
+  });
+
   it("holds a walletless stealth request instead of asking the solver", () => {
     const s = new Session(ctx({ settlementPreference: "stealth" }, { address: null }));
     s.send({ type: "QuoteRequested", amount: AMOUNT });
