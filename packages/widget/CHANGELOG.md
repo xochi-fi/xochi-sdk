@@ -26,7 +26,7 @@
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it, as it now hears "This is a token contract, not a wallet".
 - A frame that asks for Candidate D on a deployment that shows classic, as xochi.fi's pages do, is Candidate D on every screen. Buy's and Cash out's payment apps, Send with its token picker, Swap's zk.money button and Activity's history still showed classic, and bug reports said classic. A frame without tabs (`layout=swap`) now gets the look it asks for too. A frame that does not ask is unchanged.
-- Claims opened in a new tab from a frame without tabs (`layout=swap`) keeps the `presentation` that frame was given, as it keeps its theme.
+- Claims opened in a new tab keeps the `presentation` its frame was given, as it keeps the theme. A frame opens Claims this way when it has no tabs (`layout=swap`) or its `tabs` leave Claims out.
 
 ## [0.21.0] - 2026-12-27
 
