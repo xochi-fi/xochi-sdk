@@ -128,6 +128,11 @@
   color: var(--cd-warn);
 }
 
+/* Beside a long figure, which may take two lines: "High" never does. */
+:root[data-look="candidate-d"] .cd-quote__row dd > .cd-quote__warn-word {
+  flex: none;
+}
+
 :root[data-look="candidate-d"] .cd-quote__row--fee dd {
   font-weight: 600;
   color: var(--cd-t4);

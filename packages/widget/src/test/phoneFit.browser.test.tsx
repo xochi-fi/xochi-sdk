@@ -87,6 +87,13 @@ function pages(): Page[] {
   const sale = fixture("magic-sale-dom").quoted;
   all.push({ name: "sale", body: sale });
   all.push({ name: "desktop:sale", body: sale, trust: sweep.trustRows });
+  // Its flagged fee at thirteen 9s, on two lines beside a word that takes one.
+  const figure = "1.85%</dd>";
+  if (!sale.includes(figure)) throw new Error("the sale's flagged fee is not 1.85%");
+  all.push({
+    name: "saleNines",
+    body: sale.replace(figure, "~$5,999,399,999,999.99 (60.00%)</dd>"),
+  });
   // Transfer's quote: an approval beside "Payment"; the fee breakdown's (i) last.
   for (const [name, body] of Object.entries(fixture("transfer-quote-dom")))
     all.push({ name: `transferQuote:${name}`, body });
@@ -176,6 +183,9 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
             const lines = new Set(Array.from(text.getClientRects(), (r) => Math.round(r.top)));
             if (lines.size > 1) misplaced = "breaks the word Payment";
           }
+          const high = document.querySelector(".cd-quote__row .cd-quote__warn-word");
+          if (high !== null && high.getBoundingClientRect().height > 20)
+            misplaced = "breaks the word High";
           const info = Array.from(document.querySelectorAll(".cd-quote .cd-info")).at(-1);
           if (info !== undefined) {
             // The card slides in: measured where it comes to rest.
