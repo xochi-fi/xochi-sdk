@@ -15,6 +15,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 - A token the matrix states with other decimals than the registry entry at its address is dropped. The stated precision used to be the one amounts were shown and typed in.
 - A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two.
+- A refusal to a request marked `spec_version=0.15` is read, with its reason, whether or not it states `quote_kind`; it used to end in "Invalid response format" when the kind was left out. A kind other than the one asked for, and a solvable quote without one, are still refused.
 - `trustedLongTailSellerPins(null, pins)` from an untyped caller trusts none; it threw.
 - A Tron-origin quote taken from a 0.15 matrix goes out as it does from a 0.14 one: the route model attaches no `ExpandedRoutePolicy` to a firm row with a deposit-funded origin, so the request is not marked `spec_version=0.15`, which the Worker refuses there.
 - Without a wallet, an ordinary firm row of a 0.15 matrix is priced as a preview again, and upgrades to the firm quote once a wallet connects. Only a firm row of a new kind (Bitcoin or Solana payout, ETH payout, long-tail sale) still asks for the wallet first.
