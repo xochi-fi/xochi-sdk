@@ -10,9 +10,8 @@
    - From / To: one well each, 10 px padding, three rows 10 px apart: the
      label with the wallet (From) or recipient (To); the amount with the token
      button (icon, chain badge, symbol over network, 44 px); the notes with
-     Balance and All (From) or Max (To).
-   - Small actions (wallet, Disconnect, recipient, All, Max, Show all) are
-     24 px boxes, at least 44 px wide, with a 10 px strip above
+     Balance.
+   - Small actions (wallet, Disconnect, recipient, Show all) are 24 px boxes, at least 44 px wide, with a 10 px strip above
      and below for a 44 px tap that stops at the next row and inside the
      card (rows and padding are 10 px).
    - Notes: an icon and words, 11 px. Warnings in --cd-warn, the quote

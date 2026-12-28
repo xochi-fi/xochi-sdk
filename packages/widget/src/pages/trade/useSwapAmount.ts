@@ -768,9 +768,8 @@ export function useSwapAmount({
       quote: intent.quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
-      // A live print only: the static fallback (WETH $3,200 while the feed is
-      // down) would size the retry off a made-up price. USD stables still
-      // read $1 inside amountTooLargeGuidance.
+      // A live print only: an old price would size the retry wrong. USD
+      // stables still read $1 inside amountTooLargeGuidance.
       fromPriceUsd: fromLivePrice,
       fromAmount: declined.fromAmount,
     });

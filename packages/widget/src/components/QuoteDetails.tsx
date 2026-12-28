@@ -161,9 +161,9 @@ export function QuoteDetails({
   look,
 }: QuoteDetailsProps) {
   const { prices, livePrices } = usePrices();
-  // Live prints only: graded against a static fallback (months-stale ETH 3200)
-  // the panel read a fake gap as a real one (xochi#568). Every market
-  // comparison below reads these, not `prices`.
+  // Live prints only: `prices` may hold a dollar coin's assumed $1, and an assumed
+  // price would read as a gap to market (xochi#568). Every market comparison below
+  // reads these, not `prices`.
   const fromLive = livePrices[fromSymbol];
   const toLive = livePrices[toSymbol];
   const fromMarketPrice = fromLive?.price;
