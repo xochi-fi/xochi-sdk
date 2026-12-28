@@ -37,7 +37,7 @@ import { APP_VERSION, DEPOSIT_ATTESTATION_PIN, RECIPIENT_RECEIPTS_LIVE } from ".
 import { isAwaitingRecipient, receiptCommand } from "../lib/recipientReceipt.js";
 import { ReceiptCommand } from "./ReceiptCommand.js";
 import { useSettlements } from "../hooks/useSettlements.js";
-import { usePrices } from "../hooks/usePrices.js";
+import { totalUsd, usePrices } from "../hooks/usePrices.js";
 import { useLook } from "../hooks/useLook.js";
 import { swapUsd, estimatedFeeUsd } from "../lib/activityValue.js";
 import {
@@ -247,7 +247,10 @@ function SwapRow({
   // Fee is reconstructed from the stored rate (usdIn * feeRate%), so it is
   // marked approximate: the exact figure is not persisted in history.
   const inUsd = fromToken ? usd(data.fromAmount, fromToken.decimals, fromToken.symbol) : null;
-  const feeUsd = estimatedFeeUsd(inUsd, Number.isFinite(data.feeRate) ? data.feeRate : 0);
+  const feeRate = Number.isFinite(data.feeRate) ? data.feeRate : 0;
+  const feeUsd = estimatedFeeUsd(inUsd, feeRate);
+  const feeLabel =
+    feeUsd !== null ? fmtFeeUsd(feeUsd) : fromToken && inUsd === null && feeRate > 0 ? "--" : null;
 
   const send = data.sendRecipientDisplay;
   const swapPayee = data.swapRecipientLabel ?? (recipientTag && `@${recipientTag}`);
@@ -329,7 +332,7 @@ function SwapRow({
       type={send ? "Send" : item.rampOperationId !== undefined ? "Move" : "Swap"}
       meta={
         <>
-          {feeUsd != null && status === "Done" && <span>Fee ≈ {fmtFeeUsd(feeUsd)}</span>}
+          {feeLabel !== null && status === "Done" && <span>Fee ≈ {feeLabel}</span>}
           {item.initiator === "agent" && item.agentLabel && <span>via {item.agentLabel}</span>}
         </>
       }
@@ -727,7 +730,7 @@ export function ActivityFeed({
   const [expandedIds, setExpandedIds] = useState(new Set<string>());
   const { claimableCount: serverClaimableCount } = useSettlements();
   const claimableCount = claimableOverride ?? serverClaimableCount;
-  const { prices } = usePrices();
+  const { prices, isLive } = usePrices();
   const linksSignInAction = useMemo<LinksSignInAction>(
     () => ({ kind: "sign_in", onSignIn, isSigningIn }),
     [onSignIn, isSigningIn],
@@ -779,11 +782,14 @@ export function ActivityFeed({
   // Lifetime volume (sum of priced USD-in) + swap count for the header stat.
   const volumeUsd = useMemo(
     () =>
-      activities.reduce((sum, a) => {
-        const t = getTokenInfo(a.data.fromToken, a.data.fromChainId);
-        return sum + (t ? (usd(a.data.fromAmount, t.decimals, t.symbol) ?? 0) : 0);
-      }, 0),
-    [activities, usd],
+      totalUsd(
+        activities.flatMap(({ data }) => {
+          const t = getTokenInfo(data.fromToken, data.fromChainId);
+          return t ? [{ symbol: t.symbol, usd: usd(data.fromAmount, t.decimals, t.symbol) }] : [];
+        }),
+        isLive,
+      ),
+    [activities, usd, isLive],
   );
 
   // Auto-expand while a swap is live so the user can watch it settle.
@@ -896,7 +902,7 @@ export function ActivityFeed({
             <div className="activity-strip__toolbar">
               {!localHistory && isConnected && count > 0 && (
                 <span className="activity-strip__stat">
-                  <span>{fmtUsd(volumeUsd)} traded</span>
+                  <span>{volumeUsd === null ? "--" : fmtUsd(volumeUsd)} traded</span>
                   <span>
                     {count} {count === 1 ? "swap" : "swaps"}
                   </span>

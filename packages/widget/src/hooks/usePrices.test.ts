@@ -5,6 +5,8 @@ import {
   estimateUsdFrom,
   livePriceMap,
   parseAmountToNumber,
+  shownPrices,
+  totalUsd,
 } from "./usePrices.js";
 
 describe("parseAmountToNumber (money-display comma bug)", () => {
@@ -71,5 +73,29 @@ describe("livePriceMap (xochi#568)", () => {
 
   it("reads a body with no sources (a worker before #568) as carrying no market rate", () => {
     expect(livePriceMap({ prices: FALLBACK_PRICES, live: true }, NOW)).toEqual({});
+  });
+});
+
+describe("shownPrices", () => {
+  it("shows a fixed price from the feed for a dollar coin only", () => {
+    const feed = {
+      prices: { ETH: 3200, USDG: 1, RAXOL: 0.0009 },
+      live: true,
+      sources: { ETH: "fallback", USDG: "fallback", RAXOL: "defillama" } as const,
+    };
+    expect(shownPrices(feed)).toEqual({ USDG: 1, RAXOL: 0.0009 });
+  });
+});
+
+describe("totalUsd", () => {
+  const usdc = { symbol: "USDC", usd: 5 };
+  it.each([
+    ["every token priced, feed down", [usdc], false, 5],
+    ["ETH unpriced, feed down", [usdc, { symbol: "ETH", usd: null }], false, null],
+    ["ETH unpriced, feed up", [usdc, { symbol: "ETH", usd: null }], true, 5],
+    ["POL is never priced", [usdc, { symbol: "POL", usd: null }], false, 5],
+    ["xDAI is never priced", [usdc, { symbol: "xDAI", usd: null }], false, 5],
+  ])("%s", (_label, rows, isLive, total) => {
+    expect(totalUsd(rows, isLive)).toBe(total);
   });
 });

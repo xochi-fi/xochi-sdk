@@ -2,9 +2,10 @@
  * usePrices Hook
  *
  * Fetches live token prices from the worker API (DeFi Llama backed).
- * Falls back to FALLBACK_PRICES on error or while loading.
+ * On error or while loading only dollar coins have a price (FALLBACK_PRICES).
  */
 
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FALLBACK_PRICES } from "../lib/displayFallbacks.js";
 import { API_URL } from "../config.js";
@@ -73,6 +74,37 @@ export function livePriceMap(
   return live;
 }
 
+/**
+ * The prices to show: the feed's, less the fixed ones it serves for a token it
+ * has no print for. Only a dollar coin's (FALLBACK_PRICES) may stand in.
+ */
+export function shownPrices(feed: PriceResponse): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(feed.prices).filter(
+      ([symbol]) => feed.sources?.[symbol] !== "fallback" || symbol in FALLBACK_PRICES,
+    ),
+  );
+}
+
+/** Gas tokens the feed never prices: they are left out of a total, not waited for. */
+const NEVER_PRICED: ReadonlySet<string> = new Set(["POL", "XDAI"]);
+
+/**
+ * The sum of the priced `rows`, or null ("--") while the feed is down or not in
+ * yet (`isLive` false) and a held token is missing its price: a sum without it
+ * would be too low.
+ */
+export function totalUsd(
+  rows: readonly { symbol: string; usd: number | null }[],
+  isLive: boolean,
+): number | null {
+  const missing = rows.some(
+    ({ symbol, usd }) => usd === null && !NEVER_PRICED.has(symbol.toUpperCase()),
+  );
+  if (missing && !isLive) return null;
+  return rows.reduce((total, row) => total + (row.usd ?? 0), 0);
+}
+
 async function fetchPrices(): Promise<PriceResponse> {
   const res = await fetch(`${API_URL}/api/prices`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -92,7 +124,7 @@ export function parseAmountToNumber(amount: number | string): number {
 }
 
 export interface UsePricesReturn {
-  /** Token prices keyed by symbol (e.g. { ETH: 3200, USDC: 1 }) */
+  /** Prices to show, by symbol; a token without one is absent and reads "--" */
   prices: Record<string, number>;
   /** Whether prices are live from DeFi Llama (false = fallback) */
   isLive: boolean;
@@ -134,7 +166,7 @@ export function usePrices(): UsePricesReturn {
     retry: 2,
   });
 
-  const prices = data?.prices ?? FALLBACK_PRICES;
+  const prices = useMemo(() => (data ? shownPrices(data) : FALLBACK_PRICES), [data]);
   const isLive = data?.live ?? false;
   // Recomputed each render, not memoized on `data`: a failed refetch keeps the
   // last body, so a print can go stale with `data` unchanged.

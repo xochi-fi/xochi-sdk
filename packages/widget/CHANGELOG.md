@@ -18,6 +18,7 @@
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
 - A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
+- A token without a price reads "--" in the account overview, the holdings, the swap confirmation and Activity. While the price feed was down, and on every page load until it answered, ETH and WETH showed a fixed price at about twice the market. The total reads "--" too while a held token waits for its price. Dollar coins still count as $1.
 - A quote that loses over 50% because of its rate says "Rate too low" and "Over 50% below market." One that loses it mostly to fees still says "Amount too small".
 - The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
 - The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. Everything shown keeps the 45-minute limit.

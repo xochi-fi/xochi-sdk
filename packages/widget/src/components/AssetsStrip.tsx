@@ -15,7 +15,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { usePublicBalances } from "../hooks/usePublicBalances.js";
-import { usePrices } from "../hooks/usePrices.js";
+import { totalUsd as sumUsd, usePrices } from "../hooks/usePrices.js";
 import { useSettlements } from "../hooks/useSettlements.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { Chevron } from "./Chevron.js";
@@ -58,7 +58,7 @@ export function AssetsStrip({
     hasUnread,
     isLoading: balancesLoading,
   } = usePublicBalances();
-  const { estimateUsd, livePrices } = usePrices();
+  const { estimateUsd, isLive, livePrices } = usePrices();
   const { currency } = usePreferences().preferences;
   const formatUsd = (usd: number | null) => formatUsdIn(usd, currency, livePrices);
   const { claimableCount: serverClaimableCount } = useSettlements();
@@ -79,8 +79,8 @@ export function AssetsStrip({
     [rawHoldings, estimateUsd],
   );
 
-  const totalUsd = useMemo(() => holdings.reduce((sum, h) => sum + (h.usd ?? 0), 0), [holdings]);
   const nonZero = useMemo(() => holdings.filter((h) => h.amount > 0), [holdings]);
+  const totalUsd = sumUsd(nonZero, isLive);
   const incomplete = hasUnread || balancesLoading || balancesError;
 
   // Trade.tsx already gates the mount on a connected wallet; this guard keeps
