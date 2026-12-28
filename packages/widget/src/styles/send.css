@@ -184,6 +184,11 @@
   margin-top: 0.25rem;
 }
 
+/* Classic's button turns its text white under the mouse: on the light theme's cream, unreadable. */
+:root[data-theme="light"]:not([data-look]) .send-cta:hover:not(:disabled) {
+  color: var(--pearl-cream);
+}
+
 .send-review__title {
   margin: 0;
   font-size: 0.95rem;
