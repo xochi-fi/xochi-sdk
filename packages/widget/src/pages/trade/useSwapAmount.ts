@@ -197,7 +197,7 @@ export function useSwapAmount({
   exactOutputAvailable = false,
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
-  const { estimateUsd, prices, livePrices } = usePrices();
+  const { estimateUsd, prices, livePrices, lossCheckPrices } = usePrices();
   const { readBalanceOf, isLoading: balancesLoading, isError: balancesError } = usePublicBalances();
 
   const [amount, setPayText] = useState(initialAmount);
@@ -260,8 +260,8 @@ export function useSwapAmount({
   // with this one's output grades a fill nobody is about to sign.
   // A refused quote states its own: `quotedFromAmount` is still the last
   // solvable quote's.
-  const fromLivePrice = livePrices[fromToken.symbol]?.price;
-  const toLivePrice = livePrices[toToken.symbol]?.price;
+  const fromRate = lossCheckPrices[fromToken.symbol]?.price;
+  const toRate = lossCheckPrices[toToken.symbol]?.price;
   const refusedFromAmount = intent.quote?.canSolve === false ? intent.quote.fromAmount : undefined;
   const priceImpactPct = useMemo(() => {
     if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;
@@ -270,8 +270,8 @@ export function useSwapAmount({
       intent.quote.toAmount,
       fromToken.decimals,
       toToken.decimals,
-      fromLivePrice,
-      toLivePrice,
+      fromRate,
+      toRate,
     );
   }, [
     intent.quote?.toAmount,
@@ -280,8 +280,8 @@ export function useSwapAmount({
     amountBigInt,
     fromToken.decimals,
     toToken.decimals,
-    fromLivePrice,
-    toLivePrice,
+    fromRate,
+    toRate,
   ]);
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
   const excessiveSlippage = intent.quote != null && priceImpactPct > MAX_PRICE_IMPACT_PERCENT;
@@ -628,7 +628,7 @@ export function useSwapAmount({
       // A live print only: the static fallback (WETH $3,200 while the feed is
       // down) would size the retry off a made-up price. USD stables still
       // read $1 inside amountTooLargeGuidance.
-      fromPriceUsd: fromLivePrice,
+      fromPriceUsd: fromRate,
       fromAmount: declined.fromAmount,
     });
   }, [
@@ -639,7 +639,7 @@ export function useSwapAmount({
     fromToken.address,
     fromToken.symbol,
     fromToken.decimals,
-    fromLivePrice,
+    fromRate,
   ]);
 
   const handleReduceToMaximum = (): void => {
@@ -657,7 +657,7 @@ export function useSwapAmount({
       hintUsd: intent.liquidityHintUsd,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
-      fromPriceUsd: fromLivePrice,
+      fromPriceUsd: fromRate,
     });
   }, [
     intent.error,
@@ -665,7 +665,7 @@ export function useSwapAmount({
     intent.liquidityHintUsd,
     fromToken.symbol,
     fromToken.decimals,
-    fromLivePrice,
+    fromRate,
   ]);
 
   // Fills the pay field through the ordinary input path, so the debounced
@@ -679,9 +679,7 @@ export function useSwapAmount({
     : null;
 
   const liveUsd =
-    fromLivePrice === undefined || amountBigInt === 0n
-      ? null
-      : parseAmountToNumber(amount) * fromLivePrice;
+    fromRate === undefined || amountBigInt === 0n ? null : parseAmountToNumber(amount) * fromRate;
 
   return {
     pickerWallet,

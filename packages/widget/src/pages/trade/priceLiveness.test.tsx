@@ -6,9 +6,10 @@
  * `/api/prices` serves static FALLBACK_PRICES when DeFi Llama fails (and for any
  * coin Llama omits), and those can be months stale (ETH 3200 against a sampled
  * ~2248). Graded against them, the receipt printed a fake gap to market and the
- * excessiveSlippage guard could refuse a fill on it. Both now read only a recent
- * DeFi Llama print; a fallback, peg or stale print is unpriced. The market row
- * names the age of its reference.
+ * excessiveSlippage guard could refuse a fill on it. Both now read only a DeFi
+ * Llama print, up to 45 minutes old on screen and 5 hours old for the guard; a
+ * fallback, peg or older print is unpriced. The market row names the age of its
+ * reference.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -17,7 +18,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { QuoteResponseSchema, mapQuoteResponse } from "@xochi/client";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
-import { PRICE_MAX_AGE_SECONDS } from "../../hooks/usePrices.js";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -33,11 +33,19 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState({}, "", "/");
 });
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-/** The three ways `/api/prices` can answer for the USD stablecoins below. */
+const aged = (seconds: number) => ({
+  prices: { USDC: 1, USDT: 1 },
+  live: true,
+  sources: { USDC: "defillama", USDT: "defillama" },
+  updated_at: { USDC: nowSeconds() - seconds, USDT: nowSeconds() - seconds },
+});
+
+/** The ways `/api/prices` can answer for the USD stablecoins below. */
 const PRICE_FEEDS = {
   live: () => ({
     prices: { USDC: 1, USDT: 1 },
@@ -51,15 +59,11 @@ const PRICE_FEEDS = {
     sources: { USDC: "fallback", USDT: "fallback" },
     updated_at: {},
   }),
-  stale: () => ({
-    prices: { USDC: 1, USDT: 1 },
-    live: true,
-    sources: { USDC: "defillama", USDT: "defillama" },
-    updated_at: {
-      USDC: nowSeconds() - PRICE_MAX_AGE_SECONDS - 60,
-      USDT: nowSeconds() - PRICE_MAX_AGE_SECONDS - 60,
-    },
-  }),
+  /** Too old for the screen (46 minutes). */
+  stale: () => aged(46 * 60),
+  /** 4 h 59 min and 5 h 01 min: either side of the loss check's own limit. */
+  oldForCheck: () => aged(299 * 60),
+  tooOldForCheck: () => aged(301 * 60),
 };
 
 // ============================================================
@@ -124,7 +128,7 @@ describe("the market comparison needs a live price (xochi#568)", () => {
     expect(gapLine(container)).toBeNull();
   });
 
-  it("compares nothing against a stale print", async () => {
+  it("compares nothing against a stale print, 46 minutes old", async () => {
     const container = await receiptWithFeed(PRICE_FEEDS.stale());
     expect(marketRow(container)).toBeUndefined();
     expect(gapLine(container)).toBeNull();
@@ -143,10 +147,11 @@ const payAmount = (): HTMLInputElement => {
 };
 
 /**
- * Quote 1000 USDC on the panel's default same-asset route for 100 USDC out: a
- * 90% loss against a $1 USDC, past any protection ceiling.
+ * Quote 1000 USDC for 100 USDT (or USDC): a 90% loss against $1 prints, past
+ * any protection ceiling.
  */
-async function quoteLosingTrade(feed: unknown): Promise<void> {
+async function quoteLosingTrade(feed: unknown, buy = "USDT"): Promise<void> {
+  window.history.replaceState({}, "", `/?fromChain=8453&toChain=42161&sell=USDC&buy=${buy}`);
   vi.stubGlobal(
     "fetch",
     apiStub({
@@ -163,14 +168,17 @@ async function quoteLosingTrade(feed: unknown): Promise<void> {
 const GUARD_TITLE = "Amount too small";
 
 describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
-  it("arms against a recent DeFi Llama print", async () => {
-    await quoteLosingTrade(PRICE_FEEDS.live());
+  it.each([
+    ["recent", "live"],
+    ["4 h 59 min old", "oldForCheck"],
+  ] as const)("arms against a %s DeFi Llama print", async (_label, feed) => {
+    await quoteLosingTrade(PRICE_FEEDS[feed]());
     await waitFor(() => expect(screen.getByText(GUARD_TITLE)).toBeTruthy(), WAIT);
   });
 
   it.each([
     ["a fallback price", "fallback"],
-    ["a stale print", "stale"],
+    ["a print 5 h 01 min old", "tooOldForCheck"],
   ] as const)("does not arm against %s", async (_label, feed) => {
     await quoteLosingTrade(PRICE_FEEDS[feed]());
     // The quote headline renders only under a fillable quote (canSolve), so

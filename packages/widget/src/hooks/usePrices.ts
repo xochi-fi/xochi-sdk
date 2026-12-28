@@ -33,6 +33,14 @@ export interface PriceResponse {
  */
 export const PRICE_MAX_AGE_SECONDS = 45 * 60;
 
+/**
+ * Oldest print the check against a loss of over 50% still reads. It looks for a
+ * gross loss, so an older rate beats none: RAXOL can print only every 4 hours,
+ * and 90 days of its prints up to 5 hours old were never more than 36% off.
+ * Nothing on screen reads a rate this old.
+ */
+const LOSS_CHECK_MAX_AGE_SECONDS = 5 * 60 * 60;
+
 /** A market rate: a DeFi Llama print and its timestamp (unix seconds). */
 export interface LivePrice {
   price: number;
@@ -42,18 +50,22 @@ export interface LivePrice {
 /**
  * The prices in `feed` that are a live market rate: served by DeFi Llama (not a
  * FALLBACK_PRICES entry, pegs included) with a print no older than
- * PRICE_MAX_AGE_SECONDS at `nowSeconds`. Anything graded against "the market"
- * (the spot-price row, the excessiveSlippage guard) reads this map; a missing
+ * `maxAgeSeconds` at `nowSeconds`. Anything graded against "the market" reads
+ * this map (the excessiveSlippage guard at LOSS_CHECK_MAX_AGE_SECONDS); a missing
  * symbol means unpriced, never a static fallback passed off as a market rate.
  */
-export function livePriceMap(feed: PriceResponse, nowSeconds: number): Record<string, LivePrice> {
+export function livePriceMap(
+  feed: PriceResponse,
+  nowSeconds: number,
+  maxAgeSeconds: number = PRICE_MAX_AGE_SECONDS,
+): Record<string, LivePrice> {
   const live: Record<string, LivePrice> = {};
   for (const [symbol, price] of Object.entries(feed.prices)) {
     const updatedAt = feed.updated_at?.[symbol];
     if (
       feed.sources?.[symbol] === "defillama" &&
       updatedAt !== undefined &&
-      nowSeconds - updatedAt <= PRICE_MAX_AGE_SECONDS
+      nowSeconds - updatedAt <= maxAgeSeconds
     ) {
       live[symbol] = { price, updatedAt };
     }
@@ -90,6 +102,8 @@ export interface UsePricesReturn {
    * `prices`, which carries static fallbacks (xochi#568).
    */
   livePrices: Record<string, LivePrice>;
+  /** `livePrices` up to LOSS_CHECK_MAX_AGE_SECONDS old: for the loss check, never shown. */
+  lossCheckPrices: Record<string, LivePrice>;
   /** Whether the initial fetch is still loading */
   isLoading: boolean;
   /**
@@ -124,10 +138,12 @@ export function usePrices(): UsePricesReturn {
   const isLive = data?.live ?? false;
   // Recomputed each render, not memoized on `data`: a failed refetch keeps the
   // last body, so a print can go stale with `data` unchanged.
-  const livePrices = data ? livePriceMap(data, Math.floor(Date.now() / 1000)) : {};
+  const now = Math.floor(Date.now() / 1000);
+  const livePrices = data ? livePriceMap(data, now) : {};
+  const lossCheckPrices = data ? livePriceMap(data, now, LOSS_CHECK_MAX_AGE_SECONDS) : {};
 
   const estimateUsd = (amount: number | string, symbol: string): number | null =>
     estimateUsdFrom(prices, amount, symbol);
 
-  return { prices, isLive, livePrices, isLoading, estimateUsd };
+  return { prices, isLive, livePrices, lossCheckPrices, isLoading, estimateUsd };
 }
