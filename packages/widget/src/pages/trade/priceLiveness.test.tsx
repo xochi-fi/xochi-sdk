@@ -211,11 +211,11 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
 });
 
 describe("what the guard says", () => {
-  // A 90% loss: costs are the cause above 45% of the input.
+  // A 90% loss: without fees of 80% the rate alone would lose exactly 50%.
   it.each([
-    ["rate", 4500, BAD_RATE],
-    ["costs", 4501, COSTS],
-  ] as const)("names the %s as the larger part of the loss", async (_cause, costBps, says) => {
+    ["rate", 7999, BAD_RATE],
+    ["costs", 8000, COSTS],
+  ] as const)("names the %s", async (_cause, costBps, says) => {
     await quoteLosingTrade(PRICE_FEEDS.live(), { costBps });
     await waitFor(() => expect(guard()).toEqual(says), WAIT);
     const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
