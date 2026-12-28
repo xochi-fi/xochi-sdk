@@ -855,4 +855,32 @@
     position: absolute;
     clip-path: inset(50%);
   }
+
+  :root[data-look="candidate-d"] .cd-field--notes-below:has(> .zkmoney-recipient) {
+    & .cd-field__notes {
+      grid-row: 3;
+    }
+
+    & .amount-input {
+      padding-bottom: 16px;
+    }
+  }
+
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__label {
+    top: 2px;
+    left: 8px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds > .zkmoney-recipient--folds {
+    margin-bottom: 0;
+  }
+
+  /* The folded tag field starts below the flip button's square. */
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient--folds) {
+    padding-block: 11px 0;
+
+    & .cd-field__label.cd-field__label {
+      top: 11px;
+    }
+  }
 }

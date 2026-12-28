@@ -424,18 +424,27 @@ export function SwapPanel({
     ) === true ||
       (address !== undefined && hasStealthClaim(address)));
   const zkMoneyFieldId = useId();
+  // zk.money's own sign-up, for whoever has no tag: the field is empty, or its tag was not found.
+  const zkMoneySignUp = (
+    <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
+      Create account <span aria-hidden="true">↗</span>
+      <span className="sr-only"> (opens in new tab)</span>
+    </a>
+  );
+  const offersSignUp =
+    zkMoneyInput.trim() === "" ||
+    (!zkMoneyLookupPending &&
+      !zkMoneyLookupUnavailable &&
+      (zkMoneyInputError ?? "").includes("not found"));
   const zkMoneyRecipientField = zkMoneyDestination && !sendRecipient && (
-    <div className="zkmoney-recipient">
+    <div className={`zkmoney-recipient${candidateD ? " zkmoney-recipient--folds" : ""}`}>
       {/* The destination first, then its recipient; the token below follows
           from it, so no network is named (item 545). */}
       <p className="zkmoney-destination">
         <img src={AZTEC_ICON} alt="" className="zkmoney-destination__mark" />
         <span>zk.money</span>
         {/* zk.money's own sign-up, beside its name: the recipient's account. */}
-        <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
-          Create account <span aria-hidden="true">↗</span>
-          <span className="sr-only"> (opens in new tab)</span>
-        </a>
+        {!candidateD && zkMoneySignUp}
       </p>
       {/* The placeholder is the field's whole hint; the name stays for
           assistive tech (item 545). */}
@@ -458,17 +467,24 @@ export function SwapPanel({
         />
         {candidateD && !flowOpen && !flowReopenable && <ScanRecipient onScan={setZkMoneyInput} />}
       </div>
-      <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
-        {zkMoneyLookupPending ? "Looking up tag…" : zkMoneyInputError}
-        {zkMoneyLookupUnavailable && !zkMoneyLookupPending && (
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => setZkMoneyInput(zkMoneyInput)}
-          >
-            Retry lookup
-          </button>
-        )}
+      <div className="zkmoney-recipient__under">
+        <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
+          {zkMoneyLookupPending
+            ? "Looking up tag…"
+            : zkMoneyInputError && (
+                <span className="zkmoney-recipient__error">{zkMoneyInputError}</span>
+              )}
+          {zkMoneyLookupUnavailable && !zkMoneyLookupPending && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => setZkMoneyInput(zkMoneyInput)}
+            >
+              Retry lookup
+            </button>
+          )}
+        </div>
+        {candidateD && offersSignUp && zkMoneySignUp}
       </div>
     </div>
   );
@@ -605,7 +621,7 @@ export function SwapPanel({
   const receiveValue = zkMoneyDestination
     ? shieldedQuoteInHand && shownPayout
       ? shownPayout
-      : shieldedQuoteInHand && intent.quote
+      : shieldedQuoteInHand && intent.quote && !(candidateD && intent.error)
         ? "—"
         : ""
     : shownPayout;

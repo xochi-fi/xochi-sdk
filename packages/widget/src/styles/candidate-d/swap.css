@@ -985,7 +985,11 @@
 }
 
 :root[data-look="candidate-d"]
-  :is(.zkmoney-recipient__row input, .zkmoney-recipient a):focus-visible {
+  :is(
+    .zkmoney-recipient__row input,
+    .zkmoney-recipient a,
+    .zkmoney-recipient__retry
+  ):focus-visible {
   outline: 2px solid var(--cd-ring);
   outline-offset: 1px;
 }
@@ -1000,6 +1004,167 @@
 /* "Gasless" is the usual case, unsaid, as on a phone. */
 :root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
   display: none;
+}
+
+/* Shielded: "To" on zk.money's line at every width (as on a phone); a typed tag
+   takes that line, in place of the name and the sign-up link. */
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) {
+  position: relative;
+  padding-top: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) > .cd-field__head {
+  min-height: 0;
+  margin: 0;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__lead {
+  display: contents;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__label {
+  position: absolute;
+  top: 4px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+:root[data-look="candidate-d"]
+  .cd-field
+  > .zkmoney-recipient
+  > .zkmoney-destination.zkmoney-destination {
+  padding-left: 24px;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .amount-reveal {
+  position: absolute;
+  top: 14px;
+  right: 10px;
+  z-index: 1;
+}
+
+:root[data-look="candidate-d"]
+  .cd-field:has(.amount-reveal)
+  > .zkmoney-recipient--folds
+  > .zkmoney-recipient__row {
+  margin-right: 72px;
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient--folds {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+
+  & > .zkmoney-destination {
+    align-self: start;
+    min-height: 44px;
+    margin: 0;
+
+    & > span {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+
+  /* One line under the field: the lookup's answer, then the sign-up link. */
+  & > .zkmoney-recipient__under {
+    grid-column: 1 / -1;
+    padding-top: 4px;
+    font-size: 11px;
+    line-height: 14px;
+
+    &:not(:has(> a, > button, > .settlement-caption:not(:empty))) {
+      display: none;
+    }
+
+    & > .settlement-caption {
+      display: inline;
+      margin: 0;
+      font-size: inherit;
+      line-height: inherit;
+
+      &:not(:empty) {
+        margin-right: 1ch;
+      }
+    }
+
+    & .zkmoney-recipient__error {
+      color: var(--color-error);
+    }
+
+    /* Its 44 px tap hangs over the payout, which takes none. */
+    & > :is(a, .zkmoney-recipient__retry) {
+      position: relative;
+      z-index: 1;
+      display: inline-block;
+      min-height: 0;
+      padding: 0;
+      font: inherit;
+      color: var(--cd-t3);
+      background: none;
+      border: 0;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0 -6px -30px;
+      }
+    }
+  }
+}
+
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient--folds) {
+    & .cd-field__label.cd-field__label {
+      top: 14px;
+    }
+
+    & .cd-field__foot {
+      margin-top: -8px;
+    }
+
+    /* The foot's 24 px line has 5 px of its own under the words. */
+    &:has(.cd-field__foot) {
+      padding-bottom: 6px;
+    }
+  }
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient__row {
+  flex-wrap: nowrap;
+
+  & > .btn {
+    flex: none;
+  }
+
+  & > input {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+/* The line keeps its place while the quote is asked for, so nothing moves up and back. */
+:root[data-look="candidate-d"]
+  .trade-card:not(:has(.cd-quote, .error-display, .decline-guidance))
+  .zkmoney-recipient--folds
+  > .zkmoney-recipient__under.zkmoney-recipient__under {
+  display: block;
+  min-height: 18px;
+}
+
+/* The open camera panel has a line of its own; beside the field it crushed it. */
+:root[data-look="candidate-d"] .zkmoney-recipient__row:has(> .send-scan) {
+  flex-wrap: wrap;
+
+  & > input {
+    flex-basis: 8rem;
+  }
 }
 
 /* A wider frame, as on a phone: To's own balance goes where its line has no room for it
