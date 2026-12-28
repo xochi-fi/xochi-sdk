@@ -150,22 +150,35 @@ const payAmount = (): HTMLInputElement => {
  * Quote 1000 USDC for 100 USDT (or USDC): a 90% loss against $1 prints, past
  * any protection ceiling.
  */
-async function quoteLosingTrade(feed: unknown, buy = "USDT"): Promise<void> {
+async function quoteLosingTrade(
+  feed: unknown,
+  { buy = "USDT", costBps }: { buy?: string; costBps?: number } = {},
+): Promise<void> {
   window.history.replaceState({}, "", `/?fromChain=8453&toChain=42161&sell=USDC&buy=${buy}`);
   vi.stubGlobal(
     "fetch",
     apiStub({
       "/api/prices": { body: feed },
       "/api/intent/quote": {
-        body: QuoteResponseSchema.parse(quoteWire({ to_amount: "100000000", preview: true })),
+        body: QuoteResponseSchema.parse(
+          quoteWire({ to_amount: "100000000", min_to_amount: "99000000", cost_bps: costBps }),
+        ),
       },
     }),
   );
-  await renderTrade(<SwapPanel />);
+  await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 5_000_000_000n });
   fireEvent.change(payAmount(), { target: { value: "1000" } });
 }
 
-const GUARD_TITLE = "Amount too small";
+/** The guard's box: its title, then its line. */
+const guard = () => {
+  const title = screen
+    .queryAllByText(/^(Amount too small|Rate too low)$/)
+    .find((el) => el.className === "error-title");
+  return title ? [title.textContent, title.nextElementSibling?.textContent] : null;
+};
+const BAD_RATE = ["Rate too low", "Over 50% below market."];
+const COSTS = ["Amount too small", "Over 50% would go to costs. Increase the amount."];
 
 describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
   it.each([
@@ -173,7 +186,7 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
     ["4 h 59 min old", "oldForCheck"],
   ] as const)("arms against a %s DeFi Llama print", async (_label, feed) => {
     await quoteLosingTrade(PRICE_FEEDS[feed]());
-    await waitFor(() => expect(screen.getByText(GUARD_TITLE)).toBeTruthy(), WAIT);
+    await waitFor(() => expect(guard()).toEqual(BAD_RATE), WAIT);
   });
 
   it.each([
@@ -188,12 +201,26 @@ describe("the excessiveSlippage guard needs a live price (xochi#568)", () => {
       if (!document.querySelector(".quote-headline, .cd-quote"))
         throw new Error("quote not landed");
     }, WAIT);
-    expect(screen.queryByText(GUARD_TITLE)).toBeNull();
+    expect(guard()).toBeNull();
   });
 
   it("needs no price for the same token on both sides", async () => {
-    await quoteLosingTrade({ prices: {}, live: false }, "USDC");
-    await waitFor(() => expect(screen.getByText(GUARD_TITLE)).toBeTruthy(), WAIT);
+    await quoteLosingTrade({ prices: {}, live: false }, { buy: "USDC" });
+    await waitFor(() => expect(guard()).toEqual(BAD_RATE), WAIT);
+  });
+});
+
+describe("what the guard says", () => {
+  // A 90% loss: costs are the cause above 45% of the input.
+  it.each([
+    ["rate", 4500, BAD_RATE],
+    ["costs", 4501, COSTS],
+  ] as const)("names the %s as the larger part of the loss", async (_cause, costBps, says) => {
+    await quoteLosingTrade(PRICE_FEEDS.live(), { costBps });
+    await waitFor(() => expect(guard()).toEqual(says), WAIT);
+    const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
+    expect(submit?.textContent).toBe(says[0]);
+    expect(submit?.disabled).toBe(true);
   });
 });
 
@@ -233,6 +260,6 @@ describe("a quote refused for its costs", () => {
     expect(
       await screen.findByText("High fee for this small transfer", undefined, WAIT),
     ).toBeTruthy();
-    expect(screen.queryByText(GUARD_TITLE)).toBeNull();
+    expect(guard()).toBeNull();
   });
 });

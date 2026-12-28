@@ -338,6 +338,7 @@ function FlowAuthorityProbe({
     insufficientBalance: false,
     currentBalance: 5_000_000n,
     excessiveSlippage: false,
+    lossCopy: { title: "", line: "" },
     orderOutOfBounds: false,
     setAmount: noop,
     anchorReceive: noop,

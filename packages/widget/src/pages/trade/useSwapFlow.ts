@@ -44,9 +44,9 @@ import {
   isChainId,
 } from "../../types/intent.js";
 import { UI } from "../../constants.js";
+import type { LossCopy } from "../../lib/priceImpact.js";
 import {
   EXTENDED_CHAIN_NAMES,
-  MAX_PRICE_IMPACT_PERCENT,
   NOT_EXECUTED_SUBSTATUS,
   getTokenInfoForChain,
   type SelectableChainId,
@@ -167,6 +167,7 @@ export interface UseSwapFlowParams {
   /** Origin balance, for the "Use max" CTA an over-balance amount gets. */
   currentBalance: bigint | null;
   excessiveSlippage: boolean;
+  lossCopy: LossCopy;
   orderOutOfBounds: boolean;
   setAmount: (value: string) => void;
   anchorReceive: (value: string, fallback: string) => void;
@@ -257,6 +258,7 @@ export function useSwapFlow({
   insufficientBalance,
   currentBalance,
   excessiveSlippage,
+  lossCopy,
   orderOutOfBounds,
   setAmount,
   anchorReceive,
@@ -967,10 +969,7 @@ export function useSwapFlow({
         return;
       }
       if (excessiveSlippage) {
-        showToast(
-          `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
-          "error",
-        );
+        showToast(lossCopy.line, "error");
         return;
       }
       setExecutedDestination(quotedDestination);
@@ -996,10 +995,7 @@ export function useSwapFlow({
       return;
     }
     if (excessiveSlippage) {
-      showToast(
-        `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
-        "error",
-      );
+      showToast(lossCopy.line, "error");
       return;
     }
     setFlowOpen(true);
@@ -1018,6 +1014,7 @@ export function useSwapFlow({
     insufficientBalance,
     fromToken.symbol,
     excessiveSlippage,
+    lossCopy.line,
     settlementFix,
     hasCurrentSettlementAuthority,
     invalidateHeldQuote,
@@ -1253,7 +1250,7 @@ export function useSwapFlow({
                       ? (useMaxCta ??
                         (currentBalance === null ? "Balance not loaded" : "Insufficient balance"))
                       : excessiveSlippage
-                        ? "Amount too small"
+                        ? lossCopy.title
                         : needsChainSwitch
                           ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
                           : intent.canAllocateDepositRoute

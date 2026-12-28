@@ -54,7 +54,7 @@ import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
-import { calculatePriceImpact } from "../../lib/priceImpact.js";
+import { calculatePriceImpact, excessiveLossCopy, type LossCopy } from "../../lib/priceImpact.js";
 import { isAmountTooSmall } from "../../lib/errorCategory.js";
 import {
   amountTooLargeGuidance,
@@ -132,6 +132,8 @@ export interface UseSwapAmountResult {
   orderOutOfBounds: boolean;
   orderBoundsNotice: string | null;
   excessiveSlippage: boolean;
+  /** What to say while `excessiveSlippage` is set. */
+  lossCopy: LossCopy;
   amountGuidance: AmountTooSmallGuidance | null;
   handleIncreaseToMinimum: () => void;
   /** Over-the-maximum decline retry (`amount_too_large` with a served ceiling). */
@@ -287,6 +289,7 @@ export function useSwapAmount({
   ]);
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
   const excessiveSlippage = intent.quote != null && priceImpactPct > MAX_PRICE_IMPACT_PERCENT;
+  const lossCopy = excessiveLossCopy(priceImpactPct, intent.quote?.costBps);
 
   // Clearing an input revokes pre-dispatch allocation identity without quoting
   // zero. Never clear an issued deposit or an in-flight settlement this way.
@@ -703,6 +706,7 @@ export function useSwapAmount({
     orderOutOfBounds,
     orderBoundsNotice,
     excessiveSlippage,
+    lossCopy,
     amountGuidance,
     handleIncreaseToMinimum,
     amountCapGuidance,

@@ -3,7 +3,7 @@
  * pre-execution safety guard (SwapPanel).
  */
 
-import { isStableSymbol } from "@xochi/client";
+import { MAX_PRICE_IMPACT_PERCENT, isStableSymbol } from "@xochi/client";
 
 /**
  * All-in cost of a quote as a percentage below the live market rate. Positive =
@@ -307,4 +307,26 @@ export function stablePairShortfallPct(
   const rate = impliedRate(fromAmount, toAmount, fromDecimals, toDecimals);
   if (rate <= 0) return null;
   return Math.max(0, (1 - rate) * 100);
+}
+
+/** What the panel says when the excessiveSlippage guard refuses a quote. */
+export interface LossCopy {
+  /** The notice's title and the main button. */
+  title: string;
+  /** The line under the title. */
+  line: string;
+}
+
+/**
+ * The words for a loss of `lossPct` against the market. Costs are the cause when
+ * the served fees (`cost_bps`) are more than half of it, and a larger amount
+ * helps. Otherwise, or with no served fees, the rate is.
+ */
+export function excessiveLossCopy(lossPct: number, costBps: number | undefined): LossCopy {
+  return (costBps ?? 0) / 100 > lossPct / 2
+    ? {
+        title: "Amount too small",
+        line: `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs. Increase the amount.`,
+      }
+    : { title: "Rate too low", line: `Over ${MAX_PRICE_IMPACT_PERCENT}% below market.` };
 }
