@@ -254,7 +254,6 @@
 
   :root[data-look="candidate-d"] .cd-field--folds > .zkmoney-recipient {
     grid-area: 2 / 1 / auto / -1;
-    margin-bottom: 8px;
   }
 
   :root[data-look="candidate-d"] .cd-field--folds > .cd-field__row,
@@ -277,43 +276,13 @@
     min-height: 14px;
   }
 
-  /* What has no room up there: 14 px lines under the amount's row, the timer
-     beside a balance that is one of them (useCardFold.ts). */
+  /* No room beside the token: the timer takes a line under the amount's row (useCardFold.ts). */
   :root[data-look="candidate-d"] .cd-field--notes-below .cd-field__notes {
     grid-row: 4;
   }
 
   :root[data-look="candidate-d"] .cd-field--notes-below .amount-input {
     padding-bottom: 0;
-  }
-
-  :root[data-look="candidate-d"] .cd-field--balance-below .cd-field__end {
-    grid-area: 4 / 1 / auto / -1;
-    justify-self: end;
-    min-height: 14px;
-    margin-bottom: 0;
-    line-height: 14px;
-  }
-
-  :root[data-look="candidate-d"] .cd-field--balance-below:not(.cd-field--notes-below) {
-    & .cd-field__notes {
-      display: contents;
-    }
-
-    & .cd-note {
-      grid-area: 3 / 1 / auto / -1;
-      align-self: end;
-      justify-self: start;
-      pointer-events: none;
-    }
-
-    & .cd-note--timer {
-      grid-row: 4;
-    }
-  }
-
-  :root[data-look="candidate-d"] .cd-field--balance-below.cd-field--notes-below .cd-field__end {
-    grid-row: 5;
   }
 
   /* From's note under the amount, where the flip button would cover it. */
@@ -352,37 +321,6 @@
 
   :root[data-look="candidate-d"] .cd-field--tucks .amount-input {
     padding-bottom: 16px;
-  }
-
-  /* Shielded: "To" on zk.money's own line, not on one above it. */
-  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) {
-    position: relative;
-    padding-top: 2px;
-  }
-
-  :root[data-look="candidate-d"]
-    .cd-field:has(> .zkmoney-recipient)
-    > .cd-field__head:not(:has(.amount-reveal)) {
-    min-height: 0;
-    margin-bottom: -4px;
-  }
-
-  :root[data-look="candidate-d"]
-    .cd-field:has(> .zkmoney-recipient)
-    .cd-field__lead:not(:has(.amount-reveal)) {
-    position: absolute;
-    top: 2px;
-    left: 8px;
-    grid-area: auto;
-    min-height: 44px;
-    margin-bottom: 0;
-  }
-
-  :root[data-look="candidate-d"]
-    .cd-field__head:not(:has(.amount-reveal))
-    + .zkmoney-recipient
-    > .zkmoney-destination {
-    padding-left: 24px;
   }
 
   :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__end:empty {
@@ -881,6 +819,7 @@
 
     & .cd-note--timer.cd-note--timer {
       grid-area: 1 / 2;
+      align-self: end;
       justify-self: end;
       min-height: 24px;
       margin-bottom: 10px;
@@ -906,10 +845,6 @@
   :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__label {
     top: 2px;
     left: 8px;
-  }
-
-  :root[data-look="candidate-d"] .cd-field--folds > .zkmoney-recipient--folds {
-    margin-bottom: 0;
   }
 
   /* The folded tag field starts below the flip button's square. */
