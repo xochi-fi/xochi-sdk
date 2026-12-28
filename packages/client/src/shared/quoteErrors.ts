@@ -1,4 +1,5 @@
-const UNAVAILABLE = "This trade could not be quoted.";
+/** What a quote refusal reads when it gives no reason this client knows. */
+export const UNEXPLAINED_REFUSAL = "This trade could not be quoted.";
 const BUSY = "The quote service is busy. Try again shortly.";
 const AUTH = "Authentication required to quote this route.";
 const NO_LIQUIDITY = "Not enough liquidity for this route.";
@@ -32,8 +33,8 @@ const MESSAGES: ReadonlyMap<string, string> = new Map([
   ["route_unsupported", ROUTE_UNAVAILABLE],
   ["pair_unsupported", "That pair is not supported. Pick a different pair."],
   ["settlement_type_unavailable", "This settlement mode is unavailable."],
-  ["origin_pull_amount_mismatch", UNAVAILABLE],
-  ["served_payout_mismatch", UNAVAILABLE],
+  ["origin_pull_amount_mismatch", UNEXPLAINED_REFUSAL],
+  ["served_payout_mismatch", UNEXPLAINED_REFUSAL],
   ["stealth_factory_untrusted", ROUTE_UNAVAILABLE],
   ["refund_address_invalid", "Enter a valid refund address."],
   ["tag_unresolved", "This zk.money tag could not be found."],
@@ -44,7 +45,7 @@ const MESSAGES: ReadonlyMap<string, string> = new Map([
   ["canton_solver_requires_escrow", ROUTE_UNAVAILABLE],
   ["canton_destination_not_live", ROUTE_UNAVAILABLE],
   ["escrow_refused", ROUTE_UNAVAILABLE],
-  ["unknown", UNAVAILABLE],
+  ["unknown", UNEXPLAINED_REFUSAL],
 ]);
 
 /** Quote failures expose only recognized structured values and client-owned text. */
@@ -92,6 +93,6 @@ export function quoteErrorFields(
         ? AUTH
         : status === 503
           ? BUSY
-          : UNAVAILABLE;
+          : UNEXPLAINED_REFUSAL;
   return { errorCategory, error: (errorCategory && MESSAGES.get(errorCategory)) || fallback };
 }

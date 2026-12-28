@@ -1,3 +1,4 @@
+import { quoteErrorFields } from "../shared/quoteErrors.js";
 import { describe, it, expect } from "vitest";
 import {
   classifyFailure,
@@ -242,13 +243,26 @@ describe("classifyFailure: the declined quote's category wins over its prose", (
     expect(kind("x", "constructor")).toBe("declined");
   });
 
-  it("reads `unknown`'s prose, and keeps unrecognized prose final", () => {
-    expect(kind("Solver temporarily unavailable", "unknown")).toBe("busy");
-    expect(classifyFailure("gibberish", "unknown")).toEqual({
-      kind: "declined",
-      message: "gibberish",
-      retryable: false,
-    });
+  // `amount_above_cap` stands for any category this client has no words for.
+  it.each(["unknown", "amount_above_cap", undefined])(
+    "keeps a refusal without a known reason final (served category: %s)",
+    (served) => {
+      const { error, errorCategory } = quoteErrorFields({ error_category: served });
+      const declined = {
+        kind: "declined",
+        message: "This trade could not be quoted.",
+        retryable: false,
+      };
+      expect(classifyFailure(error, errorCategory)).toEqual(declined);
+      expect(classifyFailure(error)).toEqual(declined);
+    },
+  );
+
+  it("reads an HTTP failure of an unknown category by its status", () => {
+    const failed = (code: number) =>
+      classifyFailure({ message: `HTTP ${code}: x`, code }, "unknown");
+    expect(failed(503)).toEqual({ kind: "busy", retryable: true });
+    expect(failed(502)).toEqual({ kind: "http", status: 502, retryable: true });
   });
 });
 
