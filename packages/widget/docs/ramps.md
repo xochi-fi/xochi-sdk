@@ -69,8 +69,7 @@ readiness on live Peer offers, and drives the lifecycle through S4's
    (never a locked rate or an ETA) and its currency; under it the minimum, the
    estimate's expiry, the payee, and the hold. With a known balance a slider picks
    the amount, from 1 USDC to the smaller of the balance and the canary cap
-   (`OfframpPort.limits`, no read: Peer sets no most, and the same least for every
-   app). A move is an amount change like typing: nothing is read while it is held,
+   (no read: Peer sets no most, and the same least for every app). A move is an amount change like typing: nothing is read while it is held,
    and once on release.
    The payee must be the user's own account; it is masked once entered and is
    passed only to the provider-private `setOwnAccount`. An estimate past

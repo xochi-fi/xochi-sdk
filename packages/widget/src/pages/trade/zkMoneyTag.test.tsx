@@ -14,7 +14,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Config } from "@wagmi/core";
-import { encodeAbiParameters, parseAbiParameters } from "viem";
+import { encodeAbiParameters, parseAbiParameters, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildDepositAttestationMessage, type DepositAttestationFields } from "@xochi/signer";
 import {
@@ -221,11 +221,11 @@ function resetRecipient() {
   fireEvent.click(screen.getByRole("button", { name: "Use my wallet" }));
 }
 
-function stubTagLookup(config: Config) {
+function stubTagLookup(config: Config, address: `0x${string}` = BOUND_ADDRESS) {
   const mainnetClient = config.getClient({ chainId: 1 });
   const request = mainnetClient.request;
   const ensResolution = encodeAbiParameters(parseAbiParameters("bytes, address"), [
-    encodeAbiParameters(parseAbiParameters("address"), [BOUND_ADDRESS]),
+    encodeAbiParameters(parseAbiParameters("address"), [address]),
     BOUND_ADDRESS,
   ]);
   const calls: unknown[] = [];
@@ -611,6 +611,19 @@ describe("zk.money destination", () => {
     },
     testBudget({ renders: 1, waits: 4 }),
   );
+
+  it("says a typed tag was not found, asking for no quote", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, bodies));
+    const { config } = await renderTrade(<SwapPanel />, { connected: true });
+    stubTagLookup(config, zeroAddress);
+    fireEvent.click(await offeredZkMoneyShortcut());
+    fireEvent.change(tagField(), { target: { value: "@nobody" } });
+    expect(screen.queryByRole("link", { name: /Create account/ }) === null).toBe(candidateD());
+    await screen.findByText("zk.money tag not found. Check the spelling.", {}, WAIT);
+    expect(screen.getByRole("link", { name: /Create account/ })).toBeTruthy();
+    expect(bodies).toEqual([]);
+  });
 
   it("offers spelling guidance without retry for a confirmed missing tag", async () => {
     await quoteToTag(unresolved, true);
