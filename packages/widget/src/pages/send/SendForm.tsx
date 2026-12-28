@@ -12,7 +12,7 @@ import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { getExplorerTxUrl, type SelectableChainId } from "@xochi/client";
 import { usePrices } from "../../hooks/usePrices.js";
 import { usePublicBalances } from "../../hooks/usePublicBalances.js";
-import { formatBalance, formatTokenAmount } from "../../utils/format.js";
+import { checkedAddress, formatBalance, formatTokenAmount } from "../../utils/format.js";
 import {
   chainName,
   checkAddressSend,
@@ -33,16 +33,18 @@ import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { useLocalSends } from "../../hooks/useLocalSends.js";
 import { useSendRecipient } from "./useSendRecipient.js";
 import { AmountSlider } from "../../components/AmountSlider.js";
-import { RecipientChip } from "./RecipientChip.js";
+import { payeeShown, RecipientChip } from "./RecipientChip.js";
 import { parseStealthMetaAddress } from "./stealthRecipient.js";
-import { MODE_META, SHIELDED_DEPOSIT_NOTE } from "../trade/settlementCopy.js";
+import { MODE_META } from "../trade/settlementCopy.js";
 import type { SendRetryDraft } from "./sendRetry.js";
-import { SHIELDED_DESCRIPTION } from "./sendCopy.js";
+import { SHIELDED_SEND_LINE } from "./sendCopy.js";
 import { modeIcon } from "../../components/SettlementIcons.js";
 import { useLook } from "../../hooks/useLook.js";
 import { stealthSendDestinations } from "./stealthSend.js";
 import { ScanRecipient } from "./ScanRecipient.js";
+import { NameMarks, type NameKind } from "./NameMarks.js";
 import { RecentRecipients } from "./RecentRecipients.js";
+import { ReviewAmount } from "./ReviewAmount.js";
 import { STEALTH_SEND_COPY } from "./stealth/copy.js";
 import { StealthInvite } from "./StealthInvite.js";
 import { rememberRecipient } from "../../lib/recipient/recent.js";
@@ -50,7 +52,7 @@ import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { AddressValue } from "../../components/AddressValue.js";
 import { IconLink } from "../../components/Icons.js";
 import { ModeTag, TokenMark } from "../../components/Marks.js";
-import { InfoTip } from "../../components/InfoTip.js";
+import { ChainLogo } from "./stealth/Logos.js";
 
 type SettlementOrder = Omit<SwapPrefill, "nonce">;
 /** Send offers every token it lists: no quote route decides one. */
@@ -129,6 +131,7 @@ function WalletSendForm({
   const [pasteError, setPasteError] = useState("");
   const [stealthChosen, setStealthChosen] = useState(false);
   const [reviewedRecipient, setReviewedRecipient] = useState<ResolvedRecipient>();
+  const [reviewedNew, setReviewedNew] = useState(false);
   const [selectedDestination, setSelectedDestination] = useState<number | undefined>(
     retry?.toChainId,
   );
@@ -147,12 +150,6 @@ function WalletSendForm({
   const lookup = useSendRecipient(input, draft.chainId, lookupAttempt);
   const recipient = lookup.status === "resolved" ? lookup.recipient : undefined;
   const supportsPublic = destinations.includes("address");
-  const recipientHint = !destinations.includes("stealth")
-    ? "Address, ENS, .wei or .gwei"
-    : supportsPublic
-      ? "Address, name or Stealth address"
-      : "Stealth address, or a wallet set up for Stealth";
-  const hintBehindInfo = look === "candidate-d" && !destinations.includes("stealth");
   const wantsStealth = stealthChosen || retry?.mode === "Stealth";
   const privacy = recipient?.shieldedAlias
     ? "Shielded"
@@ -188,19 +185,39 @@ function WalletSendForm({
           : stealthChains.includes(draft.chainId)
             ? draft.chainId
             : stealthChains[0];
+  const shieldedRoute =
+    capabilityState === "live" &&
+    capabilities.routes?.some(
+      (route) =>
+        route.origin.chainId === draft.chainId &&
+        route.origin.token === token?.symbol &&
+        route.destination.kind === "zk_money" &&
+        route.destination.token === "DAI" &&
+        route.privacyModes.includes("public"),
+    ) === true;
   const canRoute =
     privacy === "Public" ||
     (privacy === "Stealth"
       ? !!recipient?.stealthMetaAddress && destination !== undefined
-      : capabilityState === "live" &&
-        capabilities.routes?.some(
-          (route) =>
-            route.origin.chainId === draft.chainId &&
-            route.origin.token === token?.symbol &&
-            route.destination.kind === "zk_money" &&
-            route.destination.token === "DAI" &&
-            route.privacyModes.includes("public"),
-        ) === true);
+      : shieldedRoute);
+  /** Why this recipient can't be paid: one reason at a time, the first to clear. */
+  const blocker = !recipient
+    ? ""
+    : contract
+      ? "This is a token contract, not a wallet"
+      : unreadable
+        ? STEALTH_SEND_COPY.cantPay
+        : isZero
+          ? "The zero address cannot receive funds"
+          : retryMismatch
+            ? `This recipient can't receive with ${retry.mode}`
+            : !permitted
+              ? "Unavailable here. Try another recipient."
+              : networkMismatch
+                ? `This name has a different address on ${chainName(draft.chainId)}`
+                : !canRoute
+                  ? `No ${privacy} route. Try another token or network.`
+                  : "";
   const check = checkAddressSend(
     { ...draft, recipient: recipient?.address ?? "" },
     { chainIds, balance },
@@ -239,6 +256,12 @@ function WalletSendForm({
       setPasteError("Paste into To directly");
     }
   };
+  const isNew = (to?: string): boolean =>
+    !!address &&
+    !!to &&
+    !history.some(
+      (item) => item.status !== "failed" && item.data.recipient.toLowerCase() === to.toLowerCase(),
+    );
   const onSubmit = (e: FormEvent): void => {
     e.preventDefault();
     if (!isConnected) {
@@ -246,20 +269,7 @@ function WalletSendForm({
       return;
     }
     setAttempted(true);
-    if (
-      !recipient ||
-      isZero ||
-      networkMismatch ||
-      retryMismatch ||
-      contract ||
-      unreadable ||
-      !permitted ||
-      !canRoute ||
-      !token ||
-      !amountCheck ||
-      "error" in amountCheck
-    )
-      return;
+    if (!recipient || blocker || !token || !amountCheck || "error" in amountCheck) return;
     if (privacy === "Public" && !check.ok) return;
     try {
       localStorage.setItem(LAST_ASSET_KEY, token.address);
@@ -269,6 +279,7 @@ function WalletSendForm({
     if (privacy === "Public") {
       if (check.ok) {
         setReviewedRecipient(recipient);
+        setReviewedNew(isNew(recipient.address));
         send.review(check.order);
       }
       return;
@@ -305,20 +316,7 @@ function WalletSendForm({
       unavailable: "Lookup unavailable",
       invalid: "reason" in lookup ? lookup.reason.replace(/\.$/, "") : "Check the recipient",
     }[lookup.status];
-    // On the To line, unless the recipient has it.
-    const pasteRefusal = pasteError && (
-      <p className="send-note" role="status">
-        {pasteError}
-      </p>
-    );
-    const firstTime =
-      address &&
-      recipient?.address &&
-      !history.some(
-        (item) =>
-          item.status !== "failed" &&
-          item.data.recipient.toLowerCase() === recipient.address?.toLowerCase(),
-      );
+    const firstTime = isNew(recipient?.address);
     const canInvite =
       !contract &&
       !unreadable &&
@@ -327,21 +325,21 @@ function WalletSendForm({
       !recipient.gatewayAddress &&
       !recipient.stealthMetaAddress &&
       !recipient.shieldedAlias;
+    const shown = recipient && payeeShown(recipient, privacy);
+    const value = shown?.address ?? shown?.stealthMetaAddress;
+    /** The To line says one thing about whom it goes to. */
+    const slot = pasteError || status || (retry && !input ? "Paste the recipient again." : "");
+    const refusedInput = !pasteError && !!status && lookup.status !== "looking";
+    const hinted = !slot && !input.trim() && !recipient;
+    /** Only what this host, token and network take now. */
+    const kinds: NameKind[] = [
+      "ens",
+      "wns",
+      "gns",
+      ...(supportsPublic && shieldedRoute ? (["zkmoney"] as const) : []),
+      ...(destinations.includes("stealth") ? (["stealth_meta"] as const) : []),
+    ];
     const slides = token !== undefined && balance !== null && balance > 0n;
-    // As Swap's From card shows it; the slider and the checks read all of it.
-    const hint = (errors.amount || (balance !== null && token)) && (
-      <span className="send-field__hint">
-        {errors.amount ??
-          (token && balance !== null
-            ? `Balance ${formatBalance(balance, token.decimals)} ${token.symbol}`
-            : "")}
-      </span>
-    );
-    const amountLabel = (
-      <label className="send-field__label" htmlFor={`${id}-amount`}>
-        Amount
-      </label>
-    );
     return (
       <form
         className="send-form send-form--recipient"
@@ -353,41 +351,61 @@ function WalletSendForm({
           <label className="send-field__label" htmlFor={`${id}-to`}>
             To
           </label>
-          {!recipient && pasteRefusal}
-          {!pasteError && status && (
-            <p className="send-note" role="status">
-              {status}
+          {slot ? (
+            <p className={refusedInput ? "send-field__error" : "send-note"} role="status">
+              {slot}
             </p>
+          ) : hinted ? (
+            <NameMarks kinds={kinds} id={`${id}-takes`} />
+          ) : !blocker && firstTime && privacy !== "Stealth" ? (
+            <p className="send-note">First time sending here</p>
+          ) : null}
+          {/* While the field shows what was typed, its address stands here. */}
+          {value && !slot && (
+            <span className="send-to__address" aria-hidden="true">
+              {checkedAddress(value)}
+            </span>
           )}
+        </div>
+        <div className="send-field__with-action send-input send-input--recipient">
+          <div className="send-to" title={value}>
+            <input
+              id={`${id}-to`}
+              className="send-field__control"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder="Name or 0x…"
+              aria-describedby={hinted ? `${id}-takes` : undefined}
+              value={input}
+              onChange={(e) => onInput(e.target.value)}
+              onPaste={(e) => {
+                e.preventDefault();
+                onInput(e.clipboardData.getData("text").trim());
+              }}
+              aria-invalid={
+                isZero || contract || unreadable || lookup.status === "invalid" ? true : undefined
+              }
+            />
+            {/* At rest the field shows whom it found; focused, what was typed. Read out below, with the refusal. */}
+            <div
+              className="send-to__found"
+              aria-hidden="true"
+              // zk.money's tag is the first part of its name: not twice.
+              data-tag={recipient?.kind === "zkmoney" ? "" : undefined}
+            >
+              {shown && <RecipientChip recipient={shown} />}
+            </div>
+          </div>
           {lookup.status === "unavailable" && (
             <button
               type="button"
-              className="send-secondary"
+              className="send-text-action"
               onClick={() => setLookupAttempt((n) => n + 1)}
             >
               Retry
             </button>
           )}
-        </div>
-        <div className="send-field__with-action send-input send-input--recipient">
-          <input
-            id={`${id}-to`}
-            className="send-field__control"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            placeholder="Name or 0x…"
-            aria-describedby={!input.trim() && !recipient ? `${id}-stealth-help` : undefined}
-            value={input}
-            onChange={(e) => onInput(e.target.value)}
-            onPaste={(e) => {
-              e.preventDefault();
-              onInput(e.clipboardData.getData("text").trim());
-            }}
-            aria-invalid={
-              isZero || contract || unreadable || lookup.status === "invalid" ? true : undefined
-            }
-          />
           <button
             type="button"
             className="send-secondary send-icon-button"
@@ -409,138 +427,90 @@ function WalletSendForm({
           </button>
           {active && <ScanRecipient onScan={onInput} />}
         </div>
-        {!input.trim() && !recipient && (
-          <>
-            {/* The (i) is named by the hint itself: described by its words alone, read once. */}
-            <p className="send-stealth-help" id={hintBehindInfo ? undefined : `${id}-stealth-help`}>
-              {look === "candidate-d" && destinations.includes("stealth") ? (
-                <>
-                  {/* A phone keeps only the (i), on the To line (phone.css). */}
-                  <span className="send-stealth-help__text">Paste a Stealth address or name. </span>
-                  <InfoTip label="About Stealth names" className="cd-info--inline">
-                    <p>Paste a Stealth address or name.</p>
-                    <p>Names need Stealth set up by their owner.</p>
-                  </InfoTip>
-                </>
-              ) : hintBehindInfo ? (
-                <>
-                  {/* The (i) on a phone, the line itself wherever it fits (phone.css). */}
-                  <span className="send-stealth-help__text" id={`${id}-stealth-help`}>
-                    {recipientHint}
-                  </span>
-                  <InfoTip label={recipientHint} className="cd-info--inline cd-info--phone">
-                    <p>{recipientHint}</p>
-                  </InfoTip>
-                </>
-              ) : (
-                recipientHint
-              )}
-            </p>
-            <RecentRecipients onSelect={onInput} />
-          </>
-        )}
+        {!input.trim() && !recipient && <RecentRecipients onSelect={onInput} />}
         <div className="send-details">
-          {recipient && pasteRefusal}
-          {retry && !input && <p className="send-note">Paste the recipient again.</p>}
-          {/* It says all of it: no route and no Stealth would repeat it. */}
-          {retryMismatch && !unreadable && (
-            <p className="send-note">This recipient can't receive with {retry.mode}</p>
-          )}
-          <div className="send-recipient-announcement" aria-live="polite">
-            {recipient && (
-              <div className="send-recipient-row">
-                <RecipientChip recipient={recipient} />
-                {!refused && privacy === "Stealth" && stealthChains.length > 1 ? (
-                  <select
-                    aria-label="Destination network"
-                    className="send-field__control send-chip"
-                    value={destination}
-                    onChange={(event) => {
-                      onEditRetry?.();
-                      setSelectedDestination(Number(event.target.value));
-                    }}
-                  >
-                    {stealthChains.map((chain) => (
-                      <option key={chain} value={chain}>
-                        {chainName(chain)}
-                      </option>
-                    ))}
-                  </select>
-                ) : !refused && destination !== undefined && destination !== draft.chainId ? (
-                  <span className="send-note">Arrives on {chainName(destination)}</span>
-                ) : null}
-              </div>
+          {/* Whom it found, how it goes and why it can't: one message. */}
+          <div className="send-recipient-announcement" aria-live="polite" aria-atomic="true">
+            {shown && (
+              <span className="sr-only">
+                {shown.name} {value && checkedAddress(value)}
+              </span>
             )}
-            {refused && <p className="send-field__error">{STEALTH_SEND_COPY.cantPay}</p>}
             {(recipient || retry) && !refused && (
-              <div className="send-mode">
+              <p className="send-note send-mode">
                 <strong>
                   {modeIcon(displayedMode)}
                   {displayedMode}
-                </strong>
-                <p className="send-note">
-                  {displayedMode === "Stealth"
-                    ? MODE_META.stealth
-                    : displayedMode === "Shielded"
-                      ? SHIELDED_DESCRIPTION
-                      : MODE_META.public}
-                </p>
-                {displayedMode === "Shielded" && (
-                  <p className="send-note">{SHIELDED_DEPOSIT_NOTE}</p>
-                )}
-              </div>
+                </strong>{" "}
+                {displayedMode === "Stealth"
+                  ? MODE_META.stealth
+                  : displayedMode === "Shielded"
+                    ? SHIELDED_SEND_LINE
+                    : MODE_META.public}
+              </p>
             )}
-            {isZero && <p className="send-field__error">The zero address cannot receive funds</p>}
-            {contract && (
-              <p className="send-field__error">This is a token contract, not a wallet</p>
-            )}
+            {blocker && <p className="send-field__error">{blocker}</p>}
           </div>
+          {/* With Stealth no review follows: here it stays while To is typed in. */}
+          {!blocker && firstTime && privacy === "Stealth" && (
+            <p className="send-note">First time sending here</p>
+          )}
+          {!blocker && recipient && privacy === "Stealth" && destination !== undefined ? (
+            stealthChains.length > 1 ? (
+              <span className="send-arrives">
+                <ChainLogo chainId={destination} />
+                <select
+                  aria-label="Destination network"
+                  value={destination}
+                  onChange={(event) => {
+                    onEditRetry?.();
+                    setSelectedDestination(Number(event.target.value));
+                  }}
+                >
+                  {stealthChains.map((chain) => (
+                    <option key={chain} value={chain}>
+                      {chainName(chain)}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            ) : destination !== draft.chainId ? (
+              <span className="send-note send-arrives">
+                Arrives on <ChainLogo chainId={destination} /> {chainName(destination)}
+              </span>
+            ) : null
+          ) : null}
           {privacy === "Public" &&
             recipient?.stealthMetaAddress &&
             destinations.includes("stealth") && (
               <button
                 type="button"
-                className="send-secondary send-mode__action"
+                className="send-text-action"
                 onClick={() => setStealthChosen(true)}
               >
                 Send with Stealth
               </button>
             )}
-          {networkMismatch && (
-            <p className="send-note">
-              This name has a different address on {chainName(draft.chainId)}
-            </p>
-          )}
-          {!contract && !unreadable && recipient && !permitted && (
-            <p className="send-note">Unavailable here. Try another recipient.</p>
-          )}
-          {!contract && !unreadable && !retryMismatch && recipient && permitted && !canRoute && (
-            <p className="send-note">No {privacy} route. Try another token or network.</p>
-          )}
-          {canInvite && !retryMismatch && (
+          {canInvite && (retryMismatch || !permitted || !blocker) && (
             <p className="send-note send-invite">
-              <span>Can't receive Stealth yet</span>
+              {!retryMismatch && <span>Can't receive Stealth yet</span>}
               <StealthInvite key={input} />
             </p>
-          )}
-          {canInvite && retryMismatch && (
-            <p className="send-note send-invite">
-              <StealthInvite key={input} />
-            </p>
-          )}
-          {!contract && !unreadable && firstTime && (
-            <p className="send-note send-first-time">First time sending here</p>
           )}
         </div>
-        {/* With the slider the balance goes beside the label: the form has to fit a small embed. */}
-        {slides ? (
-          <div className="send-amount-head">
-            {amountLabel}
-            {hint}
-          </div>
-        ) : (
-          amountLabel
-        )}
+        <div className="send-amount-head">
+          <label className="send-field__label" htmlFor={`${id}-amount`}>
+            Amount
+          </label>
+          {/* As Swap's From card shows it; the slider and the checks read all of it. */}
+          {errors.amount ? (
+            <span className="send-field__error">{errors.amount}</span>
+          ) : balance !== null && token ? (
+            <span className="send-field__hint">
+              Balance {formatBalance(balance, token.decimals)} {token.symbol}
+            </span>
+          ) : null}
+        </div>
         <div className="send-field__with-action send-input send-input--amount">
           <input
             id={`${id}-amount`}
@@ -585,20 +555,10 @@ function WalletSendForm({
             onCancel={(amount) => update({ amount })}
           />
         )}
-        {!slides && hint}
         <button
           type="submit"
           className="submit-btn send-cta"
-          disabled={
-            isConnected &&
-            (!!contract ||
-              unreadable ||
-              !!networkMismatch ||
-              !!retryMismatch ||
-              isZero ||
-              (!!recipient && (!permitted || !canRoute)) ||
-              lookup.status === "looking")
-          }
+          disabled={isConnected && (!!blocker || lookup.status === "looking")}
         >
           {isConnected ? "Send" : "Connect wallet"}
         </button>
@@ -616,16 +576,16 @@ function WalletSendForm({
 
   const { order } = phase;
   const amountText = exact(order.amount, order.token.decimals);
-  const summary = (word?: string, end?: ReactNode) => (
+  const summary = (word?: string, end?: ReactNode, whom = true) => (
     <div className="send-summary">
       <div className="flow-line">
         <TokenMark symbol={order.token.symbol} chainId={order.chainId as SelectableChainId} />
-        <b className="send-review__amount">{amountText}</b>
+        <ReviewAmount text={amountText} />
         {word && <span className="flow-line__word">{word}</span>}
         <ModeTag mode="Public" />
         {end}
       </div>
-      <AddressValue value={order.recipient} label="Recipient" boxed />
+      {whom && <AddressValue value={order.recipient} label="Recipient" boxed />}
     </div>
   );
 
@@ -680,10 +640,14 @@ function WalletSendForm({
   const notice = phase.step === "review" ? phase.notice : undefined;
   return (
     <section className="send-review send-review--transfer" aria-label="Review send">
-      {reviewedRecipient && reviewedRecipient.kind !== "address" && (
-        <RecipientChip recipient={reviewedRecipient} />
+      {reviewedRecipient && (
+        <RecipientChip
+          recipient={reviewedRecipient}
+          address={<AddressValue value={order.recipient} label="Recipient" />}
+        />
       )}
-      {summary()}
+      {reviewedNew && <p className="send-note">First time sending here</p>}
+      {summary(undefined, undefined, !reviewedRecipient)}
       {notice && (
         <p className="send-field__error" role="alert">
           {notice}

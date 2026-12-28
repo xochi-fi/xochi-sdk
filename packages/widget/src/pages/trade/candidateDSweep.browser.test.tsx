@@ -318,22 +318,36 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     },
   );
 
-  // The recording holds both; only this CSS says which one shows.
+  // The marks say nothing by themselves to someone who does not know them.
   it.each([
-    { width: 344, info: true },
-    { width: 1280, info: false },
+    { look: "candidate-d", width: 344 },
+    { look: "candidate-d", width: 1280 },
+    { look: "classic", width: 344 },
+    { look: "classic", width: 1280 },
   ])(
-    "shows the address-only hint once at $width px, as the (i): $info",
-    async ({ width, info }) => {
+    "opens the names of the marks with the empty field or under a mouse: $look at $width px",
+    async ({ look, width }) => {
       const context = await browser.newContext({ viewport: { width, height: 800 } });
       const tab = await context.newPage();
-      const body = PAGES.find(({ name }) => name === "page:transferAddressOnly")?.body ?? "";
+      const body = PAGES.find(({ name }) => name === "page:transfer")?.body ?? "";
       await tab.setContent(
-        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `<!doctype html><html${look === "classic" ? "" : ` data-look="${look}"`} data-embedded=""><head><style>${css}</style>` +
           `</head><body style="margin:0">${body}</body></html>`,
       );
-      expect(await tab.locator(".send-stealth-help > .cd-info").isVisible()).toBe(info);
-      expect(await tab.locator(".send-stealth-help__text").isVisible()).toBe(!info);
+      const names = tab.locator(".send-names__note");
+      const height = () => tab.evaluate(() => document.body.scrollHeight);
+      const closed = await height();
+      expect(await names.isVisible()).toBe(false);
+      await tab.locator(".send-to > input").focus();
+      expect(await names.isVisible()).toBe(true);
+      const box = (await names.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await height()).toBe(closed);
+      await tab.locator(".send-to > input").blur();
+      expect(await names.isVisible()).toBe(false);
+      await tab.locator(".send-names").hover();
+      expect(await names.isVisible()).toBe(true);
       await context.close();
     },
   );
@@ -454,14 +468,14 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     if (mouse) expect(seen.hits).toEqual([true, true]);
   });
 
-  // Send's form stays in the panel, hidden, while Receive shows: its three
-  // notices must not tighten the panel under Receive.
-  it("keeps Receive's own spacing after three notices in Send", async () => {
+  // Send's form stays in the panel, hidden, while Receive shows: classic closes
+  // up around Send alone.
+  it("keeps classic Receive's own spacing with Send's form beside it, hidden", async () => {
     const context = await browser.newContext({ viewport: { width: 344, height: 542 } });
     const tab = await context.newPage();
     const html = (page: string) => PAGES.find(({ name }) => name === page)?.body ?? "";
     await tab.setContent(
-      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+      `<!doctype html><html data-embedded=""><head><style>${css}</style>` +
         `</head><body style="margin:0">${html("flow:receiveStealth")}</body></html>`,
     );
     const heights = await tab.evaluate((sendPage) => {
@@ -483,7 +497,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     }, html("page:transferInvited"));
     await context.close();
     expect(heights.beside).toEqual(heights.alone);
-    // The same notices do tighten it while Send shows.
+    // It does close up while Send shows.
     expect(heights.shown.gap).not.toBe(heights.alone.gap);
   });
 

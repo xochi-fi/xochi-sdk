@@ -62,7 +62,7 @@ import {
   STEALTH_SETUP_CONFIRM,
 } from "./settlementCopy.js";
 import { useStealth } from "../../hooks/useStealth.js";
-import { RecipientChip } from "../send/RecipientChip.js";
+import { payeeShown, RecipientChip } from "../send/RecipientChip.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import { MetaAddressValue } from "../send/MetaAddressValue.js";
 import { TokenSelector } from "./Selectors.js";
@@ -802,7 +802,7 @@ export function SwapPanel({
         <div className="trade-card__form">
           {sendRecipient ? (
             <section className="stealth-payee-note" aria-label={`${sendMode} recipient`}>
-              <RecipientChip recipient={sendRecipient} />
+              <RecipientChip recipient={payeeShown(sendRecipient, sendMode)} />
               {candidateD ? (
                 // One line: the mode and the route, what the mode hides behind its (i).
                 <p className="stealth-payee-note__line">

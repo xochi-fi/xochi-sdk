@@ -74,6 +74,10 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
       recipient: { kind: "ens", input: "other.eth", name: "other.eth", address },
       networkMismatch: true,
     },
+    "plain.eth": {
+      status: "resolved",
+      recipient: { kind: "ens", input: "plain.eth", name: "plain.eth", address },
+    },
     [LONG_NAME]: {
       status: "resolved",
       recipient: { kind: "ens", input: LONG_NAME, name: LONG_NAME, address },
@@ -637,7 +641,6 @@ describe("Candidate D sweep pages", () => {
     });
     await tab("Transfer");
     const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
-    expect(form.getByRole("button", { name: "Address, ENS, .wei or .gwei" })).toBeTruthy();
     await form.findByRole("slider", {}, WAIT);
     check("transferAddressOnly");
   });
@@ -697,7 +700,7 @@ describe("Candidate D sweep pages", () => {
     const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
     fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
     pickUsdcOn("Arbitrum");
-    fireEvent.change(form.getByLabelText("To"), { target: { value: "other.eth" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: "plain.eth" } });
     fireEvent.click(await form.findByRole("button", { name: "Invite a friend" }, WAIT));
     await form.findByText("Could not copy invite", {}, WAIT);
     await form.findByRole("slider", {}, WAIT);

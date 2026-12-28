@@ -1,0 +1,95 @@
+/** The review's figure in Chromium: set smaller only where its line cannot hold it. */
+
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium, type Browser } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+function stylesheet(file: string): string {
+  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
+    stylesheet(resolve(dirname(file), path)),
+  );
+}
+
+const available = await chromium.launch().then(
+  async (probe) => {
+    await probe.close();
+    return true;
+  },
+  () => false,
+);
+if (!available && process.env.CI) {
+  throw new Error("Playwright's Chromium is missing; CI must run the review amount suite");
+}
+
+describe.skipIf(!available)("the amount in Send's review", () => {
+  let browser: Browser;
+  let script = "";
+  const css = stylesheet(resolve(SRC, "index.css"));
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    const built = await build({
+      stdin: {
+        contents: `
+          import { createRoot } from "react-dom/client";
+          import { ReviewAmount } from "./ReviewAmount.js";
+          createRoot(document.getElementById("root")).render(
+            <section className="send-review send-review--transfer">
+              <div className="flow-line">
+                <i style={{ width: 28, height: 28 }} />
+                <ReviewAmount text={document.title} />
+                <span className="mode-tag">Public</span>
+              </div>
+            </section>,
+          );`,
+        loader: "tsx",
+        resolveDir: resolve(SRC, "pages/send"),
+      },
+      bundle: true,
+      write: false,
+      format: "iife",
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+      logLevel: "silent",
+    });
+    script = built.outputFiles[0]?.text ?? "";
+  }, 120_000);
+  afterAll(async () => browser?.close());
+
+  // The line is this wide in frames of 344, 390 and 1280 px.
+  it.each([
+    ["10.123456789012345678", 298, false],
+    ["10.123456789012345678", 344, false],
+    ["10.123456789012345678", 418, false],
+    ["9999999999.999999999999999999", 298, true],
+    ["9999999999.999999999999999999", 344, true],
+    ["9999999999.999999999999999999", 418, false],
+  ])("sets %s on a %i px line smaller: %s", async (text, line, smaller) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 400 } });
+    await page.setContent(
+      `<!doctype html><title>${text}</title><style>${css}</style>` +
+        `<div id="root" style="width:${line}px"></div>`,
+    );
+    await page.addScriptTag({ content: script });
+    const read = () =>
+      page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const figure = document.querySelector<HTMLElement>(".send-review__amount")!;
+        const range = document.createRange();
+        range.selectNodeContents(figure);
+        const size = parseFloat(getComputedStyle(figure).fontSize);
+        return { rows: range.getClientRects().length, smaller: size < 17 };
+      });
+    expect(await read()).toEqual({ rows: 1, smaller });
+    // A frame resized under it is measured again.
+    await page.locator("#root").evaluate((root, width) => (root.style.width = `${width}px`), 560);
+    await expect.poll(read).toEqual({ rows: 1, smaller: false });
+    await page.close();
+  });
+});

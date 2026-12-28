@@ -299,22 +299,3 @@
     0 0 0 2px var(--obsidian),
     0 0 0 4px var(--cd-ring);
 }
-
-/* Transfer's funding choice, named on its own line: "Pay with", then the choice. */
-:root[data-look="candidate-d"] .widget-bar:has(> .send-source-label) {
-  flex-wrap: nowrap;
-  align-items: center;
-}
-
-:root[data-look="candidate-d"] .widget-bar > .send-source-label + .trade-modes {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-:root[data-look="candidate-d"] .send-source-label {
-  flex: none;
-  margin-inline-end: 8px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--cd-t1);
-}

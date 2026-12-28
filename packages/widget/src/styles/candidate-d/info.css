@@ -38,11 +38,6 @@
   inset: 0;
 }
 
-/* Only where a phone hides the words it stands for (phone.css shows it). */
-:root[data-look="candidate-d"] .cd-info--phone {
-  display: none;
-}
-
 /* The score sits on the header rule; keep its tap square above that sibling. */
 :root[data-look="candidate-d"] .pp-score > .cd-info--inline {
   transform: translateY(-2px);

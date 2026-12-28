@@ -7,6 +7,8 @@ import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/Widge
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SendForm } from "./SendForm.js";
 import { useLook } from "../../hooks/useLook.js";
+import { WalletIcon } from "../../components/Icons.js";
+import { modeIcon } from "../../components/SettlementIcons.js";
 
 interface SendPanelProps {
   initialChain?: number;
@@ -53,7 +55,10 @@ export function SendPanel({
   const fromStealth = canSendStealthFunds && funding === "stealth";
   return (
     <>
-      <div className="widget-bar">
+      <div
+        className="widget-bar send-bar"
+        data-paired={canSendStealthFunds && !receive && !showQuote ? "" : undefined}
+      >
         <div
           className="order-type-toggle widget-tabs trade-modes"
           role="group"
@@ -77,40 +82,26 @@ export function SendPanel({
             Receive
           </button>
         </div>
-      </div>
-      {canSendStealthFunds && !receive && !showQuote && (
-        <div className="widget-bar">
-          {/* Candidate D names the second choice where it is made. */}
-          {candidateD && (
-            <span className="send-source-label" aria-hidden="true">
-              Pay with
-            </span>
-          )}
-          <div
-            className="order-type-toggle widget-tabs trade-modes"
-            role="group"
-            aria-label="Funding source"
-          >
-            <button
-              type="button"
-              className={`type-btn widget-tabs__tab ${!fromStealth ? "active" : ""}`}
-              aria-pressed={!fromStealth}
-              onClick={() => setFunding("wallet")}
-            >
+        {canSendStealthFunds && !receive && !showQuote && (
+          <div className="send-source" role="group" aria-label="Funding source">
+            {/* Only where the row has room for it (send.css). */}
+            {candidateD && (
+              <span className="send-source__label" aria-hidden="true">
+                Pay with
+              </span>
+            )}
+            <button type="button" aria-pressed={!fromStealth} onClick={() => setFunding("wallet")}>
+              <WalletIcon />
               Wallet
             </button>
-            <button
-              type="button"
-              className={`type-btn widget-tabs__tab ${fromStealth ? "active" : ""}`}
-              aria-pressed={fromStealth}
-              onClick={() => setFunding("stealth")}
-            >
+            <button type="button" aria-pressed={fromStealth} onClick={() => setFunding("stealth")}>
+              {modeIcon("Stealth")}
               Stealth funds
             </button>
           </div>
-        </div>
-      )}
-      <div className="send-card" hidden={receive || showQuote || fromStealth}>
+        )}
+      </div>
+      <div className="send-card send-card--out" hidden={receive || showQuote || fromStealth}>
         <SendForm
           key={props.retry?.nonce}
           destinations={destinations}
@@ -119,7 +110,7 @@ export function SendPanel({
         />
       </div>
       {stealthFunds && fromStealth && active && !receive && !showQuote && (
-        <div className="send-card">
+        <div className="send-card send-card--out">
           <StealthFundsSend onShare={() => onReceiveChange(true)} {...stealthFunds} />
         </div>
       )}

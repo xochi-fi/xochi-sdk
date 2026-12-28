@@ -1775,7 +1775,7 @@
 :root[data-look="candidate-d"]
   .launch-screen
   > .widget-panel
-  :is(.send-card, .send-form, .ramp-rails) {
+  :is(.send-card, .send-form:not(.send-form--recipient), .ramp-rails) {
   gap: 8px;
 }
 

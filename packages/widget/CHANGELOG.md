@@ -12,9 +12,13 @@
 ### Changed
 
 - Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
-- Send shows what the recipient lookup says ("Looking up…", "Not found", "Lookup unavailable" with `Retry`) on the "To" line, in place of rows of its own.
-- Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover, and is on the chip when there is no name or when two share it. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row. In Candidate D the form fits 629 px at 1280 px wide with any recents.
-- Candidate D: Send from the wallet fits a 344 x 542 frame, the slider and the main button included. The resolved recipient is on the "To" line, a long name is cut with "…" and read in full. "Invite a friend" is an underlined action, as "Send with Stealth" is. For a host that sends to addresses only, "Address, ENS, .wei or .gwei" is behind the (i) beside "To" on a phone.
+- Send from the wallet is redrawn, the same in both looks. The `To` field shows whom it found, with the address that will be paid; what the lookup says ("Looking up…", "Not found", "Paste into To directly") is on the "To" line, and `Retry` is in the field. `Wallet` and `Stealth funds` are beside Send and Receive. With the slider, recents and any one refusal the form fits 344 x 542.
+- Send marks what `To` takes with logos in place of a sentence: ENS, .wei, .gwei, zk.money and Stealth addresses, only those that the host, token and network take. Their names open with the empty field or under a mouse, and a screen reader hears them with the field.
+- Send says "Recipient hidden, entry visible" for a Shielded send.
+- Send gives one reason at a time when a recipient can't be paid, in the error colour, and leaves out what does not matter until it clears. It is read out with the recipient, as one message.
+- With Stealth, Send and its quote show the recipient's Stealth address. They showed the public one after `Send with Stealth`.
+- Send's review shows the recipient once, with its copy button, and "First time sending here". An amount is set smaller only where it is wider than its line.
+- Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover, and is on the chip when there is no name or when two share it. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row.
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
 - A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
@@ -23,8 +27,9 @@
 ### Fixed
 
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
+- "First time sending here" can no longer be missed: the review shows it too, and with Stealth, which has no review, it stays on the form while `To` is typed in.
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
-- Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it, as it now hears "This is a token contract, not a wallet".
+- Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did.
 - A frame that asks for Candidate D on a deployment that shows classic, as xochi.fi's pages do, is Candidate D on every screen. Buy's and Cash out's payment apps, Send with its token picker, Swap's zk.money button and Activity's history still showed classic, and bug reports said classic. A frame without tabs (`layout=swap`) now gets the look it asks for too. A frame that does not ask is unchanged.
 - Claims opened in a new tab keeps the `presentation` its frame was given, as it keeps the theme. A frame opens Claims this way when it has no tabs (`layout=swap`) or its `tabs` leave Claims out.
 
