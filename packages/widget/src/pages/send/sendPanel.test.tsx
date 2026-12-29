@@ -1374,6 +1374,21 @@ describe("send with Stealth to someone else", () => {
     expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
   });
 
+  it("shows the widget's own wallet once on the quote page, above the tabs before it", async () => {
+    const { panel } = await openOther();
+    const chip = () => document.querySelectorAll(".account-chip").length;
+    expect(chip()).toBe(1);
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await within(card).findByRole("region", { name: "Stealth recipient" }, WAIT);
+    expect(chip()).toBe(candidateD() ? 0 : 1);
+    if (candidateD())
+      expect(card.querySelectorAll(".trade-card--own-wallet .cd-wallet-group")).toHaveLength(1);
+    fireEvent.click(within(card).getByRole("button", { name: "Back to Send" }));
+    expect(chip()).toBe(1);
+  });
+
   it("never says the site sets an amount the user typed", async () => {
     const { panel } = await openOther("USDC", false, "amount_too_small");
     await fillAddressForm("5", META);

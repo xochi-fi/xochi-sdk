@@ -1060,7 +1060,9 @@ export function SwapPanel({
     .join(" ");
 
   return (
-    <div className="trade-card">
+    <div
+      className={`trade-card ${sendRecipient && !onConnectRequest ? "trade-card--own-wallet" : ""}`.trim()}
+    >
       {/* Classic widens beside its receipt; Candidate D keeps its 440 px card
           and stacks the receipt under the amounts at every width. */}
       <div
