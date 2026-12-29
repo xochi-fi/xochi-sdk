@@ -62,6 +62,8 @@
 
 ### Fixed
 
+- In the new look, short phone frames with the widget wallet reclaim the gap above the recipient throughout Transfer’s high-fee review.
+
 - Classic Transfer only attributes a stablecoin shortfall to network costs when the quote identifies costs as the cause or the known fees account for more than half the loss.
 
 - An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".

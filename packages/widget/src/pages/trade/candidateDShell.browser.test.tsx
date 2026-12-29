@@ -119,6 +119,39 @@ describe.skipIf(!available)("Candidate D shell", () => {
     return tab;
   };
 
+  it("removes the high-fee recipient gap only for short Transfer reviews with the widget wallet", async () => {
+    const page = await open(
+      344,
+      '<section class="send-quote"><div class="trade-card trade-card--own-wallet">' +
+        '<section class="stealth-payee-note">Recipient</section><div class="high-fee-review">' +
+        '<p class="decline-guidance__title">High fee for this small transfer</p></div></div></section>',
+    );
+    try {
+      const gap = () =>
+        page.locator(".stealth-payee-note").evaluate((el) => getComputedStyle(el).marginTop);
+      expect(await gap()).toBe("0px");
+      await page.locator("p").evaluate((el) => {
+        el.classList.add("high-fee-review__failed");
+        el.textContent = "Sign-in failed. Try again.";
+      });
+      expect(await gap()).toBe("0px");
+      await page.setViewportSize({ width: 344, height: 630 });
+      expect(await gap()).toBe("8px");
+      await page.setViewportSize({ width: 344, height: 542 });
+      await page
+        .locator(".trade-card")
+        .evaluate((el) => el.classList.remove("trade-card--own-wallet"));
+      expect(await gap()).toBe("8px");
+      await page.locator(".trade-card").evaluate((el) => {
+        el.classList.add("trade-card--own-wallet");
+        el.querySelector(".high-fee-review")!.remove();
+      });
+      expect(await gap()).toBe("8px");
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it("fits a wallet icon and counted tabs with full keyboard and tap targets", async () => {
     const page = await open(
       344,

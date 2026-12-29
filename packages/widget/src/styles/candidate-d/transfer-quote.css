@@ -364,3 +364,13 @@
     row-gap: 6px;
   }
 }
+
+/* Keep the recipient in place as the high-fee review changes state. */
+@media (max-width: 400px) and (max-height: 629px) {
+  :root[data-look="candidate-d"]
+    .send-quote
+    .trade-card--own-wallet:has(.high-fee-review)
+    .stealth-payee-note {
+    margin-top: 0;
+  }
+}
