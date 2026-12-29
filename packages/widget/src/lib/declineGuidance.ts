@@ -106,8 +106,11 @@ function usdToPayAmount(
   // for a $1 token: one hundredth of a $3,000 token is $30, so the click
   // paid triple the figure on the button. Both ceils round up, so the
   // pre-fill can never land a hair under the served minimum.
-  const usd = Math.ceil(minimumUsd * 100) / 100;
-  const tokens = Math.ceil((usd / price) * 1e6) / 1e6;
+  // 0.28 * 100 is just above 28. Compare in dollars so even a genuine
+  // fraction of a cent above the nearest cent still rounds up.
+  const nearest = Math.round(minimumUsd * 100);
+  const usd = (nearest / 100 < minimumUsd ? nearest + 1 : nearest) / 100;
+  const tokens = price === 1 ? usd : Math.ceil((usd / price) * 1e6) / 1e6;
   // Up to 6 decimals, trailing zeros trimmed, but never fewer than cents:
   // "12.50" for a stable, "0.003334" for a $3,000 token.
   const [whole, frac] = tokens.toFixed(6).split(".");

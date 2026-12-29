@@ -43,6 +43,38 @@ describe("amountTooSmallGuidance", () => {
     expect(g).toEqual({ minimumUsd: 12.5, prefillAmount: "12.50", fineprintUsd: 4.2 });
   });
 
+  it.each([0.07, 0.14, 0.28, 0.55, 0.56, 0.71, 1.12])(
+    "keeps a whole-cent minimum of $%s at a dollar per token",
+    (minimumAmountUsd) => {
+      const g = amountTooSmallGuidance({
+        quote: declined({ minimumAmountUsd }),
+        fromSymbol: "USDC",
+        fromPriceUsd: 1,
+      });
+      expect(g?.prefillAmount).toBe(minimumAmountUsd.toFixed(2));
+    },
+  );
+
+  it("converts 28 cents without adding a cent or going below the minimum", () => {
+    const g = amountTooSmallGuidance({
+      quote: declined({ minimumAmountUsd: 0.28 }),
+      fromSymbol: "WETH",
+      fromPriceUsd: 3000,
+    });
+    expect(g?.prefillAmount).toBe("0.000094");
+    expect(Number(g?.prefillAmount) * 3000).toBeGreaterThanOrEqual(0.28);
+  });
+
+  it("rounds a real fraction of a cent up before converting to tokens", () => {
+    const g = amountTooSmallGuidance({
+      quote: declined({ minimumAmountUsd: 0.280000001 }),
+      fromSymbol: "WETH",
+      fromPriceUsd: 3000,
+    });
+    expect(g?.prefillAmount).toBe("0.000097");
+    expect(Number(g?.prefillAmount) * 3000).toBeGreaterThanOrEqual(0.29);
+  });
+
   it("rounds the pre-fill up, never down", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: 10 }),
