@@ -472,6 +472,13 @@
   border: none;
   background: none;
 }
+:root:not([data-look])
+  .send-quote
+  .decline-guidance:has(.high-fee-review__terms)
+  > p[role="status"] {
+  grid-column: 1/-1;
+  margin: 0;
+}
 :root:not([data-look]) .send-quote .decline-guidance__title {
   grid-column: 1/-1;
   margin: 0;

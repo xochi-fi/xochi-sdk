@@ -80,7 +80,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
                       </section>
                     </div>
                     <div className="trade-card__receipt">
-                      {signedOut || ["signed","expired"].includes(document.title) ? <HighFeeReviewCard classicSend highFeeReview={review} reviewedTerms={{feeUsd:"$0.05",minimum:"1.94 USDC"}}/> :
+                      {signedOut || ["signed","expired"].includes(document.title) ? <HighFeeReviewCard classicSend signIn={async () => false} highFeeReview={review} reviewedTerms={{feeUsd:"$0.05",minimum:"1.94 USDC"}}/> :
                         <QuoteDetails look="classic" sendMode="Shielded" recipientTag={tag}
                           fromAmount="4875123456" fromSymbol="USDC" fromDecimals={6} fromChainId={8453}
                           toSymbol="DAI" toDecimals={18} toChainId={1} quoteExpiresIn={600}
@@ -172,7 +172,20 @@ describe.skipIf(!available)("the amount in Send's review", () => {
           .poll(() => page.locator(".high-fee-review__action").allInnerTexts())
           .toEqual([primary, "Not now"]);
         if (mode !== "sign-in") return;
-        expect(await page.locator("[data-sign-in]").isVisible()).toBe(true);
+        const primaryButton = page.locator("[data-sign-in]");
+        await primaryButton.click();
+        const status = page.getByText("Sign-in failed. Try again.");
+        await status.waitFor({ timeout: 3000 });
+        const retry = (await primaryButton.boundingBox())!;
+        const cancel = (await page.getByRole("button", { name: "Not now" }).boundingBox())!;
+        expect(
+          await page.locator(".send-review-name strong").evaluate((el) => el.clientHeight),
+        ).toBe(32);
+        expect((await status.boundingBox())!.width).toBeGreaterThanOrEqual(
+          retry.width + cancel.width,
+        );
+        expect(retry.y).toBe(cancel.y);
+        expect(retry.height).toBe(44);
         expect(await chip.evaluate((el) => getComputedStyle(el).position)).not.toBe("absolute");
         return;
       }
