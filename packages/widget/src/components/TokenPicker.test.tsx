@@ -597,6 +597,20 @@ describe("TokenPicker", () => {
     expect(screen.getByRole("group", { name: "Network" })).toBeTruthy();
   });
 
+  it.each([
+    ["tether", ["USDT", "Tether USD"]],
+    ["TETHER usd", ["USDT", "Tether USD"]],
+    // The symbol matched, or the address, or nothing was typed.
+    ["usdt", ["USDT", undefined]],
+    [token(1, "USDT").address, ["USDT", undefined]],
+    ["", ["USDC", undefined]],
+  ])("writes the name beside the symbol only when it alone matched (%s)", (typed, first) => {
+    render(<TokenPicker {...props()} />);
+    fireEvent.change(search(), { target: { value: typed } });
+    const [symbol, name] = options()[0]!.querySelector(".cd-picker__symbol")!.childNodes;
+    expect([symbol?.textContent, name?.textContent]).toEqual(first);
+  });
+
   it("says when nothing matches, outside the grid", () => {
     render(<TokenPicker {...props()} />);
     fireEvent.change(search(), { target: { value: "zzz" } });

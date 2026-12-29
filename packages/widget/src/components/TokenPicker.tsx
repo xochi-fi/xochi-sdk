@@ -299,6 +299,7 @@ interface Holding {
 function PickerRow({
   icon,
   title,
+  name = null,
   line,
   holding,
   opens = false,
@@ -312,6 +313,8 @@ function PickerRow({
 }: {
   icon: ReactNode;
   title: string;
+  /** Beside the title, when it is what was searched for. */
+  name?: string | null;
   line: ReactNode;
   holding: Holding | null;
   /** Picking it asks for the network next. */
@@ -346,7 +349,10 @@ function PickerRow({
           {icon}
         </span>
         <span className="cd-picker__text" aria-hidden="true">
-          <span className="cd-picker__symbol">{title}</span>
+          <span className="cd-picker__symbol">
+            {title}
+            {name !== null && <span className="cd-picker__muted">{name}</span>}
+          </span>
           {line}
         </span>
         {holding && (
@@ -793,6 +799,12 @@ export function TokenPicker({
                 pickable || transferRow
                   ? null
                   : pairAvailabilityHint(row.deployments[0]!.availability);
+              // Found by its name alone: the name is on the row to say why.
+              const typed = query.trim().toLowerCase();
+              const named =
+                typed !== "" &&
+                !row.symbol.toLowerCase().includes(typed) &&
+                row.name.toLowerCase().includes(typed);
               const only = row.deployments.length === 1 ? row.deployments[0]!.token : null;
               const address = only && reason === null ? tokenContractAddress(only) : null;
               return (
@@ -801,6 +813,7 @@ export function TokenPicker({
                   {...cell(index)}
                   icon={<TokenIcon symbol={row.symbol} className="cd-picker__logo" />}
                   title={row.symbol}
+                  name={named ? row.name : null}
                   line={
                     reason !== null ? (
                       <span className="cd-picker__muted">{reason}</span>

@@ -356,6 +356,19 @@
   color: var(--cd-t4);
 }
 
+/* The name beside its symbol, when the search found it by name: it is cut, the symbol never. */
+:root[data-look="candidate-d"] .cd-picker__symbol:has(> .cd-picker__muted) {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+:root[data-look="candidate-d"] .cd-picker__symbol > .cd-picker__muted {
+  flex: 1;
+  width: 0;
+  font-weight: 400;
+}
+
 :root[data-look="candidate-d"] .cd-picker__muted {
   overflow: hidden;
   font-size: 11px;
@@ -371,7 +384,10 @@
 }
 
 /* Why a row can't be picked is the point of the line: it wraps, never cut. */
-:root[data-look="candidate-d"] .cd-picker__row[aria-disabled="true"] .cd-picker__muted {
+:root[data-look="candidate-d"]
+  .cd-picker__row[aria-disabled="true"]
+  .cd-picker__text
+  > .cd-picker__muted {
   white-space: normal;
 }
 
