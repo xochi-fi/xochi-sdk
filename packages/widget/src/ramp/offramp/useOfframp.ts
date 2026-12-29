@@ -121,7 +121,7 @@ export type OfframpBusy =
   | "withdrawing"
   | "setup";
 
-export const DEPOSIT_NOT_SENT = "Nothing sent.";
+export const DEPOSIT_NOT_SENT = "Deposit not sent.";
 const DECLINED = "Declined in wallet. Nothing sent.";
 const PEER_APP_SETUP = "Finish setup in the Peer app";
 const SETUP_UNREACHABLE = "Peer unreachable. Nothing registered. Try again.";
