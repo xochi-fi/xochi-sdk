@@ -9,12 +9,8 @@
  */
 
 import type { VerifiedLongTailQuote } from "@xochi/signer";
-import {
-  tokenLabel,
-  formatTokenAmount,
-  payoutDisplayDecimals,
-  safeBigInt,
-} from "../utils/format.js";
+import { tokenLabel } from "@xochi/client";
+import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
 import { AddressValue } from "./AddressValue.js";
 
 export const LONG_TAIL_COPY = {

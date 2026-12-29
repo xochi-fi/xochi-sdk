@@ -17,7 +17,8 @@
  * `ramp:started`; a summary without one emits nothing (lib/rampLifecycle).
  */
 
-import { tokenLabel, truncateAddress } from "../../utils/format.js";
+import { tokenLabel } from "@xochi/client";
+import { truncateAddress } from "../../utils/format.js";
 import { RampAttentionContext } from "../../hooks/useRampAttention.js";
 import { useContext, useEffect, useMemo, useState } from "react";
 import type { RampOperationStore, RampSnapshot } from "@xochi/client";
