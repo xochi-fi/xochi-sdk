@@ -5,7 +5,7 @@ import {
   declineMatchesOrigin,
   liquidityCeilingGuidance,
 } from "./declineGuidance.js";
-import { parseTokenAmount } from "../utils/format.js";
+import { PRESET_DECIMALS, parseTokenAmount } from "../utils/format.js";
 
 const declined = (over: Record<string, unknown> = {}) => ({
   errorCategory: "amount_too_small",
@@ -16,11 +16,14 @@ const declined = (over: Record<string, unknown> = {}) => ({
 
 describe("amountTooSmallGuidance", () => {
   it("returns null for anything that is not an amount_too_small decline", () => {
-    expect(amountTooSmallGuidance({ quote: null, fromSymbol: "USDC", fromPriceUsd: 1 })).toBeNull();
+    expect(
+      amountTooSmallGuidance({ quote: null, fromSymbol: "USDC", fromDecimals: 6, fromPriceUsd: 1 }),
+    ).toBeNull();
     expect(
       amountTooSmallGuidance({
         quote: declined({ errorCategory: "no_liquidity" }),
         fromSymbol: "USDC",
+        fromDecimals: 6,
         fromPriceUsd: 1,
       }),
     ).toBeNull();
@@ -29,6 +32,7 @@ describe("amountTooSmallGuidance", () => {
       amountTooSmallGuidance({
         quote: declined({ errorCategory: undefined }),
         fromSymbol: "USDC",
+        fromDecimals: 6,
         fromPriceUsd: 1,
       }),
     ).toBeNull();
@@ -38,15 +42,87 @@ describe("amountTooSmallGuidance", () => {
     const g = amountTooSmallGuidance({
       quote: declined(),
       fromSymbol: "USDC",
+      fromDecimals: 6,
       fromPriceUsd: 1,
     });
-    expect(g).toEqual({ minimumUsd: 12.5, prefillAmount: "12.50", fineprintUsd: 4.2 });
+    expect(g).toEqual({
+      minimumUsd: 12.5,
+      increaseUsd: "12.50",
+      prefillAmount: "12.50",
+      fineprintUsd: 4.2,
+    });
+  });
+
+  it.each([
+    [3, 3n, 1n],
+    [3000, 3000n, 1n],
+    [0.99, 99n, 100n],
+    [1.01, 101n, 100n],
+    [7, 7n, 1n],
+    [0.0000001, 1n, 10000000n],
+    [1.9999999999999998, 19999999999999998n, 10000000000000000n],
+    [1, 1n, 1n],
+  ] as const)("fills the first sufficient field step at $%s", (fromPriceUsd, price, scale) => {
+    for (const fromDecimals of [6, 18, 2, 0]) {
+      const places = Math.min(fromDecimals, PRESET_DECIMALS);
+      for (let cents = 1; cents <= 2000; cents++) {
+        const g = amountTooSmallGuidance({
+          quote: declined({ minimumAmountUsd: cents / 100 }),
+          fromSymbol: "TOKEN",
+          fromDecimals,
+          fromPriceUsd,
+        });
+        const units = parseTokenAmount(g!.prefillAmount!, places);
+        const target = BigInt(cents) * scale * 10n ** BigInt(places);
+        const step = 100n * price;
+        if (units * step < target || (units - 1n) * step >= target) {
+          throw new Error(`${cents} cents at ${fromDecimals} decimals filled ${g!.prefillAmount}`);
+        }
+      }
+    }
+  });
+
+  it.each([0.07, 0.14, 0.28, 0.55, 0.56, 0.71, 1.12])(
+    "keeps a whole-cent minimum of $%s at a dollar per token",
+    (minimumAmountUsd) => {
+      const g = amountTooSmallGuidance({
+        quote: declined({ minimumAmountUsd }),
+        fromSymbol: "USDC",
+        fromDecimals: 6,
+        fromPriceUsd: 1,
+      });
+      expect(g?.prefillAmount).toBe(minimumAmountUsd.toFixed(2));
+    },
+  );
+
+  it("converts 28 cents without adding a cent or going below the minimum", () => {
+    const g = amountTooSmallGuidance({
+      quote: declined({ minimumAmountUsd: 0.28 }),
+      fromSymbol: "WETH",
+      fromDecimals: 18,
+      fromPriceUsd: 3000,
+    });
+    expect(g?.prefillAmount).toBe("0.000094");
+    expect(Number(g?.prefillAmount) * 3000).toBeGreaterThanOrEqual(0.28);
+  });
+
+  it("rounds a real fraction of a cent up before converting to tokens", () => {
+    const g = amountTooSmallGuidance({
+      quote: declined({ minimumAmountUsd: 0.280000001 }),
+      fromSymbol: "WETH",
+      fromDecimals: 18,
+      fromPriceUsd: 3000,
+    });
+    expect(g?.increaseUsd).toBe("0.29");
+    expect(g?.prefillAmount).toBe("0.000097");
+    expect(Number(g?.prefillAmount) * 3000).toBeGreaterThanOrEqual(0.29);
   });
 
   it("rounds the pre-fill up, never down", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: 10 }),
       fromSymbol: "WETH",
+      fromDecimals: 18,
       fromPriceUsd: 3000,
     });
     // 10 / 3000 = 0.00333...; a floor would re-decline. Ceiling happens at
@@ -59,6 +135,7 @@ describe("amountTooSmallGuidance", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: 10 }),
       fromSymbol: "WETH",
+      fromDecimals: 18,
       fromPriceUsd: 3000,
     });
     // The click must deliver about what the CTA promises: within a display
@@ -72,17 +149,24 @@ describe("amountTooSmallGuidance", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: 1e21, minFillableUsd: 1e21 }),
       fromSymbol: "USDC",
+      fromDecimals: 6,
       fromPriceUsd: 1,
     });
     // A hostile or corrupt quote must not put an arbitrary figure on the
     // primary CTA (nor "1e+21" into the pay field via toFixed).
-    expect(g).toEqual({ minimumUsd: null, prefillAmount: null, fineprintUsd: null });
+    expect(g).toEqual({
+      minimumUsd: null,
+      increaseUsd: null,
+      prefillAmount: null,
+      fineprintUsd: null,
+    });
   });
 
   it("assumes 1:1 for a USD stable when the price feed is silent", () => {
     const g = amountTooSmallGuidance({
       quote: declined(),
       fromSymbol: "USDT",
+      fromDecimals: 6,
       fromPriceUsd: undefined,
     });
     expect(g?.prefillAmount).toBe("12.50");
@@ -92,6 +176,7 @@ describe("amountTooSmallGuidance", () => {
     const g = amountTooSmallGuidance({
       quote: declined(),
       fromSymbol: "WETH",
+      fromDecimals: 18,
       fromPriceUsd: undefined,
     });
     expect(g?.minimumUsd).toBe(12.5);
@@ -102,15 +187,22 @@ describe("amountTooSmallGuidance", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: undefined }),
       fromSymbol: "USDC",
+      fromDecimals: 6,
       fromPriceUsd: 1,
     });
-    expect(g).toEqual({ minimumUsd: null, prefillAmount: null, fineprintUsd: 4.2 });
+    expect(g).toEqual({
+      minimumUsd: null,
+      increaseUsd: null,
+      prefillAmount: null,
+      fineprintUsd: 4.2,
+    });
   });
 
   it("never promotes the solver floor into the CTA number", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: undefined, minFillableUsd: 4.2 }),
       fromSymbol: "USDC",
+      fromDecimals: 6,
       fromPriceUsd: 1,
     });
     expect(g?.prefillAmount).toBeNull();

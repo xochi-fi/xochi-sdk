@@ -30,11 +30,14 @@ import {
   isStableSymbol,
   parseBaseUnits,
 } from "@xochi/client";
+import { PRESET_DECIMALS } from "../utils/format.js";
 import type { QuoteResponse } from "../types/intent.js";
 
 export interface AmountTooSmallGuidance {
   /** Served minimum in USD for the body copy, or null when omitted (R7). */
   minimumUsd: number | null;
+  /** Minimum rounded up to cents, shared by the increase label and pre-fill. */
+  increaseUsd: string | null;
   /**
    * Pay-field pre-fill as a decimal string ("12.50"), or null when the CTA
    * must stay figure-less.
@@ -52,6 +55,7 @@ export interface AmountTooSmallGuidance {
 export function amountTooSmallGuidance(input: {
   quote: Pick<QuoteResponse, "errorCategory" | "minimumAmountUsd" | "minFillableUsd"> | null;
   fromSymbol: string;
+  fromDecimals: number;
   /** USD price of the pay token from the price feed; undefined when missing. */
   fromPriceUsd: number | undefined;
 }): AmountTooSmallGuidance | null {
@@ -59,11 +63,13 @@ export function amountTooSmallGuidance(input: {
   if (!quote || quote.errorCategory !== "amount_too_small") return null;
 
   const minimumUsd = plausibleUsd(quote.minimumAmountUsd);
+  const cents = minimumUsd === null ? null : minimumCents(minimumUsd);
   const fineprintUsd = plausibleUsd(quote.minFillableUsd);
 
   return {
     minimumUsd,
-    prefillAmount: minimumUsd === null ? null : usdToPayAmount(minimumUsd, input),
+    increaseUsd: cents === null ? null : fieldAmount(cents, 2),
+    prefillAmount: cents === null ? null : usdToPayAmount(cents, input),
     fineprintUsd,
   };
 }
@@ -90,9 +96,25 @@ function plausibleUsd(value: number | undefined): number | null {
   return typeof value === "number" && value > 0 && value <= MAX_PLAUSIBLE_USD ? value : null;
 }
 
+// Use the feed's decimal spelling, including prices such as 1e-7.
+function decimalRatio(value: number): [bigint, bigint] {
+  const [mantissa, exponent = "0"] = String(value).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  const shift = Number(exponent) - fraction.length;
+  const digits = BigInt(whole + fraction);
+  return shift >= 0 ? [digits * 10n ** BigInt(shift), 1n] : [digits, 10n ** BigInt(-shift)];
+}
+
+const ceilDiv = (a: bigint, b: bigint): bigint => (a + b - 1n) / b;
+
+function minimumCents(minimumUsd: number): bigint {
+  const [amount, scale] = decimalRatio(minimumUsd);
+  return ceilDiv(amount * 100n, scale);
+}
+
 function usdToPayAmount(
-  minimumUsd: number,
-  input: { fromSymbol: string; fromPriceUsd: number | undefined },
+  cents: bigint,
+  input: { fromSymbol: string; fromDecimals: number; fromPriceUsd: number | undefined },
 ): string | null {
   const price =
     input.fromPriceUsd && input.fromPriceUsd > 0
@@ -100,18 +122,19 @@ function usdToPayAmount(
       : isStableSymbol(input.fromSymbol)
         ? 1
         : null;
-  if (price === null) return null;
-  // Ceil the USD figure at cents, then ceil the converted amount at the
-  // token's display precision. Ceiling in TOKEN hundredths was only "cents"
-  // for a $1 token: one hundredth of a $3,000 token is $30, so the click
-  // paid triple the figure on the button. Both ceils round up, so the
-  // pre-fill can never land a hair under the served minimum.
-  const usd = Math.ceil(minimumUsd * 100) / 100;
-  const tokens = Math.ceil((usd / price) * 1e6) / 1e6;
-  // Up to 6 decimals, trailing zeros trimmed, but never fewer than cents:
-  // "12.50" for a stable, "0.003334" for a $3,000 token.
-  const [whole, frac] = tokens.toFixed(6).split(".");
-  return `${whole}.${frac.replace(/0+$/, "").padEnd(2, "0")}`;
+  if (price === null || !Number.isFinite(price)) return null;
+
+  // The first field step worth at least the cents printed on the button.
+  const places = Math.min(input.fromDecimals, PRESET_DECIMALS);
+  const [value, scale] = decimalRatio(price);
+  const units = ceilDiv(cents * scale * 10n ** BigInt(places), 100n * value);
+  return fieldAmount(units, places);
+}
+
+// Trim trailing zeros, keeping two places where the token allows them.
+function fieldAmount(units: bigint, places: number): string {
+  const [whole, fraction = ""] = formatBaseUnits(units, places).split(".");
+  return places === 0 ? whole : `${whole}.${fraction.padEnd(Math.min(2, places), "0")}`;
 }
 
 /**

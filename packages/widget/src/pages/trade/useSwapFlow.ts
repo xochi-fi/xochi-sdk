@@ -1116,16 +1116,18 @@ export function useSwapFlow({
       setFlowOpen(false);
       return;
     }
+    // Only the quote this review shows: one that landed since is drawn first.
+    if (!intent.sign(intent.quote)) return;
     setExecutionStartTime(Date.now());
     setExecutedDestination(quotedDestination);
     setExecutedPayee(stealthPayee);
-    intent.sign();
   }, [
     hasCurrentSettlementAuthority,
     intent.canSign,
     quoteStale,
     excessiveSlippage,
     intent.sign,
+    intent.quote,
     invalidateHeldQuote,
     setFlowOpen,
     quotedDestination,

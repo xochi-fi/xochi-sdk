@@ -26,7 +26,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAccount } from "wagmi";
-import { UserRejectedRequestError } from "viem";
+import { parseUnits, UserRejectedRequestError } from "viem";
 import {
   HOST_WALLET_ID,
   HostWalletDisconnectedError,
@@ -829,22 +829,49 @@ export function SwapPanel({
     !zkMoneyLookupPending &&
     // Under the minimum, the amount comes first ("Adjust amount").
     (!orderOutOfBounds || sliding);
+  // A refused amount with a minimum. Candidate D raises to it on the main button, whose
+  // only other word there is "Quote failed" (on the wrong network too); under "Connect
+  // wallet" it stays in the box. A known balance under the minimum cannot reach it: not
+  // offered, or the button would go from the minimum to "Max" and back.
+  const amountRefused =
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    !excessiveSlippage &&
+    !flowOpen &&
+    !stealthUnavailable &&
+    !!intent.error &&
+    !reviewedTerms &&
+    amountGuidance !== null;
+  const increaseLabel =
+    amountRefused &&
+    !locked("amount") &&
+    amountGuidance.prefillAmount !== null &&
+    amountGuidance.increaseUsd !== null &&
+    !(
+      currentBalance !== null &&
+      parseUnits(amountGuidance.prefillAmount, fromToken.decimals) > currentBalance
+    )
+      ? `Increase to at least $${amountGuidance.increaseUsd}`
+      : null;
+  const increasesOnMain = candidateD && increaseLabel !== null && !!cta.quoteFailed;
   const mainRetry =
-    retriesRoutes && routeCheck.status === "unknown"
-      ? {
-          run: routeCheck.retry,
-          label: routeCheck.retrying ? "Retrying..." : "Retry route data",
-          busy: routeCheck.retrying,
-        }
-      : retriesLookup
-        ? { run: () => setZkMoneyInput(zkMoneyInput), label: "Retry lookup", busy: false }
-        : quoteRetryLabel !== null
-          ? {
-              run: retryQuote,
-              label: quoteWait > 0 ? `Retry in ${quoteWait}s` : quoteRetryLabel,
-              busy: quoteWait > 0 || sliding,
-            }
-          : null;
+    increasesOnMain && increaseLabel !== null
+      ? { run: handleIncreaseToMinimum, label: increaseLabel, busy: false }
+      : retriesRoutes && routeCheck.status === "unknown"
+        ? {
+            run: routeCheck.retry,
+            label: routeCheck.retrying ? "Retrying..." : "Retry route data",
+            busy: routeCheck.retrying,
+          }
+        : retriesLookup
+          ? { run: () => setZkMoneyInput(zkMoneyInput), label: "Retry lookup", busy: false }
+          : quoteRetryLabel !== null
+            ? {
+                run: retryQuote,
+                label: quoteWait > 0 ? `Retry in ${quoteWait}s` : quoteRetryLabel,
+                busy: quoteWait > 0 || sliding,
+              }
+            : null;
   // A pressed retry stays focused while it is off: `aria-disabled`, not `disabled`,
   // which would drop a keyboard user to the top of the page.
   const [retryPressed, setRetryPressed] = useState(false);
@@ -1032,7 +1059,9 @@ export function SwapPanel({
     .join(" ");
 
   return (
-    <div className="trade-card">
+    <div
+      className={`trade-card ${sendRecipient && !onConnectRequest ? "trade-card--own-wallet" : ""}`.trim()}
+    >
       {/* Classic widens beside its receipt; Candidate D keeps its 440 px card
           and stacks the receipt under the amounts at every width. */}
       <div
@@ -2028,7 +2057,7 @@ export function SwapPanel({
               sendRecipientLabel={flowDestination.sendRecipientDisplay?.label}
               sendMode={sendRecipient ? sendMode : undefined}
               look={look}
-              loss={lossInQuote ? lossShown : undefined}
+              loss={lossInQuote || (!candidateD && excessiveSlippage) ? lossShown : undefined}
             />
           </div>
         )}
@@ -2185,15 +2214,16 @@ export function SwapPanel({
                     typeof intent.error === "string" ? intent.error : intent.error.message,
                   )}
                 </p>
-                {locked("amount") ? (
+                {/* A Transfer's amount is locked too, but the user typed it one step before. */}
+                {policy.locks.includes("amount") ? (
                   <p className="decline-guidance__hint">This site sets the amount.</p>
-                ) : amountGuidance.prefillAmount !== null && amountGuidance.minimumUsd !== null ? (
+                ) : increaseLabel !== null && !increasesOnMain ? (
                   <button
                     type="button"
                     className="btn btn--primary btn--sm decline-guidance__cta"
                     onClick={handleIncreaseToMinimum}
                   >
-                    Increase to at least ${amountGuidance.minimumUsd.toFixed(2)}
+                    {increaseLabel}
                   </button>
                 ) : null}
                 {amountGuidance.fineprintUsd !== null && (

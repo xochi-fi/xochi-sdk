@@ -254,6 +254,7 @@ function FeeBody({ fee, config, prices, retry, retryingRoutes, trustEconomicsLiv
       const guidance = amountTooSmallGuidance({
         quote: fee.quote,
         fromSymbol: fromToken.symbol,
+        fromDecimals: fromToken.decimals,
         fromPriceUsd: prices[fromToken.symbol],
       });
       return (

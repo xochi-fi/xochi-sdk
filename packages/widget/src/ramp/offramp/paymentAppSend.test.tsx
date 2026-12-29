@@ -814,7 +814,7 @@ describe("estimate and review", () => {
     expect(payout()).toBe("You get ≈ 24.75");
     expect(screen.getByLabelText("Receive in")).toHaveProperty("value", currency);
     // 1% under the estimate: 24.5025, never rounded up.
-    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe("24.50");
+    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe(`24.50 ${currency}`);
     await confirmReview();
     const order = screen.getByRole("region", { name: "Cash-out order" });
     expect(order.textContent).toContain(`≈ 24.75 ${currency}`);
@@ -839,7 +839,7 @@ describe("estimate and review", () => {
     expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
     expect(hold.getAttribute("aria-disabled")).toBe("false");
     const minimum = () => screen.getByText("Minimum").nextElementSibling?.textContent;
-    expect(minimum()).toBe("24.50");
+    expect(minimum()).toBe("24.50 EUR");
     // The old currency's floor goes with its payout.
     fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "GBP" } });
     expect(minimum()).toBe("");

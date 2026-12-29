@@ -114,7 +114,7 @@ interface QuoteDetailsProps {
    * the artboard's rows (`CdQuoteRows` below); classic is unchanged.
    */
   look: WidgetLook;
-  /** The fired loss check (Candidate D): its line leads the card, with only the fee beside it. */
+  /** The fired loss check. Candidate D: its line leads the card, with only the fee beside it. */
   loss?: LossCopy;
 }
 
@@ -915,8 +915,10 @@ export function QuoteDetails({
       </button>
       {rateFlagged && (
         <p className="quote-rate-flag">
-          You get about {stableShortfall?.toFixed(1)}% less than you send, mostly network cost.{" "}
-          {sendMode ? "Increase it in Send." : "Increase the amount."}
+          You get about {stableShortfall?.toFixed(1)}% less than you send
+          {loss !== undefined && loss.cause !== "costs"
+            ? "."
+            : `, mostly network cost. ${sendMode ? "Increase it in Send." : "Increase the amount."}`}
         </p>
       )}
 

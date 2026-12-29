@@ -1220,6 +1220,7 @@ describe("send with Stealth to someone else", () => {
               can_solve: false,
               error: "No fill",
               error_category: refusal,
+              ...(refusal === "amount_too_small" ? { minimum_amount_usd: 6 } : {}),
             });
           },
         },
@@ -1510,6 +1511,32 @@ describe("send with Stealth to someone else", () => {
     await waitFor(() => expect(card.querySelector(".error-title")?.textContent).toBe(words), WAIT);
     const retry = within(card).queryAllByRole("button", { name: "Retry lookup" });
     expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
+  });
+
+  it("shows the widget's own wallet once on the quote page, above the tabs before it", async () => {
+    const { panel } = await openOther();
+    const chip = () => document.querySelectorAll(".account-chip").length;
+    expect(chip()).toBe(1);
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await within(card).findByRole("region", { name: "Stealth recipient" }, WAIT);
+    expect(chip()).toBe(candidateD() ? 0 : 1);
+    if (candidateD())
+      expect(card.querySelectorAll(".trade-card--own-wallet .cd-wallet-group")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
+    expect(chip()).toBe(1);
+  });
+
+  it("never says the site sets an amount the user typed", async () => {
+    const { panel } = await openOther("USDC", false, "amount_too_small");
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(card.querySelector(".decline-guidance")?.textContent).toBe(
+      "Amount too small for this route.",
+    );
   });
 
   it("keeps the privacy line on a Shielded quote", async () => {

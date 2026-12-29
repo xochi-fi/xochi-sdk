@@ -274,14 +274,9 @@ function WalletPaymentAppSend({
 }
 
 /** A payout figure without its code: the currency control beside it says that. */
-function payout(
-  money: OfframpQuote["preview"]["receive"],
-  format: typeof formatFiat,
-  atomic: string = money.atomic,
-): string {
-  const { asset } = money;
+function payout({ atomic, asset }: OfframpQuote["preview"]["receive"]): string {
   if (asset.kind !== "fiat") return "Unknown";
-  return format(atomic, asset.currency, asset.decimals).replace(` ${asset.currency}`, "");
+  return formatEstimate(atomic, asset.currency, asset.decimals).replace(` ${asset.currency}`, "");
 }
 
 /** A figure being read, as wide as the one it replaces (`like`). */
@@ -327,12 +322,17 @@ function EstimateFacts({
     fiat.kind === "fiat" && isPayoutCurrency(fiat.currency)
       ? minimumPayout(fiat.currency, preview.receive.atomic)
       : undefined;
+  // With its code: beside a USDC amount, a bare figure reads as the smallest order.
+  const minimum =
+    fiat.kind === "fiat" && least !== undefined
+      ? formatFiat(least, fiat.currency, fiat.decimals)
+      : undefined;
   return (
     <dl className="cash-facts">
-      {least !== undefined && (
+      {minimum !== undefined && (
         <div>
           <dt>Minimum</dt>
-          <dd>{repricing ? <Pending /> : payout(preview.receive, formatFiat, least)}</dd>
+          <dd>{repricing ? <Pending /> : minimum}</dd>
         </div>
       )}
       {fees.map(({ code, money }, i) => (
@@ -777,7 +777,7 @@ function EditStep({
       ? state.indicative.find((item) => item.offerId === setupChoice.offer.offer_id)?.receive
       : undefined;
   const receives = quote?.preview.receive ?? setupPayout;
-  const gets = receives && payout(receives, formatEstimate);
+  const gets = receives && payout(receives);
   /** The payout is on its way: its place is kept. */
   const getting = drag
     ? selected !== undefined

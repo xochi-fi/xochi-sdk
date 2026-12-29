@@ -161,12 +161,45 @@ describe("preview and connect", () => {
     });
   });
 
+  it("asks one firm quote when the form re-asks while its own is in the air", () => {
+    const s = new Session();
+    const { flight } = s.requestQuote();
+    s.send({ type: "QuoteRequested", amount: AMOUNT });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    s.send({ type: "QuoteReplied", flight, result: { ok: true, quote: quote() } });
+    expect(s.receipt.signing).toEqual({ kind: "ready", signatures: 1 });
+  });
+
   it("holds a walletless stealth request instead of asking the solver", () => {
     const s = new Session(ctx({ settlementPreference: "stealth" }, { address: null }));
     s.send({ type: "QuoteRequested", amount: AMOUNT });
     const fx = s.send({ type: "TimerFired", timer: "debounce" }, 500);
     expect(apiCalls(fx, "quote")).toHaveLength(0);
     expect(s.intent.error).toBe("Connect a wallet to quote this route");
+  });
+
+  it("stops loading, without the old quote, when the wallet leaves a stealth quote", () => {
+    const stealthMetaAddress = {
+      spendingPubKey: `0x02${"11".repeat(32)}`,
+      viewingPubKey: `0x03${"22".repeat(32)}`,
+      chainId: 8453,
+    } as const;
+    const stealth = ctx({ settlementPreference: "stealth", stealthMetaAddress });
+    const s = new Session();
+    s.quoteWith(quote());
+    s.send({ type: "ContextChanged", ctx: stealth });
+    s.requestQuote("2500000");
+    expect(s.intent.status).toBe("quoting");
+    s.send({
+      type: "ContextChanged",
+      ctx: { ...stealth, wallet: ctx({}, { address: null }).wallet },
+    });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    expect(s.intent).toMatchObject({
+      status: "idle",
+      quote: null,
+      error: "Connect a wallet to quote this route",
+    });
   });
 });
 

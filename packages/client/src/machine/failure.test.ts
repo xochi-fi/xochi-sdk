@@ -1,3 +1,4 @@
+import { quoteErrorFields } from "../shared/quoteErrors.js";
 import { describe, it, expect } from "vitest";
 import {
   classifyFailure,
@@ -242,13 +243,37 @@ describe("classifyFailure: the declined quote's category wins over its prose", (
     expect(kind("x", "constructor")).toBe("declined");
   });
 
-  it("reads `unknown`'s prose, and keeps unrecognized prose final", () => {
-    expect(kind("Solver temporarily unavailable", "unknown")).toBe("busy");
-    expect(classifyFailure("gibberish", "unknown")).toEqual({
-      kind: "declined",
-      message: "gibberish",
-      retryable: false,
-    });
+  // `not_in_the_list` stands for any category this client has no words for.
+  it.each(["unknown", "not_in_the_list", undefined])(
+    "keeps a refusal without a known reason final (served category: %s)",
+    (served) => {
+      const { error, errorCategory } = quoteErrorFields({ error_category: served });
+      const declined = {
+        kind: "declined",
+        message: "This trade could not be quoted.",
+        retryable: false,
+      };
+      expect(classifyFailure(error, errorCategory)).toEqual(declined);
+      expect(classifyFailure(error)).toEqual(declined);
+    },
+  );
+
+  it("reads the request for a wallet as final, not as an expired quote", () => {
+    const message = "Connect a wallet to quote this route";
+    expect(classifyFailure(message)).toEqual({ kind: "declined", message, retryable: false });
+  });
+
+  it("keeps the reason of a refusal over zk.money's limit per send, and as final", () => {
+    const { error, errorCategory } = quoteErrorFields({ error_category: "amount_above_cap" });
+    expect(errorCategory).toBe("amount_above_cap");
+    expect(classifyFailure(error, errorCategory).retryable).toBe(false);
+  });
+
+  it("reads an HTTP failure of an unknown category by its status", () => {
+    const failed = (code: number) =>
+      classifyFailure({ message: `HTTP ${code}: x`, code }, "unknown");
+    expect(failed(503)).toEqual({ kind: "busy", retryable: true });
+    expect(failed(502)).toEqual({ kind: "http", status: 502, retryable: true });
   });
 });
 

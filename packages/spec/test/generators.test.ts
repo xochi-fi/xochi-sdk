@@ -54,6 +54,11 @@ const CHAINS: { name: string; dir?: string; steps: Step[]; timeout: number }[] =
     ],
   },
   {
+    name: "token-permit",
+    timeout: 60_000,
+    steps: [{ script: "generate-token-permit.ts", files: pair("token-permit") }],
+  },
+  {
     name: "claim-sweep",
     timeout: 60_000,
     steps: [{ script: "generate-claim-sweep.ts", files: pair("claim-sweep") }],

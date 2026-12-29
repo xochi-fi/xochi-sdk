@@ -396,12 +396,8 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     ["swapQuotedTall", 344, "Fee", { Gasless: false }],
     ["swapQuotedTall", 1280, "Fee (incl. network)", { Gasless: false }],
     ["sendShielded", 344, "Fee", { "Amounts and participants hidden inside zk.money.": false }],
-    [
-      "sendShielded",
-      1280,
-      "Fee (incl. network)",
-      { "Amounts and participants hidden inside zk.money.": true },
-    ],
+    // Transfer's quote page has the phone's rows at every width.
+    ["sendShielded", 1280, "Fee", { "Amounts and participants hidden inside zk.money.": false }],
   ] as const)("shows whole words on %s's quote at %i: %s", async (name, width, fee, lines) => {
     const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
     const context = await browser.newContext({ viewport: { width, height: 1600 } });

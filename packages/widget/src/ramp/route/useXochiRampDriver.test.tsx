@@ -49,6 +49,7 @@ class MemorySwap implements RampSwapInterpreter {
     this.status = "signing";
     this.canSign = false;
     this.receipt = { phase: "awaiting-wallet" };
+    return true;
   }
   resume(id: string) {
     this.resumes.push(id);

@@ -1,7 +1,15 @@
 import { orderBoundsViolation } from "@xochi/client";
 
-const formatUsdBound = (amount: number): string =>
-  `$${amount.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+/** Whole dollars, or two digits of cents, rounded up: never "$0", never under the floor. */
+const formatUsdBound = (amount: number): string => {
+  // To a millionth first: 0.1 * 100 is a hair over 10.
+  const cents = Math.ceil(Number((amount * 100).toFixed(6))) || 1;
+  const digits = cents % 100 === 0 ? 0 : 2;
+  return `$${(cents / 100).toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })}`;
+};
 
 /**
  * Stable client-side guidance before quoting. Maximum size is deliberately not

@@ -41,6 +41,7 @@ import {
 } from "../../hooks/useRecipientBalance.js";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import {
+  PRESET_DECIMALS,
   formatTokenAmount,
   parseTokenAmount,
   payoutDisplayDecimals,
@@ -202,8 +203,6 @@ export interface UseSwapAmountResult {
  */
 export const presetAmountText = (amount: bigint, decimals: number): string =>
   formatTokenAmount(amount, decimals, PRESET_DECIMALS);
-
-const PRESET_DECIMALS = 6;
 
 /** `live`, or while `held` what it was before. */
 export function useHeld<T>(live: T, held: boolean): T {
@@ -739,10 +738,11 @@ export function useSwapAmount({
       ? amountTooSmallGuidance({
           quote: intent.quote,
           fromSymbol: fromToken.symbol,
+          fromDecimals: fromToken.decimals,
           fromPriceUsd: prices[fromToken.symbol],
         })
       : null;
-  }, [intent.error, intent.quote, fromToken.symbol, prices]);
+  }, [intent.error, intent.quote, fromToken.symbol, fromToken.decimals, prices]);
 
   // One tap onto the served minimum: fills the pay field through the ordinary
   // input path, so the debounced re-quote and every validation run exactly as

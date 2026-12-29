@@ -8,6 +8,9 @@
  * Token-amount conversion uses integer arithmetic to avoid precision loss.
  */
 
+/** Maximum fractional places for amounts written by Trade presets. */
+export const PRESET_DECIMALS = 6;
+
 /**
  * Format a BigInt token amount to a human-readable string.
  *

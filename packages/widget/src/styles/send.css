@@ -332,6 +332,7 @@
 .launch-screen
   :is(button, input, select, textarea, summary):not(
     .amount-input,
+    .amount-slider > input,
     .input-row input,
     .send-input input
   ):focus-visible,
@@ -344,6 +345,7 @@
   .launch-screen
     :is(button, input, select, textarea, summary):not(
       .amount-input,
+      .amount-slider > input,
       .input-row input,
       .send-input input
     ):focus-visible,

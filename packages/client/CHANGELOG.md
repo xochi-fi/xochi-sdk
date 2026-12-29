@@ -13,9 +13,13 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ### Fixed
 
-- A quote refused over zk.money's limit per send keeps its reason, `amount_above_cap`. It was dropped, so a client could not say what the limit is.
 - A token the matrix states with other decimals than the registry entry at its address is dropped. The stated precision used to be the one amounts were shown and typed in.
-- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two.
+- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two. So does a form that asks again while its own firm quote is loading.
+- A refusal to a request marked `spec_version=0.15` is read, with its reason, whether or not it states `quote_kind`; it used to end in "Invalid response format" when the kind was left out. A kind other than the one asked for, and a solvable quote without one, are still refused.
+- A quote refused without a reason this client knows reads "This trade could not be quoted." and is final: `classifyFailure` returns `declined`, not `quote_expired`, and it no longer reads the prose of the `unknown` category.
+- When a quote is loading and the form can no longer ask for one (the wallet left a private quote, a long-tail sale turned Shielded), the intent goes back to `idle` without the old quote. It used to stay `quoting`.
+- "Connect a wallet to quote this route" is final too, not `quote_expired`.
+- A quote refused over zk.money's limit per send keeps its reason, `amount_above_cap`. It was dropped, so a client could not say what the limit is.
 - `trustedLongTailSellerPins(null, pins)` from an untyped caller trusts none; it threw.
 - A Tron-origin quote taken from a 0.15 matrix goes out as it does from a 0.14 one: the route model attaches no `ExpandedRoutePolicy` to a firm row with a deposit-funded origin, so the request is not marked `spec_version=0.15`, which the Worker refuses there.
 - Without a wallet, an ordinary firm row of a 0.15 matrix is priced as a preview again, and upgrades to the firm quote once a wallet connects. Only a firm row of a new kind (Bitcoin or Solana payout, ETH payout, long-tail sale) still asks for the wallet first.

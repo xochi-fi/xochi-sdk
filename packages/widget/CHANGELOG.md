@@ -15,13 +15,17 @@
 ### Changed
 
 - Candidate D: Trade's From and To cards are shorter. A balance too long for its line loses its symbol or the word "Balance:", never a digit.
-- Candidate D: Trade with its slider is no taller than before on a phone. A swap the loss check stops and an amount under the minimum fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, and so does nearly every ordinary quote. With the Trust line, a Stealth swap to an entered recipient and some approvals do not, by up to 30 px. USDT on Tron does not always.
+- Candidate D: Trade with its slider is no taller than before on a phone. A swap the loss check stops and an amount under the minimum order fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, and so does nearly every ordinary quote. With the Trust line, a Stealth swap to an entered recipient and some approvals do not, by up to 30 px. An amount the venue refuses as too small fits both without the Trust line; with it, it is over on a phone by up to 31 px. USDT on Tron, a MAGIC sale or a thirteen-digit amount to an entered Stealth recipient, and Transfer's quote page do not always fit.
 - With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)". A screen reader hears the amount: "Max: 2.61 USDC". Over both the balance and the most the route fills, one `Max` shows, for the smaller of the two.
 - Candidate D: Trade's high-fee review leaves out "You receive", which To shows just above it, and "You pay" unless From does not show that amount. The classic look still shows both.
 - Candidate D: both dollar values on Trade stay from 1,000 up. To's was missing there, and From's once the whole balance was filled in.
 - Candidate D: Trade's Shielded quote is what zk.money takes and the fee, with one (i), "About Shielded", for the rest: what is hidden, that the entry is visible on Ethereum, and the rate. `Create account` returns when the tag is not found. "@alice receives 19.9 DAI" is gone: "To" shows both. A refused quote reads 0; it read "—".
 - Candidate D: a quote's lines give way whole, never cut, and are still read out. A phone says "Fee" for "Fee (incl. network)". "Payment: Gasless", "Goes to your one-time stealth address." and, with no room, the dollars after a percentage are gone. A Shielded quote with a warning has its fee on the warning's line. In "To", a balance or dollar value with no room beside the timer is read out and not shown.
 - Candidate D: a failed quote is retried in one place, the main button: `Retry`, `Retry lookup`, or `Retry in 12s` while the venue asks to wait. It read "Quote failed", with a small `Retry` above it. Where that button has another job (`Max`, `Connect wallet`), the small one stays by the message. A message no longer adds "Try again shortly." or the like, and an unsupported route says what it takes, without a title over it.
+- Candidate D: an amount the venue refuses as too small is raised on the main button, `Increase to at least $15.00`. It read "Quote failed", and the message held that button. Under `Connect wallet` it stays in the message.
+- Candidate D: that increase is not offered when the wallet is known to hold less than the amount it would fill in.
+- Candidate D: Transfer's quote page has the same short rows on a desktop as on a phone. The widget's own wallet button is on the page's "From" line, at every width, in place of above the tabs.
+- Candidate D: on phones 370 to 400 px wide the amount, the fee and the main button have more room around them.
 - Candidate D: a declined Stealth set-up shows its answer until the next press, which brings the warning back before the wallet asks. A failed sign-in for a high fee stands in the review's title.
 - Candidate D: a swap the check against a loss of over 50% stops says why in the quote's card, with the fee, in place of a box of its own. The rest of the quote is behind its (i) or back once the quote can be used. "Increase the amount." shows only before a wallet connects.
 - Candidate D: the (i) on a stablecoin quote says "mostly network cost. Increase the amount." only when the fee is at least half of what is lost. It said so of a bad rate too.
@@ -51,7 +55,7 @@
 
 ### Fixed
 
-- Shielded over zk.money's limit says "Maximum 4,900 DAI per send."; it said "Quote expired". Needs the next `@xochi/client`.
+- An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".
 - Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
 - `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
 - A swap refused for its costs shows "High fee for this small transfer" when a larger amount was quoted before it. It said "Amount too small", and the fee could not be accepted.
@@ -62,10 +66,17 @@
 - A frame that asks for Candidate D on a deployment that shows classic, as xochi.fi's pages do, is Candidate D on every screen. Buy's and Cash out's payment apps, Send with its token picker, Swap's zk.money button and Activity's history still showed classic, and bug reports said classic. A frame without tabs (`layout=swap`) now gets the look it asks for too. A frame that does not ask is unchanged.
 - Claims opened in a new tab keeps the `presentation` its frame was given, as it keeps the theme. A frame opens Claims this way when it has no tabs (`layout=swap`) or its `tabs` leave Claims out.
 - A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
+- A quote refused without a reason shows "This trade could not be quoted." without Retry; it used to show "Quote expired", "Request a new quote" and Retry. Needs the matching `@xochi/client` release.
+- A zk.money send over the limit reads "Maximum 4,900 DAI per send."; it read "Quote expired" with Retry. With an expanded route setting on, a route that needs a wallet reads "Connect a wallet to quote this route" without one, and has no Retry; it read "Quote expired" too. Both need the matching `@xochi/client` release.
 - An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
 - `Confirm` on a swap whose quote refreshed to a loss of over 50%, or to a payout of nothing, while its review was open signs nothing. The review closes and the page says why.
+- `Confirm` on a swap signs only the quote its review shows. A press in the instant between a newer quote's arrival and its drawing signs nothing; the next press signs the one shown.
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
+- A refused amount says "This site sets the amount." only where the site locks it. Every amount refused as too small on Transfer said so.
+- Cash out in EUR or GBP: `Minimum` names its currency ("24.50 EUR").
+- The classic look: a swap stopped for its rate no longer says that most of the loss is network cost.
+- The classic look, light theme: Swap's main button, and every button drawn like it, stays readable under the mouse. Its text turned white on cream.
 
 ## [0.21.0] - 2026-12-27
 

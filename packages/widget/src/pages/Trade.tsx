@@ -1113,9 +1113,13 @@ export function Trade({
                   />
                 ))}
               {/* Candidate D's Swap card carries the wallet itself (its From
-                  chip and wallet sheet, D6): no second chip above it. */}
+                  chip and wallet sheet, D6): no second chip above it. Nor has
+                  Transfer's quote page. */}
               {!hostOwnsWalletUi &&
-                !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
+                !(candidateD && selectedTab === "trade" && tradeMode === "swap") &&
+                !(candidateD && selectedTab === "send" && showSendQuote && !receive) && (
+                  <AccountChip />
+                )}
               {/* Opened directly only: a host owns the picker when framed.
                   Candidate D's high-fee reset lives in the wallet sheet. */}
               <PreferencesChip walletSettings={enableHighFeeAcknowledgement && !candidateD} />
