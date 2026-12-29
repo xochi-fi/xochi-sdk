@@ -24,8 +24,9 @@
  * reference and bounded leg states.
  */
 
+import { RampAttentionContext } from "../../hooks/useRampAttention.js";
 import { useDiagOnce, type DiagReport } from "../../lib/diagnostics.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type {
   RampCommandContext,
   RampIntent,
@@ -39,6 +40,7 @@ import {
   createRampEmitter,
   emitSnapshot,
   rampEnded,
+  rampRecoveryReasons,
   resumeRampEmitter,
   type RampEmitter,
 } from "../../lib/rampLifecycle.js";
@@ -260,6 +262,18 @@ export function useOfframp(
     },
     [account, port],
   );
+
+  const observe = useContext(RampAttentionContext);
+  // A live-only mark belongs to the displayed order, even when a pending
+  // wallet action prevents the host from treating that order as abandoned.
+  const displayed = active && view.kind === "order" ? view.order : undefined;
+  useEffect(() => {
+    if (!displayed) return;
+    const { ref, snapshot } = displayed;
+    const reasons = rampEnded(snapshot) ? [] : rampRecoveryReasons(snapshot);
+    observe("offramp", ref, reasons, "display");
+    if (reasons.length) return () => observe("offramp", ref, [], "forget");
+  }, [displayed, observe]);
 
   const emit = useCallback((snapshot: RampSnapshot) => {
     emitSnapshot(emitter.current, snapshot);
@@ -812,7 +826,7 @@ export function useOfframp(
     setNotice(undefined);
     s4.current = undefined;
     setView({ kind: "edit" });
-  }, [busy]);
+  }, [busy, abandon]);
 
   return {
     runtime,

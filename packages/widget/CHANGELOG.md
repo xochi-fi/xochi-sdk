@@ -4,6 +4,7 @@
 
 ### Added
 
+- Ramp shows a still dot while a payment needs attention. In classic it points to Trade, then to Buy or Cash out inside. A screen reader announces the first issue. Returning with the same wallet restores saved unconfirmed payments without changing stored receipts.
 - GBP is a display currency, and the default in the United Kingdom, Jersey, Guernsey and the Isle of Man: the account overview and the swap confirmation read "£1,234.50". Its rate is the feed's tGBP price; with none, or an old one, they stay in USD.
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
@@ -50,6 +51,7 @@
 
 ### Fixed
 
+- Activity shows `Pending` for a completed Buy while a follow-on step is still open. The amount paid stays visible.
 - An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".
 - Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
 - `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".

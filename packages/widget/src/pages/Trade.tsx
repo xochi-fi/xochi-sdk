@@ -72,7 +72,8 @@ import { describeWaiting, waitingPayouts } from "../lib/waitingPayouts.js";
 import { AccountChip } from "../components/AccountChip.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
-import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
+import { useOfframpSnapshots } from "../ramp/offramp/OfframpActivityList.js";
+import { useRampAttention } from "../hooks/useRampAttention.js";
 import { useRampSummaries } from "../hooks/useRampSummaries.js";
 import { SwapPanel, type SwapPrefill, type TrustRowGuideControls } from "./trade/SwapPanel.js";
 import { PaymentAppSend } from "../ramp/offramp/PaymentAppSend.js";
@@ -313,7 +314,7 @@ export function Trade({
     onComplete: handleSwapComplete,
   });
   const localSends = useLocalSends();
-  const localOfframps = useLocalOfframps();
+  const { activity: localOfframps, attention: receipts } = useOfframpSnapshots();
   const localRamps = useRampSummaries();
 
   // Subscribe to the user's authorized agents' streams. Verified agent activity
@@ -597,8 +598,38 @@ export function Trade({
     () => selectNavigation({ tab: "trade", mode: "offramp" }),
     [selectNavigation],
   );
+  const { observe, needs } = useRampAttention(
+    isConnected ? address : undefined,
+    localRamps,
+    receipts ?? [],
+  );
+  const attention = tabsShown && surfaces.modes.some(needs);
+  // Publish only aggregate transitions. The empty region precedes the words
+  // even on reload, and changing which level carries the dot never repeats them.
+  const [announce, setAnnounce] = useState(false);
+  useEffect(() => setAnnounce(attention), [attention]);
+  const modeTabs: WidgetTab<TradeMode>[] = surfaces.modes.map((mode) => ({
+    id: mode,
+    attention: needs(mode),
+    label: mode === "onramp" ? "Buy" : mode === "offramp" ? "Cash out" : "Swap",
+  }));
+  // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
+  // Buy | Cash out as Ramp's own choice when both are offered.
+  // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
+  const candidateD = widgetLook === "candidate-d";
+  const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
+  const shownModeTabs = candidateD
+    ? tradeMode !== "swap" && rampModes.length > 1
+      ? modeTabs.filter((tab) => tab.id !== "swap")
+      : []
+    : modeTabs;
+  const showModes = tabsShown && shownModeTabs.length > 0;
   const tabs: WidgetTab[] = [
-    { id: "trade" as const, label: "Trade" },
+    {
+      id: "trade" as const,
+      label: "Trade",
+      attention: attention && (selectedTab !== "trade" || !showModes),
+    },
     { id: "send" as const, label: "Transfer" },
     { id: "activity" as const, label: "Activity" },
   ].filter((t) => tabShown(t.id));
@@ -609,14 +640,6 @@ export function Trade({
       count: claimableCount,
       countLabel: "ready to claim",
     });
-  const modeTabs: WidgetTab<TradeMode>[] = surfaces.modes.map((mode) => ({
-    id: mode,
-    label: mode === "onramp" ? "Buy" : mode === "offramp" ? "Cash out" : "Swap",
-  }));
-  // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
-  // Buy | Cash out as Ramp's own choice when both are offered.
-  // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
-  const candidateD = widgetLook === "candidate-d";
   // Candidate D: Activity keeps the swap card's height (owner rule), read
   // from the Trade panel whenever it shows the swap card. Swap carries its
   // "Report a bug" row inside the card; Activity's sits under it, so that row
@@ -647,12 +670,11 @@ export function Trade({
     surface === selectedTab ||
     (selectedTab === "trade" && surface === tradeMode);
   useWidgetLook(widgetLook);
-  const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
   const lastRampMode = useRef<TradeMode | undefined>(undefined);
   useEffect(() => {
     if (tradeMode !== "swap") lastRampMode.current = tradeMode;
   }, [tradeMode]);
-  const navTabs = candidateDNav({ tabs, modes: surfaces.modes });
+  const navTabs = candidateDNav({ tabs, modes: surfaces.modes, attention });
   const navActive = candidateDNavActive(selectedTab, tradeMode);
   const selectNav = (id: CandidateDNavId): void => {
     if (id === "swap") selectNavigation({ tab: "trade", mode: "swap" });
@@ -663,11 +685,6 @@ export function Trade({
       });
     else selectTab(id);
   };
-  const shownModeTabs = candidateD
-    ? tradeMode !== "swap" && rampModes.length > 1
-      ? modeTabs.filter((tab) => tab.id !== "swap")
-      : []
-    : modeTabs;
   const modePanelProps = (mode: TradeMode) => {
     if (!tabsShown) return { className: "widget-panel" } as const;
     // A mode with no tab showing (Candidate D's Swap, or a lone ramp mode) is
@@ -1079,7 +1096,12 @@ export function Trade({
   };
 
   return (
-    <WidgetPlaces look={widgetLook} tabsShown={tabsShown} openClaim={showStealthFunds}>
+    <WidgetPlaces
+      look={widgetLook}
+      tabsShown={tabsShown}
+      openClaim={showStealthFunds}
+      observeRamp={observe}
+    >
       <ClaimInXochiAppContext value={claimInXochiApp}>
         <StealthCompletionContext value={stealthCompletion}>
           <main
@@ -1133,7 +1155,7 @@ export function Trade({
 
             {tabShown("trade") && (
               <div {...panelProps("trade")} ref={candidateD ? tradePanelRef : undefined}>
-                {tabsShown && (!candidateD || shownModeTabs.length > 0) && (
+                {showModes && (
                   <div className="widget-bar">
                     <WidgetTabs
                       baseId={modesBaseId}
@@ -1559,6 +1581,15 @@ export function Trade({
                 />
               )}
           </main>
+          <span
+            className="sr-only"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            hidden={!attention && !announce}
+          >
+            {attention && announce ? "Your payment needs attention." : ""}
+          </span>
         </StealthCompletionContext>
       </ClaimInXochiAppContext>
     </WidgetPlaces>

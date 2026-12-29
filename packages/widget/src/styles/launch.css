@@ -138,6 +138,34 @@
   display: none;
 }
 
+/* Anchor to the centred word. The tab itself owns its touch target and corners. */
+.widget-tabs__attention {
+  position: relative;
+}
+
+.widget-tabs__attention::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset-inline-start: calc(100% + 3px);
+  inset-block-start: calc(50% - 8.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cd-warn, var(--muted-gold));
+}
+
+:root[data-theme="light"]:not([data-look]) .trade-modes .active .widget-tabs__attention::after {
+  background: var(--pearl-cream);
+}
+
+@media (forced-colors: active) {
+  .widget-tabs__attention::after {
+    forced-color-adjust: none;
+    background: ButtonText !important;
+  }
+}
+
 /* A frame without tabs (`layout=swap`) leaves the row to the account chip,
    which renders nothing while disconnected: the empty row takes no gap. */
 .widget-bar:empty {
