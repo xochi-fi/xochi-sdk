@@ -126,6 +126,7 @@ function FlowProbe({
     fromToken: TOKENS[8453][0],
     toToken: TOKENS[42161][0],
     routeCheck: { status: "supported" },
+    snapshotRoute: vi.fn(),
     applyRoute: noop,
     amount: "5",
     amountBigInt: 5_000_000n,

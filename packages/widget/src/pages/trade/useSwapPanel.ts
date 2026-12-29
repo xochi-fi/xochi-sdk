@@ -517,6 +517,7 @@ export function useSwapPanel(
     toToken: route.toToken,
     routeCheck: route.routeCheck,
     expandedRoute: route.expandedRoute,
+    snapshotRoute: route.snapshotRoute,
     applyRoute: route.applyRoute,
     amount: amounts.amount,
     amountBigInt: amounts.amountBigInt,

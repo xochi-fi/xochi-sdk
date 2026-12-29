@@ -333,6 +333,7 @@ function FlowAuthorityProbe({
     fromToken: TOKENS[BASE][0],
     toToken,
     routeCheck: { status: "supported" },
+    snapshotRoute: vi.fn(),
     applyRoute: noop,
     amount: "5",
     amountBigInt,

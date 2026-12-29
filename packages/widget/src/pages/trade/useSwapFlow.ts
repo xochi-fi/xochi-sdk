@@ -162,6 +162,7 @@ export interface UseSwapFlowParams {
   toToken: Token;
   routeCheck: RouteCheck;
   expandedRoute?: ExpandedRoutePolicy;
+  snapshotRoute: () => SwapRouteLegs;
   applyRoute: (legs: SwapRouteLegs) => void;
   /** Amount facts and the restore write. */
   amount: string;
@@ -269,6 +270,7 @@ export function useSwapFlow({
   toToken,
   routeCheck,
   expandedRoute,
+  snapshotRoute,
   applyRoute,
   amount,
   amountBigInt,
@@ -453,9 +455,8 @@ export function useSwapFlow({
       return;
     }
 
-    const legs = { fromChainId, toChainId, fromToken, toToken };
     routeBeforeSend.current = prefill.fromSend
-      ? (routeBeforeSend.current ?? { ...legs, selectedSettlement })
+      ? (routeBeforeSend.current ?? { ...snapshotRoute(), selectedSettlement })
       : null;
     intent.reset();
     // Restore the order's selected mode even if its route is no longer

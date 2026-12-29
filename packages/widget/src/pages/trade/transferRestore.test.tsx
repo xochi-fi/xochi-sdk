@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { encodeAbiParameters, parseAbiParameters } from "viem";
+import { QUOTE_DEBOUNCE_MS } from "@xochi/client";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { STORAGE_KEYS } from "../../constants.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import vectors from "../../lib/reverse-stealth-vectors.json";
@@ -27,8 +29,8 @@ const tab = (name: RegExp) =>
   );
 const pay = () => screen.getByLabelText<HTMLInputElement>(payLabel());
 
-async function openSwap() {
-  window.history.replaceState({}, "", "/?toChain=1");
+async function openSwap(toChain = 1) {
+  window.history.replaceState({}, "", "/?toChain=" + toChain);
   const requests: Record<string, unknown>[] = [];
   vi.stubGlobal(
     "fetch",
@@ -91,5 +93,58 @@ it.each(["Stealth", "Public", "default"])("keeps %s after a Transfer quote", asy
   fireEvent.change(pay(), { target: { value: "8" } });
   await waitFor(() => expect(requests.length).toBeGreaterThan(0), WAIT);
   expect(requests[0].settlement_preference).toBe(publicMode ? "public" : "stealth");
-  expect(JSON.stringify(requests[0])).not.toContain(vectors[0].spending_pub.slice(2));
+  if (publicMode) expect(requests[0].stealth_meta_address).toBeUndefined();
+  else
+    expect(requests[0].stealth_meta_address).toMatchObject({
+      spending_pub_key: vectors[1].spending_pub,
+    });
+});
+
+it("returns to Shielded without accepting a late old lookup or quoting before a fresh tag", async () => {
+  const { config, requests } = await openSwap();
+  const client = config.getClient({ chainId: 1 });
+  const request = client.request;
+  const old = Promise.withResolvers<void>();
+  const started = vi.fn();
+  const address = "0x2222222222222222222222222222222222222222";
+  const result = encodeAbiParameters(parseAbiParameters("bytes, address"), [
+    encodeAbiParameters(parseAbiParameters("address"), [address]),
+    address,
+  ]);
+  vi.spyOn(client, "request").mockImplementation((args, options) => {
+    const { method, params } = args as { method: string; params?: [{ to?: string }] };
+    if (
+      method === "eth_call" &&
+      params?.[0]?.to?.toLowerCase() === "0x64969fb44091a7e5fa1213d30d7a7e8488edf693"
+    ) {
+      started();
+      return old.promise.then(() => result);
+    }
+    return request(args, options);
+  });
+  const tag = () => screen.getByLabelText<HTMLInputElement>("zk.money @tag or link");
+  fireEvent.click(settlementOption(/^Shielded/));
+  fireEvent.change(tag(), { target: { value: "@earlier" } });
+  await waitFor(() => expect(started).toHaveBeenCalled(), WAIT);
+  await visitTransfer(requests);
+  expect(settlementChosen(/^Shielded/)).toBe("true");
+  expect(tag().value).toBe("");
+  fireEvent.change(pay(), { target: { value: "8" } });
+  await act(async () => {
+    old.resolve();
+    await new Promise((resolve) => setTimeout(resolve, QUOTE_DEBOUNCE_MS * 2));
+  });
+  expect(tag().value).toBe("");
+  expect(requests).toEqual([]);
+  fireEvent.change(tag(), { target: { value: "@fresh-tag" } });
+  await waitFor(() => expect(requests.length).toBeGreaterThan(0), WAIT);
+  expect(requests.map((body) => body.recipient_tag)).toEqual(["fresh-tag"]);
+  expect(requests[0].recipient_address).toBeUndefined();
+});
+
+it("restores a Public default without highlighting the change from Transfer's Stealth", async () => {
+  const { requests } = await openSwap(42161);
+  expect(settlementChosen(/^Public/)).toBe("true");
+  await visitTransfer(requests);
+  expect(settlementChosen(/^Public/)).toBe("true");
 });

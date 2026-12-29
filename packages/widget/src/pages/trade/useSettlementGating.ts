@@ -367,7 +367,11 @@ export function useSettlementGating({
 
   // Keep the preview through the transient seed route. Leaving Swap forgets
   // the comparison so neither the ring nor a hidden change replays on return.
-  const shown = swapVisible && preferStealthByDefault && !zkMoneyDestination ? settlement : null;
+  // Transfer's explicit mode can still be mounted for the first render back.
+  const shown =
+    swapVisible && preferStealthByDefault && selectedSettlement === null && !zkMoneyDestination
+      ? settlement
+      : null;
   const previous = useRef<SettlementType | null>(null);
   const [publicSwitched, setPublicSwitched] = useState(false);
   useLayoutEffect(() => {
@@ -375,7 +379,7 @@ export function useSettlementGating({
       if (capabilitiesLoading) previous.current = shown;
       return;
     }
-    const automatic = previous.current === "stealth" && selectedSettlement === null;
+    const automatic = previous.current === "stealth";
     previous.current = shown;
     if (!automatic || shown !== "public") {
       setPublicSwitched(false);
@@ -384,7 +388,7 @@ export function useSettlementGating({
     setPublicSwitched(true);
     const timer = setTimeout(() => setPublicSwitched(false), 1000);
     return () => clearTimeout(timer);
-  }, [capabilitiesLoading, openingSettled, selectedSettlement, shown]);
+  }, [capabilitiesLoading, openingSettled, shown]);
 
   const recipientMode = zkMoneyDestination ? "shielded" : settlement;
   const swapRecipientIssue =

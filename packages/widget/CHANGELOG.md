@@ -50,6 +50,7 @@
 
 ### Fixed
 
+- Swap keeps the privacy choice after a Transfer quote and clears the amount and recipient. Shielded asks for a fresh tag.
 - Public gets a brief highlight when Swap automatically switches from Stealth to Public after checking routes.
 - Tapping the highlighted Stealth option confirms that choice even while routes are loading.
 - Once the wallet UI has loaded, Swap keeps the main button in place through the route check on a supported default opening. Screen readers still announce the check.
