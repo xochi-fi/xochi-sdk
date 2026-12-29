@@ -319,7 +319,7 @@ function PickerRow({
   holding: Holding | null;
   /** Picking it asks for the network next. */
   opens?: boolean;
-  copy: { label: string; done: boolean; onCopy: () => void } | null;
+  copy: { label: string; address: string; done: boolean; onCopy: () => void } | null;
   label: string;
   active: boolean;
   selected: boolean;
@@ -365,7 +365,12 @@ function PickerRow({
       </button>
       {copy && (
         <span role="gridcell" className="cd-picker__copy">
-          <IconButton label={copy.label} tabIndex={tabIndex} onClick={copy.onCopy}>
+          <IconButton
+            label={copy.label}
+            title={copy.address}
+            tabIndex={tabIndex}
+            onClick={copy.onCopy}
+          >
             {copy.done ? <CheckIcon /> : <CopyIcon />}
           </IconButton>
         </span>
@@ -541,6 +546,7 @@ export function TokenPicker({
     return { amount, value, spoken: `balance ${amount} ${held[0]!.token.symbol}, ${value}` };
   };
   const copyOf = (token: Token, address: string) => ({
+    address,
     label: `Copy address, ${token.symbol} ${chainName(token.chainId)}`,
     done: copied !== null && sameDeployment(copied.token, token),
     onCopy: async () => {

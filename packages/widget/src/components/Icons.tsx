@@ -80,19 +80,22 @@ export const WarningIcon = icon(
 /** A 44 px button drawn as one icon; `label` is its accessible name. */
 export function IconButton({
   label,
+  title = label,
   children,
   ...button
 }: {
   label: string;
+  /** The hover text, when it is not the name. */
+  title?: string;
   children: ReactNode;
-} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title">) {
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label">) {
   return (
     <button
       type="button"
       {...button}
       className={`icon-btn${button.className ? ` ${button.className}` : ""}`}
       aria-label={label}
-      title={label}
+      title={title}
     >
       {children}
     </button>

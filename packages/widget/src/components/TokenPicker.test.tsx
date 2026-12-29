@@ -441,6 +441,13 @@ describe("TokenPicker", () => {
     expect(screen.queryByRole("button", { name: "Copy address, USDC Arbitrum" })).toBeNull();
   });
 
+  it("shows the whole address on hovering a copy button, still named for what it copies", () => {
+    render(<TokenPicker {...props()} />);
+    expect(copy("DAI Ethereum").title).toBe(tokenContractAddress(token(1, "DAI")));
+    fireEvent.click(options()[0]!);
+    expect(copy("USDC Base").title).toBe(tokenContractAddress(token(8453, "USDC")));
+  });
+
   it("copies the whole address, says so once per copy, and picks nothing", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const writeText = vi.fn(() => Promise.resolve());
