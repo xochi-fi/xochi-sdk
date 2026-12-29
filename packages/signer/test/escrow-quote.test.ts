@@ -114,6 +114,7 @@ async function serve(seal: Seal): Promise<Record<string, any>> {
   return {
     intent_id: seal.opening.intentId,
     eip712: {
+      domain: { name: "Xochi", version: "3", chainId: 8453 },
       message: {
         intentId: seal.opening.intentId,
         quoteId: "quote-cc-1",
@@ -254,10 +255,10 @@ describe("assertEscrowQuoteMatchesRequest: binding mismatches refuse", () => {
 
   it("chain: an intent whose signing domain is not on the origin chain", async () => {
     const quote = await serve(goodSeal());
-    quote.eip712.domain = { name: "Xochi", version: "3", chainId: 8453 };
-    expect(() => assertEscrowQuoteMatchesRequest(request, quote, opts)).not.toThrow();
     quote.eip712.domain.chainId = 10;
     refuses(quote, opts, /intent domain\.chainId is 10 but 8453 was requested/);
+    delete quote.eip712.domain;
+    refuses(quote, opts, /intent domain\.chainId is undefined but 8453 was requested/);
   });
 
   it("token: an opening for another instrument", async () => {

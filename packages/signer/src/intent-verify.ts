@@ -206,9 +206,10 @@ export function assertIntentMatchesRequest(
   }
 
   // SPEC §2.2: the domain's chain is the signed origin chain, whatever the order pays out to.
-  const domain = quote.eip712.domain;
-  if (domain && !sameNumeric(domain.chainId, message.fromChainId)) {
-    fail("domain.chainId", domain.chainId, message.fromChainId);
+  // A missing domain names no chain, so it refuses too.
+  const domainChain = quote.eip712.domain?.chainId;
+  if (!sameNumeric(domainChain, message.fromChainId)) {
+    fail("domain.chainId", domainChain, message.fromChainId);
   }
 
   for (const [field, snake, camel] of [

@@ -10,7 +10,7 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ### Changed
 
-- `assertIntentMatchesRequest`, and `assertEscrowQuoteMatchesRequest` through it, refuse a quote whose XochiIntent `domain.chainId` is not the signed `fromChainId` (SPEC §2.2). The pull's domain was already held to it.
+- `assertIntentMatchesRequest`, and `assertEscrowQuoteMatchesRequest` through it, refuse a quote whose XochiIntent `domain.chainId` is not the signed `fromChainId` (SPEC §2.2), or that carries no domain or a domain without a chain. The pull's domain was already held to it.
 
 ## [0.18.0] - 2026-12-24
 

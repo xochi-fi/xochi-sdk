@@ -324,6 +324,18 @@ describe("the intent's signing domain checked at ingest", () => {
     expect(s.intent).toMatchObject({ status: "failed", error: REFUSED_QUOTE });
   });
 
+  it("refuses an intent with no domain", () => {
+    const { request } = new Session().requestQuote();
+    const { domain: _, ...bare } = intentTypedData();
+    const check = checkSignableQuote(
+      request,
+      quote({ eip712Data: bare as ReturnType<typeof intentTypedData> }),
+      undefined,
+    );
+    expect(check).toMatchObject({ ok: false, kind: "intent_mismatch" });
+    expect(JSON.stringify(check)).toContain("intent domain.chainId is undefined but 8453");
+  });
+
   it.each(["public", "stealth", "shielded"] as const)("holds a %s intent to it", (mode) => {
     const request = { ...new Session().requestQuote().request, settlementPreference: mode };
     const check = (chainId: number) =>
