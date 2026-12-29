@@ -22,6 +22,22 @@ describe("ErrorDisplay quote-rejection messaging", () => {
     expect(out).not.toContain("Not enough liquidity");
   });
 
+  it.each([
+    ["a refusal without a reason", "This trade could not be quoted."],
+    ["a route that needs a wallet", "Connect a wallet to quote this route"],
+  ])("offers no Retry on %s", (_, error) => {
+    const out = renderToStaticMarkup(
+      createElement(ErrorDisplay, {
+        error,
+        quoteFailure: true,
+        onRetry: () => {},
+      }),
+    );
+    expect(out).toContain(error);
+    expect(out).not.toContain("Quote expired");
+    expect(out).not.toContain("<button");
+  });
+
   // A `validation_failed` is a request-SHAPE rejection, so the supported-token
   // list is the wrong advice: it tells a user on a working corridor to change
   // tokens they never needed to change. Show the field the solver named. #372.
