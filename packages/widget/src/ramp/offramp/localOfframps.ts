@@ -238,7 +238,10 @@ export function listLocalOfframps(address: string | undefined): OfframpActivityI
  * order before its deposit step is never written (it lives in the view's
  * memory); storing one at that stage (a declined deposit) removes its row.
  */
-export function upsertLocalOfframp(address: string | undefined, item: OfframpActivityItem): void {
+export function upsertLocalOfframp(
+  address: string | undefined,
+  item: OfframpActivityItem,
+): true | void {
   if (!address || typeof window === "undefined") return;
   const safe = parseOfframpRecord(item);
   if (!safe) return;
@@ -261,6 +264,7 @@ export function upsertLocalOfframp(address: string | undefined, item: OfframpAct
   );
   if (!writeEntries(address, capped(next))) return;
   for (const l of listeners) l();
+  return true;
 }
 
 /**

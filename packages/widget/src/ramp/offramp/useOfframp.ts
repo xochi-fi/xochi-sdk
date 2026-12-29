@@ -123,6 +123,7 @@ export type OfframpBusy =
   | "withdrawing"
   | "setup";
 
+export const DEPOSIT_NOT_SENT = "Deposit not sent.";
 const DECLINED = "Declined in wallet. Nothing sent.";
 const PEER_APP_SETUP = "Finish setup in the Peer app";
 const SETUP_UNREACHABLE = "Peer unreachable. Nothing registered. Try again.";
@@ -258,7 +259,7 @@ export function useOfframp(
         ...(rampRef.current ? { rampRef: rampRef.current } : {}),
         data: { rail: order.rail, currency: order.currency, amount: order.amount },
       };
-      upsertLocalOfframp(account, item);
+      return upsertLocalOfframp(account, item);
     },
     [account, port],
   );
@@ -598,6 +599,7 @@ export function useOfframp(
   /** One explicit wallet approval: the plan already prepared for this order. */
   /** One wallet step at a time, whoever asks (the hold's chain, a click, Confirm new estimate). */
   const stepping = useRef(false);
+  const unreleased = useRef<string | undefined>(undefined);
   const walletStep = useCallback(async () => {
     const current = orderRef.current;
     if (!runtime || busy || !current || !account || stepping.current) return;
@@ -619,7 +621,16 @@ export function useOfframp(
     setNotice(undefined);
     const { provider, client } = runtime;
     let order = current;
+    const hostRef = rampRef.current;
+    const release = async () => {
+      await provider.recordWalletRejection(current.ref);
+      unreleased.current = undefined;
+    };
     try {
+      if (unreleased.current === current.ref) {
+        await release();
+        if (rampRef.current !== hostRef) return;
+      }
       let plan;
       try {
         plan = await provider.takeUnsignedPlan(order.ref);
@@ -648,10 +659,36 @@ export function useOfframp(
         pendingAction: plan.action,
         stage: plan.action === "create_deposit" ? "deposit" : order.stage,
       };
-      // The deposit step is the first write to disk; before it the order lived in memory.
-      // The row first: a purge in another tab removes only what a row proves unsubmitted.
-      save(order);
-      if (order.stage === "deposit") await runtime.persist?.(order.ref);
+      if (plan.action === "create_deposit") {
+        // Finish private preparation first. No await between the receipt and wallet handoff.
+        const persisted = await runtime.persist?.(order.ref).catch(() => false);
+        const receipt =
+          persisted !== false &&
+          hostRef &&
+          rampRef.current === hostRef &&
+          save(order) &&
+          listLocalOfframps(account).find((row) => row.id === order.ref);
+        if (
+          !receipt ||
+          receipt.rampRef !== hostRef ||
+          receipt.pendingAction !== plan.action ||
+          receipt.data.amount !== order.amount ||
+          receipt.data.currency !== order.currency ||
+          receipt.data.rail !== order.rail ||
+          receipt.status !== "open"
+        ) {
+          unreleased.current = order.ref;
+          // A conflicting receipt may belong to another view. Do not write over it.
+          if (rampRef.current === hostRef)
+            setView({ kind: "order", order: { ...current, autoWallet: false } });
+          await release();
+          if (rampRef.current === hostRef) setNotice(DEPOSIT_NOT_SENT);
+          return;
+        }
+      } else {
+        save(order);
+        if (order.stage === "deposit") await runtime.persist?.(order.ref);
+      }
       let hash: Hex;
       try {
         hash = await port.wallet.send(plan);
@@ -704,6 +741,10 @@ export function useOfframp(
       };
       showOrder(order);
     } catch (error) {
+      if (unreleased.current === current.ref) {
+        if (rampRef.current === hostRef) setNotice("Peer error. Check status.");
+        return;
+      }
       // Changed terms are not an error: the order shows them for one confirmation.
       if (!(error instanceof MakerEstimateChanged)) setNotice("Peer error. Check status.");
       showOrder(await readOrder(order));
