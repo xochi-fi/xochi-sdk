@@ -4,6 +4,8 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-29
+
 ### Added
 
 - `SPEC.md` §3.10 defines token approval by signature for Permit2 pulls, including the quote and execute fields, the four EIP-712 forms and the refusal and retry rules. `conformance/token-permit.json` and its schema cover exact and unlimited approval and invalid signatures. Regenerate with `npm run generate:token-permit`.
