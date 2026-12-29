@@ -4,7 +4,7 @@
  *
  * - `terms` registers the typed payout name (only on Continue) and returns the sale's terms:
  *   the pinned escrow and gating service (`cashoutMarket.ts`), no guardian, the payout hash Peer
- *   answered, and the rate. In USD that is fixed, from Peer's live sales; in EUR the escrow
+ *   answered, and the rate. In USD that is fixed at 1; in EUR the escrow
  *   asks the pinned feed when a buyer comes, and the floor is a little under it now. No
  *   page asks for EUR yet (`saleCurrency` in StealthFundsSend). Peer publishes no formula for the hash of
  *   every app, so a hash is trusted as Peer's answer for that name.
@@ -93,6 +93,7 @@ export interface PrivatePeer {
   openSales(addresses: readonly string[]): Promise<OpenSale[]>;
 }
 
+const USD = resolveFiatCurrencyBytes32("USD") as Hex;
 const PAGE = 1000;
 /** Peer had about 1,000 open sales in December 2026. */
 const MAX_PAGES = 10;
@@ -235,7 +236,7 @@ export function createPrivatePeer(options: {
     const live = { min: BigInt(evidence.bounds.minimum), max: BigInt(evidence.bounds.maximum) };
     return {
       rate: minConversionRate,
-      currency: config.currencyHash as Hex,
+      currency: USD,
       minConversionRate,
       ...intentRange(amount, live, limits),
     };
@@ -280,7 +281,7 @@ export function createPrivatePeer(options: {
         sold = [id, method, currency];
         soldIn.set(depositId, sold);
       }
-      if (sold[2].toLowerCase() === config.currencyHash.toLowerCase()) return false;
+      if (sold[2].toLowerCase() === USD.toLowerCase()) return false;
       return (await escrowRead("getEffectiveRate", sold)) === 0n;
     } catch {
       return false;
@@ -355,5 +356,9 @@ export function salePhase(facts: SaleFacts): MakerPhase | undefined {
   return facts.activeIntents > 0 ? "matched" : "awaiting_buyer";
 }
 
+/** What was put up for sale, with any last bit Peer's escrow kept on closing. */
 export const saleSold = (facts: SaleFacts) =>
-  BigInt(facts.remaining) + BigInt(facts.filled) + BigInt(facts.withdrawn);
+  BigInt(facts.remaining) +
+  BigInt(facts.filled) +
+  BigInt(facts.withdrawn) +
+  BigInt(facts.swept ?? "0");

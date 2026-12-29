@@ -8,7 +8,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getContracts } from "@zkp2p/sdk";
+import { getContracts, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import {
   concat,
   decodeAbiParameters,
@@ -95,7 +95,7 @@ class World {
   feedAge = 60;
   feedValid = true;
   /** The open sale's currency, and the escrow's rate for it (0 while the feed is stale). */
-  soldIn = config.currencyHash;
+  soldIn = resolveFiatCurrencyBytes32("USD");
   /** What the adapter makes of a feed's config, when not the right thing. */
   feedConfig: Hex | null = null;
   refuseName = false;
@@ -198,8 +198,6 @@ class World {
           : tuple,
         getDepositPaymentMethods: [config.rails.revolut!.paymentMethodHash],
         getDepositCurrencies: [this.soldIn],
-        getDepositPaymentMethodActive: true,
-        getDepositCurrencyListed: true,
         getEffectiveRate: this.rate,
         getDepositIntentHashes: this.sale?.outstanding ? [HASH] : [],
         getIntent: {
@@ -227,11 +225,9 @@ class World {
         : Response.json({ success: true, responseObject: { hashedOnchainId: HASH } });
     if (!url.includes("indexer")) throw new Error(`unexpected request ${url}`);
     if (this.indexDown) return new Response("", { status: 500 });
-    const { query, variables } = JSON.parse(body) as {
+    const { query } = JSON.parse(body) as {
       query: string;
-      variables: Record<string, string>;
     };
-    const escrow = config.escrow.toLowerCase();
     if (query.includes("OpenSales"))
       return Response.json({
         data: {
@@ -243,27 +239,6 @@ class World {
           ],
         },
       });
-    if (query.includes("MakerTemplate")) {
-      const relation = {
-        depositId: `${escrow}_7`,
-        depositIdOnContract: "7",
-        paymentMethodHash: variables.method,
-      };
-      return Response.json({
-        data: {
-          Deposit: [
-            {
-              id: `${escrow}_7`,
-              depositId: "7",
-              escrowAddress: escrow,
-              chainId: 8453,
-              paymentMethods: [{ ...relation, active: true }],
-              currencies: [{ ...relation, currencyCode: variables.currency }],
-            },
-          ],
-        },
-      });
-    }
     const { remaining, outstanding, withdrawn } = this.sale!;
     return Response.json({
       data: {
@@ -544,7 +519,7 @@ describe("cash out", () => {
     expect(screen.queryByText("Sales not checked.")).toBeNull();
   });
 
-  it("signs nothing when Peer refuses the name or the rate is far from the dollar", async () => {
+  it("signs nothing when Peer refuses the name or USDC is far from a dollar", async () => {
     world.refuseName = true;
     const { riddler } = mount();
     press("Cash out 20 USDC, Base");
@@ -553,7 +528,7 @@ describe("cash out", () => {
     press("Continue");
     expect(await screen.findByText("Name not found.")).toBeTruthy();
     world.refuseName = false;
-    world.rate = 5n * 10n ** 17n;
+    world.feeds.USD = 5n * 10n ** 17n;
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
     press("Continue");
     expect(await screen.findByText("Try later.")).toBeTruthy();
@@ -691,25 +666,21 @@ describe("cash out", () => {
   it.each([
     [9_700n, { maxBelowReferenceBps: 300 }],
     [12_500n, { maxAboveReferenceBps: 2500 }],
-  ])("takes a rate of %i bps only in the server's band", async (bps, wider) => {
-    world.rate = bps * 10n ** 14n;
-    const { view } = mount();
-    press("Cash out 20 USDC, Base");
-    press("Revolut");
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
-    press("Continue");
-    expect(await screen.findByText("Try later.")).toBeTruthy();
-    view.unmount();
-    mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, ...wider } } });
-    await review();
-  });
-
-  it("centres the band on what a USDC is worth, not on a dollar", async () => {
-    world.rate = 978n * 10n ** 15n;
-    world.feeds.USD = 995n * 10n ** 15n;
-    mount();
-    await review();
-  });
+  ])(
+    "sells at a dollar, %i bps of what a USDC is worth, only in the server's band",
+    async (bps, wider) => {
+      world.feeds.USD = 10n ** 22n / bps;
+      const { view } = mount();
+      press("Cash out 20 USDC, Base");
+      press("Revolut");
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
+      press("Continue");
+      expect(await screen.findByText("Try later.")).toBeTruthy();
+      view.unmount();
+      mount({ flags: { ...ON, cashoutTerms: { ...ON.cashoutTerms!, ...wider } } });
+      await review();
+    },
+  );
 
   it.each([
     ["too old", { feedAge: 90_100 }],

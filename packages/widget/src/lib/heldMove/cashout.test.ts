@@ -15,7 +15,7 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { HELD_MOVE_7702_DELEGATES, TRUSTED_ERC20_PAYMASTERS } from "@xochi/client";
-import { getContracts, getGatingServiceAddress } from "@zkp2p/sdk";
+import { getContracts, getGatingServiceAddress, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
 import vectors from "../../ramp/peer/fixtures/peer-maker-calldata.json";
 import riddler from "./fixtures/held_cashout.json";
 import { peerConfiguration } from "../../ramp/peer/discovery.js";
@@ -55,7 +55,7 @@ const terms: SaleTerms = {
   paymentMethod: config.rails.revolut!.paymentMethodHash as Hex,
   payeeDetails: `0x${"33".repeat(32)}`,
   gatingService: getGatingServiceAddress(8453, "production"),
-  currency: config.currencyHash as Hex,
+  currency: resolveFiatCurrencyBytes32("USD") as Hex,
   amount: 19_650_000n,
   minConversionRate: 10n ** 18n,
   intentMin: 1_000_000n,
