@@ -39,7 +39,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { GLYPH, SEVERITY_GLYPH } from "../../lib/glyphs.js";
 import { paymentSummary } from "../../lib/paymentSummary.js";
 import { findTokenBySymbol } from "./config.js";
-import { renderTrade, apiStub } from "./harness.js";
+import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { candidateD } from "../../test/look.js";
 import { ERC3009_TYPES } from "@xochi/signer";
@@ -600,6 +600,26 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
     // The line this replaced read "estimated min 996.90 USDC", which put an
     // unenforceable floor in the most prominent slot on the form.
     expect(shownText(document.body).toLowerCase()).not.toContain("estimated min");
+  });
+});
+
+describe("the solver's floor, before a quote", () => {
+  it.each([
+    [1, "$1"],
+    [0.5, "$0.50"],
+    [0.25, "$0.25"],
+    [0.1, "$0.10"],
+    [1.5, "$1.50"],
+    [0.004, "$0.01"],
+  ])("a floor of %f reads %s", async (min, reads) => {
+    const live = L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> };
+    const capabilities = { ...live.capabilities, order_bounds_usd: { min } };
+    vi.stubGlobal("fetch", apiStub({ "/api/capabilities": { body: { ...live, capabilities } } }));
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 125_430_000n });
+    fireEvent.change(payAmount(), { target: { value: String(min / 2) } });
+    const notice = () =>
+      document.querySelector(candidateD() ? ".cd-note--warn" : ".error-suggestion")?.textContent;
+    await waitFor(() => expect(notice()).toBe(`Minimum order is ${reads}.`), WAIT);
   });
 });
 
