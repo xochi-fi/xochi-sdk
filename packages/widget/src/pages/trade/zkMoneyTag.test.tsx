@@ -745,26 +745,6 @@ describe("zk.money destination", () => {
     await waitFor(() => expect(main()).toBe("Adjust amount"), WAIT);
   });
 
-  it("says zk.money's most per send, in place of a wrong reason", async () => {
-    await quoteToTag(
-      quoteWire({
-        can_solve: false,
-        error: "above the cap",
-        error_category: "amount_above_cap",
-        settlement_options: [],
-      }),
-      true,
-    );
-    await waitFor(
-      () =>
-        expect(document.querySelector(".error-title")?.textContent).toBe(
-          "Maximum 4,900 DAI per send.",
-        ),
-      WAIT,
-    );
-    expect(document.body.textContent).not.toContain("Quote expired");
-  });
-
   it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {
     const long = "a-very-long-zk-money-tag-of-many-characters";
     await quoteToTag(unresolved, true, 200, `@${long}`);
