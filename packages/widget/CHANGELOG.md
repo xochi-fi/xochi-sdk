@@ -52,6 +52,10 @@
 ### Fixed
 
 - Activity shows `Pending` for a completed Buy while a follow-on step is still open. The amount paid stays visible.
+- Swap keeps the privacy choice after a Transfer quote and clears the amount and recipient. Shielded asks for a fresh tag. Reloading starts from the page defaults.
+- Public gets a brief highlight when Swap automatically switches from Stealth to Public after checking routes.
+- Tapping the highlighted Stealth option confirms that choice even while routes are loading.
+- Once the wallet UI has loaded, Swap keeps the main button in place through the route check on a supported default opening. Screen readers still announce the check.
 - An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".
 - Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
 - `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".

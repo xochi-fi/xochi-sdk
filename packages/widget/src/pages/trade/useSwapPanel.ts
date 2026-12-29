@@ -294,6 +294,7 @@ export function useSwapPanel(
     preferStealthByDefault,
     enableHighFeeAcknowledgement,
     quotesSuspended,
+    swapVisible: !quotesSuspended && !sendRecipient,
     openingSettled: pinnedSettled !== null,
     codes: embed.codes,
     diagnostics,
@@ -516,6 +517,7 @@ export function useSwapPanel(
     toToken: route.toToken,
     routeCheck: route.routeCheck,
     expandedRoute: route.expandedRoute,
+    snapshotRoute: route.snapshotRoute,
     applyRoute: route.applyRoute,
     amount: amounts.amount,
     amountBigInt: amounts.amountBigInt,
@@ -530,6 +532,7 @@ export function useSwapPanel(
     orderOutOfBounds: amounts.orderOutOfBounds,
     setAmount: amounts.setAmount,
     anchorReceive: amounts.anchorReceive,
+    selectedSettlement: gating.selectedSettlement,
     settlement: gating.settlement,
     settlementFix: gating.settlementFix,
     destination: gating.destination,
@@ -808,6 +811,8 @@ export function useSwapPanel(
 
   return {
     destinationSettling,
+    publicSwitched: gating.publicSwitched,
+    pendingStealthDefault: gating.pendingStealthDefault,
     settlement: gating.settlement,
     handleSettlementChange,
     submitWithStealthSetup,

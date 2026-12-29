@@ -27,7 +27,7 @@ import { quoteWire } from "../../test/intentHarness.js";
 import { testBudget, WAIT } from "../../test/waitBudget.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
-import { apiStub, renderTrade } from "./harness.js";
+import { apiStub, renderAfterPublicSwitch } from "./harness.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -124,7 +124,7 @@ async function open(
       },
     }),
   );
-  await renderTrade(
+  await renderAfterPublicSwitch(
     <Trade
       look={FULL_LOOK}
       hostConnection={host ? HOST_WALLET : null}

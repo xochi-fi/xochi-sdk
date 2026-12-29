@@ -333,6 +333,7 @@ function FlowAuthorityProbe({
     fromToken: TOKENS[BASE][0],
     toToken,
     routeCheck: { status: "supported" },
+    snapshotRoute: vi.fn(),
     applyRoute: noop,
     amount: "5",
     amountBigInt,
@@ -347,6 +348,7 @@ function FlowAuthorityProbe({
     orderOutOfBounds: false,
     setAmount: noop,
     anchorReceive: noop,
+    selectedSettlement: "public",
     settlement: "public",
     settlementFix: authorized ? null : "route",
     destination:
