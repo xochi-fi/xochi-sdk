@@ -30,7 +30,7 @@
 - The classic look's `Send` tab reads `Transfer`, as Candidate D's does. Its id, `send`, and every URL parameter and event are the same.
 - Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
 - Send from the wallet is redrawn, the same in both looks. The `To` field shows whom it found, with the address that will be paid; what the lookup says ("Looking up…", "Not found", "Paste into To directly") is on the "To" line, and `Retry` is in the field. `Wallet` and `Stealth funds` are beside Send and Receive. With the slider, recents and any one refusal the form fits 344 x 542.
-- The `Send` and `Receive` switch keeps its narrow width on Receive, so it does not move under a finger.
+- `Send` and `Receive` are the first line of Send's card, the chosen one underlined, in place of a boxed switch, the same in both looks. The line keeps its place and size on Receive. On Send's quote the way back is in its place.
 - Classic, on frames of 400 px or less: the tabs start 12 px higher on every tab, the space Send needs on a phone.
 - Send marks what `To` takes with logos in place of a sentence: ENS, .wei, .gwei, zk.money and Stealth addresses, only those that the host, token and network take. Their names open with the empty field or under a mouse, and a screen reader hears them with the field.
 - Send says "Recipient hidden, entry visible" for a Shielded send.

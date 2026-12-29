@@ -12,7 +12,7 @@
     padding-block: 6px 8px;
   }
 
-  /* Segmented choices (Buy | Cash out, Send | Receive): 2 px well, 44 px segments. */
+  /* Segmented choices (Buy | Cash out): 2 px well, 44 px segments. */
   :root[data-look="candidate-d"] :is(.trade-modes) {
     padding: 2px;
   }
@@ -449,34 +449,17 @@
     display: none;
   }
 
-  /* Transfer's send quote: "Back" on the recipient card's line; the card's
+  /* Transfer's send quote: "Back" alone; the card's
      From / To labels read, not shown; the receipt's "… receives" line, which
      the recipient card and the To amount already say, gives way. */
   :root[data-look="candidate-d"] .send-quote {
-    position: relative;
     gap: 8px;
-  }
-
-  :root[data-look="candidate-d"] .send-quote > .send-quote__back {
-    position: absolute;
-    top: 10px;
-    right: 8px;
-    z-index: 10;
-    min-width: 44px;
-    padding-inline: 10px;
-  }
-
-  /* The recipient clears "Back" to its right, a Stealth address on one line, and
-     the mode line's (i) clears Back's 44 px tap below it. */
-  :root[data-look="candidate-d"] .send-quote .stealth-payee-note > :first-child {
-    margin-right: 50px;
-    margin-bottom: 14px;
   }
 
   /* The head keeps "Show all" when an amount is cut off; empty, it gives way. */
   :root[data-look="candidate-d"]
     :is(
-      .send-quote__back-rest,
+      .send-bar__back-rest,
       .send-quote .cd-field__label,
       .send-quote .cd-field__head:not(:has(.amount-reveal))
     ) {

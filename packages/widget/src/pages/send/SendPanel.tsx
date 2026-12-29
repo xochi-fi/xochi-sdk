@@ -55,34 +55,31 @@ export function SendPanel({
   const fromStealth = canSendStealthFunds && funding === "stealth";
   return (
     <>
-      <div
-        className="widget-bar send-bar"
-        // One width on Send, Receive and the quote: it never grows under a finger.
-        data-paired={stealthFunds && destinations.includes("address") ? "" : undefined}
-      >
-        <div
-          className="order-type-toggle widget-tabs trade-modes"
-          role="group"
-          aria-label="Send or receive"
-        >
-          <button
-            type="button"
-            className={`type-btn widget-tabs__tab ${!receive ? "active" : ""}`}
-            aria-pressed={!receive}
-            onClick={() => onReceiveChange(false)}
-          >
-            Send
+      {/* The card's first line. A quote is a step of Send: there it is the way back. */}
+      <div className="widget-bar send-bar">
+        {showQuote && !receive ? (
+          <button type="button" className="send-bar__back" onClick={onCloseQuote}>
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M7.5 3 4.5 6l3 3" />
+            </svg>
+            {/* A phone shows "Back" (phone.css). */}
+            Back <span className="send-bar__back-rest">to Send</span>
           </button>
-          <button
-            type="button"
-            className={`type-btn widget-tabs__tab ${receive ? "active" : ""}`}
-            ref={receiveButton}
-            aria-pressed={receive}
-            onClick={() => onReceiveChange(true)}
-          >
-            Receive
-          </button>
-        </div>
+        ) : (
+          <div className="send-switch" role="group" aria-label="Send or receive">
+            <button type="button" aria-pressed={!receive} onClick={() => onReceiveChange(false)}>
+              Send
+            </button>
+            <button
+              type="button"
+              ref={receiveButton}
+              aria-pressed={receive}
+              onClick={() => onReceiveChange(true)}
+            >
+              Receive
+            </button>
+          </div>
+        )}
         {canSendStealthFunds && !receive && !showQuote && (
           <div className="send-source" role="group" aria-label="Funding source">
             {/* Only where the row has room for it (send.css). */}
@@ -116,10 +113,6 @@ export function SendPanel({
         </div>
       )}
       <section className="send-quote" hidden={receive || !showQuote} aria-label="Send quote">
-        <button type="button" className="send-secondary send-quote__back" onClick={onCloseQuote}>
-          {/* A phone shows "Back" on the recipient card's line (phone.css). */}
-          Back <span className="send-quote__back-rest">to Send</span>
-        </button>
         <div className="send-swap-mount" ref={quoteMount} />
       </section>
       {receive && (

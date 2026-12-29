@@ -525,7 +525,7 @@
 .send-quote {
   width: 100%;
   display: grid;
-  justify-items: start;
+  justify-items: center;
   gap: 0.75rem;
 }
 
@@ -774,28 +774,96 @@
 .launch-screen {
   --send-note: 12px;
   --send-group: 14px;
-  --send-tab: 14px;
   --send-gap: 6px;
 }
 
-/* Send or Receive in the look's box; what pays is text beside it. */
+/* The card's first line: Send or Receive, or a quote's way back, and what pays.
+   36 px drawn and 44 px to tap, the rest from the space below. */
 .send-bar {
+  position: relative;
+  z-index: 3;
+  box-sizing: border-box;
+  align-items: stretch;
   justify-content: space-between;
   gap: 8px;
+  padding-right: 10px;
+  font-size: 13px;
+  color: var(--cd-t1, var(--text-muted));
 }
 
-.send-bar > .trade-modes {
-  flex: 1 1 auto;
+/* The names over the line take its taps while they are open. */
+.send-card:has(.send-names):has(.send-to > input:focus, .send-names > .send-name:hover) {
+  position: relative;
+  z-index: 4;
 }
 
-.send-bar[data-paired] > .trade-modes {
-  flex: none;
-  width: auto;
+.send-bar button {
+  position: relative;
+  min-height: 36px;
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
-:root .launch-screen .send-bar[data-paired] > .trade-modes > .type-btn {
-  padding-inline: var(--send-tab);
-  letter-spacing: 0;
+.send-bar button::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -8px;
+}
+
+.send-bar button:is(:hover, [aria-pressed="true"]) {
+  color: var(--pearl-cream);
+}
+
+.send-bar button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+.send-bar button:focus-visible {
+  outline: 2px solid var(--cd-ring, var(--pearl-cream));
+  outline-offset: -2px;
+}
+
+.send-switch {
+  display: flex;
+}
+
+/* A width of its own, whichever is chosen and bold. */
+.send-switch > button {
+  min-width: 60px;
+  padding-left: 10px;
+}
+
+.send-switch > button:last-child {
+  min-width: 84px;
+}
+
+.send-switch > button[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+.send-bar > .send-bar__back {
+  padding-inline: 9px;
+  color: var(--pearl-cream);
+}
+
+.send-bar__back > svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  vertical-align: -2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .send-source {
@@ -803,27 +871,6 @@
   align-items: center;
   gap: 14px;
   font-size: 12px;
-  color: var(--cd-t1, var(--text-muted));
-}
-
-.send-source > button {
-  min-height: 44px;
-  font: inherit;
-  font-weight: 500;
-  color: inherit;
-  white-space: nowrap;
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.send-source > button:is(:hover, [aria-pressed="true"]) {
-  color: var(--pearl-cream);
-}
-
-.send-source > button[aria-pressed="true"] {
-  text-decoration: underline;
-  text-underline-offset: 6px;
 }
 
 .send-source svg {
@@ -934,6 +981,11 @@
   background: linear-gradient(var(--panel-bg-elevated), var(--panel-bg-elevated)), var(--obsidian);
   border: 1px solid var(--panel-border-hover);
   border-radius: 6px;
+}
+
+/* Styled when pressed, so that a finger near a tab presses the note, not the tab. */
+.send-names__note:active {
+  color: var(--pearl-cream);
 }
 
 /* It covers buttons, so it takes a tap itself, which closes it: its own hover
@@ -1219,17 +1271,29 @@
 @media (max-width: 375px) {
   .launch-screen {
     --send-note: 11px;
-    --send-tab: 8px;
     --send-group: 10px;
     --send-gap: 4px;
   }
 
   .send-bar {
-    gap: 5px;
+    column-gap: 5px;
+  }
+
+  .send-switch {
+    font-size: 12px;
+  }
+
+  .send-switch > button {
+    min-width: 48px;
+  }
+
+  .send-switch > button:last-child {
+    min-width: 72px;
+    padding-left: 4px;
   }
 
   .send-source {
-    gap: 8px;
+    gap: 12px;
     letter-spacing: -0.03em;
   }
 
@@ -1238,36 +1302,58 @@
   }
 }
 
+/* The new look: across the panel, whose edge is the card's. */
+:root[data-look] .widget-panel > .send-bar {
+  width: calc(100% + 20px);
+  max-width: none;
+  margin: -10px -10px 0;
+  border-bottom: 1px solid var(--cd-edge);
+}
+
+/* Classic: on top of the card, in one place on Send, its quote and Receive. */
+:root:not([data-look]) .launch-screen:has(> .widget-panel:not([hidden]) > .send-bar) {
+  gap: 8px;
+}
+
+:root:not([data-look]) .widget-panel:has(> .send-bar) {
+  gap: 0;
+}
+
+:root:not([data-look]) .widget-panel > .send-bar {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+
+:root:not([data-look]) .send-bar ~ .send-card,
+:root:not([data-look]) .send-bar ~ .send-quote .trade-card {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+/* Its first word over the fields' own. */
+@media (min-width: 401px) {
+  :root:not([data-look]) .send-switch > :first-child {
+    min-width: 67px;
+    padding-left: 17px;
+  }
+
+  :root:not([data-look]) .send-bar > .send-bar__back {
+    padding-left: 17px;
+  }
+}
+
 /* Classic: the page around Send, never around Receive or another tab, and its
    two buttons in the amount. */
 :root:not([data-look])
   .launch-screen:has(> .widget-panel:not([hidden]) > .send-card--out:not([hidden])) {
   padding-bottom: 0;
-  gap: 4px;
-}
-
-:root:not([data-look]) .widget-panel:has(> .send-card--out:not([hidden])) {
-  gap: 4px;
-}
-
-:root:not([data-look])
-  .launch-screen:has(
-    > .widget-panel:not([hidden]) > .send-card--out:not([hidden]) > .send-form--recipient
-  ) {
-  gap: 8px;
-}
-
-:root:not([data-look]) .widget-panel:has(> .send-card--out:not([hidden]) > .send-form--recipient) {
-  gap: 10px;
 }
 
 :root:not([data-look]) .widget-panel > .send-card--out {
   gap: 8px;
   padding: 14px 16px 16px;
-}
-
-:root:not([data-look]) .send-bar:has(~ .send-card--out:not([hidden])) > .trade-modes {
-  padding: 0;
 }
 
 /* Token and network: two words with their logos, no box inside the field. */
@@ -1316,16 +1402,12 @@
     padding: 12px;
   }
 
-  :root:not([data-look])
-    .launch-screen:has(
-      > .widget-panel:not([hidden]) > .send-card--out:not([hidden]) > .send-form--recipient
-    ) {
+  :root:not([data-look]) .launch-screen:has(> .widget-panel:not([hidden]) > .send-bar) {
     gap: 6px;
   }
 
-  :root:not([data-look])
-    .widget-panel:has(> .send-card--out:not([hidden]) > .send-form--recipient) {
-    gap: 8px;
+  :root[data-look] .widget-panel > .send-bar {
+    margin-top: -6px;
   }
 }
 
