@@ -507,7 +507,10 @@ function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; resul
   }
   switch (purchase.state) {
     case "completed":
-      return { status: "Done", result: `${moneyText(purchase.pay)} paid` };
+      return {
+        status: purchase.terminal ? "Done" : "Pending",
+        result: `${moneyText(purchase.pay)} paid`,
+      };
     case "in_doubt":
       return { status: "Unconfirmed", result: "Don’t pay again." };
     case "failed":

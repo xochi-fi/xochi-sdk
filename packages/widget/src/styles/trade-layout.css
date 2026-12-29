@@ -1437,6 +1437,11 @@
   margin-bottom: 0.75rem;
 }
 
+/* Reserve the connected default's row without offering a pending route. */
+.stealth-receive-link:disabled {
+  visibility: hidden;
+}
+
 .swap-recipient-sheet {
   width: min(26rem, calc(100% - 1rem));
   max-height: calc(100dvh - 1rem);

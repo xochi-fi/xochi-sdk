@@ -30,7 +30,7 @@ import { testBudget, WAIT } from "../../test/waitBudget.js";
 import { Trade } from "../Trade.js";
 import { findTokenBySymbol } from "./config.js";
 import { FULL_LOOK } from "./embedParams.js";
-import { apiStub, renderTrade } from "./harness.js";
+import { apiStub, renderAfterPublicSwitch } from "./harness.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 5 }) });
 
@@ -222,7 +222,7 @@ it("matches a quoted MAGIC sale", async () => {
     Object.defineProperty(response, "url", { value: String(input) });
     return response;
   });
-  await renderTrade(<Trade look={FULL_LOOK} />, {
+  await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
     connected: true,
     walletChainId: ARBITRUM,
     tokenBalance: 1_000n * 10n ** 18n,

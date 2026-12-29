@@ -182,6 +182,8 @@ export function SwapPanel({
   const look = useLook();
   const {
     destinationSettling,
+    publicSwitched,
+    pendingStealthDefault,
     settlement,
     handleSettlementChange,
     submitWithStealthSetup,
@@ -923,6 +925,7 @@ export function SwapPanel({
       hint: "Visible",
       description: "recipient and amount visible",
       icon: SETTLEMENT_ICONS.public(),
+      switched: publicSwitched,
       disabled: false,
     },
     {
@@ -1332,7 +1335,7 @@ export function SwapPanel({
 
           {!candidateD &&
             onStealthReceive &&
-            selectedMode === "stealth" &&
+            (selectedMode === "stealth" || pendingStealthDefault) &&
             !sendRecipient &&
             !swapRecipient &&
             !swapRecipientIssue &&
@@ -1340,6 +1343,7 @@ export function SwapPanel({
               <button
                 type="button"
                 className="send-secondary stealth-receive-link"
+                disabled={pendingStealthDefault}
                 onClick={onStealthReceive}
               >
                 Receive with Stealth
@@ -1785,7 +1789,15 @@ export function SwapPanel({
               {!zkMoneyDestination && swapRecipientIssue}
             </div>
             {stealthDestinationGuidance && (!sendRecipient || stealthDestinationIssue) && (
-              <div id="stealth-destination-guidance" className="settlement-caption" role="status">
+              <div
+                id="stealth-destination-guidance"
+                className={
+                  stealthDestinationGuidance.status === "checking"
+                    ? "sr-only"
+                    : "settlement-caption"
+                }
+                role="status"
+              >
                 {stealthDestinationGuidance.status === "checking" ? (
                   "Checking Stealth routes…"
                 ) : stealthDestinationGuidance.status === "unavailable" ? (
@@ -2121,7 +2133,7 @@ export function SwapPanel({
 
         <div className="trade-card__actions">
           {!stealthDestinationIssue && routeCheck.status === "checking" && (
-            <div className="error-display error-display--liquidity" role="status">
+            <div className="sr-only" role="status">
               <div className="error-content">
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
                 <div className="error-text">

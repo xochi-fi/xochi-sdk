@@ -24,7 +24,7 @@
  * one.
  */
 
-import { afterAll } from "vitest";
+import { afterAll, vi } from "vitest";
 import type { ReactNode } from "react";
 import { act, render, waitFor, type RenderResult } from "@testing-library/react";
 import { WAIT } from "../../test/waitBudget.js";
@@ -451,6 +451,23 @@ export async function renderTrade(
   // route has settled on the matrix's answer; a test reads the leg it settled on.
   if (awaitOpening) await openingSettled();
   return Object.assign(result, { config });
+}
+
+/** Capture settled Swap markup after the one-second Public highlight, before
+ * entering an amount starts the quote and its own countdown. */
+export async function renderAfterPublicSwitch(...args: Parameters<typeof renderTrade>) {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const result = await renderTrade(...args);
+    if (document.querySelector("[data-public-switch]")) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    }
+    return result;
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 /** Wait until no token selector shows the pending face (`TokenSelector` `pending`). */

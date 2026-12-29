@@ -226,6 +226,12 @@
   background-size: 0 0;
 }
 
+/* Text-only enlargement can put the next label under the dot in the fixed
+   28 px row. At 12 px keep the 6 px rise. At 24 px clear the top edge. */
+:root[data-look="candidate-d"] .launch-screen > .widget-bar .widget-tabs__attention::after {
+  inset-block-start: calc(50% - max(8.5px, 1em - 3.5px));
+}
+
 /* Claim's count: a small t2 figure in a well, not the classic gold pill. */
 :root[data-look="candidate-d"] .launch-screen > .widget-bar > .widget-tabs .claims-nudge__count {
   min-width: 16px;

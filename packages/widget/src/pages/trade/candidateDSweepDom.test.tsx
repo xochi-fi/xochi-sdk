@@ -34,7 +34,13 @@ import { encodeAbiParameters, parseAbiParameters } from "viem";
 import { QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import DEPLOYMENT from "../../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
+import {
+  renderAfterPublicSwitch,
+  renderTrade,
+  apiStub,
+  L1_STEALTH_CAPABILITIES,
+  TEST_ACCOUNT,
+} from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget } from "../../config.js";
@@ -424,12 +430,12 @@ const retrySend = async (label: string, retryInput?: string) => {
 
 describe("Candidate D sweep pages", () => {
   it("matches Swap, disconnected", async () => {
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />);
     check("swap");
   });
 
   it("matches Candidate D's wallet handoff", async () => {
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
     await screen.findByRole("dialog", { name: "Connect wallet" }, WAIT);
     check("walletPicker");
@@ -437,7 +443,7 @@ describe("Candidate D sweep pages", () => {
 
   it("matches Swap with a quote, and its token picker", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -478,7 +484,7 @@ describe("Candidate D sweep pages", () => {
         },
       }),
     );
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 2_610_000n,
@@ -526,7 +532,7 @@ describe("Candidate D sweep pages", () => {
     const open = async (routes: Parameters<typeof apiStub>[0], amount: string) => {
       intentAPI.clearQuoteCache();
       vi.stubGlobal("fetch", apiStub(routes));
-      await renderTrade(<Trade look={FULL_LOOK} />, {
+      await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
         connected: true,
         walletChainId: 8453,
         tokenBalance: 125_430_000n,
@@ -704,7 +710,7 @@ describe("Candidate D sweep pages", () => {
   it("matches Swap with the wallet on an unsupported network", async () => {
     // 12% short: over the shortfall line's 2%, under the loss check's 50%.
     vi.stubGlobal("fetch", quoted("880000000"));
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 31337,
       tokenBalance: 10_000_000_000n,

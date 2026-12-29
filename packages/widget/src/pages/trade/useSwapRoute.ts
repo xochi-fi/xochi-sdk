@@ -176,6 +176,7 @@ export interface SwapRouteLegs {
   toToken: Token;
   /** Restore a public tag rail without granting it live quote authority. */
   zkMoneyDestination?: boolean;
+  ordinaryDestination?: Pick<SwapRouteLegs, "toChainId" | "toToken"> | null;
 }
 
 /**
@@ -361,6 +362,8 @@ export interface UseSwapRouteResult {
   routeCheck: RouteCheck;
   /** Quotes and execution are blocked unless the exact selected route is known and supported. */
   routeBlocked: boolean;
+  /** Read the return destination before Transfer temporarily replaces both legs. */
+  snapshotRoute: () => SwapRouteLegs;
   /** Set both legs in one batch; for the restore paths (prefill, resume). */
   applyRoute: (legs: SwapRouteLegs) => void;
 }
@@ -1088,7 +1091,7 @@ export function useSwapRoute({
   // (retry prefill, resumed swap) set the amount and the settlement mode from
   // the record themselves, so clearing them here would undo the restore.
   const applyRoute = useCallback((legs: SwapRouteLegs): void => {
-    ordinaryDestination.current = null;
+    ordinaryDestination.current = legs.ordinaryDestination ?? null;
     setZkMoneyDestination(legs.zkMoneyDestination === true);
     setFromChainId(legs.fromChainId);
     setToChainId(legs.toChainId);
@@ -1185,6 +1188,14 @@ export function useSwapRoute({
     destinationChainBlockedReason,
     routeCheck,
     routeBlocked: routeCheck.status !== "supported",
+    snapshotRoute: () => ({
+      fromChainId,
+      toChainId,
+      fromToken,
+      toToken,
+      zkMoneyDestination,
+      ordinaryDestination: ordinaryDestination.current,
+    }),
     applyRoute,
   };
 }

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Ramp shows a still dot while a payment needs attention. In classic it points to Trade, then to Buy or Cash out inside. A screen reader announces the first issue. Returning with the same wallet restores saved unconfirmed payments without changing stored receipts.
 - GBP is a display currency, and the default in the United Kingdom, Jersey, Guernsey and the Isle of Man: the account overview and the swap confirmation read "£1,234.50". Its rate is the feed's tGBP price; with none, or an old one, they stay in USD.
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
@@ -66,6 +67,11 @@
 
 - Classic Transfer only attributes a stablecoin shortfall to network costs when the quote identifies costs as the cause or the known fees account for more than half the loss.
 
+- Activity shows `Pending` for a completed Buy while a follow-on step is still open. The amount paid stays visible.
+- Swap keeps the privacy choice after a Transfer quote and clears the amount and recipient. Shielded asks for a fresh tag. Reloading starts from the page defaults.
+- Public gets a brief highlight when Swap automatically switches from Stealth to Public after checking routes.
+- Tapping the highlighted Stealth option confirms that choice even while routes are loading.
+- Once the wallet UI has loaded, Swap keeps the main button in place through the route check on a supported default opening. Screen readers still announce the check.
 - An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".
 - Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
 - `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
@@ -74,6 +80,7 @@
 - "First time sending here" can no longer be missed: the review shows it too, and with Stealth, which has no review, it stays on the form while `To` is typed in.
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did.
+- Cash out checks that the deposit receipt was saved before asking the wallet. If the check fails, no deposit is requested and the alert reads “Deposit not sent.” You can try again while still on the same order. A USDC approval may already have gone through.
 - A frame that asks for Candidate D on a deployment that shows classic, as xochi.fi's pages do, is Candidate D on every screen. Buy's and Cash out's payment apps, Send with its token picker, Swap's zk.money button and Activity's history still showed classic, and bug reports said classic. A frame without tabs (`layout=swap`) now gets the look it asks for too. A frame that does not ask is unchanged.
 - Claims opened in a new tab keeps the `presentation` its frame was given, as it keeps the theme. A frame opens Claims this way when it has no tabs (`layout=swap`) or its `tabs` leave Claims out.
 - A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
