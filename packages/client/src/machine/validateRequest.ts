@@ -24,7 +24,9 @@ import {
   MAX_SLIPPAGE_PERCENT,
   MAX_SLIPPAGE_BPS,
   isValidTronAddress,
+  tradedToken,
 } from "../shared/index.js";
+import { ROUTE_UNAVAILABLE } from "../shared/quoteErrors.js";
 import type { QuoteRequest } from "./wire.js";
 
 // ============================================================
@@ -268,6 +270,20 @@ const validateSameToken = (p: Partial<QuoteRequest>): string[] =>
     ? ["Cannot swap token to itself"]
     : [];
 
+/**
+ * An expanded quote is asked only between tokens this client holds (`tradedToken`), so a
+ * hand-built request meets the rule the route model lists by. A request states a token by its
+ * chain and address alone.
+ */
+export const validateTradedTokens = (params: Partial<QuoteRequest>): string[] => {
+  const held = (chainId?: number, address?: string) =>
+    chainId !== undefined && !!address && tradedToken(chainId, address) !== undefined;
+  return !params.expandedQuote ||
+    (held(params.fromChainId, params.fromToken) && held(params.toChainId, params.toToken))
+    ? []
+    : [ROUTE_UNAVAILABLE];
+};
+
 /** Every reason `params` is not a sendable quote request, judged at `nowMs`. */
 export const validateSwapParams = (
   params: Partial<QuoteRequest>,
@@ -290,6 +306,7 @@ export const validateSwapParams = (
     ...validateRecipientTag(params.recipientTag),
     ...validateRecipientExclusive(params),
     ...validateCode(params.promo, "promo"),
+    ...validateTradedTokens(params),
   ];
   return { isValid: errors.length === 0, errors };
 };

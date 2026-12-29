@@ -23,6 +23,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 ### Changed
 
 - A token trades, on either side and in a preview too, only when the matrix states the chain, address, symbol and decimals this client holds for it (`tradedToken`); any other token is dropped with its routes. Besides the registry that is bridged USDC on Optimism, Polygon and Arbitrum, native ETH where it is the chain's own asset, BTC, SOL, and USDC on Solana. A new token needs a client release before it is offered.
+- An expanded quote request (`expandedQuote`) for a token this client does not hold at the stated chain and address is refused before it is sent, a hand-built one included: `validateSwapParams` answers, and `getQuote` rejects, with "This route is not available right now." An ordinary request is not affected.
 - With `expandedRoutes.longTail` off, a token the registry marks `longTail` is listed nowhere, whatever class the matrix gives it.
 - A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
 - A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.

@@ -2,7 +2,7 @@ const UNAVAILABLE = "This trade could not be quoted.";
 const BUSY = "The quote service is busy. Try again shortly.";
 const AUTH = "Authentication required to quote this route.";
 const NO_LIQUIDITY = "Not enough liquidity for this route.";
-const ROUTE_UNAVAILABLE = "This route is not available right now.";
+export const ROUTE_UNAVAILABLE = "This route is not available right now.";
 
 /** The public category vocabulary and its client-owned copy. */
 const MESSAGES: ReadonlyMap<string, string> = new Map([
