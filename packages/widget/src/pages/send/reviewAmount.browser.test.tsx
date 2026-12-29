@@ -56,6 +56,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
             });
             const tag = "coastal-harbour-northwest-trading-circle-regional-cooperative.zk.money";
             const signedOut = document.title === "sign-in";
+            const review = {needsSignIn:signedOut, expiresAt:document.title === "expired" ? 0 : undefined};
             const payout = "4680118517760000000000";
             return <QueryClientProvider client={client}>
               <div className="widget-bar">
@@ -79,7 +80,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
                       </section>
                     </div>
                     <div className="trade-card__receipt">
-                      {signedOut ? <HighFeeReviewCard classicSend highFeeReview={{needsSignIn:true}} reviewedTerms={{feeUsd:"$0.05",minimum:"1.94 USDC"}}/> :
+                      {signedOut || ["signed","expired"].includes(document.title) ? <HighFeeReviewCard classicSend highFeeReview={review} reviewedTerms={{feeUsd:"$0.05",minimum:"1.94 USDC"}}/> :
                         <QuoteDetails look="classic" sendMode="Shielded" recipientTag={tag}
                           fromAmount="4875123456" fromSymbol="USDC" fromDecimals={6} fromChainId={8453}
                           toSymbol="DAI" toDecimals={18} toChainId={1} quoteExpiresIn={600}
@@ -125,7 +126,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
               </section>
             </div>;
           }
-          createRoot(document.getElementById("root")).render(["host","chip","sign-in"].includes(document.title) ? <ShieldedReview/> : document.title.endsWith(".money") ? <Quote/> :
+          createRoot(document.getElementById("root")).render(["host","chip","sign-in","signed","expired"].includes(document.title) ? <ShieldedReview/> : document.title.endsWith(".money") ? <Quote/> :
             <section className="send-review send-review--transfer">
               <div className="flow-line">
                 <i style={{ width: 28, height: 28 }} />
@@ -149,7 +150,8 @@ describe.skipIf(!available)("the amount in Send's review", () => {
   }, 120_000);
   afterAll(async () => browser?.close());
 
-  it.each(["chip", "host", "sign-in"])("fits the short classic quote with %s", async (mode) => {
+  const modes = ["chip", "host", "sign-in", "signed", "expired"] as const;
+  it.each(modes)("fits the short classic quote with %s", async (mode) => {
     const page = await browser.newPage({ viewport: { width: 344, height: 542 } });
     try {
       await page.setContent(
@@ -160,7 +162,16 @@ describe.skipIf(!available)("the amount in Send's review", () => {
       const back = page.locator(".send-bar__back");
       await back.waitFor({ timeout: 3000 });
       await page.evaluate(() => document.fonts.ready);
-      if (mode === "sign-in") {
+      if (mode !== "chip" && mode !== "host") {
+        const primary = {
+          "sign-in": "Sign in to review high fees",
+          signed: "I understand, continue",
+          expired: "Get a new quote",
+        }[mode];
+        await expect
+          .poll(() => page.locator(".high-fee-review__action").allInnerTexts())
+          .toEqual([primary, "Not now"]);
+        if (mode !== "sign-in") return;
         expect(await page.locator("[data-sign-in]").isVisible()).toBe(true);
         expect(await chip.evaluate((el) => getComputedStyle(el).position)).not.toBe("absolute");
         return;

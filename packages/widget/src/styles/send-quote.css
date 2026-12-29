@@ -496,10 +496,8 @@
 :root:not([data-look]) .send-quote .high-fee-review__terms dd {
   margin-right: 6px;
 }
-:root:not([data-look]) .send-quote .high-fee-review__action:is(.btn--secondary, [data-sign-in]) {
-  text-transform: none;
-}
 :root:not([data-look]) .send-quote .high-fee-review__action {
+  text-transform: none;
   width: auto;
   padding: 3px 6px;
   font-size: 12px;
