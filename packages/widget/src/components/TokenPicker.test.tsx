@@ -194,6 +194,12 @@ describe("TokenPicker", () => {
     expect(
       options().map((option) => option.querySelector(".cd-picker__symbol")?.textContent),
     ).toEqual(["Ethereum", "Base", "Arbitrum"]);
+    // Back, the token and the search are one line; the title is only read out.
+    const line = document.querySelector(".cd-picker__panel")!.firstElementChild!;
+    expect(line.contains(screen.getByRole("button", { name: "Back to tokens" }))).toBe(true);
+    expect(line.contains(search())).toBe(true);
+    expect(line.textContent).toBe("Selected token: USDC");
+    expect(screen.queryByText(/Select Network|USD Coin/)).toBeNull();
     // The current pick is the selected option.
     expect(options()[1]?.getAttribute("aria-selected")).toBe("true");
 

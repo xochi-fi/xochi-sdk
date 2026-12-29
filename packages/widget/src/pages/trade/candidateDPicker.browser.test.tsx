@@ -11,7 +11,7 @@
  *     sideways; a short viewport scrolls the list, never the page;
  *   - Back, the Popular chips, the search and every row are at least 44 px
  *     in both directions;
- *   - no symbol or network name is cut, the title included; text is 11 px or
+ *   - no symbol or network name is cut, the chosen token's included; text is 11 px or
  *     more;
  *   - a row that can't be picked has a dashed edge, not only a colour, and
  *     its reason wraps rather than being cut;
@@ -197,7 +197,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
             `${element.className} ${Math.round(box(element).width)}x${Math.round(box(element).height)}`,
         );
       const clipped = Array.from(
-        document.querySelectorAll<HTMLElement>(".cd-picker__symbol, .cd-picker__title"),
+        document.querySelectorAll<HTMLElement>(".cd-picker__symbol, .cd-picker__chosen"),
       )
         .filter((element) => element.scrollWidth > element.clientWidth + 0.5)
         .map((element) => element.textContent);
@@ -340,9 +340,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
         row.removeAttribute("id");
         list.append(row);
       }
-      const controls = panel.querySelectorAll(
-        ".cd-picker__title, .cd-picker__back, .cd-picker__search",
-      );
+      const controls = panel.querySelectorAll(".cd-picker__close, .cd-picker__search");
       const tops = () => Array.from(controls, (control) => control.getBoundingClientRect().top);
       const before = tops();
       list.scrollTop = list.scrollHeight;

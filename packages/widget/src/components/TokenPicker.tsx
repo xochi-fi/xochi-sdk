@@ -12,7 +12,7 @@
  *     and the wallet's balance over its value. Only the list scrolls. A symbol
  *     on one network shows its address there and is picked at once; on several,
  *     the next step asks which.
- *   - Network ("Select Network · From/To", search "Name or chain ID"): one row
+ *   - Network (Back, the chosen token and "Name or chain ID" on one line): one row
  *     per network the chosen symbol is on, with its address, balance and value
  *     there. Opened directly to change only the network (a fixed token).
  *     zk.money is no network: Shielded's segment chooses it (item 545).
@@ -675,27 +675,19 @@ export function TokenPicker({
       onKeyDown={onDialogKeyDown}
     >
       <div className="cd-picker__panel">
-        {step === "network" && (
-          <div className="cd-picker__head">
+        <div className="cd-picker__searchline">
+          {step === "network" && (
             <button type="button" className="cd-picker__back" onClick={back} aria-label={backLabel}>
               <BackIcon />
             </button>
-            <h2 className="cd-picker__title" aria-hidden="true">
-              {title} · <span className="cd-picker__side">{side}</span>
-            </h2>
-          </div>
-        )}
-
-        {step === "network" && mode === "token" && chosen && (
-          <p className="cd-picker__chosen">
-            <TokenIcon symbol={chosen.symbol} className="cd-picker__logo" />
-            <span className="sr-only">Selected token: </span>
-            <span>{chosen.symbol}</span>
-            <span className="cd-picker__muted">{chosen.name}</span>
-          </p>
-        )}
-
-        <div className="cd-picker__searchline">
+          )}
+          {step === "network" && mode === "token" && chosen && (
+            <p className="cd-picker__chosen">
+              <TokenIcon symbol={chosen.symbol} className="cd-picker__logo" />
+              <span className="sr-only">Selected token: </span>
+              <span>{chosen.symbol}</span>
+            </p>
+          )}
           <label className="cd-picker__search">
             <span className="cd-picker__search-icon">
               <SearchIcon />

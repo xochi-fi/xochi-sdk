@@ -2,8 +2,8 @@
    `components/TokenPicker.tsx`). A sub-page over the widget: the page colour
    behind one frame like the swap card's (up to 440 px, 10 px padding, 8 px
    radius), holding:
-   - the search and Close, over the network chips; on the network step Back and
-     "Select Network · To", then the token, then the search;
+   - the search and Close, over the network chips; on the network step Back,
+     the token's logo and symbol, and the search, on one line;
    - the rows, 52 px at every width: the logo, the symbol over its networks'
      badges (a lone network's address beside its badge) or the reason it can't
      be picked, the balance over its value, then an arrow or a copy button;
@@ -95,8 +95,7 @@
   color: var(--cd-t2);
 }
 
-/* The token step's head: one search field (a symbol, a name or a pasted
-   address) and Close beside it. */
+/* Each step's head: the search with Close, or Back, the token and the search. */
 :root[data-look="candidate-d"] .cd-picker__searchline {
   display: flex;
   align-items: center;
@@ -192,6 +191,7 @@
 
 :root[data-look="candidate-d"] .cd-picker__chosen {
   display: flex;
+  flex-shrink: 0;
   margin: 0;
   align-items: center;
   gap: 8px;
