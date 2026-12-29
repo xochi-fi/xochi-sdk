@@ -338,7 +338,7 @@ afterEach(() => {
 });
 
 describe("send to an address", () => {
-  it("names both funding sources and changes only the pressed choice on a tap", async () => {
+  it("switches funding sources and guards against restoring Pay with in the new look", async () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const group = within(screen.getByRole("group", { name: "Funding source" }));

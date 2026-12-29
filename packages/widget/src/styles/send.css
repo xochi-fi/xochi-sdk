@@ -1295,12 +1295,18 @@
 }
 
 /* 44 px to tap over the name and the line below, which take none. */
-.send-review--transfer > .send-recipient strong + .address-value {
+.send-review--transfer
+  > .send-recipient
+  :is(strong, .send-review-name:not(:has(.send-identity)))
+  + .address-value {
   margin-block: -13px;
 }
 
 /* Open, it takes two lines: clear of the name. */
-.send-review--transfer > .send-recipient strong + .address-value:has([aria-expanded="true"]) {
+.send-review--transfer
+  > .send-recipient
+  :is(strong, .send-review-name:not(:has(.send-identity)))
+  + .address-value:has([aria-expanded="true"]) {
   margin-block: -4px;
 }
 

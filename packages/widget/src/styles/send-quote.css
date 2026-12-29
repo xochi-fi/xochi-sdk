@@ -134,7 +134,7 @@
   position: relative;
   min-width: 0;
 }
-.send-review-name:has(button) {
+.send-review-name:has(.send-identity) {
   min-height: 44px;
   text-decoration: underline dotted;
   text-underline-offset: 2px;
@@ -278,7 +278,7 @@
 :root:not([data-look]) .send-quote .trade-card[data-stacked] .input-group {
   padding: 0;
 }
-:root:not([data-look]) .send-quote [data-stacked] .input-row {
+:root:not([data-look]) .send-quote [data-stacked] .input-row:not(.input-row--expanded) {
   height: 29px;
   align-items: center;
   flex-direction: row-reverse;
@@ -525,15 +525,6 @@
 :root:not([data-look]) .send-review--transfer .send-recipient {
   padding-block: 3px;
   order: 0;
-}
-:root:not([data-look]) .send-review--transfer .send-review-name:not(:has(button)) + .address-value {
-  margin-block: -13px;
-}
-:root:not([data-look])
-  .send-review--transfer
-  .send-review-name:not(:has(button))
-  + .address-value:has([aria-expanded="true"]) {
-  margin-block: -4px;
 }
 :root:not([data-look]) .send-review--transfer .send-summary {
   order: 0;

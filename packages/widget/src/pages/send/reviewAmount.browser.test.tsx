@@ -64,7 +64,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
                         <span className="token-symbol">DAI on zk.money</span>
                       </div>
                     </div>
-                  </div></div>
+                  </div><div className="trade-card__receipt"><div className="quote-headline">Refund</div></div></div>
                 </div>
               </section>
             </div>;
@@ -115,9 +115,24 @@ describe.skipIf(!available)("the amount in Send's review", () => {
         ).toBe(true);
       }
       await page.getByRole("button", { name: "Show all" }).click({ timeout: 3000 });
+      const amount = (await page.locator(".amount-input").boundingBox())!;
+      const refund = (await page.locator(".quote-headline").boundingBox())!;
+      expect(amount.y + amount.height).toBeLessThanOrEqual(refund.y);
       await page.getByRole("button", { name: "Show less" }).click({ timeout: 3000 });
-      await page.setViewportSize({ width: 900, height: 760 });
+      await name.click();
+      const dialog = page.getByRole("dialog");
+      await page.keyboard.press("Escape");
+      await expect.poll(() => name.evaluate((el) => el === document.activeElement)).toBe(true);
+      await name.click();
+      await page.setViewportSize({ width: 460, height: 629 });
       await expect.poll(() => name.count()).toBe(0);
+      expect(await dialog.isVisible()).toBe(true);
+      await dialog.getByRole("button", { name: "Back" }).click();
+      await expect
+        .poll(() =>
+          page.locator(".send-review-name strong").evaluate((el) => el === document.activeElement),
+        )
+        .toBe(true);
     } finally {
       await page.close();
     }
