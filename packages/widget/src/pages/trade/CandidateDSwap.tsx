@@ -109,7 +109,8 @@ export function SettlementSegments({
             tabIndex={option.id === tabStop ? 0 : -1}
             title={option.title}
             onClick={() => {
-              if (!checked) onChoose(option.id);
+              // The highlighted Stealth default is provisional until chosen.
+              if (!checked || option.id === "stealth") onChoose(option.id);
             }}
           >
             {option.icon}

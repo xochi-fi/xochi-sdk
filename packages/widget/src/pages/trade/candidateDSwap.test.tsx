@@ -218,7 +218,7 @@ describe("Candidate D swap card", () => {
     );
   });
 
-  it("moves from the focused radio when a choice is refused", () => {
+  it("confirms only checked Stealth and moves from the focused radio when a choice is refused", () => {
     // The panel can refuse a choice (it keeps the old one): keys go on from
     // the radio that has focus, so focus is never held in place.
     const options = (["public", "stealth", "shielded"] as const).map((id) => ({
@@ -230,12 +230,23 @@ describe("Candidate D swap card", () => {
       disabled: false,
     }));
     const onChoose = vi.fn();
-    render(<SettlementSegments options={options} selected="public" onChoose={onChoose} />);
+    const segments = (selected: "public" | "stealth" | "shielded") => (
+      <SettlementSegments options={options} selected={selected} onChoose={onChoose} />
+    );
+    const { rerender } = render(segments("public"));
     const [publicRadio, stealthRadio, shieldedRadio] = screen.getAllByRole("radio") as [
       HTMLElement,
       HTMLElement,
       HTMLElement,
     ];
+    fireEvent.click(publicRadio);
+    rerender(segments("shielded"));
+    fireEvent.click(shieldedRadio);
+    rerender(segments("stealth"));
+    fireEvent.click(stealthRadio);
+    expect(onChoose.mock.calls).toEqual([["stealth"]]);
+    onChoose.mockClear();
+    rerender(segments("public"));
     publicRadio.focus();
     fireEvent.keyDown(publicRadio, { key: "ArrowRight" });
     expect(document.activeElement).toBe(stealthRadio);

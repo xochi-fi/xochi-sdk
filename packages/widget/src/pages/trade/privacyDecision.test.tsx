@@ -25,7 +25,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderTrade, apiStub } from "./harness.js";
 import { FALLBACK_CAPABILITIES } from "../../lib/capabilities.js";
 import { SwapPanel } from "./SwapPanel.js";
@@ -446,6 +446,63 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect(modeCaption()?.textContent).toBe("Try another route");
     expect(screen.queryByText(/Stealth pays out on/)).toBeNull();
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
+  });
+
+  it("keeps a confirmed Stealth choice when an early amount leaves the pair public-only", async () => {
+    const held = Promise.withResolvers<void>();
+    const body = capabilityBody("live", [
+      PUBLIC_ROUTE,
+      ETHEREUM_STEALTH_ROUTE,
+      { ...ETHEREUM_STEALTH_ROUTE, destination: { kind: "chain", chain_id: BASE, token: "DAI" } },
+    ]);
+    const capabilities = {
+      ...body.capabilities,
+      cross_chain_only: false,
+      stealth_chains: [BASE, ETHEREUM],
+      // The destination hint follows the advertised chain order.
+      chains: [
+        {
+          chain_id: BASE,
+          chain_name: "Base",
+          vm_type: "evm",
+          stealth_factory_address: SIMPLE_ACCOUNT_FACTORY,
+        },
+        ...body.capabilities.chains.filter((chain) => chain.chain_id !== BASE),
+      ],
+    };
+    const quote = vi.fn();
+    const api = apiStub({
+      "/api/capabilities": { body: { ...body, capabilities } },
+      "/api/intent/quote": { answer: quote },
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/capabilities")) await held.promise;
+      return api(input, init);
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderTrade(<SwapPanel />, {
+        connected: true,
+        automaticRoute: true,
+        awaitCapabilities: false,
+      });
+      if (!candidateD()) fireEvent.click(mode("Stealth"));
+      expect(selected()).toEqual(["Stealth"]);
+      fireEvent.click(mode("Stealth"));
+      fireEvent.change(payAmount(), { target: { value: "25" } });
+      held.resolve();
+      const guidance = await screen.findByText(/No Stealth on this pair/, {}, WAIT);
+      expect(guidance.textContent).toBe("No Stealth on this pair. Choose Base or Ethereum.");
+      // Let the quote debounce elapse before checking for a leaked request.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(selected()).toEqual(["Stealth"]);
+      expect(payAmount().value).toBe("25");
+      expect(quote).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("distinguishes loading routes from a failed capability read", async () => {
