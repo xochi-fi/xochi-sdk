@@ -1,4 +1,5 @@
-import { tokenLabel, truncateAddress, twoCents } from "../../utils/format.js";
+import { tokenLabel } from "@xochi/client";
+import { truncateAddress, twoCents } from "../../utils/format.js";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   RampIntent,
