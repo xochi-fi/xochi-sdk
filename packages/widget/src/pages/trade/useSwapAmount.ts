@@ -114,7 +114,6 @@ export interface UseSwapAmountParams {
   exactOutputAvailable?: boolean;
   /** The selected route's own limit on one order, in USD. */
   routeMaximumUsd?: number;
-  /** The payout is to a zk.money tag, which takes `ZKMONEY_CAP_DAI` per send. */
   zkMoneyDestination: boolean;
 }
 
@@ -769,13 +768,11 @@ export function useSwapAmount({
     if (declined === null || !declineMatchesOrigin(declined, fromChainId, fromToken.address)) {
       return null;
     }
-    const quote = intent.quote;
     const guidance = amountTooLargeGuidance({
-      // A limit over the tag's cap would offer an amount the tag refuses next.
       quote:
-        zkMoneyDestination && quote && (quote.maxOrderUsd ?? quote.maxFromAmount) !== undefined
-          ? { ...quote, maxOrderUsd: Math.min(quote.maxOrderUsd ?? Infinity, ZKMONEY_CAP_DAI) }
-          : quote,
+        zkMoneyDestination && intent.quote?.maxOrderUsd
+          ? { ...intent.quote, maxOrderUsd: Math.min(intent.quote.maxOrderUsd, ZKMONEY_CAP_DAI) }
+          : intent.quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
       // A live print only: an old price would size the retry wrong. USD

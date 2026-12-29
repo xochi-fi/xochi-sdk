@@ -785,6 +785,7 @@ describe("zk.money destination", () => {
       { max_order_usd: 1000, max_to_amount: cap },
       "990",
     ],
+    ["a limit without a figure", "5000", {}, undefined],
     ["the tag's own cap", "5000", { error_category: "amount_above_cap" }, null],
   ] as const)("names the cap a send to a tag has to meet: %s", async (_, amount, limit, retry) => {
     const refusal = quoteWire({
@@ -801,7 +802,7 @@ describe("zk.money destination", () => {
       expect(shown).not.toBeNull();
       return shown!;
     }, WAIT);
-    const lower = retry === "990";
+    const lower = retry === "990" || retry === undefined;
     const part = (name: string) => box.querySelector(`.error-${name}`)?.textContent;
     expect([part("icon"), part("title"), part("reason"), part("suggestion")]).toEqual(
       lower
@@ -815,7 +816,7 @@ describe("zk.money destination", () => {
       offered.map((button) => (button.ariaLabel ?? button.textContent)?.split(": ")[1]),
     ).toEqual(retry ? [`${retry} USDC`] : []);
     if (candidateD())
-      expect(document.body.textContent?.includes("Outside limits")).toBe(retry !== null);
+      expect(document.body.textContent?.includes("Outside limits")).toBe(Boolean(retry));
     if (!offered[0]) return;
     fireEvent.click(offered[0]);
     expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe(retry);

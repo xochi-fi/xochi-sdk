@@ -24,18 +24,12 @@ export const ZKMONEY_ARRIVAL_NOTE = "zk.money takes about $0.40";
 export const ZKMONEY_FLOOR_DAI = 1;
 export const ZKMONEY_CAP_DAI = 4900;
 
-/**
- * The category a quote to a tag is shown under. The venue's own limit answers first and says
- * `amount_too_large`; at the tag's cap or over it, the cap is what the sender has to meet.
- */
-export function zkMoneyCategory(
-  category: string | undefined,
-  quote: Pick<QuoteResponse, "maxOrderUsd" | "maxToAmount"> | null,
-): string | undefined {
-  if (category !== "amount_too_large" || !quote) return category;
-  const { maxOrderUsd = Infinity, maxToAmount } = quote;
-  const limit = Math.min(maxOrderUsd, maxToAmount ? Number(maxToAmount) / 1e18 : Infinity);
-  return limit >= ZKMONEY_CAP_DAI && limit < Infinity ? "amount_above_cap" : category;
+/** The venue's limit refuses first; at the tag's cap or over it, the cap is what binds. */
+export function overCap(quote: QuoteResponse | null): boolean {
+  if (quote?.errorCategory !== "amount_too_large") return false;
+  const { maxOrderUsd = Infinity, maxToAmount = Infinity } = quote;
+  const limit = Math.min(maxOrderUsd, Number(maxToAmount) / 1e18);
+  return limit >= ZKMONEY_CAP_DAI && limit < Infinity;
 }
 
 /** The Worker's spelling of a tag: lowercase, no `@`, DNS-label characters. */
