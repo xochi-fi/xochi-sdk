@@ -667,6 +667,33 @@ describe("amount-too-small guidance (R7)", () => {
   const main = () => document.querySelector<HTMLButtonElement>(".submit-btn")!;
   const inBox = () => document.querySelector(".decline-guidance button")?.textContent;
   it.each([
+    [0.280000001, 1, 290_000n, "0.29", "0.29"],
+    [0.39, 3000, 130n, "0.39", "0.00013"],
+  ] as const)(
+    "fills the minimum %s on an exact balance",
+    async (minimum, price, tokenBalance, label, amount) => {
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/prices": { body: liveFeed({ USDC: price }) },
+          "/api/intent/quote": {
+            body: { ...declined(), minimum_amount_usd: minimum, min_fillable_usd: 0.01 },
+          },
+        }),
+      );
+      await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453, tokenBalance });
+      fireEvent.change(payAmount(), { target: { value: "0.00001" } });
+      const button = await screen.findByRole(
+        "button",
+        { name: `Increase to at least $${label}` },
+        WAIT,
+      );
+      fireEvent.click(button);
+      expect(payAmount().value).toBe(amount);
+    },
+  );
+
+  it.each([
     [
       "a failed quote",
       { connected: true, walletChainId: 8453, tokenBalance: 900_000_000n },

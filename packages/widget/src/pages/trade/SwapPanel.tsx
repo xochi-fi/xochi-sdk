@@ -846,13 +846,13 @@ export function SwapPanel({
     amountRefused &&
     !locked("amount") &&
     amountGuidance.prefillAmount !== null &&
-    amountGuidance.minimumUsd !== null &&
+    amountGuidance.increaseUsd !== null &&
     !(
       candidateD &&
       currentBalance !== null &&
       parseUnits(amountGuidance.prefillAmount, fromToken.decimals) > currentBalance
     )
-      ? `Increase to at least $${amountGuidance.minimumUsd.toFixed(2)}`
+      ? `Increase to at least $${amountGuidance.increaseUsd}`
       : null;
   const increasesOnMain = candidateD && increaseLabel !== null && !!cta.quoteFailed;
   const mainRetry =
