@@ -271,7 +271,7 @@ export function useOfframp(
     if (!displayed) return;
     const { ref, snapshot } = displayed;
     const reasons = rampEnded(snapshot) ? [] : rampRecoveryReasons(snapshot);
-    observe("offramp", ref, reasons);
+    observe("offramp", ref, reasons, "display");
     if (reasons.length) return () => observe("offramp", ref, [], "forget");
   }, [displayed, observe]);
 

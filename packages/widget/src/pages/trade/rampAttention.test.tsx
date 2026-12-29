@@ -175,6 +175,68 @@ it("restores a deposit, keeps its dot while hidden and rechecks on return", asyn
   marked("Ramp");
 });
 
+const cashKey = STORAGE_KEYS.localOfframpsPrefix + TEST_ACCOUNT.toLowerCase();
+function removeDeposit() {
+  localStorage.removeItem(cashKey);
+  fireEvent(window, new StorageEvent("storage", { key: cashKey }));
+}
+
+it("ends a hidden recovery on removal and announces a later Buy", async () => {
+  modern.cash();
+  const { send } = await modern.open();
+  const status = document.querySelector('main + [role="status"][aria-live="polite"]')!;
+  const notice = "Your payment needs attention.";
+  expect(status.textContent).toBe(notice);
+  fireEvent.click(marked("Ramp"));
+  fireEvent.click(marked("Cash out"));
+  await screen.findByText("Deposit unconfirmed", {}, WAIT);
+  fireEvent.click(tab("Swap"));
+  marked("Ramp");
+  removeDeposit();
+  tab("Ramp");
+  expect(status.textContent).toBe("");
+  act(() => modern.buy.upsertRampSummary(purchase));
+  expect(status.textContent).toBe(notice);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("keeps saved doubt through a failed storage read until removal is confirmed", async () => {
+  modern.cash();
+  const { send } = await modern.open();
+  const get = Storage.prototype.getItem;
+  const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+    this: Storage,
+    key,
+  ) {
+    if (key === cashKey) throw new DOMException("unavailable");
+    return get.call(this, key);
+  });
+  try {
+    fireEvent(window, new StorageEvent("storage", { key: cashKey }));
+    marked("Ramp");
+  } finally {
+    read.mockRestore();
+  }
+  removeDeposit();
+  tab("Ramp");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("keeps displayed doubt despite a removed or settled receipt until the screen closes", async () => {
+  modern.cash();
+  const { send } = await modern.open();
+  fireEvent.click(marked("Ramp"));
+  fireEvent.click(marked("Cash out"));
+  await screen.findByText("Deposit unconfirmed", {}, WAIT);
+  removeDeposit();
+  marked("Cash out");
+  act(() => modern.cash("delivered"));
+  marked("Cash out");
+  fireEvent.click(tab("Swap"));
+  tab("Ramp");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("ignores another wallet and unoffered destinations, even when saved", async () => {
   modern.buy.upsertRampSummary({ ...purchase, wallet: TEST_ACCOUNT_B.toLowerCase() });
   modern.cash();
