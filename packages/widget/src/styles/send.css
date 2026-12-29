@@ -817,6 +817,27 @@
   inset: 0 0 -8px;
 }
 
+/* Keep the ring below the selected tab without changing the tap area. */
+.launch-screen .widget-panel > .send-bar button:focus-visible {
+  outline-style: none;
+  box-shadow: none;
+}
+
+.send-bar button:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 5px 4px;
+  outline: 2px solid;
+  outline-color: inherit;
+  outline-offset: 2px;
+  pointer-events: none;
+}
+
+/* The funding buttons have no padding beside their icons or text. */
+.send-source button:focus-visible::before {
+  inset-inline: 0;
+}
+
 .send-bar button:is(:hover, [aria-pressed="true"]) {
   color: var(--pearl-cream);
 }
