@@ -47,7 +47,8 @@
             "pattern": "^0x[0-9a-f]{40}$"
           },
           "symbol": {
-            "type": "string"
+            "type": "string",
+            "description": "Registry label. Identify the token by chain_id and token address."
           },
           "decimals": {
             "type": "integer",
