@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { AssetsStrip } from "../../components/AssetsStrip.js";
+import { supportedOriginCopy } from "../../lib/errorCategory.js";
 import { TokenPicker } from "../../components/TokenPicker.js";
 import { TokenSearchModal } from "../../components/TokenSearchModal.js";
 import { parseWidgetCapabilities } from "../../hooks/useCapabilities.js";
@@ -92,11 +94,24 @@ it("keeps the original deployment in quotes, funding links and saved Activity", 
     }),
   );
   window.history.replaceState({}, "", link);
-  const view = await renderTrade(<SwapPanel />, {
-    connected: true,
-    walletChainId: 42161,
-    tokenBalance: 100_000_000n,
-  });
+  const view = await renderTrade(
+    <>
+      <AssetsStrip />
+      <SwapPanel />
+    </>,
+    {
+      connected: true,
+      walletChainId: 42161,
+      tokenBalance: 100_000_000n,
+    },
+  );
+  expect(
+    await screen.findByTitle("Tokens Xochi can send: USDC.e and USDC.", {}, WAIT),
+  ).toBeTruthy();
+  expect(supportedOriginCopy(offer.originSymbols)).toBe(
+    "Only USDC.e and USDC can be sent to a different chain.",
+  );
+  expect(offer.originSymbols).toEqual(["USDC_E", "USDC"]);
   fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "25" } });
   // The quote identifies the token by contract address, not ticker.
   await waitFor(

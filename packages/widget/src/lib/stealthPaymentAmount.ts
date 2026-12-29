@@ -1,6 +1,7 @@
 import { announcedPayout } from "@xochi/signer";
 import { listedTokenInfo } from "./tokenInfo.js";
-import { tokenLabel, formatTokenAmount } from "../utils/format.js";
+import { tokenLabel } from "@xochi/client";
+import { formatTokenAmount } from "../utils/format.js";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 
 /** The registry token a payment pays out in, or null when it cannot be shown honestly. */

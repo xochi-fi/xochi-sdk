@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import type { QuoteResponse, Token } from "../../types/intent.js";
+import { tokenLabel } from "@xochi/client";
 import {
-  tokenLabel,
   formatTokenAmount,
   payoutDisplayDecimals,
   payoutFieldDecimals,
