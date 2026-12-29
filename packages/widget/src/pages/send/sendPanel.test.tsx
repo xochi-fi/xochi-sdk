@@ -1368,7 +1368,7 @@ describe("send with Stealth to someone else", () => {
     expect(prompts(calls)).toEqual([]);
 
     fireEvent.click(within(modal).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(card.getByRole("button", { name: "Back to Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
     fireEvent.click(topTab("Trade"));
     fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "5" } });
 
@@ -1463,7 +1463,12 @@ describe("send with Stealth to someone else", () => {
     expect(within(card).queryByRole("button", { name: "Pay me instead" })).toBeNull();
     expect(within(card).queryByRole("button", { name: /change network|change token/i })).toBeNull();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Back to Send" }));
+    // A step of Send: the way back stands where the switch did.
+    expect(screen.queryByRole("group", { name: "Send or receive" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
+    const choice = within(screen.getByRole("group", { name: "Send or receive" }));
+    expect(choice.getByRole("button", { name: "Send", pressed: true })).toBeTruthy();
+    expect(choice.getByRole("button", { name: "Receive", pressed: false })).toBeTruthy();
     expect(panel.getByLabelText<HTMLInputElement>("To").value).toBe(META);
     expect(panel.getByLabelText<HTMLInputElement>("Amount").value).toBe("5");
     expect(panel.getByText("Stealth")).toBeTruthy();
