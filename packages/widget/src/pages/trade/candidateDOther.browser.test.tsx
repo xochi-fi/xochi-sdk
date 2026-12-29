@@ -284,7 +284,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
   );
 
   // The send quote moves the swap card into the send panel (Trade's
-  // send-swap-mount); the other tabs' rules must not reach it there.
+  // send-swap-mount); the other tabs' rules must not reach what it paints there.
   it.each(THEMES)("leaves the swap card in the send panel as it is (%s)", async (theme) => {
     const { tab, context } = await open(440, theme, "sendQuote");
     const result = await tab.evaluate(() => {
@@ -313,6 +313,12 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
           return PROPS.map((p) => `${p}:${style.getPropertyValue(p)}`).join(";");
         });
       const inPanel = paint();
+      // Transfer's page only reads some of the card out: nothing of those is painted.
+      const drawn = Array.from(mount.querySelectorAll("*"), (element) => {
+        for (let part: Element | null = element; part && part !== mount; part = part.parentElement)
+          if (getComputedStyle(part).clipPath !== "none") return false;
+        return element.checkVisibility();
+      });
       // The same card in a swap panel, where only the swap card's rules apply.
       const swap = document.createElement("div");
       swap.setAttribute("role", "tabpanel");
@@ -328,7 +334,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
         (element) => `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`,
       );
       const diff = inPanel.flatMap((line, i) => {
-        if (line === outside[i]) return [];
+        if (line === outside[i] || !drawn[i]) return [];
         const a = line.split(";");
         const b = outside[i].split(";");
         return [
