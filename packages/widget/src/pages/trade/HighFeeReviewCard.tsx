@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import type { QuoteResponse, Token } from "../../types/intent.js";
 import {
+  tokenLabel,
   formatTokenAmount,
   payoutDisplayDecimals,
   payoutFieldDecimals,
@@ -26,7 +27,7 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
   };
   const format = (amount: string, token: Token) => {
     const value = BigInt(amount);
-    return `${display(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${token.symbol}`;
+    return `${display(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${tokenLabel(token.symbol)}`;
   };
   const payout = BigInt(toAmount);
   return {

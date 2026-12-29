@@ -42,6 +42,7 @@ import { AMOUNT_TOO_LARGE_RETRY_LABEL, truncateServedReason } from "../../lib/de
 import { formatBalance } from "../../utils/format.js";
 import type { Token } from "../../types/intent.js";
 import {
+  tokenLabel,
   CANTON_COIN_MAINNET,
   EXTENDED_CHAIN_NAMES,
   findTokenBySymbol,
@@ -596,6 +597,8 @@ export function SwapPanel({
         : settlement === "stealth" &&
           !!stealthRecipient &&
           stealthRecipient.encoded === prefill?.stealthRecipient?.encoded));
+  const fromLabel = tokenLabel(fromToken.symbol);
+  const toTokenLabel = tokenLabel(toToken.symbol);
   const payFit = useAmountFit(amount);
   // Keyed by the token: a drag ends with the token it was for.
   const paySlider = isConnected && !locked("amount") && (
@@ -647,7 +650,7 @@ export function SwapPanel({
   // A declined quote has no payout; an open high-fee review states the reviewed one.
   const reviewedPayout = highFeeCardOpen && anchor !== "receive" ? reviewedTerms : null;
   const shownPayout = reviewedPayout ? reviewedPayout.receiveField : payoutField;
-  const shownOutput = reviewedPayout ? reviewedPayout.receive : `${outputAmount} ${toToken.symbol}`;
+  const shownOutput = reviewedPayout ? reviewedPayout.receive : `${outputAmount} ${toTokenLabel}`;
   // Shielded shows only the payout of the quote in hand. A quote that omits it
   // reads "—" (unknown, not zero); with no quote the field is empty and reads
   // the same "0" placeholder as Public and Stealth.
@@ -686,8 +689,8 @@ export function SwapPanel({
   // wallet.
   const originBalanceLabel =
     currentBalance !== null
-      ? `${formatBalance(currentBalance, fromToken.decimals)} ${fromToken.symbol}`
-      : `-- ${fromToken.symbol}`;
+      ? `${formatBalance(currentBalance, fromToken.decimals)} ${fromLabel}`
+      : `-- ${fromLabel}`;
 
   // One per field: the recipient and the refund address are filled independently
   // and each needs its own note. TronLink is an address picker here, never a
@@ -972,7 +975,7 @@ export function SwapPanel({
   const limitsDetail = orderOutOfBounds
     ? orderBoundsNotice
     : amountCapGuidance
-      ? `This route fills up to ${amountCapGuidance.displayAmount} ${fromToken.symbol}.`
+      ? `This route fills up to ${amountCapGuidance.displayAmount} ${fromLabel}.`
       : null;
   const exceedsBalance = insufficientBalance && currentBalance !== null;
   const fromNote = outsideLimits ? "limits" : exceedsBalance ? "balance" : null;
@@ -1010,16 +1013,16 @@ export function SwapPanel({
   const receiveHolds =
     destinationBalance === null
       ? null
-      : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`;
+      : `${formatBalance(destinationBalance, toToken.decimals)} ${toTokenLabel}`;
   const receiveBalance = !sendRecipient &&
     (!swapRecipient || isNonEvmDest) &&
     isConnected &&
     !zkMoneyDestination &&
     !cantonDestination && {
-      text: receiveHolds ?? `-- ${toToken.symbol}`,
+      text: receiveHolds ?? `-- ${toTokenLabel}`,
       label: receiveHolds
         ? `Wallet holds ${receiveHolds} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
-        : `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`,
+        : `${toTokenLabel} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`,
     };
   // A phone folds the To card's last row into the rows above it (phone.css),
   // where that row holds no sentence, and the amount one line.
@@ -1342,7 +1345,7 @@ export function SwapPanel({
                       ref={lockedPayFit.ref}
                       id="swap-pay-amount"
                       className="amount-input amount-input--locked"
-                      title={lockedPayFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                      title={lockedPayFit.truncated ? `${amount} ${fromLabel}` : undefined}
                     >
                       {amount}
                     </output>
@@ -1351,7 +1354,7 @@ export function SwapPanel({
                   <span className="amount-fit" style={payFit.style}>
                     <input
                       ref={payFit.ref}
-                      title={payFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                      title={payFit.truncated ? `${amount} ${fromLabel}` : undefined}
                       id="swap-pay-amount"
                       type="text"
                       className="amount-input"
@@ -1365,7 +1368,7 @@ export function SwapPanel({
                 )}
                 {sendRecipient ? (
                   <span className="cd-token cd-token--locked">
-                    <span className="cd-token__symbol">{fromToken.symbol}</span>
+                    <span className="cd-token__symbol">{fromLabel}</span>
                   </span>
                 ) : (
                   <TokenSelector
@@ -1439,7 +1442,7 @@ export function SwapPanel({
                       ref={lockedPayFit.ref}
                       id="swap-pay-amount"
                       className="amount-input amount-input--locked"
-                      title={lockedPayFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                      title={lockedPayFit.truncated ? `${amount} ${fromLabel}` : undefined}
                     >
                       {amount}
                     </output>
@@ -1448,7 +1451,7 @@ export function SwapPanel({
                   <span className="amount-fit" style={payFit.style}>
                     <input
                       ref={payFit.ref}
-                      title={payFit.truncated ? `${amount} ${fromToken.symbol}` : undefined}
+                      title={payFit.truncated ? `${amount} ${fromLabel}` : undefined}
                       id="swap-pay-amount"
                       type="text"
                       className="amount-input"
@@ -1460,7 +1463,7 @@ export function SwapPanel({
                   </span>
                 )}
                 {sendRecipient ? (
-                  <span className="token-symbol">{fromToken.symbol}</span>
+                  <span className="token-symbol">{fromLabel}</span>
                 ) : (
                   <TokenSelector
                     look={look}
@@ -1619,11 +1622,11 @@ export function SwapPanel({
                     <span className="cd-token cd-token--locked">
                       {zkMoneyDestination ? (
                         <span className="cd-token__text">
-                          <span className="cd-token__symbol">{toToken.symbol}</span>
+                          <span className="cd-token__symbol">{toTokenLabel}</span>
                           <span className="cd-token__chain">zk.money</span>
                         </span>
                       ) : (
-                        <span className="cd-token__symbol">{toToken.symbol}</span>
+                        <span className="cd-token__symbol">{toTokenLabel}</span>
                       )}
                     </span>
                   ) : (
@@ -1748,7 +1751,7 @@ export function SwapPanel({
                     )}
                   </>
                 ) : stealthDestinationGuidance.chainIds.length === 0 ? (
-                  <>No Stealth routes for {fromToken.symbol} here.</>
+                  <>No Stealth routes for {fromLabel} here.</>
                 ) : (
                   <>
                     {!stealthDestinationGuidance.selectedPairSupported && (
@@ -1790,7 +1793,7 @@ export function SwapPanel({
                 </span>
                 {sendRecipient ? (
                   <span className="token-symbol">
-                    {toToken.symbol}
+                    {toTokenLabel}
                     {zkMoneyDestination && " on zk.money"}
                   </span>
                 ) : (
@@ -1988,7 +1991,7 @@ export function SwapPanel({
                     // plainly and never styled as a problem.
                     <span className="recipient-field__hint">
                       Holds {formatBalance(recipientBalance.balance ?? 0n, toToken.decimals)}{" "}
-                      {toToken.symbol}.
+                      {toTokenLabel}.
                     </span>
                   )
                 )}
@@ -2288,7 +2291,7 @@ export function SwapPanel({
                   type="button"
                   className="cd-chip cd-chip--warn"
                   onClick={handleReduceToMaximum}
-                  aria-label={`Set to the most this route fills: ${amountCapGuidance.displayAmount} ${fromToken.symbol}`}
+                  aria-label={`Set to the most this route fills: ${amountCapGuidance.displayAmount} ${fromLabel}`}
                   title="Set to the fillable maximum"
                 >
                   Max
@@ -2307,7 +2310,7 @@ export function SwapPanel({
               className="btn btn--primary btn--sm decline-guidance__cta"
               onClick={handleReduceToMaximum}
             >
-              {AMOUNT_TOO_LARGE_RETRY_LABEL}: {amountCapGuidance.displayAmount} {fromToken.symbol}
+              {AMOUNT_TOO_LARGE_RETRY_LABEL}: {amountCapGuidance.displayAmount} {fromLabel}
             </button>
           )}
 

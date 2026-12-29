@@ -17,7 +17,7 @@
  * `ramp:started`; a summary without one emits nothing (lib/rampLifecycle).
  */
 
-import { truncateAddress } from "../../utils/format.js";
+import { tokenLabel, truncateAddress } from "../../utils/format.js";
 import { useEffect, useMemo, useState } from "react";
 import type { RampOperationStore, RampSnapshot } from "@xochi/client";
 import type { PublicClient, WalletClient } from "viem";
@@ -56,7 +56,7 @@ export interface ResumeOnrampProps {
 
 const short = (address: string) => truncateAddress(address);
 const money = (value: RampOperationSummary["pay"]) =>
-  `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol}`;
+  `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${value.asset.kind === "fiat" ? value.asset.currency : tokenLabel(value.asset.symbol)}`;
 
 export function ResumeOnramp({
   summary,

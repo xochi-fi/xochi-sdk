@@ -22,7 +22,7 @@ import type {
   OriginApproval,
   RaceWebSocketMessage,
 } from "../types/intent.js";
-import { EXTENDED_CHAIN_NAMES, isCantonDestinationChainId } from "@xochi/client";
+import { tokenLabel, EXTENDED_CHAIN_NAMES, isCantonDestinationChainId } from "@xochi/client";
 import type { EscrowStatusData } from "@xochi/client";
 import type { VerifiedLongTailQuote } from "@xochi/signer";
 import {
@@ -82,7 +82,7 @@ function refusalLine(refusal: SignRefusal, fromSymbol: string): string {
     case "pull_unpinned":
       return "Unsafe payment address. Nothing signed or moved.";
     case "approval_required":
-      return `Approve ${fromSymbol} first. Press Confirm.`;
+      return `Approve ${tokenLabel(fromSymbol)} first. Press Confirm.`;
   }
 }
 
@@ -620,7 +620,8 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
             <div className="sign-step2">
               <span className="sign-step2__label">Signature 2 of 2</span>
               <p className="sign-step2__desc">
-                One more gasless signature lets the solver collect the {props.fromSymbol}.
+                One more gasless signature lets the solver collect the{" "}
+                {tokenLabel(props.fromSymbol)}.
               </p>
               {errorMessage && <p className="sign-step2__error">{errorMessage}</p>}
               <button
@@ -658,7 +659,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                     ? `${sendRecipientDisplay?.label ?? swapPayee} receives `
                     : "Receive "}
                 <strong>
-                  {props.receivedAmount} {props.toSymbol}
+                  {props.receivedAmount} {tokenLabel(props.toSymbol)}
                 </strong>{" "}
                 on {EXTENDED_CHAIN_NAMES[props.toChainId]}
               </p>

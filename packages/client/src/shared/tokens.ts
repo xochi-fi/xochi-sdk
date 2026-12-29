@@ -7,6 +7,11 @@ import {
   isTronChainId,
 } from "./chains.js";
 
+/** Display name only. Keep the original symbol in requests and stored data. */
+export function tokenLabel(symbol: string): string {
+  return symbol === "USDC_E" ? "USDC.e" : symbol;
+}
+
 /** Address, symbol, name, and base-unit precision for a known token contract. */
 export interface TokenInfo {
   readonly address: string;

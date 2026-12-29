@@ -49,7 +49,7 @@ import {
 } from "../../utils/format.js";
 import { type Token, isChainId } from "../../types/intent.js";
 import { UI } from "../../constants.js";
-import { MAX_PRICE_IMPACT_PERCENT, type SelectableChainId } from "@xochi/client";
+import { tokenLabel, MAX_PRICE_IMPACT_PERCENT, type SelectableChainId } from "@xochi/client";
 import { WETH_ADDRESSES } from "@xochi/client";
 import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
@@ -581,7 +581,7 @@ export function useSwapAmount({
       return;
     }
     if (currentBalance === null) {
-      showToast(`The ${fromToken.symbol} balance hasn't loaded`, "error");
+      showToast(`The ${tokenLabel(fromToken.symbol)} balance hasn't loaded`, "error");
       return;
     }
     setAmount(presetAmountText(currentBalance, fromToken.decimals));

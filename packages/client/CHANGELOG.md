@@ -6,6 +6,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ### Added
 
+- `tokenLabel` displays bridged USDC as `USDC.e` and leaves other token symbols unchanged.
 - The route model offers a firm long-tail sale paid in WETH, public or Stealth (item 664), under `expandedRoutes.longTail` alone; ETH payouts and WETH bought any other way still need `expandedRoutes.eth`. `RouteModelOptions` takes the machine's `longTailSellers` and `longTailDeployment`.
 
 - MAGIC on Arbitrum One is in the token registry (fee class volatile). `TokenInfo.longTail` marks a token that trades only as a long-tail sale; a host that lists `TOKENS` hides marked tokens unless it offers those sales.

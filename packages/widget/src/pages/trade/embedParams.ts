@@ -84,6 +84,7 @@
  */
 
 import {
+  tokenLabel,
   CANTON_MAINNET_CHAIN_ID,
   isCantonDestinationChainId,
   isSelectableChainId,
@@ -301,7 +302,7 @@ export function amountProblem(amount: string, token: Token): string | null {
   if (!match) return "Use a plain number, like 250 or 0.5.";
   const fraction = match[2] ?? "";
   if (fraction.length > token.decimals) {
-    return `${token.symbol} takes at most ${token.decimals} decimals.`;
+    return `${tokenLabel(token.symbol)} takes at most ${token.decimals} decimals.`;
   }
   if (!/[1-9]/.test(amount)) return "Use an amount above zero.";
   return null;
@@ -804,7 +805,7 @@ export function explainEmbedDefaults(
   const fromName = chainName(fromChainId);
   const toName = chainName(toChainId);
   const listed = "it is outside the allow-lists";
-  const noRoute = `no route the solver fills goes from ${asked.fromToken?.symbol ?? params.sellSymbol?.toUpperCase() ?? "a supported token"} on ${fromName} to ${asked.toToken?.symbol ?? params.buySymbol?.toUpperCase() ?? "a supported token"} on ${toName}`;
+  const noRoute = `no route the solver fills goes from ${tokenLabel(asked.fromToken?.symbol ?? params.sellSymbol?.toUpperCase() ?? "a supported token")} on ${fromName} to ${tokenLabel(asked.toToken?.symbol ?? params.buySymbol?.toUpperCase() ?? "a supported token")} on ${toName}`;
   if (params.fromChainId !== undefined && route.fromChainId !== params.fromChainId) {
     ignored.fromChainId =
       fromChainId === params.fromChainId
@@ -829,7 +830,7 @@ export function explainEmbedDefaults(
         ? noRoute
         : requestedToken(full, fromChainId, "sell", params.sellSymbol) !== null
           ? listed
-          : `${params.sellSymbol.toUpperCase()} can't be sent on ${fromName}`;
+          : `${tokenLabel(params.sellSymbol.toUpperCase())} can't be sent on ${fromName}`;
   }
   if (params.buySymbol !== undefined && !sameSymbol(route.toToken, params.buySymbol)) {
     ignored.buySymbol =
@@ -837,7 +838,7 @@ export function explainEmbedDefaults(
         ? noRoute
         : requestedToken(full, toChainId, "buy", params.buySymbol) !== null
           ? listed
-          : `${params.buySymbol.toUpperCase()} can't be received on ${toName}`;
+          : `${tokenLabel(params.buySymbol.toUpperCase())} can't be received on ${toName}`;
   }
   if (params.amount !== undefined && amount === "") {
     ignored.amount =

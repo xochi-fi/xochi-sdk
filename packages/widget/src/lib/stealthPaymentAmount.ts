@@ -1,6 +1,6 @@
 import { announcedPayout } from "@xochi/signer";
 import { listedTokenInfo } from "./tokenInfo.js";
-import { formatTokenAmount } from "../utils/format.js";
+import { tokenLabel, formatTokenAmount } from "../utils/format.js";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 
 /** The registry token a payment pays out in, or null when it cannot be shown honestly. */
@@ -27,7 +27,7 @@ function paymentToken(
 export function formatPaymentAmount(payment: ChainStealthPayment): string | null {
   const token = paymentToken(payment);
   return token
-    ? `${formatTokenAmount(token.amount, token.decimals, token.decimals)} ${token.symbol}`
+    ? `${formatTokenAmount(token.amount, token.decimals, token.decimals)} ${tokenLabel(token.symbol)}`
     : null;
 }
 

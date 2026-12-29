@@ -132,7 +132,7 @@ import {
   getWalletToken,
   hasWalletSession,
 } from "../lib/walletSession.js";
-import { isChainId } from "@xochi/client";
+import { tokenLabel, isChainId } from "@xochi/client";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
@@ -303,7 +303,7 @@ export function Trade({
           ? `Sent with ${send.mode} to ${send.label}`
           : item.data.swapRecipientLabel || item.data.recipientTag
             ? `Sent to ${item.data.swapRecipientLabel ?? `@${item.data.recipientTag}`}`
-            : `${from} to ${to} swap complete`,
+            : `${tokenLabel(from)} to ${tokenLabel(to)} swap complete`,
         "success",
       );
     },
@@ -713,7 +713,7 @@ export function Trade({
       }
       const fromToken = findTokenBySymbol(chainId, symbol);
       if (!fromToken) {
-        showToast(`${symbol} can't be traded here.`, "error");
+        showToast(`${tokenLabel(symbol)} can't be traded here.`, "error");
         return;
       }
       retryNonce.current += 1;

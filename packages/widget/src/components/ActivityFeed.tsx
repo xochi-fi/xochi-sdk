@@ -9,6 +9,7 @@ import type { SwapActivityItem } from "../types/activity.js";
 import { isReportableSwapStatus, isRetryableSwapStatus } from "../types/activity.js";
 import { formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
+  tokenLabel,
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
   isCantonDestinationChainId,
@@ -261,8 +262,8 @@ function SwapRow({
         : "Public");
   const toZkMoney =
     recipientTag !== null || data.destinationType === "aztec" || data.settlementType === "shielded";
-  const received = toAmount && `${toAmount} ${toSymbol}`;
-  const exact = `${fromAmount} ${fromSymbol}`;
+  const received = toAmount && `${toAmount} ${tokenLabel(toSymbol)}`;
+  const exact = `${fromAmount} ${tokenLabel(fromSymbol)}`;
   // The line above already shows the amount, unless it had to shorten it.
   const shortened = amountShortened(fromAmount);
   const toSomeone = !!payee || data.stealthPayee === "other";
@@ -480,7 +481,7 @@ function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
       type="Send"
       icons={explorer && <IconLink label="View transaction" href={explorer} />}
     >
-      {amountShortened(amount) && <p>{`${amount} ${data.symbol}`}</p>}
+      {amountShortened(amount) && <p>{`${amount} ${tokenLabel(data.symbol)}`}</p>}
       <AddressValue value={data.recipient} label="Recipient" />
     </ActivityRow>
   );
@@ -488,7 +489,7 @@ function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
 
 const moneyText = ({ asset, atomic }: RampOperationSummary["pay"]): string =>
   `${formatTokenAmount(BigInt(atomic), asset.decimals, asset.decimals)} ${
-    asset.kind === "crypto" ? asset.symbol : asset.currency
+    asset.kind === "crypto" ? tokenLabel(asset.symbol) : asset.currency
   }`;
 
 function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; result?: string } {
