@@ -97,7 +97,7 @@ function plausibleUsd(value: number | undefined): number | null {
 }
 
 // Use the feed's decimal spelling, including prices such as 1e-7.
-function decimalRatio(value: number): [bigint, bigint] {
+export function decimalRatio(value: number): [bigint, bigint] {
   const [mantissa, exponent = "0"] = String(value).split("e");
   const [whole, fraction = ""] = mantissa.split(".");
   const shift = Number(exponent) - fraction.length;

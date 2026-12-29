@@ -26,6 +26,7 @@ import { paysNoGas, resolvePaymentMethod } from "../types/intent.js";
 import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
 import { tokenLabel, EXTENDED_CHAIN_NAMES, QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
 import { getFeeSchedule, getNextTier } from "@xochi/client";
+import { decimalRatio } from "../lib/declineGuidance.js";
 import { usePrices } from "../hooks/usePrices.js";
 import {
   calculatePriceImpact,
@@ -808,10 +809,16 @@ export function QuoteDetails({
     );
   }
 
-  // Compare twice the fee fraction with the loss. Allow for rounding at a tie.
-  const blameCosts = loss
-    ? loss.cause === "costs"
-    : !sendMode || (servedBps !== null && (2 * servedBps) / 10_000 > 1 - rate + Number.EPSILON);
+  const blameCosts = (() => {
+    if (loss) return loss.cause === "costs";
+    if (!sendMode) return true;
+    if (!rateFlagged || servedBps === null) return false;
+    // Compare both amounts at the same scale, preserving exact ties and fractional bps.
+    const paid = safeBigInt(fromAmount) * 10n ** BigInt(toDecimals);
+    const received = safeBigInt(quote.toAmount) * 10n ** BigInt(fromDecimals);
+    const [bps, scale] = decimalRatio(servedBps);
+    return 2n * bps * paid > (paid - received) * 10_000n * scale;
+  })();
 
   // Use the held quote on both sides when the fee breakdown replaces the fields.
   const sendPromise = sendMode && quote.quoteKind !== "preview" && !quote.guaranteedToAmount;

@@ -13,6 +13,7 @@ function receipt(
   market?: { preview?: boolean; bps?: number; routeCostBps?: number },
   look: "classic" | "candidate-d" = "classic",
   costBps?: number,
+  amounts?: { from: string; to: string; fromDecimals: number; toDecimals: number },
 ) {
   const shielded = sendMode === "Shielded";
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
@@ -36,10 +37,11 @@ function receipt(
           costBps,
           marketImpactBps: market?.bps,
           routeCostBps: market?.routeCostBps,
-          toAmount: "9600000",
-          minToAmount: "9600000",
-          xochiFee: "",
-          xochiFeeRate: "",
+          toAmount: amounts?.to ?? "9600000",
+          minToAmount: amounts?.to ?? "9600000",
+          xochiFee:
+            amounts && costBps !== undefined ? String((BigInt(amounts.from) * 106n) / 10_000n) : "",
+          xochiFeeRate: amounts ? "0.0106" : "",
           estimatedGasCost: "",
           expiry: "",
           gasless: false,
@@ -48,11 +50,11 @@ function receipt(
               ? []
               : [{ type: "stealth", available: stealthAvailability === "available" }],
         }}
-        fromAmount="10000000"
+        fromAmount={amounts?.from ?? "10000000"}
         fromSymbol="USDC"
-        fromDecimals={6}
+        fromDecimals={amounts?.fromDecimals ?? 6}
         toSymbol={shielded ? "DAI" : "USDC"}
-        toDecimals={6}
+        toDecimals={amounts?.toDecimals ?? 6}
         fromChainId={8453}
         toChainId={1}
         approval="none"
@@ -106,6 +108,30 @@ it.each([
       : "You get about 4.0% less than you send.",
   );
 });
+
+it.each([
+  ["16400000", 6, "16052320000000000000", 18, 106, false],
+  ["16400000", 6, "16052320000000000000", 18, 107, true],
+  ["16400000000000000000", 18, "16052320", 6, 106, false],
+  ["16432157", 6, "16083795271600000000", 18, 106, false],
+  ["16400000", 6, "16052320000000000000", 18, 106.01, true],
+  ["16400000", 6, "16052320000000000000", 18, undefined, false],
+] as const)(
+  "checks the exact fee share for %s (%i) to %s (%i) at %s bps",
+  (from, fromDecimals, to, toDecimals, bps, majority) => {
+    receipt("Shielded", "available", undefined, "classic", bps, {
+      from,
+      fromDecimals,
+      to,
+      toDecimals,
+    });
+    expect(screen.getByText(/^You get about/).textContent).toBe(
+      majority
+        ? "You get about 2.1% less than you send, mostly network cost. Increase it in Send."
+        : "You get about 2.1% less than you send.",
+    );
+  },
+);
 
 it.each(["pending", "unavailable"] as const)("omits the Stealth label when %s", (availability) => {
   receipt("Stealth", availability);
