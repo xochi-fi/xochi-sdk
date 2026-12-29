@@ -2207,6 +2207,104 @@ describe("canary cap", () => {
   });
 });
 
+describe("deposit receipt guard", () => {
+  async function review() {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.hasAllowance = true;
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const original = port.wallet.send;
+    const send = vi.spyOn(port.wallet, "send");
+    const release = vi.spyOn(runtime.provider, "recordWalletRejection");
+    await mount(port);
+    await chooseRail();
+    return { port, runtime, send, release, original };
+  }
+
+  it.each([false, true])(
+    "retries only on request after quota failure (release fails: %s)",
+    async (fails) => {
+      const { port, send, release, original } = await review();
+      if (fails) release.mockRejectedValueOnce(new Error("offline"));
+      const write = Storage.prototype.setItem;
+      let refused!: { id: string; rampRef: string };
+      const quota = vi.spyOn(Storage.prototype, "setItem");
+      quota.mockImplementation(function (this: Storage, key, value) {
+        if (key.startsWith(STORAGE_KEYS.localOfframpsPrefix)) {
+          [refused] = JSON.parse(value);
+          throw new DOMException("full", "QuotaExceededError");
+        }
+        write.call(this, key, value);
+      });
+      try {
+        await confirmReview();
+        await screen.findByText(fails ? "Peer error. Check status." : "Nothing sent.", {}, WAIT);
+        expect(send).not.toHaveBeenCalled();
+        expect(release).toHaveBeenCalledOnce();
+        expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([]);
+        expect(screen.queryByLabelText(/^Transaction hash/)).toBeNull();
+      } finally {
+        quota.mockRestore();
+      }
+      let atEntry: ReturnType<typeof listLocalOfframps> = [];
+      send.mockImplementationOnce(async (plan) => {
+        atEntry = listLocalOfframps(TEST_ACCOUNT);
+        return original(plan);
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      expect(release).toHaveBeenCalledTimes(fails ? 2 : 1);
+      expect(send).toHaveBeenCalledOnce();
+      expect(port.maker.deposits).toBe(1);
+      expect(atEntry[0]).toMatchObject({
+        id: refused.id,
+        rampRef: refused.rampRef,
+        stage: "deposit",
+        pendingAction: "create_deposit",
+      });
+    },
+  );
+
+  it("reopens the editor when interrupted during preparation before wallet handoff", async () => {
+    const { port, runtime, send } = await review();
+    const persist = vi.fn(() => new Promise<never>(() => {}));
+    Object.assign(runtime, { persist });
+    await confirmReview();
+    await waitFor(() => expect(persist).toHaveBeenCalledOnce(), WAIT);
+    port.reload();
+    const { container } = await mount(port);
+    await act(async () => {});
+    expect(send).not.toHaveBeenCalled();
+    expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([]);
+    expect(within(container).getByLabelText("USDC to cash out")).toBeTruthy();
+  });
+
+  it.each(["id", "rampRef", "pendingAction", "status", "unreadable"])(
+    "blocks a bad read-back (%s) without removing the row",
+    async (field) => {
+      const { send, release } = await review();
+      const read = Storage.prototype.getItem;
+      const mismatch = vi.spyOn(Storage.prototype, "getItem");
+      mismatch.mockImplementation(function (this: Storage, key) {
+        const value = read.call(this, key);
+        if (!key.startsWith(STORAGE_KEYS.localOfframpsPrefix) || !value) return value;
+        if (field === "unreadable") throw new Error("offline");
+        const [row] = JSON.parse(value);
+        delete row[field];
+        return JSON.stringify([row]);
+      });
+      try {
+        await confirmReview();
+        await screen.findByText("Nothing sent.", {}, WAIT);
+        expect(send).not.toHaveBeenCalled();
+        expect(release).toHaveBeenCalledOnce();
+      } finally {
+        mismatch.mockRestore();
+      }
+      expect(listLocalOfframps(TEST_ACCOUNT)[0].pendingAction).toBe("create_deposit");
+    },
+  );
+});
+
 describe("wallet approvals and order progress", () => {
   it("ends an order Peer refuses before its deposit, with no word of one", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
