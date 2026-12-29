@@ -152,9 +152,12 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
             const r = box(element);
             const cx = r.left + r.width / 2;
             const cy = r.top + r.height / 2;
-            const down = [-21, 0, 21].every((d) => hits(element, cx, cy + d));
             const across = [-21, 0, 21].every((d) => hits(element, cx + d, cy));
-            return !(down && across);
+            // Its 44 px need not lie evenly around the drawn box (Send's first line).
+            let [up, down] = [0, 0];
+            while (up < 43 && hits(element, cx, cy - up - 1)) up++;
+            while (down < 43 && hits(element, cx, cy + down + 1)) down++;
+            return !(across && up + down + 1 >= 43);
           })
           .map(
             (element) =>
@@ -365,7 +368,7 @@ describe.skipIf(!available)("Candidate D other tabs", () => {
           `<body style="margin:0"><main class="launch-screen launch-screen--full">${OTHER.transfer}</main></body></html>`,
       );
       const input = tab.locator(`input[id$="-${field}"]`);
-      const wrapper = input.locator("xpath=..");
+      const wrapper = tab.locator(".send-input").filter({ has: input });
       const rings = () =>
         wrapper.evaluate((element) => {
           const ring = (node: Element) => {

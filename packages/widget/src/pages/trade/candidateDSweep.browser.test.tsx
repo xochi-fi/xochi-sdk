@@ -632,13 +632,14 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     );
     const heights = await tab.evaluate((sendPage) => {
       const panel = document.querySelector<HTMLElement>(".launch-screen > .widget-panel");
+      const screen = panel?.parentElement;
       const send = new DOMParser()
         .parseFromString(sendPage, "text/html")
         .querySelector<HTMLElement>(".send-card:has(.send-form--recipient)");
-      if (panel === null || send === null) throw new Error("no panel or no Send form");
+      if (!panel || !screen || send === null) throw new Error("no panel or no Send form");
       const read = () => {
-        const { gap, paddingTop } = getComputedStyle(panel);
-        return { gap, paddingTop, height: panel.getBoundingClientRect().height };
+        const { gap, paddingBottom } = getComputedStyle(screen);
+        return { gap, paddingBottom, height: panel.getBoundingClientRect().height };
       };
       const alone = read();
       send.hidden = true;
@@ -650,7 +651,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     await context.close();
     expect(heights.beside).toEqual(heights.alone);
     // It does close up while Send shows.
-    expect(heights.shown.gap).not.toBe(heights.alone.gap);
+    expect(heights.shown.paddingBottom).not.toBe(heights.alone.paddingBottom);
   });
 
   it.each(
