@@ -70,6 +70,8 @@ import {
 } from "../components/stealthCompletionContext.js";
 import { describeWaiting, waitingPayouts } from "../lib/waitingPayouts.js";
 import { AccountChip } from "../components/AccountChip.js";
+import { usePreferences } from "../hooks/usePreferences.js";
+import { useMediaQuery } from "./configurator/useMediaQuery.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
 import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
@@ -1078,6 +1080,24 @@ export function Trade({
     setSendQuoteRecipient(recipient);
   };
 
+  const short = useMediaQuery("(max-height: 629px)", false);
+  const { save } = usePreferences();
+  const [signInHeader, setSignInHeader] = useState(false);
+  const compactBar = short && !candidateD && !save && !(signInHeader && !receive);
+  const cardWallet =
+    candidateD &&
+    ((selectedTab === "trade" && tradeMode === "swap") ||
+      (selectedTab === "send" && showSendQuote && !receive));
+  // Stable keys preserve the open sheet when resizing reorders the controls.
+  const controls = [
+    !hostOwnsWalletUi && !cardWallet && <AccountChip key="account" />,
+    <PreferencesChip
+      key="preferences"
+      walletSettings={enableHighFeeAcknowledgement && !candidateD}
+      compact={compactBar}
+    />,
+  ];
+
   return (
     <WidgetPlaces look={widgetLook} tabsShown={tabsShown} openClaim={showStealthFunds}>
       <ClaimInXochiAppContext value={claimInXochiApp}>
@@ -1095,7 +1115,7 @@ export function Trade({
             {/* Top row at the card's width: the tabs, plus the connected wallet's
           account chip. The card's own CTA is the one connect action, so the
           chip renders nothing while disconnected (and the row collapses). */}
-            <div className="widget-bar">
+            <div className={compactBar ? "widget-bar widget-bar--compact" : "widget-bar"}>
               {tabsShown &&
                 (candidateD ? (
                   <WidgetTabs
@@ -1112,17 +1132,7 @@ export function Trade({
                     onSelect={selectTab}
                   />
                 ))}
-              {/* Candidate D's Swap card carries the wallet itself (its From
-                  chip and wallet sheet, D6): no second chip above it. Nor has
-                  Transfer's quote page. */}
-              {!hostOwnsWalletUi &&
-                !(candidateD && selectedTab === "trade" && tradeMode === "swap") &&
-                !(candidateD && selectedTab === "send" && showSendQuote && !receive) && (
-                  <AccountChip />
-                )}
-              {/* Opened directly only: a host owns the picker when framed.
-                  Candidate D's high-fee reset lives in the wallet sheet. */}
-              <PreferencesChip walletSettings={enableHighFeeAcknowledgement && !candidateD} />
+              {compactBar && tabsShown ? controls.reverse() : controls}
             </div>
 
             {tabsShown && tabs.length === 0 && (
@@ -1290,6 +1300,7 @@ export function Trade({
                       (selectedTab === "send" && showSendQuote && !receive)
                     )
                   }
+                  onSignInHeader={setSignInHeader}
                   enableHighFeeAcknowledgement={enableHighFeeAcknowledgement}
                   hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
                   connectHostCanton={tradeMode === "swap" ? connectHostCanton : undefined}

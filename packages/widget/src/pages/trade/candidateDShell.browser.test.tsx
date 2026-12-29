@@ -119,6 +119,55 @@ describe.skipIf(!available)("Candidate D shell", () => {
     return tab;
   };
 
+  it("fits a wallet icon and counted tabs with full keyboard and tap targets", async () => {
+    const page = await open(
+      344,
+      renderToStaticMarkup(
+        <main className="launch-screen launch-screen--full">
+          <div className="widget-bar widget-bar--compact">
+            <WidgetTabs
+              baseId="w"
+              tabs={[...classicTabs]}
+              active="trade"
+              onSelect={() => undefined}
+            />
+            <button className="prefs-pill prefs-pill--compact" aria-label="Wallet preferences" />
+            <button className="account-chip connect-wallet-btn connected">0xFCAd…377c</button>
+          </div>
+        </main>,
+      ),
+      "",
+    );
+    try {
+      await page.keyboard.press("Tab");
+      for (const count of [3, 99, 999, 9999]) {
+        const ok = await page.evaluate((n) => {
+          document.querySelector(".claims-nudge__count")!.textContent = String(n);
+          return [...document.querySelectorAll<HTMLElement>('[role="tab"],.prefs-pill')].every(
+            (el, i) => {
+              el.focus();
+              const r = el.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              return (
+                r.width >= (i === 0 ? 60 : 44) &&
+                r.height >= 44 &&
+                el.scrollWidth <= el.clientWidth &&
+                parseFloat(style.outlineOffset) <= -2 &&
+                parseFloat(style.outlineWidth) >= 2 &&
+                Array.from({ length: 44 }, (_, j) =>
+                  el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + j + 0.5)),
+                ).every(Boolean)
+              );
+            },
+          );
+        }, count);
+        expect(ok, String(count)).toBe(true);
+      }
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it.each([
     ["beside Wallet preferences in a 460 px frame", 460, 0, true],
     ["in a 344 px frame with 3 claims", 344, 3, false],

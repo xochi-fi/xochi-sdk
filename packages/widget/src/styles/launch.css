@@ -839,3 +839,32 @@ html:has(.launch-screen--fixed) .modal-content {
 .activity-strip__stat {
   margin-inline-end: auto;
 }
+
+/* Short classic frames reserve the second row for the connected account. */
+.launch-screen > .widget-bar--compact {
+  column-gap: 4px;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs {
+  flex: 1 0 272px;
+  gap: 0;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs > .widget-tabs__tab {
+  font-size: 12px;
+  letter-spacing: 0;
+  gap: 2px;
+  padding-inline: 1px;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs > .widget-tabs__tab:first-child {
+  min-width: 60px;
+}
+.widget-bar--compact > .prefs-pill {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+}
+.launch-screen > .widget-bar--compact :is(.widget-tabs__tab, .prefs-pill):focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
