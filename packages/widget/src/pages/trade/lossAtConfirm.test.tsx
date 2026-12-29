@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
-/** A quote that turns bad while its review is open is not signed (useSwapFlow's `handleConfirmSwap`). */
+/**
+ * `Confirm` signs the quote its review shows (useSwapFlow's `handleConfirmSwap`): not one
+ * that turned bad while the review was open, nor one that landed and is not drawn yet.
+ */
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -143,25 +146,26 @@ it("still signs a refreshed quote that is good", async () => {
   await waitFor(() => expect(signed).toEqual(["19800000"]), WAIT);
 });
 
+const TRANSFER = (
+  <SwapPanel
+    sendRecipient={{ kind: "zkmoney", input: "mira.zk.money", shieldedAlias: "mira" }}
+    prefill={{
+      nonce: 1,
+      fromChainId: 8453,
+      toChainId: 1,
+      fromToken: findTokenBySymbol(8453, "USDC")!.address,
+      toToken: findTokenBySymbol(1, "DAI")!.address,
+      fromAmount: "20000000",
+      settlement: "public",
+      recipientTag: "mira",
+    }}
+  />
+);
+
 it("signs nothing on Transfer's quote page either", async () => {
   const now = { payout: "19900000000000000000" };
   const { signed, quotes } = venue(now);
-  await renderTrade(
-    <SwapPanel
-      sendRecipient={{ kind: "zkmoney", input: "mira.zk.money", shieldedAlias: "mira" }}
-      prefill={{
-        nonce: 1,
-        fromChainId: 8453,
-        toChainId: 1,
-        fromToken: findTokenBySymbol(8453, "USDC")!.address,
-        toToken: findTokenBySymbol(1, "DAI")!.address,
-        fromAmount: "20000000",
-        settlement: "public",
-        recipientTag: "mira",
-      }}
-    />,
-    connected,
-  );
+  await renderTrade(TRANSFER, connected);
   const review = await openReview();
   now.payout = "2000000000000000000";
   await refresh(quotes);
@@ -170,3 +174,40 @@ it("signs nothing on Transfer's quote page either", async () => {
   expect(lossWords()).toEqual(RATE);
   expect(signed).toEqual([]);
 });
+
+it.each([
+  ["Swap", <SwapPanel />, "19900000", "19800000"],
+  ["Transfer", TRANSFER, "19900000000000000000", "19800000000000000000"],
+])(
+  "%s: signs nothing while a new quote is not drawn, then the one shown",
+  async (tab, panel, first, next) => {
+    const now = { payout: first };
+    const { signed, quotes } = venue(now);
+    window.history.replaceState({}, "", "/?fromChain=8453&toChain=42161&sell=USDC&buy=USDC");
+    await renderTrade(panel, connected);
+    if (tab === "Swap")
+      fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "20" } });
+    const review = await openReview();
+    const confirm = review.getByRole<HTMLButtonElement>("button", { name: /^Confirm/ });
+    const shown = () => screen.getByRole("dialog").textContent;
+    expect(shown()).toContain("19.9");
+    now.payout = next;
+    const before = quotes.count;
+    // React draws when the outer `act` ends: the press comes after the quote, before the draw.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(55_000);
+      expect(quotes.count).toBeGreaterThan(before);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(shown()).toContain("19.9");
+      confirm.click();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(signed).toEqual([]);
+    expect(shown()).toContain("19.8");
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(signed).toEqual([next]), WAIT);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(signed).toEqual([next]);
+  },
+);

@@ -58,6 +58,7 @@
 - An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
 - `Confirm` on a swap whose quote refreshed to a loss of over 50%, or to a payout of nothing, while its review was open signs nothing. The review closes and the page says why.
+- `Confirm` on a swap signs only the quote its review shows. A press in the instant between a newer quote's arrival and its drawing signs nothing; the next press signs the one shown.
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
 - A refused amount says "This site sets the amount." only where the site locks it. Every amount refused as too small on Transfer said so.
 - Cash out in EUR or GBP: `Minimum` names its currency ("24.50 EUR").

@@ -88,7 +88,7 @@ const intentAt = (status: IntentStatus, legsWithheld: boolean | null): UseIntent
   dismissHighFeeReview: noop,
   holdQuotes: () => undefined,
   allocateDepositRoute: () => Promise.resolve(false),
-  sign: noop,
+  sign: () => true,
   cancelSign: () => false,
   signPull: noop,
   reset: noop,
