@@ -47,6 +47,7 @@ async function deploy(staging: boolean) {
     solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false },
     depositAttestationSigner: "",
   });
+  const attention = await import("../../hooks/useRampAttention.js");
   const { Trade } = await import("../Trade.js");
   const { apiStub, renderTrade } = await import("./harness.js");
   const buy = await import("../../ramp/recovery/summaries.js");
@@ -55,7 +56,9 @@ async function deploy(staging: boolean) {
   const { memoryOfframpPort } = await import("../../test/offrampPort.js");
   return {
     buy,
-    cash: () => upsertLocalOfframp(TEST_ACCOUNT, deposit),
+    attention,
+    cash: (status: "open" | "delivered" | "in_doubt" = "in_doubt") =>
+      upsertLocalOfframp(TEST_ACCOUNT, { ...deposit, status }),
     async open(embed: WidgetEmbedConfig = {}, count = 0) {
       sessionStorage.setItem(
         STORAGE_KEYS.walletSession,
@@ -78,7 +81,7 @@ async function deploy(staging: boolean) {
         </OfframpPortContext>,
         { connected: true, walletChainId: 8453 },
       );
-      return read;
+      return Object.assign(read, { send: vi.spyOn(port.wallet, "send") });
     },
   };
 }
@@ -182,4 +185,42 @@ it("announces only aggregate transitions, including dismissal and reopening with
   marked("Buy");
   expect(changes).toEqual([notice, "", notice]);
   observer.disconnect();
+});
+
+it("reconciles newer saved facts with live attention without asking the wallet", async () => {
+  const attention = vi.spyOn(modern.attention, "useRampAttention");
+  try {
+    const buy = (state: "processing" | "in_doubt") =>
+      modern.buy.upsertRampSummary({ ...purchase, state });
+    buy("processing");
+    modern.cash("open");
+    const { send } = await modern.open();
+    const current = () => attention.mock.results.at(-1)!.value;
+    const { observe } = current();
+    act(() => {
+      observe("onramp", "buy", []);
+      observe("offramp", "sale", []);
+    });
+    act(() => {
+      buy("in_doubt");
+      modern.cash();
+    });
+    expect(current().needs("onramp")).toBe(true);
+    expect(current().needs("offramp")).toBe(true);
+    act(() => {
+      observe("onramp", "buy", [["peer", "peer_in_doubt"]]);
+      observe("offramp", "sale", [["peer", "peer_in_doubt"]]);
+    });
+    act(() => {
+      buy("processing");
+      modern.cash("open");
+    });
+    expect(current().needs("onramp")).toBe(false);
+    expect(current().needs("offramp")).toBe(true);
+    act(() => modern.cash("delivered"));
+    tab("Ramp");
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    attention.mockRestore();
+  }
 });

@@ -10,7 +10,11 @@ import {
 
 export const RampAttentionContext = createContext<ObserveRamp>(() => {});
 
-type Live = Map<string, Parameters<ObserveRamp>[2]>;
+interface Attention {
+  wallet: string | undefined;
+  active: Set<string>;
+  saved: Map<string, string>;
+}
 
 // One store per Trade instance. A wallet change discards even in-memory orders
 // that have no receipt. Late callbacks from the previous wallet cannot write.
@@ -20,44 +24,61 @@ export function useRampAttention(
   cashOuts: readonly OfframpActivityItem[],
 ) {
   const wallet = address?.toLowerCase();
-  const [state, set] = useState<{ wallet: string | undefined; live: Live }>(() => ({
+  const [state, set] = useState<Attention>(() => ({
     wallet,
-    live: new Map(),
+    active: new Set(),
+    saved: new Map(),
   }));
-  if (wallet !== state.wallet) set({ wallet, live: new Map() });
   const observe = useCallback<ObserveRamp>(
     (direction, id, reasons) => {
       set((current) => {
         if (!wallet || current.wallet !== wallet) return current;
-        const live = new Map(current.live);
-        live.set(`${direction}:${id}`, reasons);
-        return { wallet, live };
+        const active = new Set(current.active);
+        const key = `${direction}:${id}`;
+        if (reasons.length) active.add(key);
+        else active.delete(key);
+        return { ...current, active };
       });
     },
     [wallet],
   );
-  // Only explicit doubt survives reload. Live processing replaces that evidence.
-  // Dismissal hides a purchase locally. Reopening still needs evidence.
-  const active = new Set<string>();
-  for (const [key, reasons] of state.live) if (reasons.length) active.add(key);
+
+  // Only a changed saved fact can supersede a live observation. Storage
+  // listeners also fire for unrelated writes, with freshly parsed rows.
+  const active = new Set(wallet === state.wallet ? state.active : []);
+  const saved = new Map<string, string>();
+  let changed = wallet !== state.wallet;
+  function fresh(key: string, fact: string) {
+    saved.set(key, fact);
+    if (wallet === state.wallet && state.saved.get(key) === fact) return false;
+    changed = true;
+    return true;
+  }
   for (const row of purchases) {
     if (row.wallet !== wallet) continue;
     const key = "onramp:" + row.operation_id;
-    if (!summaryBlocksNewPurchase(row) || row.cancelled) active.delete(key);
-    // Live checkout saves provisional doubt before the wallet responds.
-    else if (
-      row.state === "in_doubt" &&
-      !rampOperationLive(row.operation_id) &&
-      !state.live.has(key)
-    )
-      active.add(key);
+    const closed = !summaryBlocksNewPurchase(row) || row.cancelled;
+    // Live checkout saves provisional doubt immediately before asking the wallet.
+    const provisional = row.approved_at === row.updated_at && rampOperationLive(row.operation_id);
+    const updated = fresh(
+      key,
+      closed ? "closed" : provisional ? "checkout" : row.state + row.updated_at,
+    );
+    if (closed) active.delete(key);
+    else if (updated && !provisional) {
+      if (row.state === "in_doubt") active.add(key);
+      if (row.state === "processing") active.delete(key);
+    }
   }
   for (const row of cashOuts) {
     const key = "offramp:" + row.id;
+    const updated = fresh(key, row.status);
     if (row.status !== "in_doubt" && row.status !== "open") active.delete(key);
-    else if (row.stage === "deposit" && row.status === "in_doubt" && !state.live.has(key))
-      active.add(key);
+    // Open also covers recoverable failure, so it cannot clear a mark.
+    else if (updated && row.stage === "deposit" && row.status === "in_doubt") active.add(key);
   }
+  if (changed || saved.size !== state.saved.size || active.size !== state.active.size)
+    set({ wallet, active, saved });
   const needs = (mode: string) => !!wallet && [...active].some((key) => key.startsWith(mode + ":"));
   return { observe, needs };
 }
