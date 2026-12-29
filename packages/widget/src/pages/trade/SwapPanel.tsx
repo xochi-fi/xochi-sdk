@@ -1071,8 +1071,6 @@ export function SwapPanel({
     sendRecipient.shieldedAlias &&
     tagRefusal &&
     tagRefusal.includes("@" + sendRecipient.shieldedAlias);
-  // A Classic quote places Report beside Back. Render it before the payee
-  // so that keyboard order follows the visible order, including on failure.
   const report =
     !flowOpen &&
     (!highFeeCardOpen &&
@@ -1093,6 +1091,11 @@ export function SwapPanel({
 
   return (
     <div
+      data-hide-payout={
+        classicSend && quoteErrorShown && (namesFailedTag || sendMode === "Stealth")
+          ? ""
+          : undefined
+      }
       data-stacked={
         classicSend &&
         (amount.length > 8 ||
@@ -1105,8 +1108,6 @@ export function SwapPanel({
       className={`trade-card ${sendRecipient && !onConnectRequest ? "trade-card--own-wallet" : ""}`.trim()}
     >
       {classicSend && report}
-      {/* Classic widens beside its receipt; Candidate D keeps its 440 px card
-          and stacks the receipt under the amounts at every width. */}
       <div
         className={`trade-card__body ${showReceipt && !candidateD && !sendRecipient ? "trade-card__body--split" : ""}`}
       >

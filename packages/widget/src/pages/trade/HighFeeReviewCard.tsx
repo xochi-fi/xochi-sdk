@@ -141,6 +141,7 @@ export function HighFeeReviewCard({
       <button
         type="button"
         className="btn btn--primary high-fee-review__action"
+        data-sign-in={classicSend && highFeeReview.needsSignIn ? "" : undefined}
         onClick={() => {
           if (!highFeeReview.needsSignIn) {
             acknowledge(highFeeReview);

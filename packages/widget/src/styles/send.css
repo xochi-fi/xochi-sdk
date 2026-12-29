@@ -1284,7 +1284,7 @@
   word-break: break-all;
 }
 
-.send-review--transfer > .send-recipient:has([aria-expanded="true"]) strong {
+.send-review--transfer > .send-recipient:has([aria-expanded="true"]) > span > strong {
   display: block;
 }
 

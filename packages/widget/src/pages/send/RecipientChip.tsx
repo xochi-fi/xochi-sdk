@@ -1,4 +1,5 @@
-import { useRef, type ReactNode } from "react";
+import { ReviewName } from "./ReviewName.js";
+import type { ReactNode } from "react";
 import type { PrimaryName, ResolvedRecipient } from "../../lib/recipient/index.js";
 import { AddressMark } from "../../components/AddressMark.js";
 import { useNameAvatar } from "../../hooks/useNameAvatar.js";
@@ -53,31 +54,14 @@ export function RecipientChip({
     recipient.address ?? recipient.stealthMetaAddress ?? recipient.shieldedAlias ?? recipient.input;
   const short =
     value.startsWith("0x") || value.startsWith("st:eth:") ? checkedAddress(value) : value;
-  const dialog = useRef<HTMLDialogElement>(null);
   const nameOnly = stored && Boolean(recipient.name);
   return (
     // On the span, not the button around it, where it would be read out as well.
     <span className="send-recipient" title={nameOnly ? value : undefined}>
       <AddressMark value={value} className="send-identicon" shape="round" sources={avatar} />
       <span>
-        {review && recipient.name && recipient.name.length > 24 ? (
-          <>
-            <button
-              type="button"
-              className="send-identity"
-              aria-haspopup="dialog"
-              onClick={() => dialog.current?.showModal()}
-            >
-              <strong>{recipient.name}</strong>
-            </button>
-            <dialog ref={dialog} className="send-identity-dialog" aria-label={recipient.name}>
-              <button type="button" aria-label="Back" onClick={() => dialog.current?.close()}>
-                ×
-              </button>
-              <b>{recipient.name}</b>
-              {!recipient.shieldedAlias && <span>{value}</span>}
-            </dialog>
-          </>
+        {review && recipient.name ? (
+          <ReviewName name={recipient.name} address={recipient.shieldedAlias ? undefined : value} />
         ) : (
           recipient.name && (
             <strong title={address ? recipient.name : undefined}>{recipient.name}</strong>

@@ -38,7 +38,38 @@ describe.skipIf(!available)("the amount in Send's review", () => {
         contents: `
           import { createRoot } from "react-dom/client";
           import { ReviewAmount } from "./ReviewAmount.js";
-          createRoot(document.getElementById("root")).render(
+          import { ReviewName } from "./ReviewName.js";
+          import { AmountRevealToggle } from "../trade/AmountRevealToggle.js";
+          import { useAmountFit } from "../trade/useAmountFit.js";
+          function Quote() {
+            const amount = "9".repeat(40);
+            const fit = useAmountFit(amount);
+            return <div className="widget-panel">
+              <div className="widget-bar send-bar"><button className="send-bar__back">Back</button></div>
+              <section className="send-quote">
+                <div className="trade-card" data-stacked="">
+                  <div className="widget-report"><button className="report__link">Report a bug</button></div>
+                  <div className="trade-card__body"><div className="trade-card__form">
+                    <section className="stealth-payee-note">
+                      <span className="send-recipient"><i className="send-identicon"/><span><ReviewName name={document.title}/></span></span>
+                    </section>
+                    <div className="input-group">
+                      <div className="input-header"><span className="input-header__lead">
+                        <AmountRevealToggle fit={fit} controls="swap-receive-row"/>
+                      </span></div>
+                      <div id="swap-receive-row" className={"input-row" + (fit.expanded ? " input-row--expanded" : "")}>
+                        <span className="amount-fit" style={fit.style}>
+                          <input className="amount-input output" ref={fit.ref} readOnly value={amount}/>
+                        </span>
+                        <span className="token-symbol">DAI on zk.money</span>
+                      </div>
+                    </div>
+                  </div></div>
+                </div>
+              </section>
+            </div>;
+          }
+          createRoot(document.getElementById("root")).render(document.title.endsWith(".money") ? <Quote/> :
             <section className="send-review send-review--transfer">
               <div className="flow-line">
                 <i style={{ width: 28, height: 28 }} />
@@ -60,6 +91,37 @@ describe.skipIf(!available)("the amount in Send's review", () => {
     script = built.outputFiles[0]?.text ?? "";
   }, 120_000);
   afterAll(async () => browser?.close());
+
+  it("keeps the name clear of Report and exposes both amount controls", async () => {
+    const page = await browser.newPage({ viewport: { width: 344, height: 542 } });
+    try {
+      await page.setContent(
+        `<!doctype html><title>coastal-harbour-northwest-trading-circle-regional-cooperative.zk.money</title>` +
+          `<style>${css}</style><div class="launch-screen" id="root"></div>`,
+      );
+      await page.addScriptTag({ content: script });
+      const name = page.locator(".send-identity");
+      await name.waitFor({ timeout: 3000 });
+      for (const button of [page.locator(".report__link"), name]) {
+        expect(
+          await button.evaluate((el) => {
+            const { x, y, width } = el.getBoundingClientRect();
+            return Array.from(
+              { length: 44 },
+              (_, i) =>
+                document.elementFromPoint(x + width / 2, y + i + 0.5)?.closest("button") === el,
+            ).every(Boolean);
+          }),
+        ).toBe(true);
+      }
+      await page.getByRole("button", { name: "Show all" }).click({ timeout: 3000 });
+      await page.getByRole("button", { name: "Show less" }).click({ timeout: 3000 });
+      await page.setViewportSize({ width: 900, height: 760 });
+      await expect.poll(() => name.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
 
   // The line is this wide in frames of 344, 390 and 1280 px.
   it.each([

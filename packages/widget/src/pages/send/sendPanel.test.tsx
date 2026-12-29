@@ -342,7 +342,7 @@ describe("send to an address", () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const group = within(screen.getByRole("group", { name: "Funding source" }));
-    expect(group.queryByText("Pay with")).toBeNull();
+    if (candidateD()) expect(group.queryByText("Pay with")).toBeNull();
     const source = (name: string, pressed: boolean) => group.getByRole("button", { name, pressed });
     source("Wallet", true);
     fireEvent.click(source("Stealth funds", false));

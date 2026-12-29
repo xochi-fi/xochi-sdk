@@ -916,22 +916,11 @@ export function QuoteDetails({
         aria-controls="quote-fee-layers"
       >
         <span className="quote-fee-toggle__label">
-          {sendMode && !sameAsset && rateLabel ? (
-            <>
-              <span aria-hidden="true">
-                {rateFlagged && "! "}
-                {rateLabel}
-              </span>
-              <span className="sr-only">
-                {rateFlagged && "! "}
-                {rateLabel}, cost details
-              </span>
-            </>
-          ) : !sameAsset && rateLabel ? (
+          {!sameAsset && rateLabel ? (
             <>
               {rateFlagged && "! "}
-              {rateLabel}
-              <span className="sr-only">, cost details</span>
+              {sendMode ? <span aria-hidden="true">{rateLabel}</span> : rateLabel}
+              <span className="sr-only">{sendMode && rateLabel}, cost details</span>
             </>
           ) : (
             "Cost details"
