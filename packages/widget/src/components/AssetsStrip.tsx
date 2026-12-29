@@ -100,7 +100,7 @@ export function AssetsStrip({
         <span className="assets-strip__total">
           <span
             className="assets-strip__label"
-            title={`Tokens Xochi can send: ${formatSupportedTokens(originTokens)}.`}
+            title={`Tokens Xochi can send: ${formatSupportedTokens(originTokens.map(tokenLabel))}.`}
           >
             Transferable
           </span>

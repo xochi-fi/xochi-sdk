@@ -1,9 +1,6 @@
 // Extracted BigInt/address helpers from MIT-licensed @xochi/shared
 // (Xochi Contributors, 2025-2026). See the package LICENSE.
 
-import { tokenLabel } from "@xochi/client";
-export { tokenLabel };
-
 /**
  * Formatting Utilities
  *
@@ -226,7 +223,6 @@ export function formatSupportedTokens(
   symbols: readonly string[],
   max: number = SUPPORTED_TOKEN_DISPLAY_MAX,
 ): string {
-  symbols = symbols.map(tokenLabel);
   if (symbols.length === 0) return "";
   if (symbols.length === 1) return symbols[0];
   if (symbols.length > max) {

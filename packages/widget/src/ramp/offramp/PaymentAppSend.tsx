@@ -31,7 +31,8 @@ import {
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { tokenLabel, formatBalance, formatTokenAmount, twoCents } from "../../utils/format.js";
+import { tokenLabel } from "@xochi/client";
+import { formatBalance, formatTokenAmount, twoCents } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { AmountSlider } from "../../components/AmountSlider.js";
