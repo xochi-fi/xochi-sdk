@@ -205,7 +205,7 @@ describe("a served signing domain on another chain than the origin", () => {
   // `prepareTypedDataForSigning` writes the wallet's chain over the domain's, so a wrong one has
   // to be refused before it gets there.
   it.each(["intent", "pull"] as const)(
-    "is refused, not overwritten and signed (%s)",
+    "is refused by its own domain check, not overwritten and signed (%s)",
     async (which) => {
       domainChain[which] = arbitrum.id;
       const wallet = vi.fn((call: ApiCall) => ({

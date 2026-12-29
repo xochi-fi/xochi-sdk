@@ -57,7 +57,7 @@ describe("the intent's signing domain is on its origin chain", () => {
     }
   });
 
-  it("holds the domain to the chain the caller asked for, not to the message alone", () => {
+  it("a message and domain moved to another chain together are refused by the fromChainId check", () => {
     const [{ domain, message }] = recorded("conformance.json") as [Signable];
     const moved = {
       domain: { ...domain, chainId: 56 },

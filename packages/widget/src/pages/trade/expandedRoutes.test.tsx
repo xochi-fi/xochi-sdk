@@ -94,10 +94,12 @@ const fixture = (
   advertised: unknown = { [ARBITRUM]: [PINNED] },
   ordinary: Record<string, unknown> = {},
   magic: Record<string, unknown> = {},
+  bounds?: { min: number; max: number },
 ) => ({
   source: "live",
   capabilities: {
     spec_version: spec,
+    order_bounds_usd: bounds,
     long_tail_sellers: advertised,
     stealth_chains: [BASE],
     chains: [
@@ -223,19 +225,21 @@ async function setup(
   initialSettlement: "public" | "stealth" = "public",
   {
     advertised,
+    bounds,
     chain = BASE,
     connected = true,
     magic,
     ordinary,
   }: {
     advertised?: unknown;
+    bounds?: { min: number; max: number };
     chain?: number;
     connected?: boolean;
     magic?: Record<string, unknown>;
     ordinary?: Record<string, unknown>;
   } = {},
 ) {
-  let capabilities = fixture(rows, spec, advertised, ordinary, magic);
+  let capabilities = fixture(rows, spec, advertised, ordinary, magic, bounds);
   // What the next capabilities answer, and the next signature, wait for.
   const held: { capabilities?: Promise<void>; wallet?: Promise<void> } = {};
   const quotes: Record<string, unknown>[] = [];
@@ -642,9 +646,13 @@ it("shows a payout too small to print as less than, in the field and the quote",
   expect(received.value).toBe("<0.000001");
 });
 
-it.each([1000, 100])(
-  "offers a served minimum of 190 USD only under the route's own maximum (%i)",
-  async (max_order_usd) => {
+it.each([
+  [1000, 10_000, 1],
+  [100, 10_000, 0],
+  [1000, 100, 0],
+])(
+  "offers a served minimum of 190 USD only under the route's own maximum (%i) and the general one (%i)",
+  async (max_order_usd, general, offered) => {
     flags.longTail = true;
     const sentence = "Amount too small for this route.";
     await setup(
@@ -664,12 +672,12 @@ it.each([1000, 100])(
         }) as unknown as ReturnType<typeof firm>,
       undefined,
       "public",
-      { ordinary: { max_order_usd } },
+      { ordinary: { max_order_usd }, bounds: { min: 1, max: general } },
     );
     fireEvent.change(pay(), { target: { value: "20" } });
     await waitFor(() => expect(screen.getByText(sentence)).toBeTruthy(), WAIT);
     expect(screen.queryAllByRole("button", { name: "Increase to at least $190.00" })).toHaveLength(
-      max_order_usd === 1000 ? 1 : 0,
+      offered,
     );
   },
 );

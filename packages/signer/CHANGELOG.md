@@ -4,13 +4,19 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+Breaking: `assertIntentMatchesRequest` and `assertEscrowQuoteMatchesRequest` check the signing domain; see Migration.
+
+### Migration
+
+- `assertIntentMatchesRequest(params, quote)` and `assertEscrowQuoteMatchesRequest` now throw on a quote without `eip712.domain.chainId`. Pass the whole served `eip712`, not only its `message`. Breaks: a caller that passes `{ eip712: { message } }`, and a test fixture whose domain is missing or names another chain than `fromChainId`.
+
 ### Added
 
 - `CapabilityRoute.maxOrderUsd`: a route row's own `max_order_usd` (SPEC §3.8), when it states a positive number.
 
 ### Changed
 
-- `assertIntentMatchesRequest`, and `assertEscrowQuoteMatchesRequest` through it, refuse a quote whose XochiIntent `domain.chainId` is not the signed `fromChainId` (SPEC §2.2), or that carries no domain or a domain without a chain. The pull's domain was already held to it.
+- **Breaking:** `assertIntentMatchesRequest`, and `assertEscrowQuoteMatchesRequest` through it, refuse a quote whose XochiIntent `domain.chainId` is not the signed `fromChainId` (SPEC §2.2), or that carries no domain or a domain without a chain (see Migration). The pull's domain was already held to it.
 
 ## [0.18.0] - 2026-12-24
 

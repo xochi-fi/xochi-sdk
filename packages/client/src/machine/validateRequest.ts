@@ -272,8 +272,7 @@ const validateSameToken = (p: Partial<QuoteRequest>): string[] =>
 
 /**
  * An expanded quote is asked only between tokens this client holds (`tradedToken`), so a
- * hand-built request meets the rule the route model lists by. A request states a token by its
- * chain and address alone.
+ * hand-built request meets the rule the route model lists by.
  */
 export const validateTradedTokens = (params: Partial<QuoteRequest>): string[] => {
   const held = (chainId?: number, address?: string) =>
