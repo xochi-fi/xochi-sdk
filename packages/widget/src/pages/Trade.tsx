@@ -72,7 +72,7 @@ import { describeWaiting, waitingPayouts } from "../lib/waitingPayouts.js";
 import { AccountChip } from "../components/AccountChip.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
-import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
+import { useOfframpSnapshots } from "../ramp/offramp/OfframpActivityList.js";
 import { useRampAttention } from "../hooks/useRampAttention.js";
 import { useRampSummaries } from "../hooks/useRampSummaries.js";
 import { SwapPanel, type SwapPrefill, type TrustRowGuideControls } from "./trade/SwapPanel.js";
@@ -314,7 +314,7 @@ export function Trade({
     onComplete: handleSwapComplete,
   });
   const localSends = useLocalSends();
-  const localOfframps = useLocalOfframps();
+  const { activity: localOfframps, attention: receipts } = useOfframpSnapshots();
   const localRamps = useRampSummaries();
 
   // Subscribe to the user's authorized agents' streams. Verified agent activity
@@ -601,7 +601,7 @@ export function Trade({
   const { observe, needs } = useRampAttention(
     isConnected ? address : undefined,
     localRamps,
-    localOfframps,
+    receipts ?? [],
   );
   const attention = tabsShown && surfaces.modes.some(needs);
   // Publish only aggregate transitions. The empty region precedes the words

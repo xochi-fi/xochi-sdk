@@ -159,14 +159,14 @@ interface Entry {
 }
 
 /** The stored entries for a wallet, or null when the list itself cannot be read. */
-function readEntries(address: string): Entry[] | null {
+function readEntries(address: string, strict = false): Entry[] | null {
   let raw: string | null;
   try {
     raw = window.localStorage.getItem(keyFor(address));
   } catch {
     return null;
   }
-  if (!raw) return [];
+  if (raw === null || (!strict && raw === "")) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
@@ -220,15 +220,17 @@ function capped(entries: Entry[]): Entry[] {
 }
 
 /** Shown and resumable: rows that parse and reached their deposit step. */
-function read(address: string): OfframpActivityItem[] {
-  return (readEntries(address) ?? []).flatMap((entry) =>
-    entry.row !== null && entry.row.stage === "deposit" ? [entry.row] : [],
-  );
+export function readLocalOfframps(address: string | undefined): OfframpActivityItem[] | null {
+  if (!address || typeof window === "undefined") return [];
+  const entries = readEntries(address, true);
+  if (!entries) return null;
+  return entries
+    .flatMap((entry) => (entry.row !== null && entry.row.stage === "deposit" ? [entry.row] : []))
+    .sort((a, b) => b.timestamp - a.timestamp);
 }
 
 export function listLocalOfframps(address: string | undefined): OfframpActivityItem[] {
-  if (!address || typeof window === "undefined") return [];
-  return read(address).sort((a, b) => b.timestamp - a.timestamp);
+  return readLocalOfframps(address) ?? [];
 }
 
 /**

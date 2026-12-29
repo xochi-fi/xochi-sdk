@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { atomic } from "@xochi/client";
 import { STORAGE_KEYS } from "../../constants.js";
@@ -8,6 +8,7 @@ import { ROUTE_RECEIVED } from "../../test/routePort.js";
 import { TEST_ACCOUNT, TEST_ACCOUNT_B } from "./harness.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { WAIT } from "../../test/waitBudget.js";
+import type { RampOperationSummary } from "../../ramp/recovery/summaries.js";
 import type { WidgetEmbedConfig } from "../../config.js";
 
 const at = new Date().toISOString();
@@ -52,15 +53,17 @@ async function deploy(staging: boolean) {
   const { Trade } = await import("../Trade.js");
   const { apiStub, renderTrade } = await import("./harness.js");
   const buy = await import("../../ramp/recovery/summaries.js");
-  const { upsertLocalOfframp } = await import("../../ramp/offramp/localOfframps.js");
+  const receipts = await import("../../ramp/offramp/localOfframps.js");
   const { OfframpPortContext } = await import("../../ramp/offramp/port.js");
   const { memoryOfframpPort } = await import("../../test/offrampPort.js");
   return {
+    receipts,
+    overview: await import("../../components/AccountOverview.js"),
     buy,
     attention,
     cash: (status: "open" | "delivered" | "in_doubt" = "in_doubt") =>
-      upsertLocalOfframp(TEST_ACCOUNT, { ...deposit, status }),
-    async open(embed: WidgetEmbedConfig = {}, count = 0) {
+      receipts.upsertLocalOfframp(TEST_ACCOUNT, { ...deposit, status }),
+    async open(embed: WidgetEmbedConfig = {}, count = 0, layout: "full" | "swap" = "full") {
       sessionStorage.setItem(
         STORAGE_KEYS.walletSession,
         JSON.stringify({ token: "harness-wallet-session", wallet: purchase.wallet }),
@@ -76,13 +79,13 @@ async function deploy(staging: boolean) {
       const read = vi
         .spyOn((await port.runtime(TEST_ACCOUNT)).provider, "orderStatus")
         .mockRejectedValue(new Error("offline"));
-      await renderTrade(
+      const { config } = await renderTrade(
         <OfframpPortContext value={port}>
-          <Trade look={FULL_LOOK} embed={embed} />
+          <Trade look={{ ...FULL_LOOK, layout }} embed={embed} />
         </OfframpPortContext>,
         { connected: true, walletChainId: 8453 },
       );
-      return Object.assign(read, { port, send: vi.spyOn(port.wallet, "send") });
+      return Object.assign(read, { config, port, send: vi.spyOn(port.wallet, "send") });
     },
   };
 }
@@ -307,7 +310,7 @@ it("reconciles newer saved facts with live attention without asking the wallet",
     expect(current().needs("offramp")).toBe(true);
     act(() => {
       observe("onramp", "buy", [["peer", "peer_in_doubt"]]);
-      observe("offramp", "sale", [["peer", "peer_in_doubt"]]);
+      observe("offramp", "sale", [["peer", "peer_in_doubt"]], "display");
     });
     act(() => {
       buy("processing");
@@ -315,10 +318,217 @@ it("reconciles newer saved facts with live attention without asking the wallet",
     });
     expect(current().needs("onramp")).toBe(false);
     expect(current().needs("offramp")).toBe(true);
-    act(() => modern.cash("delivered"));
+    act(() => observe("offramp", "sale", [], "forget"));
     tab("Ramp");
     expect(send).not.toHaveBeenCalled();
   } finally {
     attention.mockRestore();
+  }
+});
+
+function notify(rows: unknown, failures = 0) {
+  if (rows === null) localStorage.removeItem(cashKey);
+  else localStorage.setItem(cashKey, typeof rows === "string" ? rows : JSON.stringify(rows));
+  const get = Storage.prototype.getItem;
+  const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+    this: Storage,
+    key,
+  ) {
+    if (key === cashKey && failures-- > 0) throw new DOMException("unavailable");
+    return get.call(this, key);
+  });
+  try {
+    // A queued notification may describe an older write.
+    fireEvent(window, new StorageEvent("storage", { key: cashKey, newValue: "[]" }));
+  } finally {
+    read.mockRestore();
+  }
+}
+
+const other = { ...deposit, id: "second" };
+const delivered = { ...deposit, status: "delivered" } as const;
+const region = () => document.querySelector('main + [role="status"][aria-live="polite"]')!;
+
+it("R1a/W3 publishes the whole current retry, including additions, replacements and removals", async () => {
+  await modern.open();
+  const changes = new MutationObserver(() => {});
+  changes.observe(region(), { childList: true, subtree: true, characterData: true });
+  notify([deposit], 1);
+  marked("Ramp");
+  changes.takeRecords();
+  notify([delivered, other], 1);
+  marked("Ramp");
+  expect(changes.takeRecords()).toHaveLength(0);
+  changes.disconnect();
+  notify([delivered], 1);
+  tab("Ramp");
+  notify([{ ...deposit, status: "open" }]);
+  notify([deposit], 1);
+  marked("Ramp");
+  notify([delivered], 2);
+  marked("Ramp");
+  notify([delivered], 1);
+  tab("Ramp");
+});
+
+it.each([1, 2])(
+  "R1a/R2 keeps Activity's first result separate after %i failed reads",
+  async (failures) => {
+    const overview = vi.spyOn(modern.overview, "AccountOverview").mockImplementation(() => <></>);
+    try {
+      modern.cash(failures === 1 ? "open" : "in_doubt");
+      await modern.open();
+      await act(async () => {
+        fireEvent.click(tab("Activity"));
+      });
+      const count = () => overview.mock.calls.at(-1)![0].historyCount;
+      expect(count()).toBe(1);
+      notify([deposit], failures);
+      expect(count()).toBe(0);
+      marked("Ramp");
+    } finally {
+      overview.mockRestore();
+    }
+  },
+);
+
+it("R1b retains unreadable lists and filters rejected entries without losing valid neighbors", async () => {
+  modern.cash();
+  await modern.open();
+  for (const raw of ["", "{", "{}", "null"]) {
+    notify(raw);
+    marked("Ramp");
+  }
+  const rejected = [
+    { ...deposit, status: "future" },
+    { ...other, stage: "before_deposit" },
+  ];
+  notify([...rejected, { ...other, id: "valid" }]);
+  marked("Ramp");
+  notify(rejected);
+  tab("Ramp");
+  for (const empty of [null, []]) {
+    notify([deposit]);
+    marked("Ramp");
+    notify(empty, 1);
+    tab("Ramp");
+  }
+});
+
+it.each([true, false])(
+  "M1/M4 keeps the other operation independent, hide first %s",
+  (hideFirst) => {
+    const { result, rerender } = renderHook(
+      (rows: (typeof other)[]) => modern.attention.useRampAttention(purchase.wallet, [], rows),
+      { initialProps: [deposit, other] },
+    );
+    const display = () =>
+      act(() => result.current.observe("offramp", "sale", [["peer", "peer_in_doubt"]], "display"));
+    const hide = () => act(() => result.current.observe("offramp", "sale", [], "forget"));
+    const on = () => result.current.needs("offramp");
+    display();
+    if (hideFirst) hide();
+    rerender([deposit]);
+    if (!hideFirst) hide();
+    expect(on()).toBe(true);
+    rerender([deposit, other]);
+    display();
+    act(() => result.current.observe("offramp", "sale", [], "display"));
+    rerender([{ ...deposit }, other]);
+    expect(on()).toBe(true);
+    rerender([{ ...deposit }]);
+    expect(on()).toBe(false);
+    rerender([]);
+    rerender([deposit]);
+    expect(on()).toBe(true);
+  },
+);
+
+it("B1 preserves recovery after Peer completion and respects later processing and closure", () => {
+  const { result, rerender } = renderHook(
+    (row: RampOperationSummary) => modern.attention.useRampAttention(purchase.wallet, [row], []),
+    { initialProps: { ...purchase, state: "completed" } as RampOperationSummary },
+  );
+  const warn = () =>
+    act(() => result.current.observe("onramp", "buy", [["xochi", "route_failed"]]));
+  const on = () => result.current.needs("onramp");
+  warn();
+  expect(on()).toBe(true);
+  rerender({ ...purchase, state: "processing" });
+  expect(on()).toBe(false);
+  rerender(purchase);
+  act(() => result.current.observe("onramp", "buy", []));
+  rerender({ ...purchase });
+  expect(on()).toBe(false);
+  for (const closed of [{ abandoned: true }, { cancelled: true }]) {
+    warn();
+    expect(on()).toBe(true);
+    rerender({ ...purchase, ...closed });
+    expect(on()).toBe(false);
+    rerender(purchase);
+  }
+});
+
+it("B1 suppresses provisional checkout until the live runtime leaves", () => {
+  const checkout = { ...purchase, approved_at: at };
+  modern.buy.markRampOperationLive("buy");
+  try {
+    const { result, rerender } = renderHook(() =>
+      modern.attention.useRampAttention(purchase.wallet, [checkout], []),
+    );
+    expect(result.current.needs("onramp")).toBe(false);
+    modern.buy.markRampOperationLive("buy", false);
+    rerender();
+    expect(result.current.needs("onramp")).toBe(true);
+  } finally {
+    modern.buy.markRampOperationLive("buy", false);
+  }
+});
+
+it("E1 stays silent without tabs and announces saved doubt once on a fresh mount", async () => {
+  modern.cash();
+  await modern.open({}, 0, "swap");
+  expect(screen.queryByText("Your payment needs attention.")).toBeNull();
+  cleanup();
+  await modern.open();
+  expect(region().textContent).toBe("Your payment needs attention.");
+  marked("Ramp");
+});
+
+it("W3/E1 discards a retired subscription even after returning to the same marked wallet", async () => {
+  modern.cash();
+  modern.receipts.upsertLocalOfframp(TEST_ACCOUNT_B, other);
+  const subscriptions = vi.spyOn(modern.receipts, "subscribeLocalOfframps");
+  try {
+    const { config } = await modern.open();
+    const first = subscriptions.mock.calls[0]![0];
+    const mutations: MutationRecord[] = [];
+    const changes = new MutationObserver((records) => mutations.push(...records));
+    changes.observe(region(), { childList: true, subtree: true, characterData: true });
+    for (const account of [TEST_ACCOUNT_B, TEST_ACCOUNT]) {
+      await act(async () =>
+        config.setState((state) => {
+          const key = state.current!;
+          return {
+            ...state,
+            connections: new Map(state.connections).set(key, {
+              ...state.connections.get(key)!,
+              accounts: [account],
+            }),
+          };
+        }),
+      );
+      marked("Ramp");
+    }
+    expect(subscriptions).toHaveBeenCalledTimes(3);
+    localStorage.removeItem(cashKey);
+    act(() => first());
+    marked("Ramp");
+    expect([...mutations, ...changes.takeRecords()]).toHaveLength(0);
+    changes.disconnect();
+    removeDeposit();
+    tab("Ramp");
+  } finally {
+    subscriptions.mockRestore();
   }
 });

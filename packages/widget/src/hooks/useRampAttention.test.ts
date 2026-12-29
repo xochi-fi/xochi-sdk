@@ -24,6 +24,9 @@ it("replaces live reasons per operation, including processing, and isolates wall
   expect(result.current.needs("onramp")).toBe(false);
   expect(result.current.needs("offramp")).toBe(false);
   act(() => result.current.observe("offramp", "b", [["peer", "peer_in_doubt"]]));
+  rerender("alice");
+  act(() => first("offramp", "a", [["peer", "peer_in_doubt"]], "display"));
+  expect(result.current.needs("offramp")).toBe(false);
   rerender(undefined);
   expect(result.current.needs("offramp")).toBe(false);
 });
