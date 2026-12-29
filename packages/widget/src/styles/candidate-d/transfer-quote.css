@@ -1,302 +1,231 @@
 /* Transfer's quote page takes the phone's rows at every width. */
-@media (min-width: 401px) {
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row--fee
-    .cd-fit
-    > :nth-child(2) {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row:has(.cd-fit) {
-    column-gap: 6px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row
-    .cd-fit {
-    height: 1.25em;
-    line-height: 1.25;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__privacy {
-    display: none;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    :is(.cd-quote__row--pair, .cd-quote__warn-fee) {
-    & .cd-quote__fee-full {
-      display: none;
+:root[data-look="candidate-d"] {
+  &:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden])) {
+    @media (min-width: 401px) {
+      & .cd-quote__row--fee .cd-fit > :nth-child(2) {
+        position: absolute;
+        clip-path: inset(50%);
+      }
+      & .cd-quote__row:has(.cd-fit) {
+        column-gap: 6px;
+      }
+      & .cd-quote__row .cd-fit {
+        height: 1.25em;
+        line-height: 1.25;
+      }
+      & .cd-quote__privacy {
+        display: none;
+      }
+      & :is(.cd-quote__row--pair, .cd-quote__warn-fee) {
+        & .cd-quote__fee-full {
+          display: none;
+        }
+
+        /* "Above usual" leaves no room for its figure either. */
+        & .cd-quote__fee-short:not([data-tight]) {
+          display: inline;
+        }
+      }
+      & .launch-screen > .widget-panel {
+        gap: 8px;
+        padding-block: 6px 8px;
+      }
+      & .cd-field {
+        gap: 4px;
+        padding: 10px 8px 6px;
+      }
+
+      & .cd-field__head {
+        margin-bottom: 6px;
+      }
+
+      & .cd-field__foot {
+        row-gap: 4px;
+      }
+      & .cd-balance__word {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      & .cd-field > .amount-slider {
+        margin-block: -4px;
+      }
+      & .cd-field--tucks {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      & .cd-field--above-flip {
+        padding-bottom: 14px;
+      }
+
+      & .cd-field--tucks > .cd-field__foot {
+        display: contents;
+      }
+
+      & .cd-field--tucks > .cd-field__row,
+      & .cd-field--tucks .cd-field__notes {
+        grid-area: 2 / 1;
+      }
+
+      & .cd-field--tucks .cd-field__notes {
+        align-self: end;
+        justify-self: start;
+        pointer-events: none;
+      }
+
+      & .cd-field--tucks .cd-field__end {
+        margin-left: calc(50% + 16px);
+      }
+
+      & .cd-field--above-flip .cd-field__end {
+        margin-left: 0;
+      }
+
+      & .cd-field--tucks .amount-input {
+        padding-bottom: 16px;
+      }
+
+      & .trade-card .error-display {
+        margin-top: 4px;
+        padding-block: 7px;
+      }
+      & .trade-card .error-display:has(> .cd-chip) {
+        position: relative;
+      }
+
+      & .error-display > .cd-chip {
+        position: absolute;
+        right: 12px;
+        bottom: 3px;
+
+        &::before {
+          inset: -15px -1px -7px;
+        }
+      }
+
+      & .trade-card .cd-quote {
+        margin-top: 2px;
+        padding-block: 2px;
+      }
+
+      & .cd-quote__rows {
+        gap: 0;
+      }
+
+      & .decline-guidance {
+        padding-block: 2px;
+      }
+
+      & .trade-card .submit-btn {
+        margin-top: 4px;
+      }
+
+      & .trade-card .input-group {
+        margin-bottom: 4px;
+      }
+      & .trade-card .swap-divider {
+        height: 16px;
+      }
+
+      & .cd-quote__warn {
+        line-height: 1.25;
+      }
+      & .cd-quote__row {
+        min-height: 0;
+        line-height: 1.25;
+      }
+
+      & .cd-quote__row dd {
+        row-gap: 0;
+      }
+
+      & .cd-quote__row .cd-info {
+        margin-block: -5px;
+      }
+
+      & .cd-quote__row--payment {
+        flex-wrap: nowrap;
+        align-items: baseline;
+      }
+
+      & .cd-quote__row--payment dt {
+        flex: none;
+      }
+
+      & .cd-quote__row--payment dd {
+        text-wrap: balance;
+      }
+      & .cd-quote__note--private {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      & .cd-quote__row:nth-last-child(1 of :not([data-routine])) .cd-info::after {
+        inset: -18px -10px -2px;
+      }
+      & .send-quote {
+        position: relative;
+        gap: 8px;
+      }
+
+      & .send-quote > .send-quote__back {
+        position: absolute;
+        top: 10px;
+        right: 8px;
+        z-index: 10;
+        min-width: 44px;
+        padding-inline: 10px;
+      }
+      & .send-quote .stealth-payee-note > :first-child {
+        margin-right: 72px;
+        margin-bottom: 14px;
+      }
+      &
+        :is(
+          .send-quote__back-rest,
+          .send-quote .cd-field__label,
+          .send-quote .cd-field__head:not(:has(.amount-reveal))
+        ) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      & .send-quote :is(.cd-wallet-group, .cd-quote__head) {
+        display: none;
+      }
+      & .trade-card .error-title {
+        line-height: 16px;
+      }
+      & .high-fee-review__action {
+        padding-block: 7px;
+      }
     }
 
-    /* "Above usual" leaves no room for its figure either. */
-    & .cd-quote__fee-short:not([data-tight]) {
-      display: inline;
+    /* The widget's own wallet: on the From card's first line, into the amount row's own space. */
+    & .send-quote .trade-card--own-wallet {
+      & .cd-field__head:has(.cd-wallet-group) {
+        position: relative;
+        width: auto;
+        height: auto;
+        margin-bottom: -6px;
+        overflow: visible;
+        clip-path: none;
+      }
+
+      & .cd-wallet-group {
+        display: inline-flex;
+      }
     }
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .launch-screen
-    > .widget-panel {
-    gap: 8px;
-    padding-block: 6px 8px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field {
-    gap: 4px;
-    padding: 10px 8px 6px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field__head {
-    margin-bottom: 6px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field__foot {
-    row-gap: 4px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-balance__word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field
-    > .amount-slider {
-    margin-block: -4px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--tucks {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--above-flip {
-    padding-bottom: 14px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--tucks
-    > .cd-field__foot {
-    display: contents;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--tucks
-    > .cd-field__row,
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--tucks
-    .cd-field__notes {
-    grid-area: 2 / 1;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--tucks
-    .cd-field__notes {
-    align-self: end;
-    justify-self: start;
-    pointer-events: none;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--tucks
-    .cd-field__end {
-    margin-left: calc(50% + 16px);
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--above-flip
-    .cd-field__end {
-    margin-left: 0;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-field--tucks
-    .amount-input {
-    padding-bottom: 16px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .trade-card
-    .error-display {
-    margin-top: 4px;
-    padding-block: 7px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .trade-card
-    .error-display:has(> .cd-chip) {
-    position: relative;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .error-display
-    > .cd-chip {
-    position: absolute;
-    right: 12px;
-    bottom: 3px;
-
-    &::before {
-      inset: -15px -1px -7px;
-    }
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .trade-card
-    .cd-quote {
-    margin-top: 2px;
-    padding-block: 2px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__rows {
-    gap: 0;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .decline-guidance {
-    padding-block: 2px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .trade-card
-    .submit-btn {
-    margin-top: 4px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .trade-card
-    .input-group {
-    margin-bottom: 4px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .trade-card
-    .swap-divider {
-    height: 16px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__warn {
-    line-height: 1.25;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row {
-    min-height: 0;
-    line-height: 1.25;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row
-    dd {
-    row-gap: 0;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row
-    .cd-info {
-    margin-block: -5px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row--payment {
-    flex-wrap: nowrap;
-    align-items: baseline;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row--payment
-    dt {
-    flex: none;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row--payment
-    dd {
-    text-wrap: balance;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__note--private {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .cd-quote__row:nth-last-child(1 of :not([data-routine]))
-    .cd-info::after {
-    inset: -18px -10px -2px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .send-quote {
-    position: relative;
-    gap: 8px;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .send-quote
-    > .send-quote__back {
-    position: absolute;
-    top: 10px;
-    right: 8px;
-    z-index: 10;
-    min-width: 44px;
-    padding-inline: 10px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .send-quote
-    .stealth-payee-note
-    > :first-child {
-    margin-right: 72px;
-    margin-bottom: 14px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    :is(
-      .send-quote__back-rest,
-      .send-quote .cd-field__label,
-      .send-quote .cd-field__head:not(:has(.amount-reveal))
-    ) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .send-quote
-    :is(.cd-wallet-group, .cd-quote__head) {
-    display: none;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .trade-card
-    .error-title {
-    line-height: 16px;
-  }
-  :root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-    .high-fee-review__action {
-    padding-block: 7px;
-  }
-}
-
-/* The widget's own wallet: on the From card's first line, into the amount row's own space. */
-:root[data-look="candidate-d"]:has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
-  .send-quote
-  .trade-card--own-wallet {
-  & .cd-field__head:has(.cd-wallet-group) {
-    position: relative;
-    width: auto;
-    height: auto;
-    margin-bottom: -6px;
-    overflow: visible;
-    clip-path: none;
-  }
-
-  & .cd-wallet-group {
-    display: inline-flex;
   }
 }
