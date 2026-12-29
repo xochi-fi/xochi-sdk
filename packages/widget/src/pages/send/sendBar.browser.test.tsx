@@ -44,6 +44,16 @@ describe.skipIf(!available)("Send's first line", () => {
     );
     return page;
   };
+  it("keeps Wallet named at 423 px without shrinking the word to zero", async () => {
+    const page = await open("candidate-d", 423, transfer);
+    const wallet = page.getByRole("button", { name: "Wallet", exact: true });
+    const size = await wallet.evaluate(
+      (el) => getComputedStyle(el.lastChild!.parentElement!).fontSize,
+    );
+    await page.close();
+    expect(parseFloat(size)).toBeGreaterThan(0);
+  });
+
   const frames = ["classic", "candidate-d"].flatMap((look) =>
     [344, 402, 460, 1280].map((width) => [look, width] as const),
   );

@@ -84,7 +84,7 @@ export function SendPanel({
           <div className="send-source" role="group" aria-label="Funding source">
             <button type="button" aria-pressed={!fromStealth} onClick={() => setFunding("wallet")}>
               <FundingWalletIcon />
-              Wallet
+              <span>Wallet</span>
             </button>
             <button type="button" aria-pressed={fromStealth} onClick={() => setFunding("stealth")}>
               {modeIcon("Stealth")}

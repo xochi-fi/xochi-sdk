@@ -940,7 +940,15 @@
 @media (max-width: 423px) {
   .send-source button:first-child {
     width: 44px;
-    font-size: 0;
+    padding-right: 6px;
+  }
+
+  .send-source button:first-child > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
