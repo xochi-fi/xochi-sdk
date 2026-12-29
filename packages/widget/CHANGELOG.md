@@ -56,7 +56,7 @@
 - A swap refused for its costs shows "High fee for this small transfer" when a larger amount was quoted before it. It said "Amount too small", and the fee could not be accepted.
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
-- Cash out checks that the deposit receipt was saved before asking the wallet. If the check fails, nothing is sent and you can try again.
+- Cash out checks that the deposit receipt was saved before asking the wallet. If the check fails, no deposit is requested. You can try again while still on the same order. A USDC approval may already have gone through.
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did, and a screen reader hears it, as it now hears "This is a token contract, not a wallet".
 - A frame that asks for Candidate D on a deployment that shows classic, as xochi.fi's pages do, is Candidate D on every screen. Buy's and Cash out's payment apps, Send with its token picker, Swap's zk.money button and Activity's history still showed classic, and bug reports said classic. A frame without tabs (`layout=swap`) now gets the look it asks for too. A frame that does not ask is unchanged.
 - Claims opened in a new tab keeps the `presentation` its frame was given, as it keeps the theme. A frame opens Claims this way when it has no tabs (`layout=swap`) or its `tabs` leave Claims out.

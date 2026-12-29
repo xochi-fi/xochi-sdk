@@ -19,6 +19,7 @@
  *     summary, the protected mapping beyond its allowlist, or Activity.
  */
 
+import { useState } from "react";
 import { openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rememberRampRail } from "../availability/lastRail.js";
@@ -34,6 +35,7 @@ import {
   SYNTHETIC_DEPOSIT_ID,
   type TestOfframpPort,
 } from "../../test/offrampPort.js";
+import { DEPOSIT_NOT_SENT } from "./useOfframp.js";
 import { PaymentAppSend } from "./PaymentAppSend.js";
 import { OfframpPortContext } from "./port.js";
 import { OfframpActivityList, useLocalOfframps } from "./OfframpActivityList.js";
@@ -2220,11 +2222,18 @@ describe("deposit receipt guard", () => {
     return { port, runtime, send, release, original };
   }
 
-  it.each([false, true])(
-    "retries only on request after quota failure (release fails: %s)",
-    async (fails) => {
+  it.each(["normal", "release", "approval"])(
+    "retries only on request after quota failure (%s)",
+    async (scenario) => {
+      const fails = scenario === "release";
+      const approval = scenario === "approval";
       const { port, send, release, original } = await review();
-      if (fails) release.mockRejectedValueOnce(new Error("offline"));
+      port.maker.hasAllowance = !approval;
+      const remove = port.storage.removeItem.bind(port.storage);
+      const removal = vi.spyOn(port.storage, "removeItem").mockImplementation((key) => {
+        if (fails && port.storage.getItem(key)) throw new Error("storage unavailable");
+        remove(key);
+      });
       const write = Storage.prototype.setItem;
       let refused!: { id: string; rampRef: string };
       const quota = vi.spyOn(Storage.prototype, "setItem");
@@ -2237,12 +2246,17 @@ describe("deposit receipt guard", () => {
       });
       try {
         await confirmReview();
-        await screen.findByText(fails ? "Peer error. Check status." : "Nothing sent.", {}, WAIT);
-        expect(send).not.toHaveBeenCalled();
+        await screen.findByText(fails ? "Peer error. Check status." : DEPOSIT_NOT_SENT, {}, WAIT);
+        expect(send.mock.calls.map(([plan]) => plan.action)).toEqual(
+          approval ? ["approve_usdc"] : [],
+        );
+        expect(port.maker.deposits).toBe(0);
+        expect(port.storage.values.size).toBe(fails ? 1 : 0);
         expect(release).toHaveBeenCalledOnce();
         expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([]);
         expect(screen.queryByLabelText(/^Transaction hash/)).toBeNull();
       } finally {
+        removal.mockRestore();
         quota.mockRestore();
       }
       let atEntry: ReturnType<typeof listLocalOfframps> = [];
@@ -2253,7 +2267,7 @@ describe("deposit receipt guard", () => {
       fireEvent.click(screen.getByRole("button", { name: "Approve in wallet" }));
       await screen.findByText("Finding a buyer", {}, WAIT);
       expect(release).toHaveBeenCalledTimes(fails ? 2 : 1);
-      expect(send).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledTimes(approval ? 2 : 1);
       expect(port.maker.deposits).toBe(1);
       expect(atEntry[0]).toMatchObject({
         id: refused.id,
@@ -2263,6 +2277,41 @@ describe("deposit receipt guard", () => {
       });
     },
   );
+
+  it("releases a paused deposit without restoring its order after a tab reset", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.hasAllowance = true;
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const paused = Promise.withResolvers<void>();
+    const persist = vi.fn(() => paused.promise);
+    Object.assign(runtime, { persist });
+    const send = vi.spyOn(port.wallet, "send");
+    const release = vi.spyOn(runtime.provider, "recordWalletRejection");
+    let show!: (active: boolean) => void;
+    function Panel() {
+      const [active, setActive] = useState(true);
+      show = setActive;
+      return (
+        <OfframpPortContext value={port}>
+          <PaymentAppSend active={active} />
+        </OfframpPortContext>
+      );
+    }
+    await renderTrade(<Panel />, { connected: true });
+    await chooseRail();
+    await confirmReview();
+    await waitFor(() => expect(persist).toHaveBeenCalledOnce(), WAIT);
+    await act(async () => show(false));
+    await act(async () => show(true));
+    await act(async () => paused.resolve());
+    expect(send).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+    expect(port.storage.values.size).toBe(0);
+    expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([]);
+    expect(screen.queryByRole("region", { name: "Cash-out order" })).toBeNull();
+    expect(screen.queryByText(DEPOSIT_NOT_SENT)).toBeNull();
+    expect(line()).toBeTruthy();
+  });
 
   it("reopens the editor when interrupted during preparation before wallet handoff", async () => {
     const { port, runtime, send } = await review();
@@ -2278,7 +2327,7 @@ describe("deposit receipt guard", () => {
     expect(within(container).getByLabelText("USDC to cash out")).toBeTruthy();
   });
 
-  it.each(["id", "rampRef", "pendingAction", "status", "unreadable"])(
+  it.each(["id", "rampRef", "pendingAction", "status", "amount", "currency", "rail", "unreadable"])(
     "blocks a bad read-back (%s) without removing the row",
     async (field) => {
       const { send, release } = await review();
@@ -2289,12 +2338,15 @@ describe("deposit receipt guard", () => {
         if (!key.startsWith(STORAGE_KEYS.localOfframpsPrefix) || !value) return value;
         if (field === "unreadable") throw new Error("offline");
         const [row] = JSON.parse(value);
-        delete row[field];
+        if (field === "amount") row.data.amount = "11000000";
+        else if (field === "currency") row.data.currency = "EUR";
+        else if (field === "rail") row.data.rail = "revolut";
+        else delete row[field];
         return JSON.stringify([row]);
       });
       try {
         await confirmReview();
-        await screen.findByText("Nothing sent.", {}, WAIT);
+        await screen.findByText(DEPOSIT_NOT_SENT, {}, WAIT);
         expect(send).not.toHaveBeenCalled();
         expect(release).toHaveBeenCalledOnce();
       } finally {

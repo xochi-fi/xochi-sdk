@@ -121,6 +121,7 @@ export type OfframpBusy =
   | "withdrawing"
   | "setup";
 
+export const DEPOSIT_NOT_SENT = "Nothing sent.";
 const DECLINED = "Declined in wallet. Nothing sent.";
 const PEER_APP_SETUP = "Finish setup in the Peer app";
 const SETUP_UNREACHABLE = "Peer unreachable. Nothing registered. Try again.";
@@ -612,7 +613,10 @@ export function useOfframp(
       unreleased.current = undefined;
     };
     try {
-      if (unreleased.current === current.ref) await release();
+      if (unreleased.current === current.ref) {
+        await release();
+        if (rampRef.current !== hostRef) return;
+      }
       let plan;
       try {
         plan = await provider.takeUnsignedPlan(order.ref);
@@ -654,13 +658,17 @@ export function useOfframp(
           !receipt ||
           receipt.rampRef !== hostRef ||
           receipt.pendingAction !== plan.action ||
+          receipt.data.amount !== order.amount ||
+          receipt.data.currency !== order.currency ||
+          receipt.data.rail !== order.rail ||
           receipt.status !== "open"
         ) {
           unreleased.current = order.ref;
           // A conflicting receipt may belong to another view. Do not write over it.
-          setView({ kind: "order", order: { ...current, autoWallet: false } });
+          if (rampRef.current === hostRef)
+            setView({ kind: "order", order: { ...current, autoWallet: false } });
           await release();
-          setNotice("Nothing sent.");
+          if (rampRef.current === hostRef) setNotice(DEPOSIT_NOT_SENT);
           return;
         }
       } else {
@@ -720,7 +728,7 @@ export function useOfframp(
       showOrder(order);
     } catch (error) {
       if (unreleased.current === current.ref) {
-        setNotice("Peer error. Check status.");
+        if (rampRef.current === hostRef) setNotice("Peer error. Check status.");
         return;
       }
       // Changed terms are not an error: the order shows them for one confirmation.
