@@ -36,12 +36,19 @@ const PHASE: Record<NonNullable<OfframpActivityItem["phase"]>, string> = {
 
 export function useLocalOfframps(): OfframpActivityItem[] {
   const { address } = useAccount();
-  const [rows, setRows] = useState(() => listLocalOfframps(address));
+  const [source, setSource] = useState(() => ({ address, rows: listLocalOfframps(address) }));
   useEffect(() => {
-    setRows(listLocalOfframps(address));
-    return subscribeLocalOfframps(() => setRows(listLocalOfframps(address)));
+    const refresh = () => setSource({ address, rows: listLocalOfframps(address) });
+    refresh();
+    window.addEventListener("storage", refresh);
+    const unsubscribe = subscribeLocalOfframps(refresh);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      unsubscribe();
+    };
   }, [address]);
-  return rows;
+  // Never expose the previous wallet's deposits while its effect is being replaced.
+  return source.address === address ? source.rows : listLocalOfframps(address);
 }
 
 export function OfframpActivityList({ items }: { items: readonly OfframpActivityItem[] }) {
