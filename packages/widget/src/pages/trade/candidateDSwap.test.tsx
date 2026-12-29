@@ -155,6 +155,8 @@ describe("Candidate D swap card", () => {
   it.each(["automatic", "manual", "passing", "cancel"] as const)(
     "highlights only a settled automatic switch to Public (%s)",
     async (scenario) => {
+      // Earlier renders pin Arbitrum in the URL. Exercise an unconfigured opening.
+      window.history.replaceState({}, "", "/");
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const held = Promise.withResolvers<void>();
       const api = apiStub({});
