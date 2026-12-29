@@ -138,6 +138,7 @@ export interface UseSettlementGatingResult {
   intent: UseIntentReturn;
   settlement: SettlementType;
   pendingStealthDefault: boolean;
+  selectedSettlement: SettlementType | null;
   publicSwitched: boolean;
   handleSettlementChange: (next: SettlementType) => void;
   /** Derive this wallet's Stealth keys (one wallet signature); true once a payee meta-address exists. */
@@ -196,7 +197,7 @@ export interface UseSettlementGatingResult {
   /** Put the shielded line down; the composition wires it to trade edits. */
   dismissShieldedNotice: () => void;
   /** Restore a mode from a record (retry prefill), bypassing the tap decision. */
-  restoreSettlement: (next: SettlementType) => void;
+  restoreSettlement: (next: SettlementType | null) => void;
   /** Drop the recipient: any destination change invalidates it. */
   clearRecipient: () => void;
   /** Drop the refund address: it is origin-chain-VM-shaped. */
@@ -697,6 +698,7 @@ export function useSettlementGating({
   return {
     intent,
     settlement,
+    selectedSettlement,
     publicSwitched,
     // Layout only. An explicit Public choice never defaults to Stealth.
     pendingStealthDefault:

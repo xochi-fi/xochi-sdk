@@ -183,6 +183,7 @@ export interface UseSwapFlowParams {
   setAmount: (value: string) => void;
   anchorReceive: (value: string, fallback: string) => void;
   /** Settlement facts and the restore writes. */
+  selectedSettlement: SettlementType | null;
   settlement: SettlementType;
   /** The selected mode's fix; non-null blocks submit until the user acts. */
   settlementFix: SettlementFix | null;
@@ -194,7 +195,7 @@ export interface UseSwapFlowParams {
   hostRecipientCurrent?: boolean;
   recipientMissing: boolean;
   recipientInvalid: boolean;
-  restoreSettlement: (next: SettlementType) => void;
+  restoreSettlement: (next: SettlementType | null) => void;
   clearRecipient: () => void;
   restoreRecipientTag: (tag: string) => void;
   restoreRefundAddress: (address: string) => void;
@@ -282,6 +283,7 @@ export function useSwapFlow({
   orderOutOfBounds,
   setAmount,
   anchorReceive,
+  selectedSettlement,
   settlement,
   settlementFix,
   destination,
@@ -395,7 +397,9 @@ export function useSwapFlow({
   // on its chain; if a leg cannot be resolved (unknown/unsupported token or a
   // non-EVM chain), it leaves the panel untouched and tells the user.
   const appliedPrefillNonce = useRef<number | null>(null);
-  const routeBeforeSend = useRef<SwapRouteLegs | null>(null);
+  const routeBeforeSend = useRef<
+    (SwapRouteLegs & { selectedSettlement: SettlementType | null }) | null
+  >(null);
   useEffect(() => {
     if (!prefill || prefill.nonce === appliedPrefillNonce.current) return;
     appliedPrefillNonce.current = prefill.nonce;
@@ -449,8 +453,9 @@ export function useSwapFlow({
       return;
     }
 
+    const legs = { fromChainId, toChainId, fromToken, toToken };
     routeBeforeSend.current = prefill.fromSend
-      ? (routeBeforeSend.current ?? { fromChainId, toChainId, fromToken, toToken })
+      ? (routeBeforeSend.current ?? { ...legs, selectedSettlement })
       : null;
     intent.reset();
     // Restore the order's selected mode even if its route is no longer
@@ -1080,7 +1085,7 @@ export function useSwapFlow({
       const cancelled = invalidateHeldQuote();
       if (executedDestination && !cancelled) return;
       routeBeforeSend.current = null;
-      restoreSettlement("public");
+      restoreSettlement(previousRoute.selectedSettlement);
       clearRecipient();
       restoreSwapRecipient?.(undefined);
       restoreStealthRecipient(null);
