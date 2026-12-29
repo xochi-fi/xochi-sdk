@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { encodeAbiParameters, parseAbiParameters } from "viem";
-import { QUOTE_DEBOUNCE_MS } from "@xochi/client";
+import { QUOTE_DEBOUNCE_MS, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { XOCHI_TYPES } from "@xochi/signer";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { STORAGE_KEYS } from "../../constants.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -29,6 +30,44 @@ const tab = (name: RegExp) =>
   );
 const pay = () => screen.getByLabelText<HTMLInputElement>(payLabel());
 
+const boundAddress = "0x2222222222222222222222222222222222222222";
+
+function payableQuote(r: Record<string, unknown>) {
+  const tag = r.recipient_tag;
+  const payout = tag
+    ? "7990000000000000000"
+    : r.from_amount === "20000000"
+      ? "19900000"
+      : "7990000";
+  return quoteWire({
+    to_amount: payout,
+    min_to_amount: payout,
+    recipient_tag: tag,
+    recipient_address: tag ? boundAddress : undefined,
+    claim_info:
+      r.settlement_preference === "stealth"
+        ? { factory_address: SIMPLE_ACCOUNT_FACTORY, salt: 0 }
+        : undefined,
+    eip712: {
+      domain: { name: "Xochi", version: "3", chainId: r.from_chain_id },
+      types: XOCHI_TYPES,
+      primaryType: "XochiIntent",
+      message: {
+        wallet: r.wallet,
+        fromChainId: r.from_chain_id,
+        toChainId: r.to_chain_id,
+        fromToken: r.from_token,
+        toToken: r.to_token,
+        fromAmount: r.from_amount,
+        toAmount: payout,
+        recipient: tag ? boundAddress : r.wallet,
+        settlementPreference: r.settlement_preference,
+        deadline: Math.floor(Date.now() / 1000) + 300,
+      },
+    },
+  });
+}
+
 async function openSwap(toChain = 1) {
   window.history.replaceState({}, "", "/?toChain=" + toChain);
   const requests: Record<string, unknown>[] = [];
@@ -37,8 +76,9 @@ async function openSwap(toChain = 1) {
     apiStub({
       "/api/intent/quote": {
         answer: (request) => {
-          requests.push(request as Record<string, unknown>);
-          return quoteWire({ to_amount: "19900000", cost_bps: 22 });
+          const body = request as Record<string, unknown>;
+          requests.push(body);
+          return payableQuote(body);
         },
       },
     }),
@@ -63,10 +103,35 @@ async function visitTransfer(requests: Record<string, unknown>[]) {
   const send = form.getByRole<HTMLButtonElement>("button", { name: "Send" });
   await waitFor(() => expect(send.disabled).toBe(false), WAIT);
   fireEvent.click(send);
-  await screen.findByRole("region", { name: "Send quote" }, WAIT);
-  await waitFor(() => expect(requests.length).toBeGreaterThan(0), WAIT);
+  const card = within(await screen.findByRole("region", { name: "Send quote" }, WAIT));
+  await waitFor(
+    () =>
+      expect(
+        card.getByRole<HTMLButtonElement>("button", { name: "Send 20 USDC with Stealth" }).disabled,
+      ).toBe(false),
+    WAIT,
+  );
   requests.length = 0;
-  tab(/^(Trade|Swap)/);
+  // Count additions even if the marker disappears in the same commit.
+  let additions = 0;
+  const count = (records: MutationRecord[]) => {
+    additions += records.filter((record) => record.oldValue === null).length;
+  };
+  const observer = new MutationObserver(count);
+  observer.observe(document.body, {
+    subtree: true,
+    attributeFilter: ["data-public-switch"],
+    attributeOldValue: true,
+  });
+  try {
+    await act(async () => {
+      tab(/^(Trade|Swap)/);
+    });
+    count(observer.takeRecords());
+    expect(additions).toBe(0);
+  } finally {
+    observer.disconnect();
+  }
   expect(pay().value).toBe("");
   expect(document.querySelector("[data-public-switch]")).toBeNull();
 }
@@ -106,10 +171,9 @@ it("returns to Shielded without accepting a late old lookup or quoting before a 
   const request = client.request;
   const old = Promise.withResolvers<void>();
   const started = vi.fn();
-  const address = "0x2222222222222222222222222222222222222222";
   const result = encodeAbiParameters(parseAbiParameters("bytes, address"), [
-    encodeAbiParameters(parseAbiParameters("address"), [address]),
-    address,
+    encodeAbiParameters(parseAbiParameters("address"), [boundAddress]),
+    boundAddress,
   ]);
   vi.spyOn(client, "request").mockImplementation((args, options) => {
     const { method, params } = args as { method: string; params?: [{ to?: string }] };
