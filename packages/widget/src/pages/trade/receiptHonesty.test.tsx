@@ -38,6 +38,7 @@ import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { GLYPH, SEVERITY_GLYPH } from "../../lib/glyphs.js";
 import { paymentSummary } from "../../lib/paymentSummary.js";
+import { findTokenBySymbol } from "./config.js";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { candidateD } from "../../test/look.js";
@@ -693,6 +694,57 @@ describe("amount-too-small guidance (R7)", () => {
       expect(inBox()).toBe(candidateD() && where === "nowhere" ? undefined : words);
       expect(main().textContent).toMatch(otherwise);
     }
+  });
+
+  it.each([
+    ["no figure", "USDC", {}],
+    // Dollars cannot be turned into an amount of it.
+    ["a token without a price", "EURe", { minimum_amount_usd: 672, min_fillable_usd: 10.07 }],
+  ])("offers no increase with %s", async (_, symbol, figures) => {
+    const { minimum_amount_usd: _min, min_fillable_usd: _floor, ...body } = declined();
+    const token = findTokenBySymbol(1, symbol)!;
+    const on = (id: 1 | 42161) => findTokenBySymbol(id, symbol)!.address;
+    const capabilities = {
+      cross_chain_only: false,
+      chains: [
+        { chain_id: 1, chain_name: "Ethereum", vm_type: "evm" },
+        { chain_id: 42161, chain_name: "Arbitrum", vm_type: "evm" },
+      ],
+      tokens: [
+        {
+          symbol,
+          decimals: token.decimals,
+          roles: ["origin", "destination"],
+          addresses: { 1: on(1), 42161: on(42161) },
+        },
+      ],
+      conversion_pairs: [{ from: symbol, to: symbol }],
+      routes: [
+        {
+          origin: { chain_id: 1, token: symbol },
+          destination: { kind: "chain", chain_id: 42161, token: symbol },
+          privacy_modes: ["public"],
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/capabilities": { body: { source: "live", capabilities } },
+        "/api/intent/quote": { body: { ...body, ...figures } },
+      }),
+    );
+    window.history.replaceState({}, "", `/?fromChain=1&toChain=42161&sell=${symbol}&buy=${symbol}`);
+    await renderTrade(<SwapPanel />, {
+      connected: true,
+      walletChainId: 1,
+      tokenBalance: 10n ** 24n,
+    });
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await waitFor(() => expect(document.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(document.body.textContent?.includes("Live minimum")).toBe(symbol === "EURe");
+    expect(screen.queryByRole("button", { name: /^Increase/ })).toBeNull();
+    expect(main().textContent).toBe("Quote failed");
   });
 
   it("says the site sets the amount where the host locked it, and offers no other", async () => {
