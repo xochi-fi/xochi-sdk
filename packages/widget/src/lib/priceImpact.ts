@@ -3,7 +3,7 @@
  * pre-execution safety guard (SwapPanel).
  */
 
-import { MAX_PRICE_IMPACT_PERCENT, isStableSymbol } from "@xochi/client";
+import { tokenLabel, MAX_PRICE_IMPACT_PERCENT, isStableSymbol } from "@xochi/client";
 
 /**
  * All-in cost of a quote as a percentage below the live market rate. Positive =
@@ -121,7 +121,7 @@ export function formatMarketRate(
 ): string | null {
   if (rate === null || !Number.isFinite(rate) || rate <= 0) return null;
   const value = formatRateValue(rate);
-  return `1 ${fromSymbol} \u2248 ${value} ${toSymbol}`;
+  return `1 ${tokenLabel(fromSymbol)} \u2248 ${value} ${tokenLabel(toSymbol)}`;
 }
 
 /**
@@ -190,8 +190,8 @@ export function formatImpliedRate(
   if (!Number.isFinite(rate) || rate <= 0) return null;
   const value = formatRateValue(rate);
   return fromSymbol === toSymbol
-    ? `1 ${fromSymbol} on ${fromChainName} = ${value} ${toSymbol} on ${toChainName}`
-    : `1 ${fromSymbol} = ${value} ${toSymbol}`;
+    ? `1 ${tokenLabel(fromSymbol)} on ${fromChainName} = ${value} ${tokenLabel(toSymbol)} on ${toChainName}`
+    : `1 ${tokenLabel(fromSymbol)} = ${value} ${tokenLabel(toSymbol)}`;
 }
 
 /**

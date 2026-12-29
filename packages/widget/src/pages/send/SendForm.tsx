@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { getExplorerTxUrl, type SelectableChainId } from "@xochi/client";
+import { tokenLabel, getExplorerTxUrl, type SelectableChainId } from "@xochi/client";
 import { usePrices } from "../../hooks/usePrices.js";
 import { usePublicBalances } from "../../hooks/usePublicBalances.js";
 import { formatBalance, formatTokenAmount } from "../../utils/format.js";
@@ -333,7 +333,7 @@ function WalletSendForm({
       <span className="send-field__hint">
         {errors.amount ??
           (token && balance !== null
-            ? `Balance ${formatBalance(balance, token.decimals)} ${token.symbol}`
+            ? `Balance ${formatBalance(balance, token.decimals)} ${tokenLabel(token.symbol)}`
             : "")}
       </span>
     );

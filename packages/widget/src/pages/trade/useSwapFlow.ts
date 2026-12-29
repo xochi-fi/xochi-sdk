@@ -45,6 +45,7 @@ import {
 import { UI } from "../../constants.js";
 import type { LossCopy } from "../../lib/priceImpact.js";
 import {
+  tokenLabel,
   EXTENDED_CHAIN_NAMES,
   NOT_EXECUTED_SUBSTATUS,
   type ExpandedRoutePolicy,
@@ -996,7 +997,7 @@ export function useSwapFlow({
     }
     if (intent.canAllocateDepositRoute) {
       if (insufficientBalance) {
-        showToast(`Not enough ${fromToken.symbol}`, "error");
+        showToast(`Not enough ${tokenLabel(fromToken.symbol)}`, "error");
         return;
       }
       if (excessiveSlippage) {
@@ -1022,7 +1023,7 @@ export function useSwapFlow({
       return;
     }
     if (insufficientBalance) {
-      showToast(`Not enough ${fromToken.symbol}`, "error");
+      showToast(`Not enough ${tokenLabel(fromToken.symbol)}`, "error");
       return;
     }
     if (excessiveSlippage) {
@@ -1251,7 +1252,7 @@ export function useSwapFlow({
   const useMaxCta: SwapCta | null = balanceFills
     ? {
         label: "Max",
-        spoken: `Max: ${presetAmountText(currentBalance ?? 0n, fromToken.decimals)} ${fromToken.symbol}`,
+        spoken: `Max: ${presetAmountText(currentBalance ?? 0n, fromToken.decimals)} ${tokenLabel(fromToken.symbol)}`,
         action: "useMax",
       }
     : null;
@@ -1310,14 +1311,14 @@ export function useSwapFlow({
                                   ? quoteStale && intent.canSign
                                     ? "Updating quote..."
                                     : sendRecipientDisplay
-                                      ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${fromToken.symbol} with ${sendRecipientDisplay.mode}`
+                                      ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${tokenLabel(fromToken.symbol)} with ${sendRecipientDisplay.mode}`
                                       : tagDestination
                                         ? "Review swap"
                                         : (namedSwapLabel ??
                                           (fromChainId !== toChainId &&
                                           fromToken.symbol === toToken.symbol
-                                            ? `Bridge ${fromToken.symbol}`
-                                            : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
+                                            ? `Bridge ${tokenLabel(fromToken.symbol)}`
+                                            : `Swap ${tokenLabel(fromToken.symbol)} ${GLYPH.flow} ${tokenLabel(toToken.symbol)}`))
                                   : intent.quote?.quoteKind === "preview"
                                     ? "Indicative quote only"
                                     : intent.quote?.quoteKind === "firm"

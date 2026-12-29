@@ -24,7 +24,7 @@ import type {
 } from "../types/intent.js";
 import { paysNoGas, resolvePaymentMethod } from "../types/intent.js";
 import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
-import { EXTENDED_CHAIN_NAMES, QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
+import { tokenLabel, EXTENDED_CHAIN_NAMES, QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
 import { getFeeSchedule, getNextTier } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
 import {
@@ -652,7 +652,7 @@ export function QuoteDetails({
         {/* The To well already shows what the wallet receives: a headline only
             when someone else is paid, and not for a tag, which To names too. */}
         {payee && recipientTag === undefined && (
-          <p className="cd-quote__head">{`${payee} receives ${payoutLabel} ${toSymbol}`}</p>
+          <p className="cd-quote__head">{`${payee} receives ${payoutLabel} ${tokenLabel(toSymbol)}`}</p>
         )}
         {/* Trade says this under Shielded; Transfer has no such line. */}
         {sendMode === "Shielded" && (
@@ -818,12 +818,12 @@ export function QuoteDetails({
       <div className="quote-headline">
         <p className="quote-headline__main">
           {quote.quoteKind === "preview"
-            ? `Indicative payout ${payoutLabel} ${toSymbol}`
+            ? `Indicative payout ${payoutLabel} ${tokenLabel(toSymbol)}`
             : quote.guaranteedToAmount
-              ? `Minimum payout ${payoutLabel} ${toSymbol}`
+              ? `Minimum payout ${payoutLabel} ${tokenLabel(toSymbol)}`
               : payee
-                ? `${payee} receives ${payoutLabel} ${toSymbol}, or a full refund.`
-                : payoutHeadline(`${payoutLabel} ${toSymbol}`)}
+                ? `${payee} receives ${payoutLabel} ${tokenLabel(toSymbol)}, or a full refund.`
+                : payoutHeadline(`${payoutLabel} ${tokenLabel(toSymbol)}`)}
         </p>
         {refresh && (
           <span className="quote-countdown" role="timer" aria-label={refresh.spoken}>

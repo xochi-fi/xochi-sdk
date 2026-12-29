@@ -23,6 +23,7 @@ import { expandedTradeRoutes, LONG_TAIL_DEPLOYMENT, LONG_TAIL_SELLERS } from "..
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
+  tokenLabel,
   isCantonDestinationChainId,
   isSelectableChainId,
   isTronChainId,
@@ -534,10 +535,15 @@ export function useSwapRoute({
   const selectedPrivacyModes: readonly RoutePrivacyMode[] =
     selectedAvailability.status === "available" ? selectedAvailability.privacyModes : [];
 
+  // The client prefixes deployment refusals with the wire symbol.
+  const reasonSymbol = /^\S+(?= cannot be )/;
   const routeCheck = useMemo((): RouteCheck => {
     if (selectedAvailability.status === "available") return { status: "supported" };
     if (selectedAvailability.status === "unavailable") {
-      return { status: "unsupported", notice: selectedAvailability.reason };
+      return {
+        status: "unsupported",
+        notice: selectedAvailability.reason.replace(reasonSymbol, tokenLabel),
+      };
     }
     return isLoading ? { status: "checking" } : { status: "unknown", retry, retrying: isFetching };
   }, [isFetching, isLoading, retry, selectedAvailability]);
@@ -549,7 +555,7 @@ export function useSwapRoute({
   const pairAvailability = (availability: ResolvedRouteAvailability): PairAvailability =>
     availability.status === "available"
       ? { state: "available" }
-      : { state: "unsupported", reason: availability.reason };
+      : { state: "unsupported", reason: availability.reason.replace(reasonSymbol, tokenLabel) };
 
   /**
    * Find the nearest policy-compatible opposite leg that has an exact typed
@@ -605,7 +611,7 @@ export function useSwapRoute({
       ) {
         return {
           state: "unsupported",
-          reason: `${token.symbol} can't be sent here.`,
+          reason: `${tokenLabel(token.symbol)} can't be sent here.`,
         };
       }
       if (zkMoneyDestination) {
@@ -615,7 +621,10 @@ export function useSwapRoute({
       }
       const destination = chainDestination(toToken);
       if (destination === null) {
-        return { state: "unsupported", reason: `${toToken.symbol} can't be received here.` };
+        return {
+          state: "unsupported",
+          reason: `${tokenLabel(toToken.symbol)} can't be received here.`,
+        };
       }
       const current = routeModel.resolve(origin, destination);
       return current.status === "available" || findRouteRepair(token, "sell") !== null
@@ -646,7 +655,7 @@ export function useSwapRoute({
       ) {
         return {
           state: "unsupported",
-          reason: `${token.symbol} can't be received here.`,
+          reason: `${tokenLabel(token.symbol)} can't be received here.`,
         };
       }
       const current = routeModel.resolve(selectedOrigin, destination);
@@ -710,7 +719,9 @@ export function useSwapRoute({
   const flipBlockedReason = zkMoneyDestination
     ? "zk.money can only be a receive destination."
     : (staticFlipReason ??
-      (reversedAvailability.status === "available" ? null : reversedAvailability.reason));
+      (reversedAvailability.status === "available"
+        ? null
+        : reversedAvailability.reason.replace(reasonSymbol, tokenLabel)));
 
   const handleSwapTokens = (): void => {
     if (flipBlockedReason !== null) return;

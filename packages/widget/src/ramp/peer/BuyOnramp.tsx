@@ -1,4 +1,4 @@
-import { truncateAddress, twoCents } from "../../utils/format.js";
+import { tokenLabel, truncateAddress, twoCents } from "../../utils/format.js";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   RampIntent,
@@ -66,7 +66,7 @@ export interface BuyOnrampProps {
 const STEPS = "Approve, pay in your app, capture, confirm.";
 const short = (address: string) => truncateAddress(address);
 const unit = (value: RampPreview["pay"]) =>
-  value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol;
+  value.asset.kind === "fiat" ? value.asset.currency : tokenLabel(value.asset.symbol);
 const money = (value: RampPreview["pay"]) =>
   `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${unit(value)}`;
 /** The same under (i), where a fiat amount's cents have two digits or more. */

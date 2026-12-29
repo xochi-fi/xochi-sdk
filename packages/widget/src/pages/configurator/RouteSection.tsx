@@ -8,7 +8,7 @@
  */
 
 import { useId, useState } from "react";
-import { EXTENDED_CHAIN_NAMES } from "@xochi/client";
+import { tokenLabel, EXTENDED_CHAIN_NAMES } from "@xochi/client";
 import type { Token } from "../../types/intent.js";
 import { type EmbedLock } from "@xochi/widget-lib";
 import { amountProblem, type EmbedDefaults, type EmbedOffer } from "../trade/embedParams.js";
@@ -29,8 +29,8 @@ import {
 export function routeSummary(config: EmbedDefaults): string {
   const amount = config.amount === "" ? "" : `${config.amount} `;
   return (
-    `${amount}${config.fromToken.symbol} on ${EXTENDED_CHAIN_NAMES[config.fromChainId]} ` +
-    `to ${config.toToken.symbol} on ${EXTENDED_CHAIN_NAMES[config.toChainId]}`
+    `${amount}${tokenLabel(config.fromToken.symbol)} on ${EXTENDED_CHAIN_NAMES[config.fromChainId]} ` +
+    `to ${tokenLabel(config.toToken.symbol)} on ${EXTENDED_CHAIN_NAMES[config.toChainId]}`
   );
 }
 
@@ -241,7 +241,7 @@ export function RouteSection({
             aria-describedby={amountHintId}
             onChange={(e) => onAmount(e.target.value)}
           />
-          <span className="config-amount__unit">{config.fromToken.symbol}</span>
+          <span className="config-amount__unit">{tokenLabel(config.fromToken.symbol)}</span>
         </div>
         <p
           id={amountHintId}

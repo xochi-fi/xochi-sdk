@@ -1,3 +1,4 @@
+import { tokenLabel } from "@xochi/client";
 import { formatUnits } from "viem";
 import type { ArrivingPayment, ChainStealthPayment } from "../../../hooks/useStealthScanner.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
@@ -37,7 +38,7 @@ export const heldId = ({ chainId, address, token }: HeldPayment) =>
 
 /** The whole amount, every digit. */
 export const formatFull = (amount: bigint, info: TokenInfo) =>
-  `${formatUnits(amount, info.decimals)} ${info.symbol}`;
+  `${formatUnits(amount, info.decimals)} ${tokenLabel(info.symbol)}`;
 
 const SIGNIFICANT = 6;
 
@@ -54,7 +55,7 @@ export function shortUnits(amount: bigint, decimals: number): string {
 
 /** The amount as shown: shortened to 6 significant digits (see {@link formatFull}). */
 export const formatAmount = (amount: bigint, info: TokenInfo) =>
-  `${shortUnits(amount, info.decimals)} ${info.symbol}`;
+  `${shortUnits(amount, info.decimals)} ${tokenLabel(info.symbol)}`;
 
 export function stealthRows(sources: RowSources): StealthRow[] {
   const known = (token: string | undefined, chainId: number, amount: bigint) => {

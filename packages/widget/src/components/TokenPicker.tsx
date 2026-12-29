@@ -44,6 +44,7 @@ import type { Token } from "../types/intent.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { type TokenSearchModalProps } from "./TokenSearchModal.js";
 import {
+  tokenLabel,
   CHAIN_SHORT_NAMES,
   EXTENDED_CHAIN_NAMES,
   isCantonDestinationChainId,
@@ -92,13 +93,14 @@ export function symbolRows(
       if (
         q !== "" &&
         !token.symbol.toLowerCase().includes(q) &&
+        !tokenLabel(token.symbol).toLowerCase().includes(q) &&
         !token.name.toLowerCase().includes(q) &&
         !(q.length >= 3 && address.includes(q))
       )
         continue;
       const row = bySymbol.get(token.symbol) ?? {
         symbol: token.symbol,
-        name: token.name,
+        name: tokenLabel(token.name),
         deployments: [],
       };
       row.deployments.push({ token, availability: classify(token) });
@@ -458,7 +460,7 @@ export function TokenPicker({
   const balanceOf = (token: Token): string | null => {
     if (!wallet) return null;
     const held = heldToken(token, wallet);
-    return held ? `${formatHolding(held.amount)} ${token.symbol}` : null;
+    return held ? `${formatHolding(held.amount)} ${tokenLabel(token.symbol)}` : null;
   };
   const isSelected = (token: Token): boolean =>
     selectedToken !== undefined && sameDeployment(token, selectedToken);
@@ -604,7 +606,7 @@ export function TokenPicker({
           <p className="cd-picker__chosen">
             <TokenIcon symbol={chosen.symbol} className="cd-picker__logo" />
             <span className="sr-only">Selected token: </span>
-            <span>{chosen.symbol}</span>
+            <span>{tokenLabel(chosen.symbol)}</span>
             <span className="cd-picker__muted">{chosen.name}</span>
           </p>
         )}
@@ -731,10 +733,12 @@ export function TokenPicker({
                     selected,
                     !pickable && !transferRow,
                     [
-                      row.symbol,
+                      tokenLabel(row.symbol),
                       reason ?? row.name,
                       `on ${chains.map(chainName).join(", ")}`,
-                      ...(held.length > 0 ? [`balance ${formatHolding(total)} ${row.symbol}`] : []),
+                      ...(held.length > 0
+                        ? [`balance ${formatHolding(total)} ${tokenLabel(row.symbol)}`]
+                        : []),
                     ].join(", "),
                   )}
                 >
@@ -742,7 +746,7 @@ export function TokenPicker({
                     <TokenIcon symbol={row.symbol} className="cd-picker__logo" />
                   </span>
                   <span className="cd-picker__text">
-                    <span className="cd-picker__symbol">{row.symbol}</span>
+                    <span className="cd-picker__symbol">{tokenLabel(row.symbol)}</span>
                     <span className="cd-picker__muted">{reason ?? row.name}</span>
                   </span>
                   <span className="cd-picker__end">
@@ -759,7 +763,7 @@ export function TokenPicker({
                         <CoinsIcon />
                         <span>
                           <span className="cd-picker__balance-word">Balance </span>
-                          {formatHolding(total)} {row.symbol}
+                          {formatHolding(total)} {tokenLabel(row.symbol)}
                         </span>
                       </span>
                     )}

@@ -31,7 +31,7 @@ import {
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { formatBalance, formatTokenAmount, twoCents } from "../../utils/format.js";
+import { tokenLabel, formatBalance, formatTokenAmount, twoCents } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
 import { AmountSlider } from "../../components/AmountSlider.js";
@@ -1125,7 +1125,7 @@ function FundingChoices({
                 key={fromChainId + fromToken.address}
                 type="button"
                 className="fund__tile"
-                aria-label={`Use ${amount} ${fromToken.symbol} on ${network}`}
+                aria-label={`Use ${amount} ${tokenLabel(fromToken.symbol)} on ${network}`}
                 onClick={() =>
                   onFund({
                     fromChainId,
