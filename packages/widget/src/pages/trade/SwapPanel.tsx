@@ -26,7 +26,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAccount } from "wagmi";
-import { UserRejectedRequestError } from "viem";
+import { parseUnits, UserRejectedRequestError } from "viem";
 import {
   HOST_WALLET_ID,
   HostWalletDisconnectedError,
@@ -831,7 +831,8 @@ export function SwapPanel({
     (!orderOutOfBounds || sliding);
   // A refused amount with a minimum. Candidate D raises to it on the main button, whose
   // only other word there is "Quote failed" (on the wrong network too); under "Connect
-  // wallet" and "Max" it stays in the box.
+  // wallet" it stays in the box. A known balance under the minimum cannot reach it: not
+  // offered, or the button would go from the minimum to "Max" and back.
   const amountRefused =
     !routeBlocked &&
     !orderOutOfBounds &&
@@ -845,7 +846,12 @@ export function SwapPanel({
     amountRefused &&
     !locked("amount") &&
     amountGuidance.prefillAmount !== null &&
-    amountGuidance.minimumUsd !== null
+    amountGuidance.minimumUsd !== null &&
+    !(
+      candidateD &&
+      currentBalance !== null &&
+      parseUnits(amountGuidance.prefillAmount, fromToken.decimals) > currentBalance
+    )
       ? `Increase to at least $${amountGuidance.minimumUsd.toFixed(2)}`
       : null;
   const increasesOnMain = candidateD && increaseLabel !== null && !!cta.quoteFailed;

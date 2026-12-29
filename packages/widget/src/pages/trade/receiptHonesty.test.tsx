@@ -659,11 +659,24 @@ describe("amount-too-small guidance (R7)", () => {
       /^Quote failed$/,
     ],
     ["no wallet", {}, "box", /^Connect wallet/],
+    // The minimum is over the balance: an increase would only lead to "Max" and back.
     [
-      "too low a balance",
+      "a balance under the amount",
       { connected: true, walletChainId: 8453, tokenBalance: 10_000_000n },
-      "box",
+      "nowhere",
       /^Max$/,
+    ],
+    [
+      "no balance",
+      { connected: true, walletChainId: 8453, tokenBalance: 0n },
+      "nowhere",
+      /^Insufficient balance$/,
+    ],
+    [
+      "a balance between the amount and the minimum",
+      { connected: true, walletChainId: 8453, tokenBalance: 100_000_000n },
+      "nowhere",
+      /^Quote failed$/,
     ],
   ] as const)("raises to the minimum with %s", async (_, wallet, where, otherwise) => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
@@ -677,7 +690,7 @@ describe("amount-too-small guidance (R7)", () => {
       fireEvent.click(main());
       expect(payAmount().value).toMatch(/^67[2-9]/);
     } else {
-      expect(inBox()).toBe(words);
+      expect(inBox()).toBe(candidateD() && where === "nowhere" ? undefined : words);
       expect(main().textContent).toMatch(otherwise);
     }
   });
