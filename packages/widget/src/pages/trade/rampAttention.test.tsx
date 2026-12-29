@@ -151,3 +151,35 @@ it("leaves a host without Ramp unmarked", async () => {
   await modern.open({ rampProviders: [] });
   expect(screen.queryByRole("tab", { name: /Ramp|payment needs attention/ })).toBeNull();
 });
+
+it("announces only aggregate transitions, including dismissal and reopening with evidence", async () => {
+  await production.open();
+  const status = document.querySelector('main + [role="status"][aria-live="polite"]')!;
+  expect(status.textContent).toBe("");
+  const changes: string[] = [];
+  const observer = new MutationObserver(() => changes.push(status.textContent ?? ""));
+  observer.observe(status, { childList: true, subtree: true, characterData: true });
+  const { upsertRampSummary, dismissRampSummary, undismissRampSummary } = production.buy;
+  const notice = "Your payment needs attention.";
+  await act(async () => upsertRampSummary(purchase));
+  expect(status.textContent).toBe(notice);
+  await act(async () => upsertRampSummary(purchase));
+  fireEvent.click(tab("Transfer"));
+  fireEvent.click(marked("Trade"));
+  await act(async () => upsertRampSummary({ ...purchase, operation_id: "other" }));
+  await act(async () => {
+    dismissRampSummary("buy");
+  });
+  expect(status.textContent).toBe(notice);
+  await act(async () =>
+    upsertRampSummary({ ...purchase, operation_id: "other", state: "processing" }),
+  );
+  expect(status.textContent).toBe("");
+  tab("Buy");
+  await act(async () => {
+    undismissRampSummary("buy");
+  });
+  marked("Buy");
+  expect(changes).toEqual([notice, "", notice]);
+  observer.disconnect();
+});

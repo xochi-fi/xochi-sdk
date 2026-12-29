@@ -604,6 +604,10 @@ export function Trade({
     localOfframps,
   );
   const attention = tabsShown && surfaces.modes.some(needs);
+  // Publish only aggregate transitions. The empty region precedes the words
+  // even on reload, and changing which level carries the dot never repeats them.
+  const [announce, setAnnounce] = useState(false);
+  useEffect(() => setAnnounce(attention), [attention]);
   const modeTabs: WidgetTab<TradeMode>[] = surfaces.modes.map((mode) => ({
     id: mode,
     attention: needs(mode),
@@ -1577,6 +1581,15 @@ export function Trade({
                 />
               )}
           </main>
+          <span
+            className="sr-only"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            hidden={!attention && !announce}
+          >
+            {attention && announce ? "Your payment needs attention." : ""}
+          </span>
         </StealthCompletionContext>
       </ClaimInXochiAppContext>
     </WidgetPlaces>
