@@ -136,6 +136,7 @@ export interface UseSettlementGatingResult {
   intent: UseIntentReturn;
   settlement: SettlementType;
   pendingStealthDefault: boolean;
+  publicSwitched: boolean;
   handleSettlementChange: (next: SettlementType) => void;
   /** Derive this wallet's Stealth keys (one wallet signature); true once a payee meta-address exists. */
   setupStealth: () => Promise<boolean>;
@@ -359,6 +360,26 @@ export function useSettlementGating({
       setSettlement((selected) => defaultSettlementSelection(selected, stealthEligible));
     }
   }, [openingSettled, preferStealthByDefault, stealthEligible, zkMoneyDestination]);
+
+  // Compare the opening preview with the final route only. The seed can
+  // briefly read Public before hydration moves it to a Stealth destination.
+  const previewedStealth = useRef(false);
+  const [publicSwitched, setPublicSwitched] = useState(false);
+  useEffect(() => {
+    if (!openingSettled) {
+      if (settlement === "stealth") previewedStealth.current = true;
+      return;
+    }
+    const automatic = previewedStealth.current && selectedSettlement === null;
+    previewedStealth.current = false;
+    if (!automatic || settlement !== "public" || zkMoneyDestination) {
+      setPublicSwitched(false);
+      return;
+    }
+    setPublicSwitched(true);
+    const timer = setTimeout(() => setPublicSwitched(false), 1000);
+    return () => clearTimeout(timer);
+  }, [openingSettled, selectedSettlement, settlement, zkMoneyDestination]);
 
   const recipientMode = zkMoneyDestination ? "shielded" : settlement;
   const swapRecipientIssue =
@@ -672,6 +693,7 @@ export function useSettlementGating({
   return {
     intent,
     settlement,
+    publicSwitched: publicSwitched && settlement === "public" && !zkMoneyDestination,
     // Layout only. An explicit Public choice never defaults to Stealth.
     pendingStealthDefault:
       capabilitiesLoading &&

@@ -808,6 +808,7 @@ export function useSwapPanel(
 
   return {
     destinationSettling,
+    publicSwitched: gating.publicSwitched,
     pendingStealthDefault: gating.pendingStealthDefault,
     settlement: gating.settlement,
     handleSettlementChange,

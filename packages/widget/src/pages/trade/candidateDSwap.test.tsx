@@ -19,7 +19,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -152,6 +152,54 @@ describe("Candidate D swap card", () => {
     );
   });
 
+  it.each(["automatic", "manual", "passing", "cancel"] as const)(
+    "highlights only a settled automatic switch to Public (%s)",
+    async (scenario) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const held = Promise.withResolvers<void>();
+      const api = apiStub({});
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/api/capabilities")) await held.promise;
+        return api(input, init);
+      });
+      const changes = vi.fn();
+      const observer = new MutationObserver(changes);
+      try {
+        await renderTrade(<SwapPanelD />, {
+          connected: true,
+          automaticRoute: true,
+          awaitCapabilities: false,
+        });
+        const radio = (name: string) => screen.getByRole("radio", { name: new RegExp("^" + name) });
+        const pub = radio("Public");
+        observer.observe(pub, { attributeFilter: ["data-public-switch"] });
+        expect(radio("Stealth").getAttribute("aria-checked")).toBe("true");
+        if (scenario === "manual") fireEvent.click(pub);
+        if (scenario !== "passing") fireEvent.change(payAmount(), { target: { value: "25" } });
+        held.resolve();
+        await waitFor(() => expect(document.querySelector(".cd-token--pending")).toBeNull(), WAIT);
+        if (scenario === "passing" || scenario === "manual") {
+          expect(
+            radio(scenario === "passing" ? "Stealth" : "Public").getAttribute("aria-checked"),
+          ).toBe("true");
+          expect(changes).not.toHaveBeenCalled();
+          return;
+        }
+        expect(pub.getAttribute("aria-checked")).toBe("true");
+        expect(pub.hasAttribute("data-public-switch")).toBe(true);
+        if (scenario === "cancel") fireEvent.click(radio("Stealth"));
+        else
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);
+          });
+        expect(pub.hasAttribute("data-public-switch")).toBe(false);
+      } finally {
+        observer.disconnect();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("keeps Public when a background capabilities refetch is in flight", async () => {
     // Live data says this route cannot settle privately, so the unchosen
     // default is Public. The 300 s refetch (react-query isFetching) must not
@@ -190,6 +238,7 @@ describe("Candidate D swap card", () => {
       hangCapabilities = true;
       await vi.advanceTimersByTimeAsync(300_000);
       expect(capabilityReads).toBeGreaterThan(readsBefore);
+      expect(group.querySelector("[data-public-switch]")).toBeNull();
       expect(checked()).toEqual([expect.stringMatching(/^Public/)]);
     } finally {
       vi.useRealTimers();

@@ -181,6 +181,7 @@ export function SwapPanel({
   const look = useLook();
   const {
     destinationSettling,
+    publicSwitched,
     pendingStealthDefault,
     settlement,
     handleSettlementChange,
@@ -923,6 +924,7 @@ export function SwapPanel({
       hint: "Visible",
       description: "recipient and amount visible",
       icon: SETTLEMENT_ICONS.public(),
+      switched: publicSwitched,
       disabled: false,
     },
     {
@@ -1123,6 +1125,7 @@ export function SwapPanel({
                     <button
                       type="button"
                       className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "public" ? "active" : ""}`}
+                      data-public-switch={publicSwitched || undefined}
                       onClick={() => handleSettlementChange("public")}
                       aria-pressed={!zkMoneyDestination && settlement === "public"}
                     >

@@ -50,6 +50,7 @@
 
 ### Fixed
 
+- Public gets a brief highlight when Swap automatically switches from Stealth to Public after checking routes.
 - Tapping the highlighted Stealth option confirms that choice even while routes are loading.
 - Once the wallet UI has loaded, Swap keeps the main button in place through the route check on a supported default opening. Screen readers still announce the check.
 - An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".

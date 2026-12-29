@@ -319,6 +319,68 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     throw new Error("no frame");
   }
 
+  // As in Cash out, toggle only the ring on recorded, settled Public forms.
+  it.each(
+    (["classic", "candidate-d"] as const).flatMap((look) =>
+      (["reduce", "no-preference"] as const).map((reducedMotion) => ({ look, reducedMotion })),
+    ),
+  )(
+    "the Public switch ring preserves geometry and focus in $look with $reducedMotion",
+    async ({ look, reducedMotion }) => {
+      const page = await browser.newPage({ reducedMotion });
+      try {
+        for (const viewport of [
+          { width: 344, height: 542 },
+          { width: 460, height: 629 },
+        ]) {
+          await page.setViewportSize(viewport);
+          const body = look === "classic" ? CLASSIC.swap : SWEEP.swap;
+          await page.setContent(
+            `<!doctype html><html data-look="${look}" data-embedded=""><style>${css}</style><body><div id="root">${body}</div></body></html>`,
+          );
+          await page.keyboard.press("Tab");
+          const result = await page
+            .locator('[aria-label="Settlement privacy"] button')
+            .first()
+            .evaluate(async (button) => {
+              await document.fonts.ready;
+              button.focus();
+              const boxes = () =>
+                Array.from(document.querySelectorAll("body *"), (el) => {
+                  const { x, y, width, height } = el.getBoundingClientRect();
+                  return [x, y, width, height].join();
+                });
+              const before = boxes();
+              const outline = getComputedStyle(button).outline;
+              button.setAttribute("data-public-switch", "true");
+              const ring = getComputedStyle(button, "::after");
+              return {
+                moved: boxes().some((box, i) => box !== before[i]),
+                focus:
+                  button.matches(":focus-visible") &&
+                  getComputedStyle(button).outline === outline &&
+                  getComputedStyle(button).outlineStyle !== "none",
+                animation: ring.animationName,
+                border: ring.borderTopWidth,
+                pointer: ring.pointerEvents,
+                inset: ring.top,
+              };
+            });
+          expect(result).toEqual({
+            moved: false,
+            focus: true,
+            animation: reducedMotion === "reduce" ? "none" : "switched-fade",
+            border: "2px",
+            pointer: "none",
+            inset: "1px",
+          });
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   // Exercise the real opening and host resize, including classic's connected
   // switch to Stealth. The recorded trees below cannot catch a loading jump.
   it.each([
