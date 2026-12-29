@@ -300,7 +300,7 @@ it("reconciles newer saved facts with live attention without asking the wallet",
     const { observe } = current();
     act(() => {
       observe("onramp", "buy", []);
-      observe("offramp", "sale", []);
+      observe("offramp", "sale", [], "display");
     });
     act(() => {
       buy("in_doubt");
