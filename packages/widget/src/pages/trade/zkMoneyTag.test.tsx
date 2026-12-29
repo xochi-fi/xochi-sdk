@@ -259,6 +259,7 @@ async function quoteToTag(
   connected = false,
   status = 200,
   input?: string,
+  amount = "1000",
 ): Promise<Record<string, unknown>[]> {
   const bodies: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", recordingStub(quote, bodies, status));
@@ -276,7 +277,7 @@ async function quoteToTag(
   expect(account.rel).toBe("noopener noreferrer");
   chooseTag(config, input);
   fireEvent.change(screen.getByLabelText<HTMLInputElement>(payLabel()), {
-    target: { value: "1000" },
+    target: { value: amount },
   });
   return bodies;
 }
@@ -763,6 +764,61 @@ describe("zk.money destination", () => {
       WAIT,
     );
     expect(document.body.textContent).not.toContain("Quote expired");
+  });
+
+  const cap = "4900000000000000000000";
+  it.each([
+    ["the payout's limit in DAI", "5000", { leg: "destination", max_to_amount: cap }, null],
+    ["the payout's limit in USD", "5000", { leg: "destination", max_order_usd: 4900 }, "4851"],
+    ["the origin's limit in USD", "5000", { leg: "origin", max_order_usd: 4900 }, "4851"],
+    ["an origin limit over the cap", "60000", { leg: "origin", max_order_usd: 50_000 }, "4851"],
+    [
+      "an origin limit over the cap in USDC",
+      "60000",
+      { leg: "origin", max_order_usd: 50_000, max_from_amount: "50000000000" },
+      "4851",
+    ],
+    ["a lower limit", "5000", { leg: "origin", max_order_usd: 1000 }, "990"],
+    [
+      "a lower USD limit beside the DAI one",
+      "5000",
+      { max_order_usd: 1000, max_to_amount: cap },
+      "990",
+    ],
+    ["the tag's own cap", "5000", { error_category: "amount_above_cap" }, null],
+  ] as const)("names the cap a send to a tag has to meet: %s", async (_, amount, limit, retry) => {
+    const refusal = quoteWire({
+      can_solve: false,
+      error: "Amount above the maximum for this trade. Try a smaller amount.",
+      error_category: "amount_too_large",
+      detail: "amount_above_maximum",
+      settlement_options: [],
+      ...limit,
+    });
+    await quoteToTag(refusal, true, 200, undefined, amount);
+    const box = await waitFor(() => {
+      const shown = document.querySelector(".error-display");
+      expect(shown).not.toBeNull();
+      return shown!;
+    }, WAIT);
+    const lower = retry === "990";
+    const part = (name: string) => box.querySelector(`.error-${name}`)?.textContent;
+    expect([part("icon"), part("title"), part("reason"), part("suggestion")]).toEqual(
+      lower
+        ? ["[0]", "Amount too large for this route.", undefined, "Try a smaller amount."]
+        : ["[!]", "Maximum 4,900 DAI per send.", undefined, undefined],
+    );
+    expect(box.classList.contains("error-display--generic")).toBe(!lower);
+    const name = candidateD() ? /^Set to the most this route fills: / : /^Try a smaller amount: /;
+    const offered = screen.queryAllByRole("button", { name });
+    expect(
+      offered.map((button) => (button.ariaLabel ?? button.textContent)?.split(": ")[1]),
+    ).toEqual(retry ? [`${retry} USDC`] : []);
+    if (candidateD())
+      expect(document.body.textContent?.includes("Outside limits")).toBe(retry !== null);
+    if (!offered[0]) return;
+    fireEvent.click(offered[0]);
+    expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe(retry);
   });
 
   it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {

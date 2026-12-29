@@ -98,7 +98,12 @@ import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
 import { AZTEC_ICON } from "../../assets/chains/index.js";
-import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
+import {
+  normalizeZkMoneyTag,
+  ZKMONEY_ACCOUNT_URL,
+  zkMoneyCategory,
+  zkMoneyRefusal,
+} from "./zkMoney.js";
 import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
@@ -426,9 +431,12 @@ export function SwapPanel({
     ) === true ||
       (address !== undefined && hasStealthClaim(address)));
   const zkMoneyFieldId = useId();
-  const quoteErrorCategory =
+  const servedErrorCategory =
     intent.quote?.errorCategory ||
     (typeof intent.error === "object" ? intent.error?.errorCategory : undefined);
+  const quoteErrorCategory = zkMoneyDestination
+    ? zkMoneyCategory(servedErrorCategory, intent.quote)
+    : servedErrorCategory;
   // The field above holds the whole tag; a long one is shortened in the answer.
   const shortTag =
     zkMoneyTag.length > 16 ? `${zkMoneyTag.slice(0, 10)}…${zkMoneyTag.slice(-4)}` : zkMoneyTag;

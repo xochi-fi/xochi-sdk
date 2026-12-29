@@ -55,6 +55,7 @@ import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
+import { ZKMONEY_CAP_DAI } from "./zkMoney.js";
 import { calculatePriceImpact, excessiveLossCopy, type LossCopy } from "../../lib/priceImpact.js";
 import { isAmountTooSmall } from "../../lib/errorCategory.js";
 import {
@@ -113,6 +114,8 @@ export interface UseSwapAmountParams {
   exactOutputAvailable?: boolean;
   /** The selected route's own limit on one order, in USD. */
   routeMaximumUsd?: number;
+  /** The payout is to a zk.money tag, which takes `ZKMONEY_CAP_DAI` per send. */
+  zkMoneyDestination: boolean;
 }
 
 /** The slider's half of the pay amount, in units of the last decimal the field shows. */
@@ -236,6 +239,7 @@ export function useSwapAmount({
   amountLocked = false,
   exactOutputAvailable = false,
   routeMaximumUsd,
+  zkMoneyDestination,
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
   const { estimateUsd, prices, livePrices, lossCheckPrices } = usePrices();
@@ -765,8 +769,13 @@ export function useSwapAmount({
     if (declined === null || !declineMatchesOrigin(declined, fromChainId, fromToken.address)) {
       return null;
     }
+    const quote = intent.quote;
     const guidance = amountTooLargeGuidance({
-      quote: intent.quote,
+      // A limit over the tag's cap would offer an amount the tag refuses next.
+      quote:
+        zkMoneyDestination && quote && (quote.maxOrderUsd ?? quote.maxFromAmount) !== undefined
+          ? { ...quote, maxOrderUsd: Math.min(quote.maxOrderUsd ?? Infinity, ZKMONEY_CAP_DAI) }
+          : quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
       // A live print only: an old price would size the retry wrong. USD
@@ -790,6 +799,7 @@ export function useSwapAmount({
     fromToken.decimals,
     fromLivePrice,
     currentBalance,
+    zkMoneyDestination,
   ]);
 
   const handleReduceToMaximum = (): void => {

@@ -386,6 +386,7 @@ export function useSwapPanel(
     amountLocked,
     exactOutputAvailable: route.exactOutputAvailable,
     routeMaximumUsd: route.routeMaximumUsd,
+    zkMoneyDestination: route.zkMoneyDestination,
   });
 
   const fromLegKey = legKey(route.fromChainId, route.fromToken);
