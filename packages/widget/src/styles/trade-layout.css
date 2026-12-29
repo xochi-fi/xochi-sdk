@@ -751,6 +751,12 @@
   color: #fff;
 }
 
+/* Classic, light theme: that white is unreadable on cream. */
+:root[data-theme="light"]:not([data-look])
+  .submit-btn:hover:not(:disabled, [aria-disabled="true"]) {
+  color: var(--pearl-cream);
+}
+
 .submit-btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: translateY(0) scale(0.98);
   box-shadow: 0 2px 8px rgba(168, 154, 128, 0.1);

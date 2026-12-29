@@ -63,6 +63,7 @@
 - A refused amount says "This site sets the amount." only where the site locks it. Every amount refused as too small on Transfer said so.
 - Cash out in EUR or GBP: `Minimum` names its currency ("24.50 EUR").
 - The classic look: a swap stopped for its rate no longer says that most of the loss is network cost.
+- The classic look, light theme: Swap's main button, and every button drawn like it, stays readable under the mouse. Its text turned white on cream.
 
 ## [0.21.0] - 2026-12-27
 
