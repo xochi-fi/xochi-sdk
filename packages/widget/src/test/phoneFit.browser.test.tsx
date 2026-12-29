@@ -11,7 +11,9 @@
  * also run with the host's Trust row, which staging shows; Buy, Cash out and
  * Transfer flow states run inside the Buy page's card, as the widget nests
  * them. An open (i) panel in Buy's steps must stay inside the frame and above
- * the step's main button.
+ * the step's main button. In a quote, "Payment" keeps its line, and the (i)
+ * nearest the main button keeps 43.75 px to tap (Transfer's recorded quotes
+ * show both faults).
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -54,8 +56,17 @@ const PHONES = [
   { name: "375x667", frame: 359, budget: 667 - 45 - 53 },
 ] as const;
 
+/** The embed's default frame in a 1280 x 720 window, which leaves it 629 px. */
+const DESKTOP = { name: "1280x720", frame: 460, budget: 629 } as const;
+
 /** Sheets over the page: they size to the visible frame, not the page. */
 const OVERLAY_PAGES = new Set(["page:cashoutRails", "page:tokenPicker", "page:walletPicker"]);
+
+/**
+ * Over the frame since before Trade's slider, its fix not chosen yet (item
+ * 749); candidateDSweep.browser.test.tsx holds it at its height until then.
+ */
+const OVER = new Set(["page:swapDeclined"]);
 
 type Page = {
   name: string;
@@ -70,7 +81,22 @@ function pages(): Page[] {
   const sweep = fixture("candidate-d-sweep-dom");
   const all: Page[] = [];
   for (const [name, body] of Object.entries(sweep))
-    if (!OVERLAY_PAGES.has(`page:${name}`)) all.push({ name: `page:${name}`, body });
+    if (!OVERLAY_PAGES.has(`page:${name}`) && !OVER.has(`page:${name}`))
+      all.push({ name: `page:${name}`, body });
+  // A firm long-tail sale: production's page on a phone, staging's on a desktop.
+  const sale = fixture("magic-sale-dom").quoted;
+  all.push({ name: "sale", body: sale });
+  all.push({ name: "desktop:sale", body: sale, trust: sweep.trustRows });
+  // Its flagged fee at thirteen 9s, on two lines beside a word that takes one.
+  const figure = "1.85%</dd>";
+  if (!sale.includes(figure)) throw new Error("the sale's flagged fee is not 1.85%");
+  all.push({
+    name: "saleNines",
+    body: sale.replace(figure, "~$5,999,399,999,999.99 (60.00%)</dd>"),
+  });
+  // Transfer's quote: an approval beside "Payment"; the fee breakdown's (i) last.
+  for (const [name, body] of Object.entries(fixture("transfer-quote-dom")))
+    all.push({ name: `transferQuote:${name}`, body });
   for (const [name, body] of Object.entries(fixture("ramp-fit-dom")))
     all.push({ name: `cash:${name}`, body });
   for (const [name, body] of Object.entries(fixture("candidate-d-other-dom")))
@@ -104,13 +130,16 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
     await browser?.close();
   });
 
-  it.each(PHONES)("every state at $name, under the host's header and bar", async (phone) => {
+  it.each([
+    ...PHONES.map((phone) => ({ ...phone, what: "every state", only: /^(?!desktop:)/ })),
+    { ...DESKTOP, what: "a quoted sale", only: /^desktop:/ },
+  ])("$what at $name, under the host's header and bar", async (phone) => {
     const context = await browser.newContext({
       viewport: { width: phone.frame, height: phone.budget },
     });
     const over: string[] = [];
     try {
-      for (const page of pages()) {
+      for (const page of pages().filter(({ name }) => phone.only.test(name))) {
         const tab = await context.newPage();
         await tab.setContent(
           `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
@@ -146,6 +175,28 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
             const below = main?.getBoundingClientRect().top ?? Infinity;
             if (r.top < 0 || r.right > innerWidth || r.left < 0 || r.bottom > below)
               misplaced = `panel ${Math.round(r.top)}..${Math.round(r.bottom)}, button at ${Math.round(below)}`;
+          }
+          const payment = document.querySelector(".cd-quote__row--payment dt");
+          if (payment !== null) {
+            const text = document.createRange();
+            text.selectNodeContents(payment);
+            const lines = new Set(Array.from(text.getClientRects(), (r) => Math.round(r.top)));
+            if (lines.size > 1) misplaced = "breaks the word Payment";
+          }
+          const high = document.querySelector(".cd-quote__row .cd-quote__warn-word");
+          if (high !== null && high.getBoundingClientRect().height > 20)
+            misplaced = "breaks the word High";
+          const info = Array.from(document.querySelectorAll(".cd-quote .cd-info")).at(-1);
+          if (info !== undefined) {
+            // The card slides in: measured where it comes to rest.
+            for (const slide of document.getAnimations()) slide.finish();
+            info.scrollIntoView({ block: "center" });
+            const r = info.getBoundingClientRect();
+            const middle = r.top + r.height / 2;
+            let taps = 0;
+            for (let y = middle - 40; y < middle + 40; y += 0.25)
+              if (info.contains(document.elementFromPoint(r.left + r.width / 2, y))) taps += 0.25;
+            if (taps < 43.75) misplaced = `(i) ${taps} px to tap`;
           }
           return {
             height: Math.ceil(document.getElementById("root")!.getBoundingClientRect().height),

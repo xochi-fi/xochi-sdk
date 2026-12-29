@@ -9,6 +9,7 @@ const MESSAGES: ReadonlyMap<string, string> = new Map([
   ["amount_too_small", "Amount too small for this route."],
   ["amount_below_floor", "Amount too small for this route."],
   ["amount_too_large", "Amount too large for this route. Try a smaller amount."],
+  ["amount_above_cap", "Amount too large for this route. Try a smaller amount."],
   ["auth", AUTH],
   ["auth_expired", AUTH],
   ["auth_invalid", AUTH],

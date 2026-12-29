@@ -46,6 +46,8 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
 type HighFeeReview = NonNullable<UseIntentReturn["highFeeReview"]>;
 
 export function HighFeeReviewCard({
+  candidateD = false,
+  saysPay = false,
   highFeeReview,
   reviewedTerms,
   acknowledge,
@@ -53,6 +55,10 @@ export function HighFeeReviewCard({
   loading,
   dismiss,
 }: {
+  /** Less what its From and To cards show just above, and side by side. */
+  candidateD?: boolean;
+  /** From does not show the reviewed amount: the one to receive was typed. */
+  saysPay?: boolean;
   highFeeReview: HighFeeReview;
   reviewedTerms: NonNullable<ReturnType<typeof highFeeTerms>>;
   acknowledge: UseIntentReturn["acknowledgeHighFee"];
@@ -73,22 +79,54 @@ export function HighFeeReviewCard({
     );
     return () => clearTimeout(timeout);
   }, [highFeeReview]);
+  const signInFailed = reviewSignIn?.review === highFeeReview && reviewSignIn.state === "failed";
+  const notNow = (
+    <button type="button" className="btn btn--secondary high-fee-review__action" onClick={dismiss}>
+      Not now
+    </button>
+  );
   return (
-    <div className="decline-guidance">
-      <p className="decline-guidance__title">High fee for this small transfer</p>
-      <dl className="high-fee-review__terms">
-        <dt>You pay</dt>
-        <dd>{reviewedTerms.pay}</dd>
-        <dt>All-in fee</dt>
-        <dd>{reviewedTerms.feeUsd}</dd>
-        <dt>You receive</dt>
-        <dd>{reviewedTerms.receive}</dd>
-        <dt>Minimum</dt>
-        <dd>{reviewedTerms.minimum}</dd>
-      </dl>
-      {reviewSignIn?.review === highFeeReview && reviewSignIn.state === "failed" && (
-        <p role="status">Sign-in failed. Try again.</p>
+    <div className={`decline-guidance ${candidateD ? "high-fee-review" : ""}`.trim()}>
+      {candidateD && signInFailed ? (
+        <p className="decline-guidance__title high-fee-review__failed" role="status">
+          Sign-in failed. Try again.
+        </p>
+      ) : (
+        <p className="decline-guidance__title">High fee for this small transfer</p>
       )}
+      <dl className="high-fee-review__terms">
+        {candidateD ? (
+          <>
+            {saysPay && (
+              <div>
+                <dt>You pay</dt>
+                <dd>{reviewedTerms.pay}</dd>
+              </div>
+            )}
+            <div>
+              <dt>All-in fee</dt>
+              <dd>{reviewedTerms.feeUsd}</dd>
+            </div>
+            <div>
+              <dt>Minimum</dt>
+              <dd>{reviewedTerms.minimum}</dd>
+            </div>
+          </>
+        ) : (
+          <>
+            <dt>You pay</dt>
+            <dd>{reviewedTerms.pay}</dd>
+            <dt>All-in fee</dt>
+            <dd>{reviewedTerms.feeUsd}</dd>
+            <dt>You receive</dt>
+            <dd>{reviewedTerms.receive}</dd>
+            <dt>Minimum</dt>
+            <dd>{reviewedTerms.minimum}</dd>
+          </>
+        )}
+      </dl>
+      {!candidateD && signInFailed && <p role="status">Sign-in failed. Try again.</p>}
+      {candidateD && notNow}
       <button
         type="button"
         className="btn btn--primary high-fee-review__action"
@@ -112,13 +150,7 @@ export function HighFeeReviewCard({
             ? "Get a new quote"
             : "I understand, continue"}
       </button>
-      <button
-        type="button"
-        className="btn btn--secondary high-fee-review__action"
-        onClick={dismiss}
-      >
-        Not now
-      </button>
+      {!candidateD && notNow}
     </div>
   );
 }

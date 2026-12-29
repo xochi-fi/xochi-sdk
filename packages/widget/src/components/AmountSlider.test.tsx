@@ -219,6 +219,39 @@ describe("AmountSlider", () => {
     expect(picked.mock.calls).toEqual([["25"]]);
   });
 
+  it.each<[string, () => void]>([
+    [
+      "the browser lets the pointer go",
+      () => fireEvent.lostPointerCapture(window, { pointerId: 1 }),
+    ],
+    [
+      "a new first finger lands anywhere",
+      () =>
+        fireEvent.pointerDown(document.body, {
+          pointerId: 2,
+          pointerType: "touch",
+          isPrimary: true,
+        }),
+    ],
+  ])("ends a drag whose release was never seen when %s", (_, then) => {
+    render(<Field start={63} />);
+    fireEvent.pointerDown(slider(), {
+      clientX: x(63),
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+    });
+    moveTo(40);
+    expect(dragged.mock.calls).toEqual([[true]]);
+    then();
+    expect(dragged.mock.calls).toEqual([[true], [false]]);
+    // What was picked stays, and the next finger is followed.
+    expect(cancelled).not.toHaveBeenCalled();
+    press(27, 2);
+    lift(27, 2);
+    expect(picked.mock.calls).toEqual([["40"], ["25"]]);
+  });
+
   it("leaves other mouse buttons alone", () => {
     render(<Field start={63} />);
     press(27, 1, 2);
@@ -245,6 +278,30 @@ describe("AmountSlider", () => {
     moveTo(40);
     unmount();
     expect(dragged.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("is off with its thumb at the left while its ends are equal", () => {
+    render(<Field start={63} high={1} />);
+    expect(slider().disabled).toBe(true);
+    expect(slider().value).toBe("0");
+    expect(slider().closest("span")?.style.getPropertyValue("--at")).toBe("0");
+    press(27);
+    lift(27);
+    fireEvent.keyDown(slider(), { key: "End" });
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it("finishes a drag whose balance went away under it, then turns off", () => {
+    const { rerender } = render(<Field start={63} />);
+    press(63);
+    moveTo(40);
+    rerender(<Field start={63} high={1} />);
+    expect(slider().disabled).toBe(false);
+    moveTo(45);
+    lift(45);
+    expect(picked.mock.calls.at(-1)).toEqual(["45"]);
+    expect(dragged.mock.calls).toEqual([[true], [false]]);
+    expect(slider().disabled).toBe(true);
   });
 
   it("picks nothing while disabled", () => {

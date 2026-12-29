@@ -13,6 +13,7 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ### Fixed
 
+- A quote refused over zk.money's limit per send keeps its reason, `amount_above_cap`. It was dropped, so a client could not say what the limit is.
 - A token the matrix states with other decimals than the registry entry at its address is dropped. The stated precision used to be the one amounts were shown and typed in.
 - A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two.
 - `trustedLongTailSellerPins(null, pins)` from an untyped caller trusts none; it threw.

@@ -67,14 +67,18 @@ import { MetaAddressValue } from "../send/MetaAddressValue.js";
 import { TokenSelector } from "./Selectors.js";
 import { modeIcon } from "../../components/SettlementIcons.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
-import { ErrorDisplay } from "../../components/ErrorDisplay.js";
+import { ErrorDisplay, useCountdown } from "../../components/ErrorDisplay.js";
+import { getErrorInfo } from "../../lib/errorCategory.js";
 import { BugReport } from "../../components/BugReport.js";
 import { WrapModal } from "../../components/WrapModal.js";
 import { SwapFlowModal } from "../../components/SwapFlowModal.js";
 import { useCapabilities } from "../../hooks/useCapabilities.js";
 import { RecipientSheet, recipientLabel } from "./RecipientSheet.js";
 import { HighFeeReviewCard, highFeeTerms } from "./HighFeeReviewCard.js";
+import { fromFold, toFold, useCardFold } from "./useCardFold.js";
 import { useSwapPanel } from "./useSwapPanel.js";
+import { useHeld } from "./useSwapAmount.js";
+import { AmountSlider } from "../../components/AmountSlider.js";
 import { useTronLinkFill } from "./useTronLinkFill.js";
 import { METATARZ_NETWORK } from "../../config.js";
 import { useLook } from "../../hooks/useLook.js";
@@ -198,8 +202,11 @@ export function SwapPanel({
     fromChainId,
     toChainId,
     amount,
+    slider,
+    sliding,
+    quoteOutslid,
     handleAmountChange,
-    handlePreset,
+    fillBalance,
     currentBalance,
     pickerWallet,
     isConnected,
@@ -241,6 +248,7 @@ export function SwapPanel({
     setZkMoneyInput,
     zkMoneyLookupPending,
     zkMoneyInputError,
+    zkMoneyTagNotFound,
     zkMoneyLookupUnavailable,
     isNonEvmOrigin,
     refundAddress,
@@ -326,7 +334,7 @@ export function SwapPanel({
   // a fallback price stated as a value).
   const { livePrices } = usePrices();
   const usdOf = (value: string, symbol: string): number | null => {
-    const number = Number(value);
+    const number = Number(value.replaceAll(",", ""));
     return value === "" || !Number.isFinite(number) || number <= 0
       ? null
       : estimateUsdFrom(
@@ -418,18 +426,64 @@ export function SwapPanel({
     ) === true ||
       (address !== undefined && hasStealthClaim(address)));
   const zkMoneyFieldId = useId();
+  const quoteErrorCategory =
+    intent.quote?.errorCategory ||
+    (typeof intent.error === "object" ? intent.error?.errorCategory : undefined);
+  // The field above holds the whole tag; a long one is shortened in the answer.
+  const shortTag =
+    zkMoneyTag.length > 16 ? `${zkMoneyTag.slice(0, 10)}…${zkMoneyTag.slice(-4)}` : zkMoneyTag;
+  // The venue's own answer about the tag stands where the lookup's does: under the
+  // tag. Transfer has no tag field here, so there it is a message like any other.
+  const venueTagError =
+    candidateD &&
+    zkMoneyDestination &&
+    !sendRecipient &&
+    (quoteErrorCategory === "tag_unresolved" ||
+      quoteErrorCategory === "tag_resolution_unavailable") &&
+    Boolean(intent.error) &&
+    !QUOTE_BUSY_STATES.includes(intent.status)
+      ? (zkMoneyRefusal(quoteErrorCategory, shortTag)?.replace(/ Try again\.$/, "") ?? null)
+      : null;
+  const failureInfo =
+    candidateD && intent.error
+      ? getErrorInfo(intent.error, originTokens, quoteErrorCategory, true)
+      : null;
+  const quoteWait = useCountdown(failureInfo?.retryAfter) ?? 0;
+  // Classic's stands by the answer. Candidate D's is the main button; where that has
+  // another job, this one.
+  const lookupRetries =
+    venueTagError !== null
+      ? quoteErrorCategory === "tag_resolution_unavailable" && !(isConnected && cta.quoteFailed)
+      : zkMoneyLookupUnavailable && !zkMoneyLookupPending && !(candidateD && isConnected);
+  const lookupRetry = lookupRetries && (
+    <button
+      type="button"
+      className={candidateD ? "zkmoney-recipient__retry" : "btn btn--ghost btn--sm"}
+      onClick={() => (venueTagError !== null ? retryQuote() : setZkMoneyInput(zkMoneyInput))}
+    >
+      Retry lookup
+    </button>
+  );
+  // zk.money's own sign-up, for whoever has no tag: the field is empty, or its tag was not found.
+  const zkMoneySignUp = (
+    <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
+      Create account <span aria-hidden="true">↗</span>
+      <span className="sr-only"> (opens in new tab)</span>
+    </a>
+  );
+  const offersSignUp =
+    zkMoneyInput.trim() === "" ||
+    zkMoneyTagNotFound ||
+    (venueTagError !== null && quoteErrorCategory === "tag_unresolved");
   const zkMoneyRecipientField = zkMoneyDestination && !sendRecipient && (
-    <div className="zkmoney-recipient">
+    <div className={`zkmoney-recipient${candidateD ? " zkmoney-recipient--folds" : ""}`}>
       {/* The destination first, then its recipient; the token below follows
           from it, so no network is named (item 545). */}
       <p className="zkmoney-destination">
         <img src={AZTEC_ICON} alt="" className="zkmoney-destination__mark" />
         <span>zk.money</span>
         {/* zk.money's own sign-up, beside its name: the recipient's account. */}
-        <a href={ZKMONEY_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
-          Create account <span aria-hidden="true">↗</span>
-          <span className="sr-only"> (opens in new tab)</span>
-        </a>
+        {!candidateD && zkMoneySignUp}
       </p>
       {/* The placeholder is the field's whole hint; the name stays for
           assistive tech (item 545). */}
@@ -452,17 +506,19 @@ export function SwapPanel({
         />
         {candidateD && !flowOpen && !flowReopenable && <ScanRecipient onScan={setZkMoneyInput} />}
       </div>
-      <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
-        {zkMoneyLookupPending ? "Looking up tag…" : zkMoneyInputError}
-        {zkMoneyLookupUnavailable && !zkMoneyLookupPending && (
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => setZkMoneyInput(zkMoneyInput)}
-          >
-            Retry lookup
-          </button>
-        )}
+      <div className="zkmoney-recipient__under">
+        <div id={`${zkMoneyFieldId}-status`} className="settlement-caption" role="status">
+          {zkMoneyLookupPending
+            ? "Looking up tag…"
+            : (zkMoneyInputError ?? venueTagError) && (
+                <span className="zkmoney-recipient__error">
+                  {zkMoneyInputError ?? venueTagError}
+                </span>
+              )}
+          {!candidateD && lookupRetry}
+        </div>
+        {candidateD && lookupRetry}
+        {candidateD && offersSignUp && zkMoneySignUp}
       </div>
     </div>
   );
@@ -487,7 +543,7 @@ export function SwapPanel({
   // keys: a first click arms the setup, a separate confirm click derives them
   // and continues into the review.
   const retryEditedAmount = retryStealthQuote && settlementFix === null ? retryStealthQuote : null;
-  const setupAction =
+  const setupOffered =
     !sendRecipient &&
     !swapRecipientIssue &&
     (settlementFix === "setup" || !!retryEditedAmount) &&
@@ -502,6 +558,8 @@ export function SwapPanel({
     !excessiveSlippage &&
     !recipientInvalid &&
     !refundInvalid;
+  // Held under a drag: its warning is a line of the form.
+  const setupAction = useHeld(setupOffered, sliding);
   // The set-up click asks for the Stealth key signature only where the wallet
   // may derive it: a third-party host's relayed wallet is refused before any
   // prompt, so it keeps the plain caption.
@@ -539,6 +597,22 @@ export function SwapPanel({
           !!stealthRecipient &&
           stealthRecipient.encoded === prefill?.stealthRecipient?.encoded));
   const payFit = useAmountFit(amount);
+  // Keyed by the token: a drag ends with the token it was for.
+  const paySlider = isConnected && !locked("amount") && (
+    <AmountSlider
+      key={`${fromChainId}:${fromToken.address}`}
+      low={0n}
+      high={slider.high}
+      text={amount}
+      amount={slider.amount}
+      // The field's own text for its own amount, typed digits included.
+      format={(value) => (value === slider.amount ? amount : slider.textOf(value))}
+      symbol={fromToken.symbol}
+      onAmount={slider.onAmount}
+      onCancel={slider.onCancel}
+      onDrag={slider.onDrag}
+    />
+  );
   // Max from the picker's "Your tokens": the pick commits first (and clears the
   // amount), then the form's own Max fills it against the new token's balance.
   const [pickerMaxTick, setPickerMaxTick] = useState(0);
@@ -549,7 +623,7 @@ export function SwapPanel({
     // Runs once per Max pick (keyed on the tick). A pick the route refused
     // leaves another token in place: fill nothing.
     if (picked?.chainId === fromToken.chainId && picked.address === fromToken.address) {
-      handlePreset(100);
+      fillBalance();
     }
   }, [pickerMaxTick]);
   const handlePickerMax = (token: Token): void => {
@@ -577,11 +651,11 @@ export function SwapPanel({
   // Shielded shows only the payout of the quote in hand. A quote that omits it
   // reads "—" (unknown, not zero); with no quote the field is empty and reads
   // the same "0" placeholder as Public and Stealth.
-  const shieldedQuoteInHand = !quoteStale && sendQuoteMatches;
+  const shieldedQuoteInHand = (!quoteStale || quoteOutslid) && sendQuoteMatches;
   const receiveValue = zkMoneyDestination
     ? shieldedQuoteInHand && shownPayout
       ? shownPayout
-      : shieldedQuoteInHand && intent.quote
+      : shieldedQuoteInHand && intent.quote && !(candidateD && intent.error)
         ? "—"
         : ""
     : shownPayout;
@@ -661,6 +735,19 @@ export function SwapPanel({
   // flashes a receipt built from the declined quote's empty figures.
   const { receipt } = intent;
   const showReceipt = receipt.quote.kind === "ready";
+  // Candidate D says a fired loss check in the quote's own card, where that is up. With a
+  // wallet connected the reason stands alone: the button may be `Max`, which lowers the amount.
+  const lossInQuote =
+    candidateD &&
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    excessiveSlippage &&
+    sendQuoteMatches &&
+    Boolean(intent.quote) &&
+    showReceipt;
+  const lossShown = candidateD && isConnected ? { ...lossCopy, line: lossCopy.reason } : lossCopy;
+  const receiptRefreshing =
+    receipt.quote.kind === "ready" && (receipt.quote.refreshing || quoteOutslid);
   // The Trust row's view of the order on screen: the server's fee breakdown,
   // for the rate a proof would bring.
   // None while the quote is being replaced or is not the form's (`savings.ts`).
@@ -670,15 +757,11 @@ export function SwapPanel({
       : trustOrderOf({
           quote: intent.quote,
           ready: showReceipt,
-          refreshing: receipt.quote.kind === "ready" && receipt.quote.refreshing,
+          refreshing: receiptRefreshing,
           matches: sendQuoteMatches,
           chainId: fromChainId,
           trustScore,
         });
-  const receiptRefreshing = receipt.quote.kind === "ready" && receipt.quote.refreshing;
-  const quoteErrorCategory =
-    intent.quote?.errorCategory ||
-    (typeof intent.error === "object" ? intent.error?.errorCategory : undefined);
   // A refused Canton quote, worded as what to do about it (nothing locked).
   const cantonRefusal =
     cantonDestination && intent.error ? cantonDecline(quoteErrorCategory) : null;
@@ -689,8 +772,117 @@ export function SwapPanel({
   const selectedMode = zkMoneyDestination ? "shielded" : settlement;
   const selectedModeFix = selectedMode === "stealth" && !swapRecipientIssue ? stealthFixLine : null;
   // A failed key derivation (rejected or refused signature), while it still blocks.
+  // It answers the last try: arming the next one brings the warning back in its place.
   const stealthSetupFailure =
-    !sendRecipient && settlement === "stealth" && stealthFix === "setup" ? stealthSetupError : null;
+    !sendRecipient &&
+    settlement === "stealth" &&
+    stealthFix === "setup" &&
+    !(candidateD && signsStealthKey && stealthSetupArmed)
+      ? stealthSetupError
+      : null;
+
+  // After a failed set-up its answer stands alone; the next press arms again and warns first.
+  const warnsStealthKey = signsStealthKey && !(candidateD && stealthSetupFailure);
+  const quoteErrorShown =
+    sendQuoteMatches &&
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    !excessiveSlippage &&
+    !flowOpen &&
+    !QUOTE_BUSY_STATES.includes(intent.status) &&
+    !stealthUnavailable &&
+    !amountGuidance &&
+    !reviewedTerms &&
+    !cantonRefusal &&
+    venueTagError === null &&
+    intent.error !== null;
+
+  // Candidate D has one place to retry, whatever failed: the main button. Where that
+  // has another job ("Max", "Connect wallet", "View order progress"), a small one
+  // stands beside the message.
+  const retriesRoutes =
+    candidateD &&
+    routeCheck.status === "unknown" &&
+    isConnected &&
+    !intent.isLoading &&
+    !flowReopenable;
+  const quoteFailure =
+    isConnected && cta.quoteFailed && (quoteErrorShown || venueTagError !== null)
+      ? failureInfo
+      : null;
+  const quoteRetryLabel =
+    quoteFailure === null ||
+    intent.receipt.phase === "may-have-moved" ||
+    (quoteErrorCategory === "no_liquidity" && liquidityGuidance?.hintUsd !== undefined)
+      ? null
+      : intent.notExecuted
+        ? "New quote"
+        : quoteFailure.canRetry
+          ? (quoteFailure.retryLabel ?? "Retry")
+          : null;
+  const retriesLookup =
+    candidateD &&
+    isConnected &&
+    !flowReopenable &&
+    zkMoneyDestination &&
+    zkMoneyLookupUnavailable &&
+    !zkMoneyLookupPending &&
+    // Under the minimum, the amount comes first ("Adjust amount").
+    (!orderOutOfBounds || sliding);
+  const mainRetry =
+    retriesRoutes && routeCheck.status === "unknown"
+      ? {
+          run: routeCheck.retry,
+          label: routeCheck.retrying ? "Retrying..." : "Retry route data",
+          busy: routeCheck.retrying,
+        }
+      : retriesLookup
+        ? { run: () => setZkMoneyInput(zkMoneyInput), label: "Retry lookup", busy: false }
+        : quoteRetryLabel !== null
+          ? {
+              run: retryQuote,
+              label: quoteWait > 0 ? `Retry in ${quoteWait}s` : quoteRetryLabel,
+              busy: quoteWait > 0 || sliding,
+            }
+          : null;
+  // A pressed retry stays focused while it is off: `aria-disabled`, not `disabled`,
+  // which would drop a keyboard user to the top of the page.
+  const [retryPressed, setRetryPressed] = useState(false);
+  const submitOff = mainRetry
+    ? mainRetry.busy
+    : (sliding && !flowReopenable) ||
+      (addingRobinhood && needsChainSwitch && fromChainId === robinhood.id) ||
+      (!!sendRecipient &&
+        isConnected &&
+        !flowReopenable &&
+        (!sendQuoteMatches || cta.action === "useMax")) ||
+      (setupAction && stealthSetupLoading) ||
+      (isConnected &&
+        // A pending network switch keeps the button live (it triggers the
+        // switch); every other guard still disables it. So does an
+        // in-flight order with the modal closed: the click reopens the
+        // progress view (Phase 5), and the guards below are about
+        // submitting a NEW order.
+        !setupAction &&
+        !needsChainSwitch &&
+        !flowReopenable &&
+        // "Max" is an action, not a blocked submit.
+        cta.action !== "useMax" &&
+        (intent.isLoading ||
+          // A dead "Insufficient balance" / "Balance not loaded" CTA.
+          insufficientBalance ||
+          // The held quote is for a previous amount; the re-quote decides.
+          (quoteStale && intent.canSign && !intent.canAllocateDepositRoute) ||
+          routeBlocked ||
+          orderOutOfBounds ||
+          settlementFix !== null ||
+          recipientInvalid ||
+          // A refund address is optional, but a WRONG one must not be
+          // submitted: it only gets used when the swap already failed, so
+          // a bad value would surface as a lost refund, not a failed swap.
+          refundInvalid ||
+          excessiveSlippage ||
+          (!intent.canSign && !intent.canAllocateDepositRoute && amountBigInt > 0n)));
 
   // Candidate D (`CandidateDSwap.tsx`): read only in that look.
   const settlementOptions = [
@@ -734,7 +926,7 @@ export function SwapPanel({
     if (option === "shielded") handleZkMoneySelect();
     else handleSettlementChange(option);
   };
-  // The over-the-maximum retry (classic's CTA, Candidate D's Max on To): one
+  // The over-the-maximum retry (classic's CTA, Candidate D's Max in the message): one
   // predicate, so the two looks offer it in exactly the same states.
   const maxRetryOffered =
     sendQuoteMatches &&
@@ -779,13 +971,60 @@ export function SwapPanel({
     refreshIn ?? 0,
   );
   const showTimer =
-    candidateD && showReceipt && !receiptRefreshing && sendQuoteMatches && refreshIn !== null;
+    candidateD &&
+    showReceipt &&
+    (!receiptRefreshing || quoteOutslid) &&
+    sendQuoteMatches &&
+    refreshIn !== null;
+  // To's balance, in the same slot and type as From's. Connected, it reads "--"
+  // when there is no figure (a non-EVM destination paying a typed address, or a
+  // read that failed), so an unknown balance never reads as a zero one. A tag is
+  // credited on zk.money, not in the connected wallet.
+  const receiveHolds =
+    destinationBalance === null
+      ? null
+      : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`;
+  const receiveBalance = !sendRecipient &&
+    (!swapRecipient || isNonEvmDest) &&
+    isConnected &&
+    !zkMoneyDestination &&
+    !cantonDestination && {
+      text: receiveHolds ?? `-- ${toToken.symbol}`,
+      label: receiveHolds
+        ? `Wallet holds ${receiveHolds} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
+        : `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`,
+    };
+  // A phone folds the To card's last row into the rows above it (phone.css),
+  // where that row holds no sentence, and the amount one line.
+  const landsInClaim = intent.status === "completed" && flowDestination.type === "stealth";
+  const toCard = useCardFold(
+    toFold,
+    destinationBalance,
+    toToken,
+    toLabel,
+    selectedMode,
+    isConnected,
+    receiveValue,
+    livePrices,
+    showTimer,
+    receiveFit.truncated,
+  );
+  const toFolds = !sendRecipient && !landsInClaim && !receiveFit.expanded;
+  const fromCard = useCardFold(
+    fromFold,
+    currentBalance,
+    fromToken,
+    isConnected,
+    fromNote,
+    amount,
+    livePrices,
+  );
   // What the existing live region says about the notes (the timer is a
-  // role="timer" and never announced per tick). Under the minimum, the
-  // "Amount out of range" status below already says it: not twice.
+  // role="timer" and never announced per tick). Candidate D has no other word
+  // of the minimum; classic, which never reads this, has its status below.
   const noteAnnouncement = [
-    fromNote === "limits" && !orderOutOfBounds
-      ? `${FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim()
+    fromNote === "limits"
+      ? `${orderOutOfBounds ? "Amount out of range" : FIELD_NOTE_TEXT.limits}. ${limitsDetail ?? ""}`.trim()
       : null,
     fromNote === "balance" ? `${FIELD_NOTE_TEXT.balance}.` : null,
   ]
@@ -965,12 +1204,12 @@ export function SwapPanel({
                 className={`type-btn__meta${selectedModeFix ? " type-btn__meta--fix" : ""}${
                   // Candidate D: the Stealth key warning takes the line's full
                   // width, under the Trust row, not the caption's share of it.
-                  candidateD && !selectedModeFix && signsStealthKey ? " type-btn__meta--warn" : ""
+                  candidateD && !selectedModeFix && warnsStealthKey ? " type-btn__meta--warn" : ""
                 }`}
                 role="status"
               >
                 {selectedModeFix ??
-                  (signsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
+                  (warnsStealthKey ? STEALTH_SIGN_WARNING : MODE_META[selectedMode])}
                 {/* Shielded's caption is its one sentence; the public entry is
                     stated on the quote card and review (item 545). */}
               </p>
@@ -1003,7 +1242,7 @@ export function SwapPanel({
               <span className="sr-only">{STEALTH_SETUP_CONFIRM}</span>
             )}
             {stealthSetupFailure ? (
-              <span>{stealthSetupFailure}</span>
+              <span className="settlement-caption__failed">{stealthSetupFailure}</span>
             ) : notice === "shielded_soon" || settlement === "shielded" ? (
               <span>No Shielded on this route.</span>
             ) : null}
@@ -1042,7 +1281,10 @@ export function SwapPanel({
 
           {/* From input */}
           {candidateD ? (
-            <div className="cd-field">
+            <div
+              ref={fromCard.ref}
+              className={["cd-field", sendFit.expanded ? "" : fromCard.className].join(" ").trim()}
+            >
               <div className="cd-field__head">
                 <span className="cd-field__lead">
                   <label className="cd-field__label" htmlFor="swap-pay-amount">
@@ -1116,10 +1358,15 @@ export function SwapPanel({
                   />
                 )}
               </div>
+              {paySlider}
               <div className="cd-field__foot">
                 <span className="cd-field__notes">
                   {fromNote === "limits" ? (
-                    <FieldNote kind="limits" detail={limitsDetail} />
+                    <FieldNote
+                      kind="limits"
+                      detail={orderOutOfBounds ? null : limitsDetail}
+                      says={orderOutOfBounds ? limitsDetail : null}
+                    />
                   ) : fromNote === "balance" ? (
                     <FieldNote kind="balance" />
                   ) : (
@@ -1129,18 +1376,6 @@ export function SwapPanel({
                 {isConnected && (
                   <span className="cd-field__end">
                     <BalanceLine text={originBalanceLabel} />
-                    {!locked("amount") && (
-                      <button
-                        type="button"
-                        className="cd-chip"
-                        onClick={() => handlePreset(100)}
-                        disabled={currentBalance === null || currentBalance === 0n}
-                        aria-label={`Use entire balance: ${originBalanceLabel}`}
-                        title="Use entire balance"
-                      >
-                        All
-                      </button>
-                    )}
                   </span>
                 )}
               </div>
@@ -1154,30 +1389,11 @@ export function SwapPanel({
                   </label>
                   <AmountRevealToggle fit={sendFit} controls="swap-pay-row" />
                 </span>
-                {/* A balance, labelled as one, so it never reads as an amount. Max
-                  is its own visible action beside it, with nothing to fill
-                  while the balance is unknown. With the amount locked there is
-                  nothing to max: the balance is plain text, like the receive
-                  side's. */}
-                {isConnected &&
-                  (locked("amount") ? (
-                    <span className="balance-display balance-display--static">
-                      Balance: {originBalanceLabel}
-                    </span>
-                  ) : (
-                    <span className="balance-display balance-display--static balance-display--with-max">
-                      Balance: {originBalanceLabel}
-                      <button
-                        type="button"
-                        className="balance-max"
-                        onClick={() => handlePreset(100)}
-                        disabled={currentBalance === null || currentBalance === 0n}
-                        aria-label={`Use max balance: ${originBalanceLabel}`}
-                      >
-                        Max
-                      </button>
-                    </span>
-                  ))}
+                {/* A balance, labelled as one, so it never reads as an amount:
+                  plain text, like the receive side's. */}
+                {isConnected && (
+                  <span className="balance-display">Balance: {originBalanceLabel}</span>
+                )}
               </div>
               <div
                 id="swap-pay-row"
@@ -1236,6 +1452,7 @@ export function SwapPanel({
                   />
                 )}
               </div>
+              {paySlider}
             </div>
           )}
 
@@ -1305,7 +1522,7 @@ export function SwapPanel({
           {/* To input */}
           <div className="input-group">
             {candidateD && (
-              <div className="cd-field">
+              <div ref={toCard.ref} className={`cd-field ${toFolds ? toCard.className : ""}`}>
                 <div className="cd-field__head">
                   <span className="cd-field__lead">
                     <label className="cd-field__label" htmlFor="swap-receive-amount">
@@ -1347,7 +1564,7 @@ export function SwapPanel({
                 {zkMoneyRecipientField}
                 <div
                   id="swap-receive-row"
-                  className={`cd-field__row ${intent.status === "quoting" ? "cd-field__row--quoting" : ""} ${receiveFit.expanded ? "cd-field__row--expanded" : ""}`}
+                  className={`cd-field__row ${intent.status === "quoting" || quoteOutslid ? "cd-field__row--quoting" : ""} ${receiveFit.expanded ? "cd-field__row--expanded" : ""}`}
                 >
                   <span className="amount-fit" style={receiveFit.style}>
                     <input
@@ -1410,45 +1627,20 @@ export function SwapPanel({
                 <div className="cd-field__foot">
                   <span className="cd-field__notes">
                     <UsdNote value={usdOf(receiveValue, toToken.symbol)} />
-                    {intent.status === "completed" && flowDestination.type === "stealth" ? (
+                    {landsInClaim ? (
                       <span className="cd-note cd-note--status">Lands in Claim once filled.</span>
                     ) : showTimer && refreshIn !== null ? (
-                      <FieldNote kind="timer" seconds={refreshIn} total={timerTotal} short />
+                      <FieldNote
+                        kind="timer"
+                        seconds={refreshIn}
+                        total={timerTotal}
+                        short
+                        hidden={quoteOutslid}
+                      />
                     ) : null}
                   </span>
                   <span className="cd-field__end">
-                    {/* The same balance and conditions as classic's Receive header. */}
-                    {!sendRecipient &&
-                      (!swapRecipient || isNonEvmDest) &&
-                      isConnected &&
-                      !zkMoneyDestination &&
-                      !cantonDestination && (
-                        <BalanceLine
-                          text={
-                            destinationBalance === null
-                              ? `-- ${toToken.symbol}`
-                              : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`
-                          }
-                          label={
-                            destinationBalance === null
-                              ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                              : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
-                          }
-                        />
-                      )}
-                    {/* Max: the most this route fills, known once a quote
-                        over it was declined; one tap re-quotes there. */}
-                    {!sendRecipient && maxRetryOffered && amountCapGuidance && (
-                      <button
-                        type="button"
-                        className="cd-chip cd-chip--warn"
-                        onClick={handleReduceToMaximum}
-                        aria-label={`Set to the most this route fills: ${amountCapGuidance.displayAmount} ${fromToken.symbol}`}
-                        title="Set to the fillable maximum"
-                      >
-                        Max
-                      </button>
-                    )}
+                    {receiveBalance && <BalanceLine {...receiveBalance} />}
                   </span>
                 </div>
               </div>
@@ -1462,35 +1654,11 @@ export function SwapPanel({
                     </label>
                     <AmountRevealToggle fit={receiveFit} controls="swap-receive-row" />
                   </span>
-                  {/* The mirror of the origin's balance, in the same slot and the
-                  same type, so the panel states the same fact about both legs
-                  in the same place. Plain text: there is nothing to max on the
-                  receiving side. Hidden while disconnected, like the origin's.
-
-                  Connected, it renders "--" when there is no figure (a non-EVM
-                  destination paying a typed address whose balance belongs
-                  under the recipient field instead, or a read that failed), so
-                  an unknown balance never reads as a zero one. */}
-                  {/* A tag is credited on zk.money, not in the connected wallet. */}
-                  {!sendRecipient &&
-                    (!swapRecipient || isNonEvmDest) &&
-                    isConnected &&
-                    !zkMoneyDestination &&
-                    !cantonDestination && (
-                      <span
-                        className="balance-display balance-display--static"
-                        aria-label={
-                          destinationBalance === null
-                            ? `${toToken.symbol} balance on ${EXTENDED_CHAIN_NAMES[toChainId]} is unavailable`
-                            : `Wallet holds ${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol} on ${EXTENDED_CHAIN_NAMES[toChainId]}`
-                        }
-                      >
-                        Balance:{" "}
-                        {destinationBalance === null
-                          ? `-- ${toToken.symbol}`
-                          : `${formatBalance(destinationBalance, toToken.decimals)} ${toToken.symbol}`}
-                      </span>
-                    )}
+                  {receiveBalance && (
+                    <span className="balance-display" aria-label={receiveBalance.label}>
+                      Balance: {receiveBalance.text}
+                    </span>
+                  )}
                 </div>
                 {!sendRecipient && !isNonEvmDest && !zkMoneyDestination && (
                   <button
@@ -1538,7 +1706,7 @@ export function SwapPanel({
                 ) : stealthDestinationGuidance.status === "unavailable" ? (
                   <>
                     Stealth routes unavailable.
-                    {routeCheck.status === "unknown" && (
+                    {routeCheck.status === "unknown" && !retriesRoutes && (
                       <div className="settlement-caption__notice">
                         <button
                           type="button"
@@ -1567,7 +1735,7 @@ export function SwapPanel({
             {!candidateD && (
               <div
                 id="swap-receive-row"
-                className={`input-row ${intent.status === "quoting" ? "quoting" : ""} ${receiveFit.expanded ? "input-row--expanded" : ""}`}
+                className={`input-row ${intent.status === "quoting" || quoteOutslid ? "quoting" : ""} ${receiveFit.expanded ? "input-row--expanded" : ""}`}
               >
                 <span className="amount-fit" style={receiveFit.style}>
                   {/* Read-only, so a tap on a truncated figure reveals it; the
@@ -1784,16 +1952,16 @@ export function SwapPanel({
                   </span>
                 ) : cantonDestination ? (
                   <span className="recipient-field__hint">{CANTON_RECIPIENT_HINT}</span>
-                ) : recipientBalance.available ? (
-                  // Confirmation that the address is real and in use. A zero is
-                  // normal (fresh address, first payment), so it is stated
-                  // plainly and never styled as a problem.
-                  <span className="recipient-field__hint">
-                    Holds {formatBalance(recipientBalance.balance ?? 0n, toToken.decimals)}{" "}
-                    {toToken.symbol}.
-                  </span>
                 ) : (
-                  <span className="recipient-field__hint">Paste the receiving address.</span>
+                  recipientBalance.available && (
+                    // Confirmation that the address is real and in use. A zero is
+                    // normal (fresh address, first payment), so it is stated
+                    // plainly and never styled as a problem.
+                    <span className="recipient-field__hint">
+                      Holds {formatBalance(recipientBalance.balance ?? 0n, toToken.decimals)}{" "}
+                      {toToken.symbol}.
+                    </span>
+                  )
                 )}
                 {cantonDestination && (
                   <>
@@ -1833,7 +2001,7 @@ export function SwapPanel({
         {/* Quote details -- moves into a second column on wide viewports */}
         {sendQuoteMatches && intent.quote && showReceipt && (
           <div
-            className={`trade-card__receipt ${receiptRefreshing ? "trade-card__receipt--refreshing" : ""}`}
+            className={`trade-card__receipt ${receiptRefreshing ? "trade-card__receipt--refreshing" : ""} ${quoteOutslid ? "trade-card__receipt--outslid" : ""}`}
             aria-busy={receiptRefreshing}
           >
             <QuoteDetails
@@ -1860,6 +2028,7 @@ export function SwapPanel({
               sendRecipientLabel={flowDestination.sendRecipientDisplay?.label}
               sendMode={sendRecipient ? sendMode : undefined}
               look={look}
+              loss={lossInQuote ? lossShown : undefined}
             />
           </div>
         )}
@@ -1899,23 +2068,28 @@ export function SwapPanel({
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
                 <div className="error-text">
                   <span className="error-title">Route list unavailable</span>
-                  <span className="error-suggestion">{ROUTE_LIST_UNAVAILABLE}</span>
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm settlement-fallback-btn"
-                    onClick={routeCheck.retry}
-                    disabled={routeCheck.retrying}
-                  >
-                    {routeCheck.retrying ? "Retrying..." : "Retry"}
-                  </button>
+                  {!candidateD && (
+                    <span className="error-suggestion">{ROUTE_LIST_UNAVAILABLE}</span>
+                  )}
+                  {!retriesRoutes && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm settlement-fallback-btn"
+                      onClick={routeCheck.retry}
+                      disabled={routeCheck.retrying}
+                    >
+                      {routeCheck.retrying ? "Retrying..." : "Retry"}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           )}
 
           {/* Order-size guidance (pre-quote): the entered amount is below the
-          solver's stable USD minimum, so guide instead of quoting. */}
-          {!routeBlocked && orderOutOfBounds && (
+          solver's stable USD minimum, so guide instead of quoting. Candidate D
+          says it under the amount. */}
+          {!candidateD && !routeBlocked && orderOutOfBounds && (
             <div className="error-display error-display--liquidity" role="status">
               <div className="error-content">
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
@@ -1930,13 +2104,13 @@ export function SwapPanel({
           {/* Excessive-loss guard (post-quote): the fill would lose more than the
           protection ceiling, to costs or to its rate. Block it and say which
           (`excessiveLossCopy`), rather than let the user sign it. */}
-          {!routeBlocked && !orderOutOfBounds && excessiveSlippage && (
+          {!routeBlocked && !orderOutOfBounds && excessiveSlippage && !lossInQuote && (
             <div className="error-display error-display--liquidity" role="status">
               <div className="error-content">
                 <span className="error-icon">{STATUS_GLYPH.liquidity}</span>
                 <div className="error-text">
-                  <span className="error-title">{lossCopy.title}</span>
-                  <span className="error-suggestion">{lossCopy.line}</span>
+                  <span className="error-title">{lossShown.title}</span>
+                  <span className="error-suggestion">{lossShown.line}</span>
                 </div>
               </div>
             </div>
@@ -1974,11 +2148,13 @@ export function SwapPanel({
 
           {highFeeCardOpen && highFeeReview && reviewedTerms && (
             <HighFeeReviewCard
+              candidateD={candidateD}
+              saysPay={highFeeReview.quote.fromAmount !== amountBigInt.toString()}
               highFeeReview={highFeeReview}
               reviewedTerms={reviewedTerms}
               acknowledge={intent.acknowledgeHighFee}
               signIn={intent.signInForHighFeeReview}
-              loading={intent.isLoading}
+              loading={intent.isLoading || sliding}
               dismiss={() => {
                 setDismissedHighFeeReview(highFeeReview);
                 intent.dismissHighFeeReview(highFeeReview);
@@ -2054,40 +2230,47 @@ export function SwapPanel({
           stealth-fallback notice above supersedes the generic error when it is a
           settlement-mode rejection, and the guidance blocks above supersede it
           on a below-the-minimum decline and on a refused Canton quote. */}
-          {sendQuoteMatches &&
-            !routeBlocked &&
-            !orderOutOfBounds &&
-            !excessiveSlippage &&
-            !flowOpen &&
-            !QUOTE_BUSY_STATES.includes(intent.status) &&
-            !stealthUnavailable &&
-            !amountGuidance &&
-            !reviewedTerms &&
-            !cantonRefusal &&
-            intent.error && (
-              <ErrorDisplay
-                error={
-                  (zkMoneyDestination && zkMoneyRefusal(quoteErrorCategory, zkMoneyTag)) ||
+          {/* Mounted with no failure too: its live region has to be there before one is. */}
+          <ErrorDisplay
+            error={
+              quoteErrorShown
+                ? (zkMoneyDestination && zkMoneyRefusal(quoteErrorCategory, zkMoneyTag)) ||
                   intent.error
-                }
-                onRetry={retryQuote}
-                isRetrying={intent.status === "quoting"}
-                originTokens={originTokens}
-                errorCategory={quoteErrorCategory}
-                liquidityHintUsd={liquidityGuidance?.hintUsd}
-                onUseLiquidityHint={
-                  liquidityGuidance?.prefillAmount ? handleUseLiquidityHint : undefined
-                }
-                quoteFailure
-                mayHaveMoved={intent.receipt.phase === "may-have-moved"}
-                notExecuted={intent.notExecuted}
-              />
-            )}
+                : null
+            }
+            onRetry={retryQuote}
+            retryBelow={quoteRetryLabel !== null}
+            isRetrying={intent.status === "quoting"}
+            originTokens={originTokens}
+            errorCategory={quoteErrorCategory}
+            liquidityHintUsd={liquidityGuidance?.hintUsd}
+            onUseLiquidityHint={
+              liquidityGuidance?.prefillAmount ? handleUseLiquidityHint : undefined
+            }
+            quoteFailure
+            mayHaveMoved={intent.receipt.phase === "may-have-moved"}
+            notExecuted={intent.notExecuted}
+            action={
+              // Max: the most this route fills, known once a quote over it
+              // was declined; one tap re-quotes there.
+              candidateD && !sendRecipient && maxRetryOffered && amountCapGuidance ? (
+                <button
+                  type="button"
+                  className="cd-chip cd-chip--warn"
+                  onClick={handleReduceToMaximum}
+                  aria-label={`Set to the most this route fills: ${amountCapGuidance.displayAmount} ${fromToken.symbol}`}
+                  title="Set to the fillable maximum"
+                >
+                  Max
+                </button>
+              ) : undefined
+            }
+          />
 
           {/* Over-the-maximum decline: one tap re-quotes just under the served
           ceiling (amountAboveMaximumRetry), reusing the
           decline's own advice as the label. The quote still decides. */}
-          {/* Candidate D offers it as Max on the To card instead. */}
+          {/* Candidate D offers it as Max in the message instead. */}
           {!candidateD && maxRetryOffered && amountCapGuidance && (
             <button
               type="button"
@@ -2137,85 +2320,72 @@ export function SwapPanel({
             <button
               type="button"
               className={`submit-btn ${intent.isLoading ? "loading" : ""} ${!isConnected ? "submit-btn--connect" : ""}`}
-              data-state={isConnected ? intent.status : undefined}
+              data-state={
+                isConnected && cta.action !== "useMax" && !mainRetry ? intent.status : undefined
+              }
+              aria-label={cta.spoken}
               // The set-up click asks for the Stealth key signature; the
               // settlement caption carries the warning that goes with it.
               aria-describedby={signsStealthKey ? settlementCaptionId : undefined}
-              disabled={
-                (addingRobinhood && needsChainSwitch && fromChainId === robinhood.id) ||
-                (!!sendRecipient &&
-                  isConnected &&
-                  !flowReopenable &&
-                  (!sendQuoteMatches || cta.action === "useMax")) ||
-                (setupAction && stealthSetupLoading) ||
-                (isConnected &&
-                  // A pending network switch keeps the button live (it triggers the
-                  // switch); every other guard still disables it. So does an
-                  // in-flight order with the modal closed: the click reopens the
-                  // progress view (Phase 5), and the guards below are about
-                  // submitting a NEW order.
-                  !setupAction &&
-                  !needsChainSwitch &&
-                  !flowReopenable &&
-                  // "Use max (...)" is an action, not a blocked submit.
-                  cta.action !== "useMax" &&
-                  (intent.isLoading ||
-                    // A dead "Insufficient balance" / "Balance not loaded" CTA.
-                    insufficientBalance ||
-                    // The held quote is for a previous amount; the re-quote decides.
-                    (quoteStale && intent.canSign && !intent.canAllocateDepositRoute) ||
-                    routeBlocked ||
-                    orderOutOfBounds ||
-                    settlementFix !== null ||
-                    recipientInvalid ||
-                    // A refund address is optional, but a WRONG one must not be
-                    // submitted: it only gets used when the swap already failed, so
-                    // a bad value would surface as a lost refund, not a failed swap.
-                    refundInvalid ||
-                    excessiveSlippage ||
-                    (!intent.canSign && !intent.canAllocateDepositRoute && amountBigInt > 0n)))
-              }
-              // A held Enter repeats the button's activation: never let a
-              // repeat confirm the Stealth key setup it armed.
+              disabled={submitOff && !retryPressed}
+              aria-disabled={(submitOff && retryPressed) || undefined}
+              onBlur={() => setRetryPressed(false)}
+              // A held Enter repeats the button's activation: never let a repeat
+              // confirm the Stealth key setup it armed, or open what a retry brought.
               onKeyDown={(event) => {
-                if (signsStealthKey && event.repeat && (event.key === "Enter" || event.key === " "))
+                if (
+                  (signsStealthKey || retryPressed) &&
+                  event.repeat &&
+                  (event.key === "Enter" || event.key === " ")
+                )
                   event.preventDefault();
               }}
               onClick={
-                !isConnected
-                  ? connectWallet
-                  : setupAction
-                    ? (retryEditedAmount ??
-                      ((event: ReactMouseEvent<HTMLButtonElement>) => {
-                        // The first click only arms the setup: no wallet request
-                        // until the user confirms it with a separate click. A
-                        // double-click's second click or one that follows the
-                        // arming too fast is not that confirm.
-                        if (signsStealthKey && !stealthSetupArmed) {
-                          armStealthSetup();
-                          return;
+                submitOff
+                  ? undefined
+                  : !isConnected
+                    ? connectWallet
+                    : mainRetry
+                      ? () => {
+                          setRetryPressed(true);
+                          mainRetry.run();
                         }
-                        if (signsStealthKey && !stealthSetupConfirmable(event.detail)) return;
-                        if (candidateD && signsStealthKey) setFirstStealthSwap(true);
-                        void submitWithStealthSetup();
-                      }))
-                    : cta.action === "useMax"
-                      ? () => handlePreset(100)
-                      : () => void handleMarketSubmit()
+                      : setupAction
+                        ? (retryEditedAmount ??
+                          ((event: ReactMouseEvent<HTMLButtonElement>) => {
+                            // The first click only arms the setup: no wallet request
+                            // until the user confirms it with a separate click. A
+                            // double-click's second click or one that follows the
+                            // arming too fast is not that confirm.
+                            if (signsStealthKey && !stealthSetupArmed) {
+                              armStealthSetup();
+                              return;
+                            }
+                            if (signsStealthKey && !stealthSetupConfirmable(event.detail)) return;
+                            if (candidateD && signsStealthKey) setFirstStealthSwap(true);
+                            void submitWithStealthSetup();
+                          }))
+                        : cta.action === "useMax"
+                          ? fillBalance
+                          : () => void handleMarketSubmit()
               }
             >
               {intent.isLoading && <span className="spinner spinner--small" />}
-              {setupAction && stealthSetupLoading
-                ? candidateD && signsStealthKey
-                  ? "Sign 1 of 2 in your wallet"
-                  : keyStatus === "locked"
-                    ? "Unlocking Stealth..."
-                    : "Setting up Stealth..."
-                : setupAction && retryEditedAmount
-                  ? "Get Stealth quote"
-                  : signsStealthKey && stealthSetupArmed
-                    ? STEALTH_SETUP_CONFIRM
-                    : cta.label}
+              {mainRetry
+                ? mainRetry.label
+                : sliding
+                  ? cta.label
+                  : setupAction && stealthSetupLoading
+                    ? candidateD && signsStealthKey
+                      ? "Sign 1 of 2 in your wallet"
+                      : keyStatus === "locked"
+                        ? "Unlocking Stealth..."
+                        : "Setting up Stealth..."
+                    : setupAction && retryEditedAmount
+                      ? "Get Stealth quote"
+                      : signsStealthKey && stealthSetupArmed
+                        ? STEALTH_SETUP_CONFIRM
+                        : cta.label}
             </button>
           )}
           {!flowOpen &&

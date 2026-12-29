@@ -71,11 +71,6 @@ export interface PeerDiscoveryResult {
   /** Expiry of the authoritative Buy discovery status, in Unix milliseconds. */
   offerStatusUntil?: number;
 }
-/** The least and the most USDC (atomic) an app takes in one cash-out; no `maximum`, no most. */
-export interface MakerLimits {
-  minimum: string;
-  maximum?: string;
-}
 export interface PeerConfiguration {
   settlement: RampSettlement;
   orchestrator: string;

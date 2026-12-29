@@ -65,3 +65,14 @@ it.each([true, false])(
     expect(quotes.mock.calls.some(([body]) => body.recipient_address === ADDRESS)).toBe(false);
   },
 );
+
+it("shows the wallet's own balance in To only while the wallet is paid", async () => {
+  held.recipient = { kind: "ens", input: "mira.eth", name: "mira.eth", address: ADDRESS };
+  await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 100_000_000n });
+  const own = () => screen.queryByLabelText(/^Wallet holds 100 USDC on /);
+  await waitFor(() => expect(own()).not.toBeNull(), WAIT);
+  fireEvent.click(screen.getByRole("button", { name: /^To:/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Hold" }, WAIT));
+  await screen.findByRole("button", { name: /mira\.eth/ }, WAIT);
+  expect(own()).toBeNull();
+});

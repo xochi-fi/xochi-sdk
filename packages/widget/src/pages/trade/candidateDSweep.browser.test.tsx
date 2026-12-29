@@ -175,6 +175,11 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:walletPicker",
         "page:swapQuoted",
         "page:swapQuotedTall",
+        "page:swapDeclined",
+        "page:swapUnderMinimum",
+        "page:swapShielded",
+        "page:swapShieldedShort",
+        "page:swapShieldedLoss",
         "page:tokenPicker",
         "page:buy",
         "page:cashout",
@@ -196,6 +201,7 @@ describe.skipIf(!available)("Candidate D sweep", () => {
         "page:transferRetryAddress",
         "page:transferRetryInvited",
         "page:sendQuote",
+        "page:sendShielded",
         "page:claim",
         "page:activity",
         "page:trustRows",
@@ -281,42 +287,188 @@ describe.skipIf(!available)("Candidate D sweep", () => {
   // A quoted Swap fits a 1280x720 desktop under xochi's /trade header (review
   // round 3 NIT 3): the frame starts 83 px down and the host pads 8 px under
   // it, so the widget has 629 px. The tallest quote (graded fees, the
-  // stablecoin shortfall paragraph, an over-the-balance note) included.
-  // Send with real recents too: a sent one has a name over its address.
-  it.each(["swapQuoted", "swapQuotedTall", "transferRecents"])(
-    "fits 629 px at 1280 wide: %s",
-    async (name) => {
-      const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
-      if (body === undefined) throw new Error(`no fixture ${name}`);
-      // A tall viewport, so nothing is floored at the viewport's height: the
-      // frame is sized to what the widget reports (its root's content).
-      const context = await browser.newContext({ viewport: { width: 1280, height: 1600 } });
+  // stablecoin shortfall paragraph, an over-the-balance note) included, in a
+  // page's whole width and in the embed's default frame (460 px). At 344 wide
+  // it fits a phone's 542 px frame (item 749). The recorded pages have no Trust
+  // row; the site's has one, so the recorded one goes in where the panel puts
+  // it, and the shipped font sets the text (a fallback wraps lines it does not).
+  const fonts = readFileSync(resolve(SRC, "styles/fonts.css"), "utf8").replace(
+    /url\("(\.\.\/assets\/fonts\/[^"?]+)[^"]*"\)/g,
+    (_, file: string) =>
+      `url(data:font/woff2;base64,${readFileSync(resolve(SRC, "styles", file), "base64")})`,
+  );
+  it.each([320, 344, 460])(
+    "keeps Max in the message, clear of its words (%i px)",
+    async (width) => {
+      const body = PAGES.find((candidate) => candidate.name === "page:swapDeclined")?.body;
+      const context = await browser.newContext({ viewport: { width, height: 1600 } });
       const tab = await context.newPage();
       await tab.setContent(
-        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}${fonts}</style>` +
           `</head><body style="margin:0">${body}</body></html>`,
       );
-      const height = await tab.evaluate(() => {
-        const root = document.body.firstElementChild;
-        if (root === null) throw new Error("no root");
-        // The host owns the wallet chip.
-        document.querySelector(".account-chip")?.remove();
-        const measured = (selector: string) =>
-          Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
+      await tab.evaluate(() => document.fonts.ready.then(() => undefined));
+      const found = await tab.evaluate(() => {
+        const rect = (selector: string) =>
+          document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+        const [max, box] = [rect(".error-display > .cd-chip"), rect(".error-display")];
+        const lines = Array.from(document.querySelectorAll(".error-text > *"), (line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          return Array.from(range.getClientRects());
+        }).flat();
         return {
-          root: Math.ceil(root.getBoundingClientRect().height),
-          settlement: measured(".trade-settlement"),
-          header: measured(".trade-header"),
-          order: measured(".trust-order-row"),
-          caption: measured(".trade-settlement > .type-btn__meta"),
-          form: measured(".trade-card__form"),
-          body: measured(".trade-card__body"),
+          inside: max.width > 0 && max.right <= box.right && max.bottom <= box.bottom,
+          over: lines.filter(
+            (l) =>
+              l.left < max.right && max.left < l.right && l.top < max.bottom && max.top < l.bottom,
+          ).length,
         };
       });
-      expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(629);
       await context.close();
+      expect(found).toEqual({ inside: true, over: 0 });
     },
   );
+
+  it.each([
+    // Less 26 px for the Rate row it has where no market price is known.
+    ["swapQuoted", 1280, 603],
+    ["swapQuotedTall", 1280, 629],
+    ["swapDeclined", 1280, 629],
+    ["swapUnderMinimum", 1280, 629],
+    ["swapShielded", 1280, 629],
+    ["swapShieldedShort", 1280, 629],
+    ["swapShieldedLoss", 1280, 629],
+    ["swapQuoted", 460, 603],
+    ["swapQuotedTall", 460, 629],
+    ["swapDeclined", 460, 629],
+    ["swapUnderMinimum", 460, 629],
+    ["swapShielded", 460, 629],
+    ["swapShieldedShort", 460, 629],
+    ["swapShieldedLoss", 460, 629],
+    ["swapQuoted", 344, 542],
+    ["swapQuotedTall", 344, 542],
+    ["swapDeclined", 344, 542],
+    ["swapUnderMinimum", 344, 542],
+    ["swapShielded", 344, 542],
+    ["swapShieldedShort", 344, 542],
+    ["swapShieldedLoss", 344, 542],
+  ] as const)("fits Swap: %s at %i wide in %i px", async (name, width, limit) => {
+    const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+    if (body === undefined) throw new Error(`no fixture ${name}`);
+    const trust = PAGES.find((candidate) => candidate.name === "page:trustRows")?.body ?? "";
+    // A tall viewport, so nothing is floored at the viewport's height: the
+    // frame is sized to what the widget reports (its root's content).
+    const context = await browser.newContext({ viewport: { width, height: 1600 } });
+    const tab = await context.newPage();
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}${fonts}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const height = await tab.evaluate(async (recorded) => {
+      const root = document.body.firstElementChild;
+      if (root === null) throw new Error("no root");
+      const row = new DOMParser()
+        .parseFromString(recorded, "text/html")
+        .querySelector(".trust-order-row");
+      if (row === null) throw new Error("no recorded Trust row");
+      document.querySelector(".trade-settlement > .trade-header")?.after(row);
+      root.getBoundingClientRect();
+      await document.fonts.ready;
+      const measured = (selector: string) =>
+        Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
+      return {
+        root: Math.ceil(root.getBoundingClientRect().height),
+        settlement: measured(".trade-settlement"),
+        header: measured(".trade-header"),
+        order: measured(".trust-order-row"),
+        caption: measured(".trade-settlement > .type-btn__meta"),
+        form: measured(".trade-card__form"),
+        body: measured(".trade-card__body"),
+      };
+    }, trust);
+    expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(limit);
+    await context.close();
+  });
+
+  // What a line leaves out where it has no room, and what never gives way.
+  it.each([
+    ["swapQuotedTall", 344, "Fee", { Gasless: false }],
+    ["swapQuotedTall", 1280, "Fee (incl. network)", { Gasless: false }],
+    ["sendShielded", 344, "Fee", { "Amounts and participants hidden inside zk.money.": false }],
+    [
+      "sendShielded",
+      1280,
+      "Fee (incl. network)",
+      { "Amounts and participants hidden inside zk.money.": true },
+    ],
+  ] as const)("shows whole words on %s's quote at %i: %s", async (name, width, fee, lines) => {
+    const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+    const context = await browser.newContext({ viewport: { width, height: 1600 } });
+    const tab = await context.newPage();
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}${fonts}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const seen = await tab.evaluate(async () => {
+      await document.fonts.ready;
+      const drawn = (part: Element) => {
+        const [own, line] = [part, part.parentElement ?? part].map((e) =>
+          e.getBoundingClientRect(),
+        );
+        return (
+          own !== undefined &&
+          line !== undefined &&
+          own.width > 1 &&
+          own.top < line.bottom &&
+          getComputedStyle(part).clipPath === "none"
+        );
+      };
+      const words = Array.from(
+        document.querySelectorAll(".cd-quote__row--fee dt .cd-fit > span"),
+      ).filter(drawn);
+      return {
+        fee: words.map((part) => part.textContent).join(""),
+        card: document.querySelector<HTMLElement>(".cd-quote")?.innerText ?? "",
+      };
+    });
+    await context.close();
+    expect(seen.fee).toBe(fee);
+    for (const [line, shown] of Object.entries(lines)) expect(seen.card.includes(line)).toBe(shown);
+  });
+
+  // Send with real recents too: a sent one has a name over its address.
+  it.each(["transferRecents"])("fits 629 px at 1280 wide: %s", async (name) => {
+    const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
+    if (body === undefined) throw new Error(`no fixture ${name}`);
+    // A tall viewport, so nothing is floored at the viewport's height: the
+    // frame is sized to what the widget reports (its root's content).
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1600 } });
+    const tab = await context.newPage();
+    await tab.setContent(
+      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${body}</body></html>`,
+    );
+    const height = await tab.evaluate(() => {
+      const root = document.body.firstElementChild;
+      if (root === null) throw new Error("no root");
+      // The host owns the wallet chip.
+      document.querySelector(".account-chip")?.remove();
+      const measured = (selector: string) =>
+        Math.ceil(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
+      return {
+        root: Math.ceil(root.getBoundingClientRect().height),
+        settlement: measured(".trade-settlement"),
+        header: measured(".trade-header"),
+        order: measured(".trust-order-row"),
+        caption: measured(".trade-settlement > .type-btn__meta"),
+        form: measured(".trade-card__form"),
+        body: measured(".trade-card__body"),
+      };
+    });
+    expect(height.root, JSON.stringify(height)).toBeLessThanOrEqual(629);
+    await context.close();
+  });
 
   // The marks say nothing by themselves to someone who does not know them.
   it.each([

@@ -2550,7 +2550,7 @@ describe("quote form navigation", () => {
     expect(s.requestQuote().forceRefresh).toBe(true);
   });
 
-  it.each(["amount_too_large", "amount_too_small", "amount_below_floor"])(
+  it.each(["amount_too_large", "amount_above_cap", "amount_too_small", "amount_below_floor"])(
     "ignores delayed %s but keeps an active refusal",
     (category) => {
       const s = new Session();

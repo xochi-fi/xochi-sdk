@@ -14,8 +14,8 @@
  * from the live toggle), the execution clock, and the local activity capture.
  *
  * Deliberately does NOT own the quote (it receives the intent), the flow-modal
- * flag (`flowOpen` also pauses the quote refresh and suppresses the re-quote,
- * so the composition holds it) or the restored payout record (`resumed`, read
+ * flag (`flowOpen` also makes the quote refresh silent and suppresses the
+ * re-quote, so the composition holds it) or the restored payout record (`resumed`, read
  * by the amount group for its payout line).
  */
 
@@ -35,7 +35,6 @@ import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import { hasPaymentProgress } from "../../lib/fillTiming.js";
 import { GLYPH } from "../../lib/glyphs.js";
 import { formatTokenAmount } from "../../utils/format.js";
-import { presetAmountText } from "./useSwapAmount.js";
 import { type SettlementType } from "../../types/index.js";
 import {
   type IntentDestination,
@@ -58,6 +57,7 @@ import { rememberRecipient } from "../../lib/recipient/recent.js";
 import { rememberSendIntent } from "../send/sendRetry.js";
 import { planResume, shouldCaptureToActivity } from "./resumeSwap.js";
 import type { ResumePlan, ResumedSwap } from "./resumeSwap.js";
+import { presetAmountText } from "./useSwapAmount.js";
 import type { RouteCheck, SwapRouteLegs } from "./useSwapRoute.js";
 import type { SettlementFix } from "../../lib/settlementAvailability.js";
 import type { DepositActivity, SwapActivityItem } from "../../types/activity.js";
@@ -165,9 +165,17 @@ export interface UseSwapFlowParams {
   /** Amount facts and the restore write. */
   amount: string;
   amountBigInt: bigint;
+  /** The amount is being dragged (`useSwapAmount`): nothing is submitted. */
+  sliding: boolean;
+  /** It was let go, and its request has not left yet: the button's words stay. */
+  slideAsks: boolean;
   insufficientBalance: boolean;
-  /** Origin balance, for the "Use max" CTA an over-balance amount gets. */
+  /** Origin balance; null while it is not known. */
   currentBalance: bigint | null;
+  /** The balance is one the "Max" CTA can write (`PaySlider.high`). */
+  balanceFills: boolean;
+  /** The route's own Max is offered instead (`amountCapGuidance`). */
+  routeMaxOffered: boolean;
   excessiveSlippage: boolean;
   lossCopy: LossCopy;
   orderOutOfBounds: boolean;
@@ -206,8 +214,12 @@ export const SWITCH_SUBMIT_WINDOW_MS = 30_000;
 /** The submit button: what it says and what a click on it does. */
 export interface SwapCta {
   label: string;
+  /** Said for the label to a screen reader. */
+  spoken?: string;
   /** "useMax" fills the pay field with the balance instead of submitting. */
   action: "submit" | "useMax";
+  /** The quote failed, and nothing before that has the button. */
+  quoteFailed?: boolean;
 }
 
 type ActivityRecipientDisplay = Pick<
@@ -258,8 +270,12 @@ export function useSwapFlow({
   applyRoute,
   amount,
   amountBigInt,
+  sliding,
+  slideAsks,
   insufficientBalance,
   currentBalance,
+  balanceFills,
+  routeMaxOffered,
   excessiveSlippage,
   lossCopy,
   orderOutOfBounds,
@@ -880,8 +896,8 @@ export function useSwapFlow({
   // The amount on screen is not the amount the held quote was priced at: the
   // field changed and the replacement quote is still in its debounce or fetch.
   // The held quote stays signable through that window (the machine keeps it
-  // `quoted`), so without this a second tap on the CTA -- e.g. right after "Use
-  // max" rewrote the amount -- would open the confirm flow on the OLD amount.
+  // `quoted`), so without this a second tap on the CTA -- e.g. right after "Max"
+  // rewrote the amount -- would open the confirm flow on the OLD amount.
   // The tag used by review and signing must still match the active zk.money route.
   const tagQuoteStale =
     destination.recipientTag !== undefined &&
@@ -953,6 +969,7 @@ export function useSwapFlow({
       setFlowOpen(true);
       return;
     }
+    if (sliding) return;
     if (!isConnected) {
       showToast(UI.CONNECT_PROMPT, "error");
       return;
@@ -1014,6 +1031,7 @@ export function useSwapFlow({
     }
     setFlowOpen(true);
   }, [
+    sliding,
     isConnected,
     flowReopenable,
     needsChainSwitch,
@@ -1092,6 +1110,12 @@ export function useSwapFlow({
       invalidateHeldQuote();
       return;
     }
+    // The quote refreshed under the open review and now loses too much: back to
+    // the panel, which holds that quote and says why.
+    if (excessiveSlippage) {
+      setFlowOpen(false);
+      return;
+    }
     setExecutionStartTime(Date.now());
     setExecutedDestination(quotedDestination);
     setExecutedPayee(stealthPayee);
@@ -1100,8 +1124,10 @@ export function useSwapFlow({
     hasCurrentSettlementAuthority,
     intent.canSign,
     quoteStale,
+    excessiveSlippage,
     intent.sign,
     invalidateHeldQuote,
+    setFlowOpen,
     quotedDestination,
     stealthPayee,
   ]);
@@ -1217,15 +1243,16 @@ export function useSwapFlow({
   // An amount over the balance has exactly one next step, so the CTA names it
   // and performs it rather than stating the problem on a dead button -- but only
   // when there is a balance to fill. An unread balance is not an empty one, and
-  // "Use max (0 USDC)" would erase the typed amount; both keep a dead CTA that
-  // says which case it is.
-  const useMaxCta: SwapCta | null =
-    currentBalance !== null && currentBalance > 0n
-      ? {
-          label: `Use max (${presetAmountText(currentBalance, fromToken.decimals)} ${fromToken.symbol})`,
-          action: "useMax",
-        }
-      : null;
+  // a Max of 0 (nothing there, or less than the field can write) would erase the
+  // typed amount; both keep a dead CTA that says which case it is. Where the
+  // route's most is the smaller, its own Max stands alone, by the decline.
+  const useMaxCta: SwapCta | null = balanceFills
+    ? {
+        label: "Max",
+        spoken: `Max: ${presetAmountText(currentBalance ?? 0n, fromToken.decimals)} ${fromToken.symbol}`,
+        action: "useMax",
+      }
+    : null;
   const tagDestination = destination.recipientTag !== undefined;
   // A name fits the button; an address does not, and Confirm shows it to check.
   const namedSwapLabel =
@@ -1244,7 +1271,7 @@ export function useSwapFlow({
         ? getStatusLabel(intent.status)
         : routeCheck.status === "unsupported"
           ? "Route not supported"
-          : orderOutOfBounds
+          : orderOutOfBounds && !sliding
             ? "Adjust amount"
             : settlementFix !== null && settlementFix !== "setup"
               ? SETTLEMENT_FIX_BUTTON[settlementFix]
@@ -1258,38 +1285,42 @@ export function useSwapFlow({
                   ? tagDestination
                     ? "Check the tag"
                     : "Check recipient address"
-                  : !amount || amountBigInt === 0n
-                    ? "Enter amount"
-                    : insufficientBalance
-                      ? (useMaxCta ??
-                        (currentBalance === null ? "Balance not loaded" : "Insufficient balance"))
-                      : excessiveSlippage
-                        ? lossCopy.title
-                        : needsChainSwitch
-                          ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
-                          : intent.canAllocateDepositRoute
-                            ? intent.error
-                              ? "Try reserving route again"
-                              : (namedSwapLabel ?? "Review & reserve route")
-                            : intent.error
-                              ? "Quote failed"
-                              : intent.canSign || settlementFix === "setup"
-                                ? quoteStale && intent.canSign
-                                  ? "Updating quote..."
-                                  : sendRecipientDisplay
-                                    ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${fromToken.symbol} with ${sendRecipientDisplay.mode}`
-                                    : tagDestination
-                                      ? "Review swap"
-                                      : (namedSwapLabel ??
-                                        (fromChainId !== toChainId &&
-                                        fromToken.symbol === toToken.symbol
-                                          ? `Bridge ${fromToken.symbol}`
-                                          : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
-                                : intent.quote?.quoteKind === "preview"
-                                  ? "Indicative quote only"
-                                  : intent.quote?.quoteKind === "firm"
-                                    ? "Execution unavailable"
-                                    : "Getting quote...";
+                  : sliding || slideAsks
+                    ? intent.quote
+                      ? "Updating quote..."
+                      : "Getting quote..."
+                    : !amount || amountBigInt === 0n
+                      ? "Enter amount"
+                      : insufficientBalance && !routeMaxOffered
+                        ? (useMaxCta ??
+                          (currentBalance === null ? "Balance not loaded" : "Insufficient balance"))
+                        : excessiveSlippage
+                          ? lossCopy.title
+                          : needsChainSwitch
+                            ? `Switch to ${EXTENDED_CHAIN_NAMES[fromChainId]}`
+                            : intent.canAllocateDepositRoute
+                              ? intent.error
+                                ? "Try reserving route again"
+                                : (namedSwapLabel ?? "Review & reserve route")
+                              : intent.error
+                                ? { label: "Quote failed", action: "submit", quoteFailed: true }
+                                : intent.canSign || settlementFix === "setup"
+                                  ? quoteStale && intent.canSign
+                                    ? "Updating quote..."
+                                    : sendRecipientDisplay
+                                      ? `Send ${formatTokenAmount(amountBigInt, fromToken.decimals, fromToken.decimals)} ${fromToken.symbol} with ${sendRecipientDisplay.mode}`
+                                      : tagDestination
+                                        ? "Review swap"
+                                        : (namedSwapLabel ??
+                                          (fromChainId !== toChainId &&
+                                          fromToken.symbol === toToken.symbol
+                                            ? `Bridge ${fromToken.symbol}`
+                                            : `Swap ${fromToken.symbol} ${GLYPH.flow} ${toToken.symbol}`))
+                                  : intent.quote?.quoteKind === "preview"
+                                    ? "Indicative quote only"
+                                    : intent.quote?.quoteKind === "firm"
+                                      ? "Execution unavailable"
+                                      : "Getting quote...";
   const cta: SwapCta =
     typeof ctaChoice === "string" ? { label: ctaChoice, action: "submit" } : ctaChoice;
 

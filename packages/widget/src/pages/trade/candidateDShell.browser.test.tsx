@@ -54,7 +54,7 @@ if (!available && process.env.CI) {
 const tabs = candidateDNav({
   tabs: [
     { id: "trade", label: "Trade" },
-    { id: "send", label: "Send" },
+    { id: "send", label: "Transfer" },
     { id: "activity", label: "Activity" },
     { id: "claims", label: "Claims", count: 3, countLabel: "ready to claim" },
   ],
@@ -63,7 +63,7 @@ const tabs = candidateDNav({
 
 const classicTabs = [
   { id: "trade", label: "Trade" },
-  { id: "send", label: "Send" },
+  { id: "send", label: "Transfer" },
   { id: "activity", label: "Activity" },
   { id: "claims", label: "Claims", count: 3, countLabel: "ready to claim" },
 ] as const;
@@ -118,6 +118,41 @@ describe.skipIf(!available)("Candidate D shell", () => {
     );
     return tab;
   };
+
+  it.each([
+    ["beside Wallet preferences in a 460 px frame", 460, 0, true],
+    ["in a 344 px frame with 3 claims", 344, 3, false],
+    ["in a 344 px frame with 99 claims", 344, 99, false],
+  ])("keeps the classic tabs on one line %s", async (_, width, count, preferences) => {
+    const tab = await open(
+      width,
+      renderToStaticMarkup(
+        <main className="launch-screen launch-screen--full">
+          <div className="widget-bar">
+            <WidgetTabs
+              baseId="w"
+              tabs={classicTabs.map((item) => (item.id === "claims" ? { ...item, count } : item))}
+              active="trade"
+              onSelect={() => undefined}
+            />
+            {preferences && (
+              <button type="button" className="prefs-pill prefs-pill--compact">
+                Wallet preferences
+              </button>
+            )}
+          </div>
+        </main>,
+      ),
+      "",
+    );
+    const bar = await tab.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+      return { height: box(".widget-bar").height, tabs: box(".widget-tabs").height };
+    });
+    await tab.context().close();
+    expect(bar).toEqual({ height: 44, tabs: 44 });
+  });
 
   it.each(
     [440, 360, 288].flatMap((width) =>
@@ -248,6 +283,38 @@ describe.skipIf(!available)("Candidate D shell", () => {
     expect(styles.frameBorder).toBe("0px");
     expect(styles.cta).not.toBe("rgb(255, 205, 156)");
   });
+  it.each([344, 390, 1280])("gives classic's slider the room around it (%i px)", async (width) => {
+    const { swap } = JSON.parse(
+      readFileSync(resolve(SRC, "test/fixtures/classic-trade-dom.json"), "utf8"),
+    ) as { swap: string };
+    const tab = await open(width, swap, "");
+    const found = await tab.evaluate(() => {
+      const card = document.querySelector(".trade-card") as HTMLElement;
+      const before = card.getBoundingClientRect().height;
+      const pay = document.querySelector("#swap-pay-amount")?.closest(".input-group");
+      pay?.insertAdjacentHTML(
+        "beforeend",
+        '<span class="amount-slider"><input type="range"></span>',
+      );
+      const slider = document.querySelector(".amount-slider input")?.getBoundingClientRect();
+      const token = pay?.querySelector("button")?.getBoundingClientRect();
+      const flip = document.querySelector(".swap-btn")?.getBoundingClientRect();
+      if (!slider || !token || !flip) throw new Error("no form");
+      return {
+        grown: card.getBoundingClientRect().height - before,
+        touch: slider.height,
+        overToken: token.bottom - slider.top,
+        overFlip: slider.bottom - flip.top,
+      };
+    });
+    expect(found.touch).toBe(44);
+    // 44 px of slider, all out of the gaps around it: no taller than without it.
+    expect(found.grown).toBeLessThanOrEqual(0);
+    expect(found.overToken).toBeLessThanOrEqual(0);
+    // Its 4 px touch margin included.
+    expect(found.overFlip).toBeLessThanOrEqual(-4);
+  });
+
   // Classic parity: the shipped stylesheet with and without the look's
   // sheets, on classic markup (no data-look), must compute the same styles.
   const without = css.replace(stylesheet(resolve(SRC, "styles/candidate-d/index.css")), "");

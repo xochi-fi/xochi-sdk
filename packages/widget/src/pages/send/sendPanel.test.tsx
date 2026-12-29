@@ -190,7 +190,7 @@ const prompts = (calls: readonly WalletCall[]): string[] =>
     );
 
 /** A section's tab by its classic name, in the bar of the look under test. */
-const topTab = (name: "Trade" | "Send" | "Activity" | "Claims"): HTMLElement =>
+const topTab = (name: "Trade" | "Transfer" | "Activity" | "Claims"): HTMLElement =>
   within(screen.getByRole("tablist", { name: "Widget sections" })).getByRole("tab", {
     name: new RegExp(`^${sectionName(name)}`),
   });
@@ -221,7 +221,7 @@ async function openSend(
     <Trade look={FULL_LOOK} embed={only ? { sendDestinations: [only] } : undefined} />,
     { connected: true, ...render },
   );
-  fireEvent.click(topTab("Send"));
+  fireEvent.click(topTab("Transfer"));
   await screen.findByRole("form", { name: "Send" }, WAIT);
 }
 
@@ -749,7 +749,7 @@ describe("send to an address", () => {
     );
   });
 
-  it("shows a recent's name alone, unless two share it, and reads out every address", async () => {
+  it("shows a recent's name alone, a pasted one's address, and reads out every address", async () => {
     const entry = (input: string, name: string, digit: string) => ({
       input,
       name,
@@ -777,8 +777,8 @@ describe("send to an address", () => {
     });
     expect(chips).toEqual([
       ["other.eth0x33333333…33333333", `0x${"3".repeat(40)}`],
-      ["mira.eth0x44444444…44444444", false],
-      ["Mira.eth0x55555555…55555555", false],
+      ["0x44444444…44444444", false],
+      ["Mira.eth0x55555555…55555555", `0x${"5".repeat(40)}`],
       [`${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`, false],
     ]);
   });
@@ -924,7 +924,7 @@ describe("Receive", () => {
       () => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Receive" })),
       WAIT,
     );
-    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    expect(topTab("Transfer").getAttribute("aria-selected")).toBe("true");
     const receive = () => within(screen.getByRole("region", { name: "Receive" }));
     expect(receive().getByRole("button", { name: "Connect wallet" })).toBeTruthy();
     fireEvent.click(topTab("Trade"));
@@ -970,7 +970,7 @@ describe("Receive", () => {
   it("keeps Receive open as the guest connects a wallet", async () => {
     stubWallet();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
-    fireEvent.click(topTab("Send"));
+    fireEvent.click(topTab("Transfer"));
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     expect(await screen.findByText("Connect to receive with Stealth.", {}, WAIT)).toBeTruthy();
 
@@ -1000,7 +1000,7 @@ describe("Receive", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
       await renderTrade(<Trade look={FULL_LOOK} />);
-      fireEvent.click(topTab("Send"));
+      fireEvent.click(topTab("Transfer"));
       fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       vi.stubGlobal("location", new URL("https://widget.xochi.fi/embed?ref=PRIVATE"));
       fireEvent.click(screen.getByRole("button", { name: "Invite a friend" }));
@@ -1034,7 +1034,7 @@ describe("Receive", () => {
         return rest(input, init);
       });
       await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, config });
-      fireEvent.click(topTab("Send"));
+      fireEvent.click(topTab("Transfer"));
       fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       const setup = await screen.findByRole<HTMLButtonElement>(
         "button",
@@ -1170,7 +1170,11 @@ describe("send with Stealth to someone else", () => {
     };
   }
 
-  async function openOther(asset: "USDC" | "WETH" = "USDC", signable = false) {
+  async function openOther(
+    asset: "USDC" | "WETH" = "USDC",
+    signable = false,
+    refusal = "no_liquidity",
+  ) {
     const bodies: Record<string, unknown>[] = [];
     const calls = stubWallet(
       {},
@@ -1215,7 +1219,7 @@ describe("send with Stealth to someone else", () => {
             return quoteWire({
               can_solve: false,
               error: "No fill",
-              error_category: "no_liquidity",
+              error_category: refusal,
             });
           },
         },
@@ -1286,7 +1290,7 @@ describe("send with Stealth to someone else", () => {
     expect(panel.getByText("Stealth")).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
-    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    expect(topTab("Transfer").getAttribute("aria-selected")).toBe("true");
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(
       () =>
@@ -1487,6 +1491,31 @@ describe("send with Stealth to someone else", () => {
       expect(body.recipient_tag).toBe("mira");
       expect(body).not.toHaveProperty("stealth_meta_address");
     }
+  });
+
+  // Transfer's quote has no tag field to say it under, so the message is whole here.
+  it.each([
+    ["tag_unresolved", "@mira not found. Check the spelling."],
+    ["tag_resolution_unavailable", "Can't look up @mira. Try again."],
+  ])("says in full on the quote what became of its tag: %s", async (category, words) => {
+    const { panel } = await openOther("USDC", false, category);
+    await fillAddressForm("5", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".error-title")?.textContent).toBe(words), WAIT);
+    const retry = within(card).queryAllByRole("button", { name: "Retry lookup" });
+    expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
+  });
+
+  it("keeps the privacy line on a Shielded quote", async () => {
+    const { panel } = await openOther("USDC", true);
+    await fillAddressForm("5", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".quote-details")).not.toBeNull(), WAIT);
+    expect(card.querySelector(".quote-details")?.textContent).toContain(
+      "Amounts and participants hidden inside zk.money.",
+    );
   });
 });
 

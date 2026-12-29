@@ -552,10 +552,13 @@ describe("stealth blockers are triaged, not collapsed", () => {
     );
     fireEvent.click(mode("Stealth"));
     expect(selected()).toEqual(["Stealth"]);
-    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
+    // Candidate D's main button asks for the routes again; it never submits.
+    const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
+    expect(submit?.disabled).toBe(!candidateD());
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
       "Stealth routes unavailable.",
     );
+    fireEvent.click(submit as HTMLButtonElement);
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
   });

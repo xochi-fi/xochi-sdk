@@ -320,22 +320,6 @@ describe("Candidate D swap card", () => {
     expect(buttons[0]?.querySelector("img.cd-token__badge")).not.toBeNull();
   });
 
-  it("fills the whole balance from All", async () => {
-    vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanelD />, {
-      connected: true,
-      tokenBalance: 125_430_000n,
-    });
-    const all = await screen.findByRole(
-      "button",
-      { name: "Use entire balance: 125.43 USDC" },
-      WAIT,
-    );
-    expect(document.querySelector(".cd-balance")?.textContent).toBe("Balance: 125.43 USDC");
-    fireEvent.click(all);
-    await waitFor(() => expect(payAmount().value).toBe("125.43"), WAIT);
-  });
-
   it("notes and announces an amount over the balance", async () => {
     vi.stubGlobal("fetch", quoted());
     await renderTrade(<SwapPanelD />, {
@@ -370,13 +354,13 @@ describe("Candidate D swap card", () => {
     fireEvent.change(payAmount(), { target: { value: "1" } });
     await waitFor(
       () =>
-        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+        expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Minimum order is $5."),
       WAIT,
     );
-    // The "Amount out of range" status already announces the minimum: the
-    // note's own line stays out of the live caption, so it is said once.
-    await waitFor(() => expect(regionsSaying("Minimum order is $5.")).toHaveLength(1), WAIT);
-    expect(liveRegion().textContent).not.toContain("Outside limits");
+    // The note under the amount is all there is to see; the live caption says it once.
+    expect(document.querySelector(".error-display")).toBeNull();
+    expect(regionsSaying("Minimum order is $5.")).toEqual([liveRegion()]);
+    expect(liveRegion().textContent).toBe("Amount out of range. Minimum order is $5.");
   });
 
   it("clears the earlier quote when the amount drops under the minimum", async () => {
@@ -402,14 +386,14 @@ describe("Candidate D swap card", () => {
     fireEvent.change(payAmount(), { target: { value: "1" } });
     await waitFor(
       () =>
-        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+        expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Minimum order is $5."),
       WAIT,
     );
     await waitFor(() => expect(receive()?.value ?? "").not.toBe("19.9"), WAIT);
     expect(document.body.textContent).not.toMatch(/Fees? \(incl\. network\)/);
   });
 
-  it("offers Max on To after a declined maximum, in place of classic's retry", async () => {
+  it("offers Max in the message after a declined maximum, in place of classic's retry", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
     await renderTrade(<SwapPanelD />, {
       connected: true,
@@ -422,6 +406,8 @@ describe("Candidate D swap card", () => {
       WAIT,
     );
     expect(max.textContent).toBe("Max");
+    expect(max.closest(".error-display")?.textContent).toMatch(/^\[0\]Amount too large/);
+    expect(document.querySelectorAll(".cd-field .cd-chip")).toHaveLength(0);
     expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/);
     // One way to take the maximum, not two.
     expect(screen.queryByRole("button", { name: /^Try a smaller amount/ })).toBeNull();

@@ -61,17 +61,9 @@
   inset: -4px -12px;
 }
 
-/* Real height plus a BOUNDED strip. The max-balance control sits 8px above
-   the amount input, and a -13px downward strip hit-tested OVER the input's
-   top band (positioned beats static), so a tap there silently replaced the
-   typed amount with the full balance. The strip now stays inside both 8px
-   gaps (1px clearance each side); the rest of the 44px floor is real box
-   height (30 + 7 + 7). On the trade panel the balance itself is plain text
-   and only its Max button is the control; its host span
-   (.balance-display--with-max, trade-layout.css) has no vertical padding, so
-   it is Max's 30px, Max's bottom edge is the header's, and the strip ends 7px
-   into the 8px gap (1px clear). With the host's 0.15rem padding Max sat 2.4px
-   higher and the header grew 4.8px past the receive side's. */
+/* Real height plus a BOUNDED strip: 7 px each way, so it stays inside an 8 px
+   gap (1 px clear) and never hit-tests over what stands beyond it (positioned
+   beats static). The rest of the 44 px floor is real box height (30 + 7 + 7). */
 .balance-display,
 .balance-max {
   min-height: 30px;

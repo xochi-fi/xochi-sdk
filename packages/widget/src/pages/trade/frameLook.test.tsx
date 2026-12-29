@@ -229,6 +229,7 @@ same("Buy, before and after an amount, and its picker", async (open, snap) => {
   await type("USDC to receive", "25");
   await screen.findByRole("button", { name: /^Payment app: / }, WAIT);
   await waitFor(() => expect(document.body.textContent).not.toContain("Checking…"), WAIT);
+  await screen.findByText("Peer quote unavailable. Try again.", {}, WAIT);
   snap();
   await openRampPicker("Payment app");
   snap();

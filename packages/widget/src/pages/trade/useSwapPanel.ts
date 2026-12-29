@@ -94,8 +94,8 @@ export function useSwapPanel(
   const [showExplainer, setShowExplainer] = useState(false);
 
   // Read by three groups, so it is held here rather than by the flow group that
-  // opens and closes it: it pauses the quote refresh (`paused` in the settlement
-  // hook, which owns useIntent), it suppresses the input-driven re-quote in the
+  // opens and closes it: it makes the quote refresh silent (`paused` in the
+  // settlement hook, which owns useIntent), it suppresses the input-driven re-quote in the
   // amount hook, and it gates the resume effect in the flow hook.
   const [flowOpen, setFlowOpen] = useState(false);
 
@@ -428,12 +428,13 @@ export function useSwapPanel(
 
   const zkMoneyInput = zkMoneyDraft?.value ?? (gating.zkMoneyTag ? `@${gating.zkMoneyTag}` : "");
   const zkMoneyLookupPending = tagLookup.status === "looking";
+  const zkMoneyTagNotFound = tagLookup.status === "not_found";
   const zkMoneyInputError =
     tagInput && !isTag
       ? "Enter a zk.money @tag or link."
       : tagLookup.status === "unavailable"
         ? "zk.money lookup unavailable."
-        : tagLookup.status === "not_found"
+        : zkMoneyTagNotFound
           ? "zk.money tag not found. Check the spelling."
           : tagLookup.status === "invalid"
             ? tagLookup.reason
@@ -518,8 +519,12 @@ export function useSwapPanel(
     applyRoute: route.applyRoute,
     amount: amounts.amount,
     amountBigInt: amounts.amountBigInt,
+    sliding: amounts.sliding,
+    slideAsks: amounts.slideAsks,
     insufficientBalance: amounts.insufficientBalance,
     currentBalance: amounts.currentBalance,
+    balanceFills: amounts.slider.high > 0n,
+    routeMaxOffered: amounts.amountCapGuidance !== null,
     excessiveSlippage: amounts.excessiveSlippage,
     lossCopy: amounts.lossCopy,
     orderOutOfBounds: amounts.orderOutOfBounds,
@@ -662,13 +667,15 @@ export function useSwapPanel(
   // it watches for is the route's legs and the amount group's amount, and the
   // line it puts down belongs to the settlement group.
   useEffect(() => {
-    gating.dismissShieldedNotice();
+    // Not under a drag: the line leaving would move the form.
+    if (!amounts.sliding) gating.dismissShieldedNotice();
   }, [
     route.fromChainId,
     route.toChainId,
     route.fromToken.address,
     route.toToken.address,
     amounts.amount,
+    amounts.sliding,
     gating.dismissShieldedNotice,
   ]);
 
@@ -835,8 +842,11 @@ export function useSwapPanel(
     fromChainId: route.fromChainId,
     toChainId: route.toChainId,
     amount: amounts.amount,
+    slider: amounts.slider,
+    sliding: amounts.sliding,
+    quoteOutslid: amounts.quoteOutslid,
     handleAmountChange: amounts.handleAmountChange,
-    handlePreset: amounts.handlePreset,
+    fillBalance: amounts.fillBalance,
     currentBalance: amounts.currentBalance,
     destinationBalance: amounts.destinationBalance,
     pickerWallet: amounts.pickerWallet,
@@ -886,6 +896,7 @@ export function useSwapPanel(
     setZkMoneyInput,
     zkMoneyLookupPending,
     zkMoneyInputError,
+    zkMoneyTagNotFound,
     zkMoneyLookupUnavailable: tagLookup.status === "unavailable",
     zkMoneyTag: gating.zkMoneyTag,
     zkMoneyTagError: gating.zkMoneyTagError,

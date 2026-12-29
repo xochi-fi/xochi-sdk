@@ -35,8 +35,7 @@ import {
   type TestOfframpPort,
 } from "../../test/offrampPort.js";
 import { PaymentAppSend } from "./PaymentAppSend.js";
-import type { Config } from "wagmi";
-import { createLiveOfframpPort, OfframpPortContext } from "./port.js";
+import { OfframpPortContext } from "./port.js";
 import { OfframpActivityList, useLocalOfframps } from "./OfframpActivityList.js";
 import { listLocalOfframps } from "./localOfframps.js";
 import { clearWalletSession } from "../../lib/walletSession.js";
@@ -381,7 +380,10 @@ describe("estimate and review", () => {
     }
     const opened = () => screen.getByLabelText<HTMLSelectElement>("Receive in").value;
     /** Whether the currency is ringed, as it is when it changed by itself. */
-    const ringed = () => section().querySelector(".cash-line__currency--switched") !== null;
+    const ringed = () =>
+      section().querySelector(".cash-line__currency.cash-line--switched") !== null;
+    /** Whether the app is, as it is when it changed with the currency. */
+    const appRinged = () => payoutApp().classList.contains("cash-line--switched");
 
     it.each([
       // [display currency, the host's URL, Cash out]
@@ -502,6 +504,8 @@ describe("estimate and review", () => {
         answer();
         await waitFor(() => expect(opened()).toBe("USD"), WAIT);
         expect(ringed()).toBe(true);
+        // The first app is a choice filled in: none changed.
+        expect(appRinged()).toBe(false);
         await reviewed();
         expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
         expect(payout()).toBe("You get ≈ 24.75");
@@ -741,8 +745,40 @@ describe("estimate and review", () => {
         rails.EUR = [];
         type("30");
         await waitFor(() => expect(opened()).toBe("USD"), WAIT);
-        await waitFor(() => expect(payout()).toBe("You get ≈ 29.70"), WAIT);
         expect(payoutApp().getAttribute("aria-label")).toContain("Venmo");
+        expect([ringed(), appRinged()]).toEqual([true, true]);
+        await waitFor(() => expect(payout()).toBe("You get ≈ 29.70"), WAIT);
+        await waitFor(() => expect([ringed(), appRinged()]).toEqual([false, false]), WAIT);
+        type("31");
+        await waitFor(() => expect(payout()).toBe("You get ≈ 30.69"), WAIT);
+        expect(appRinged()).toBe(false);
+      });
+
+      it("rings the currency alone when the app stays", async () => {
+        const { port, rails } = await peer({ EUR: ["revolut"], USD: ["venmo", "revolut"] });
+        await framed("EUR", undefined, port);
+        type("25");
+        await reviewed();
+        rails.EUR = [];
+        type("30");
+        await waitFor(() => expect(ringed()).toBe(true), WAIT);
+        expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+        expect(appRinged()).toBe(false);
+      });
+
+      it("drops the app's ring when the user picks an app under it", async () => {
+        const { port, rails } = await peer({ EUR: ["revolut"], USD: ["venmo", "wise"] });
+        await framed("EUR", undefined, port);
+        type("25");
+        await reviewed();
+        rails.EUR = [];
+        type("30");
+        await waitFor(() => expect(appRinged()).toBe(true), WAIT);
+        fireEvent.click(payoutApp());
+        const other = /Venmo/.test(payoutApp().getAttribute("aria-label")!) ? /Wise/ : /Venmo/;
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: other }));
+        expect(payoutApp().getAttribute("aria-label")).toMatch(other);
+        expect(appRinged()).toBe(false);
       });
     });
   });
@@ -1157,19 +1193,17 @@ describe("estimate and review", () => {
       expect(reads).toHaveBeenCalledTimes(ONE_READ);
     });
 
-    it("runs from the app's least to the least of the balance, its most and the cap", async () => {
-      const { port } = await reviewing((port) => {
-        port.appLimits.wise = { minimum: "5000000", maximum: "80000000" };
-      });
+    it("runs from the least a cash-out holds to the balance, or to the cap if that is lower", async () => {
+      const { port } = await reviewing();
       const ends = () => {
         slideTo(0);
         const least = line().value;
         slideTo(slider().max);
         return [least, line().value];
       };
-      expect(ends()).toEqual(["5", "80"]);
+      expect(ends()).toEqual(["1", "100"]);
       port.cap = "60500000";
-      expect(ends()).toEqual(["5", "60.5"]);
+      expect(ends()).toEqual(["1", "60.5"]);
     });
 
     it("keeps its ends under the finger, whatever the balance does", async () => {
@@ -1261,25 +1295,6 @@ describe("estimate and review", () => {
       expect(out!.closest(".cash-line--under")).toBeTruthy();
       fireEvent.pointerUp(window, { clientX: 50 });
       expect(out!.closest(".cash-line--under")).toBeNull();
-    });
-
-    it("gets no highest amount from the live port", () => {
-      expect(createLiveOfframpPort({} as Config).limits("wise")).toEqual({ minimum: "1000000" });
-    });
-
-    it("moves its ends with the app, never the amount, and leaves a typed one", async () => {
-      await reviewing((port) => {
-        port.appLimits.revolut = { minimum: "30000000", maximum: "40000000" };
-      });
-      expect(slider().value).toBe("24");
-      fireEvent.click(payoutApp());
-      const apps = await screen.findByRole("dialog", { name: "Payout app" }, WAIT);
-      fireEvent.click(within(apps).getByRole("button", { name: /Revolut/ }));
-      expect(slider().value).toBe("0");
-      expect(line().value).toBe("25");
-      fireEvent.change(line(), { target: { value: "70" } });
-      expect(slider().value).toBe(slider().max);
-      expect(line().value).toBe("70");
     });
 
     it.each<[string, (port: TestOfframpPort) => void]>([

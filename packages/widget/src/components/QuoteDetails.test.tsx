@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { QuoteDetails } from "./QuoteDetails.js";
 
@@ -102,7 +102,11 @@ it.each(["classic", "candidate-d"] as const)(
   "states zk.money's public leg as a fact on the %s quote card (item 545)",
   (look) => {
     const { container } = receipt("Shielded", "available", undefined, look);
-    expect(container.textContent).toContain("Entry visible on Ethereum.");
+    if (look === "candidate-d") {
+      expect(container.textContent).not.toContain("Entry visible on Ethereum.");
+      fireEvent.click(screen.getByRole("button", { name: "About Shielded" }));
+    }
+    expect(document.body.textContent).toContain("Entry visible on Ethereum.");
     expect(container.textContent).not.toContain("Deposit is public on Ethereum.");
     expect(container.textContent).toContain("zk.money takes about $0.40");
     expect(screen.queryByText(/Public/)).toBeNull();

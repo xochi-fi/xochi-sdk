@@ -45,7 +45,7 @@ describe("classic look outside staging", () => {
     const top = within(screen.getByRole("tablist", { name: "Widget sections" }));
     expect(top.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Trade",
-      "Send",
+      "Transfer",
       "Activity",
     ]);
     const modes = within(screen.getByRole("tablist", { name: "Trade mode" }));

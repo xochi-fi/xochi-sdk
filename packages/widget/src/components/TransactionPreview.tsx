@@ -75,8 +75,8 @@ interface TransactionPreviewProps {
   unlimitedApproval: boolean;
   setUnlimitedApproval: (enabled: boolean) => void;
   /**
-   * Seconds until the quote hard-expires. The modal pauses auto-refresh, so
-   * this counts down to expiry; at 0 the modal's expired notice takes over.
+   * Seconds until the quote hard-expires. A silent refresh normally replaces
+   * the quote first; at 0 the modal's expired notice takes over.
    */
   quoteExpiresIn?: number | null;
   /** A firm long-tail quote's verified terms (`intent.longTailTerms`). */
@@ -123,7 +123,8 @@ export function TransactionPreview({
   const fiat = (usd: number | null): string =>
     usd == null ? "--" : (convertedFiat(usd, currency, livePrices) ?? usdLabel(usd));
 
-  // The modal pauses auto-refresh, so this counts to hard expiry (no buffer).
+  // Counts to hard expiry (no buffer). A silent refresh replaces the quote before
+  // then, and its numbers; when none lands, the count reaches 0.
   // Hidden while signing; at 0 the modal's expired notice takes over.
   const secondsLeft =
     !isLoading && quoteExpiresIn != null && quoteExpiresIn > 0 ? quoteExpiresIn : null;

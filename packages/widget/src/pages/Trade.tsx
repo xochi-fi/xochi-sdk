@@ -599,7 +599,7 @@ export function Trade({
   );
   const tabs: WidgetTab[] = [
     { id: "trade" as const, label: "Trade" },
-    { id: "send" as const, label: "Send" },
+    { id: "send" as const, label: "Transfer" },
     { id: "activity" as const, label: "Activity" },
   ].filter((t) => tabShown(t.id));
   if (claimsAvailable)

@@ -281,7 +281,7 @@ describe("legacy Claims links", () => {
 
       expect(
         screen
-          .getByRole("tab", { name: new RegExp(`^${candidateD() ? "Claim" : "Send"}`) })
+          .getByRole("tab", { name: new RegExp(`^${candidateD() ? "Claim" : "Transfer"}`) })
           .getAttribute("aria-selected"),
       ).toBe("true");
       expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();

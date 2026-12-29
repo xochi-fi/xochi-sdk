@@ -7,12 +7,27 @@
 - GBP is a display currency, and the default in the United Kingdom, Jersey, Guernsey and the Isle of Man: the account overview and the swap confirmation read "£1,234.50". Its rate is the feed's tGBP price; with none, or an old one, they stay in USD.
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
+- Trade has the same slider under its amount, in place of `All` (`Max` in the classic look): from 0 to the balance, cut to six decimals. While it is held no quote is asked for and the last one stays, dimmed; letting go asks once. It is off at 0 for an empty or unknown balance, and absent without a wallet or with the amount locked by the host.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
 - With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
 - With `longTailOriginsLive` on, a MAGIC sale shows its symbol and amount in Activity, Retry rebuilds it, and a reload reopens it. MAGIC also shows in the wallet balance lists; tapping it there pairs it with WETH. With the setting off it appears nowhere.
 
 ### Changed
 
+- Candidate D: Trade's From and To cards are shorter. A balance too long for its line loses its symbol or the word "Balance:", never a digit.
+- Candidate D: Trade with its slider is no taller than before on a phone. A swap the loss check stops and an amount under the minimum fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, and so does nearly every ordinary quote. With the Trust line, a Stealth swap to an entered recipient and some approvals do not, by up to 30 px. USDT on Tron does not always.
+- With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)". A screen reader hears the amount: "Max: 2.61 USDC". Over both the balance and the most the route fills, one `Max` shows, for the smaller of the two.
+- Candidate D: Trade's high-fee review leaves out "You receive", which To shows just above it, and "You pay" unless From does not show that amount. The classic look still shows both.
+- Candidate D: both dollar values on Trade stay from 1,000 up. To's was missing there, and From's once the whole balance was filled in.
+- Candidate D: Trade's Shielded quote is what zk.money takes and the fee, with one (i), "About Shielded", for the rest: what is hidden, that the entry is visible on Ethereum, and the rate. `Create account` returns when the tag is not found. "@alice receives 19.9 DAI" is gone: "To" shows both. A refused quote reads 0; it read "—".
+- Candidate D: a quote's lines give way whole, never cut, and are still read out. A phone says "Fee" for "Fee (incl. network)". "Payment: Gasless", "Goes to your one-time stealth address." and, with no room, the dollars after a percentage are gone. A Shielded quote with a warning has its fee on the warning's line. In "To", a balance or dollar value with no room beside the timer is read out and not shown.
+- Candidate D: a failed quote is retried in one place, the main button: `Retry`, `Retry lookup`, or `Retry in 12s` while the venue asks to wait. It read "Quote failed", with a small `Retry` above it. Where that button has another job (`Max`, `Connect wallet`), the small one stays by the message. A message no longer adds "Try again shortly." or the like, and an unsupported route says what it takes, without a title over it.
+- Candidate D: a declined Stealth set-up shows its answer until the next press, which brings the warning back before the wallet asks. A failed sign-in for a high fee stands in the review's title.
+- Candidate D: a swap the check against a loss of over 50% stops says why in the quote's card, with the fee, in place of a box of its own. The rest of the quote is behind its (i) or back once the quote can be used. "Increase the amount." shows only before a wallet connects.
+- Candidate D: the (i) on a stablecoin quote says "mostly network cost. Increase the amount." only when the fee is at least half of what is lost. It said so of a bad rate too.
+- Candidate D: an amount under the minimum says "Minimum order is $25." under the amount, once, in place of "Outside limits" and a box. The main button reads "Adjust amount" there after a failed tag lookup too; it read "Retry lookup".
+- Trade's recipient address field, for a token on a network the wallet has no address on, no longer says "Paste the receiving address." under it.
+- The classic look's `Send` tab reads `Transfer`, as Candidate D's does. Its id, `send`, and every URL parameter and event are the same.
 - Send picks its token and network with Swap's own selector and picker, in the amount field. The separate network row and its label ("Network", "Pay from") are gone. The tokens and networks offered are the same; the picker now also shows balances and lists held tokens first, as on Swap.
 - Send from the wallet is redrawn, the same in both looks. The `To` field shows whom it found, with the address that will be paid; what the lookup says ("Looking up…", "Not found", "Paste into To directly") is on the "To" line, and `Retry` is in the field. `Wallet` and `Stealth funds` are beside Send and Receive. With the slider, recents and any one refusal the form fits 344 x 542.
 - The `Send` and `Receive` switch keeps its narrow width on Receive, so it does not move under a finger.
@@ -22,7 +37,7 @@
 - Send gives one reason at a time when a recipient can't be paid, in the error colour, and leaves out what does not matter until it clears. It is read out with the recipient, as one message.
 - With Stealth, Send and its quote show the recipient's Stealth address. They showed the public one after `Send with Stealth`.
 - Send's review shows the recipient once, with its copy button, and "First time sending here". An amount is set smaller only where it is wider than its line.
-- Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover, and is on the chip when there is no name or when two share it. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row.
+- Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover. One saved from an address shows the address. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row.
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
 - A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
@@ -31,11 +46,14 @@
 - The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
 - The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. On Swap, the value beside each amount and the market line keep the 45-minute limit. A quote that pays out nothing is blocked too.
 - Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
-- Cash out switches to USD by itself when no app can pay the visitor's display currency at the typed amount and one pays USD. The currency is ringed for a second when it does. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be reached, or under an estimate or account entry whose amount stays the same.
+- Cash out switches to USD by itself when no app can pay the visitor's display currency at the typed amount and one pays USD. The currency is ringed for a second when it does, and so is the payout app when it changes with it. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be reached, or under an estimate or account entry whose amount stays the same.
 - A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
 
 ### Fixed
 
+- Shielded over zk.money's limit says "Maximum 4,900 DAI per send."; it said "Quote expired". Needs the next `@xochi/client`.
+- Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
+- `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
 - A swap refused for its costs shows "High fee for this small transfer" when a larger amount was quoted before it. It said "Amount too small", and the fee could not be accepted.
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - "First time sending here" can no longer be missed: the review shows it too, and with Stealth, which has no review, it stays on the form while `To` is typed in.
@@ -47,6 +65,7 @@
 - A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
 - An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
+- `Confirm` on a swap whose quote refreshed to a loss of over 50%, or to a payout of nothing, while its review was open signs nothing. The review closes and the page says why.
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
 
 ## [0.21.0] - 2026-12-27

@@ -59,6 +59,14 @@ describe("the amounts a slider stops at", () => {
     expect(quarters(1, 3)).toEqual([1.5, 2.26]);
   });
 
+  it.each([0n, 5n])("is one stop, the left end, with a right end of %d not above it", (high) => {
+    const scale = amountScale(5n, high);
+    expect(scale.last).toBe(0);
+    expect(amountAt(scale, 0)).toBe(5n);
+    for (const amount of [0n, 5n, 9n]) expect(stopOf(scale, amount)).toBe(0);
+    expect(quarterStops(scale)).toEqual([]);
+  });
+
   it("still has both ends with nothing round between them", () => {
     const scale = amountScale(1n, 2n);
     expect([amountAt(scale, 0), amountAt(scale, scale.last)]).toEqual([1n, 2n]);
