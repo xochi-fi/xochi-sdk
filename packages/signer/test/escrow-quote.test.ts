@@ -252,6 +252,14 @@ describe("assertEscrowQuoteMatchesRequest: binding mismatches refuse", () => {
     refuses(quote, opts, /toChainId/);
   });
 
+  it("chain: an intent whose signing domain is not on the origin chain", async () => {
+    const quote = await serve(goodSeal());
+    quote.eip712.domain = { name: "Xochi", version: "3", chainId: 8453 };
+    expect(() => assertEscrowQuoteMatchesRequest(request, quote, opts)).not.toThrow();
+    quote.eip712.domain.chainId = 10;
+    refuses(quote, opts, /intent domain\.chainId is 10 but 8453 was requested/);
+  });
+
   it("token: an opening for another instrument", async () => {
     const seal = goodSeal();
     const quote = await serve({

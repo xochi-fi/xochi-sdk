@@ -205,6 +205,12 @@ export function assertIntentMatchesRequest(
     }
   }
 
+  // SPEC §2.2: the domain's chain is the signed origin chain, whatever the order pays out to.
+  const domain = quote.eip712.domain;
+  if (domain && !sameNumeric(domain.chainId, message.fromChainId)) {
+    fail("domain.chainId", domain.chainId, message.fromChainId);
+  }
+
   for (const [field, snake, camel] of [
     ["fromToken", "from_token", "fromToken"],
     ["toToken", "to_token", "toToken"],
