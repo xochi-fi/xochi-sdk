@@ -1,5 +1,6 @@
 import { tokenLabel, truncateAddress, twoCents } from "../../utils/format.js";
-import { useEffect, useId, useRef, useState } from "react";
+import { RampAttentionContext } from "../../hooks/useRampAttention.js";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import type {
   RampIntent,
   RampOffer,
@@ -129,6 +130,7 @@ export function BuyOnramp({
               : null,
   );
   const [clock, setClock] = useState(Date.now());
+  const observe = useContext(RampAttentionContext);
   const emitter = useRef<ReturnType<typeof createRampEmitter> | undefined>(undefined);
   const generation = useRef(0);
   const quoteRead = useRef<AbortController | undefined>(undefined);
@@ -154,6 +156,7 @@ export function BuyOnramp({
   function endUnsubmitted(how: "abandoned" | "failed" = "abandoned") {
     const e = emitter.current;
     if (e && summary.current?.submitted === false) {
+      observe("onramp", summary.current.operation_id, []);
       // Leaving on purpose is not a Peer failure: no failure report for it.
       if (how === "abandoned") e.abandoned();
       else e.terminal("failed");
@@ -295,7 +298,7 @@ export function BuyOnramp({
             : updated,
       );
     }
-    emitSnapshot(emitter.current, next, cancelled);
+    emitSnapshot(emitter.current, next, cancelled, observe);
   }
   const context = () => ({
     expected_revision: snapshot!.revision,

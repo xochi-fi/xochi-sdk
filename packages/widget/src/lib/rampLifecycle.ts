@@ -149,6 +149,20 @@ export function rampEnded(next: RampSnapshot): boolean {
   return next.terminal || (next.peer.state === "failed" && !next.peer.recoverable);
 }
 
+type RecoveryReason = [leg: RampLegName, code: string];
+
+export function rampRecoveryReasons({ peer, xochi }: RampSnapshot): RecoveryReason[] {
+  const reasons: RecoveryReason[] = [];
+  if (peer.state === "in_doubt") reasons.push(["peer", "peer_in_doubt"]);
+  if (peer.state === "failed" && peer.recoverable)
+    reasons.push(["peer", recoveryCode(peer.failure_code)]);
+  if (xochi?.state === "in_doubt") reasons.push(["xochi", "xochi_in_doubt"]);
+  if (xochi?.state === "failed") reasons.push(["xochi", xochi.failure_code ?? "route_failed"]);
+  return reasons;
+}
+
+export type ObserveRamp = (direction: RampDirection, id: string, reasons: RecoveryReason[]) => void;
+
 /**
  * Tell the host what one snapshot says, through an emitter's deduplication. A
  * failed Peer leg that is recoverable (USDC still in a deposit, a reverted
@@ -160,7 +174,12 @@ export function emitSnapshot(
   next: RampSnapshot,
   /** The user cancelled this order: it ends as cancelled, never as a failure. */
   cancelled = false,
+  observe?: ObserveRamp,
 ): void {
+  const reasons = rampRecoveryReasons(next);
+  // A resumed purchase can lack a reference, or offer a move after Peer closed
+  // its emitter. Processing and final outcomes replace any earlier reasons.
+  observe?.(next.direction, next.operation_id, rampEnded(next) || cancelled ? [] : reasons);
   if (!emitter) return;
   if (cancelled && rampEnded(next)) {
     emitter.status(next.peer.state, next.xochi?.state);
@@ -168,11 +187,6 @@ export function emitSnapshot(
     return;
   }
   emitter.status(next.peer.state, next.xochi?.state);
-  if (next.peer.state === "in_doubt") emitter.recoveryRequired("peer", "peer_in_doubt");
-  if (next.peer.state === "failed" && next.peer.recoverable)
-    emitter.recoveryRequired("peer", recoveryCode(next.peer.failure_code));
-  if (next.xochi?.state === "in_doubt") emitter.recoveryRequired("xochi", "xochi_in_doubt");
-  if (next.xochi?.state === "failed")
-    emitter.recoveryRequired("xochi", next.xochi.failure_code ?? "route_failed");
+  for (const [leg, code] of reasons) emitter.recoveryRequired(leg, code);
   if (rampEnded(next)) emitter.terminal(next.peer.state, next.xochi?.state);
 }

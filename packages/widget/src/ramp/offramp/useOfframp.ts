@@ -24,8 +24,9 @@
  * reference and bounded leg states.
  */
 
+import { RampAttentionContext } from "../../hooks/useRampAttention.js";
 import { useDiagOnce, type DiagReport } from "../../lib/diagnostics.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type {
   RampCommandContext,
   RampIntent,
@@ -261,10 +262,14 @@ export function useOfframp(
     [account, port],
   );
 
-  const emit = useCallback((snapshot: RampSnapshot) => {
-    emitSnapshot(emitter.current, snapshot);
-    if (rampEnded(snapshot)) emitter.current = null;
-  }, []);
+  const observe = useContext(RampAttentionContext);
+  const emit = useCallback(
+    (snapshot: RampSnapshot) => {
+      emitSnapshot(emitter.current, snapshot, false, observe);
+      if (rampEnded(snapshot)) emitter.current = null;
+    },
+    [observe],
+  );
   /**
    * The user left an operation that never reached its deposit step (New
    * cash-out, a wallet change): nothing moved, so tell the host it ended rather
@@ -274,9 +279,10 @@ export function useOfframp(
     const e = emitter.current;
     const current = orderRef.current;
     if (!e || !current || current.stage !== "before_deposit" || current.pendingAction) return;
+    observe("offramp", current.ref, []);
     e.abandoned();
     emitter.current = null;
-  }, []);
+  }, [observe]);
 
   const showOrder = useCallback(
     (order: OfframpOrder) => {
@@ -812,7 +818,7 @@ export function useOfframp(
     setNotice(undefined);
     s4.current = undefined;
     setView({ kind: "edit" });
-  }, [busy]);
+  }, [busy, abandon]);
 
   return {
     runtime,
