@@ -40,6 +40,7 @@ import {
   createRampEmitter,
   emitSnapshot,
   rampEnded,
+  rampRecoveryReasons,
   resumeRampEmitter,
   type RampEmitter,
 } from "../../lib/rampLifecycle.js";
@@ -263,13 +264,21 @@ export function useOfframp(
   );
 
   const observe = useContext(RampAttentionContext);
-  const emit = useCallback(
-    (snapshot: RampSnapshot) => {
-      emitSnapshot(emitter.current, snapshot, false, observe);
-      if (rampEnded(snapshot)) emitter.current = null;
-    },
-    [observe],
-  );
+  // A live-only mark belongs to the displayed order, even when a pending
+  // wallet action prevents the host from treating that order as abandoned.
+  const displayed = active && view.kind === "order" ? view.order : undefined;
+  useEffect(() => {
+    if (!displayed) return;
+    const { ref, snapshot } = displayed;
+    const reasons = rampEnded(snapshot) ? [] : rampRecoveryReasons(snapshot);
+    observe("offramp", ref, reasons);
+    if (reasons.length) return () => observe("offramp", ref, [], "forget");
+  }, [displayed, observe]);
+
+  const emit = useCallback((snapshot: RampSnapshot) => {
+    emitSnapshot(emitter.current, snapshot);
+    if (rampEnded(snapshot)) emitter.current = null;
+  }, []);
   /**
    * The user left an operation that never reached its deposit step (New
    * cash-out, a wallet change): nothing moved, so tell the host it ended rather
@@ -279,10 +288,9 @@ export function useOfframp(
     const e = emitter.current;
     const current = orderRef.current;
     if (!e || !current || current.stage !== "before_deposit" || current.pendingAction) return;
-    observe("offramp", current.ref, []);
     e.abandoned();
     emitter.current = null;
-  }, [observe]);
+  }, []);
 
   const showOrder = useCallback(
     (order: OfframpOrder) => {

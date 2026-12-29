@@ -8,7 +8,8 @@ import {
   type RampOperationSummary,
 } from "../ramp/recovery/summaries.js";
 
-export const RampAttentionContext = createContext<ObserveRamp>(() => {});
+type ObserveAttention = (...args: [...Parameters<ObserveRamp>, event?: "forget"]) => void;
+export const RampAttentionContext = createContext<ObserveAttention>(() => {});
 
 interface Attention {
   wallet: string | undefined;
@@ -29,12 +30,13 @@ export function useRampAttention(
     active: new Set(),
     saved: new Map(),
   }));
-  const observe = useCallback<ObserveRamp>(
-    (direction, id, reasons) => {
+  const observe = useCallback<ObserveAttention>(
+    (direction, id, reasons, event) => {
       set((current) => {
         if (!wallet || current.wallet !== wallet) return current;
         const active = new Set(current.active);
         const key = `${direction}:${id}`;
+        if (event === "forget" && current.saved.has(key)) return current;
         if (reasons.length) active.add(key);
         else active.delete(key);
         return { ...current, active };

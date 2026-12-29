@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { atomic } from "@xochi/client";
 import { STORAGE_KEYS } from "../../constants.js";
+import { openRampPicker } from "../../test/openRampPicker.js";
 import { ROUTE_RECEIVED } from "../../test/routePort.js";
 import { TEST_ACCOUNT, TEST_ACCOUNT_B } from "./harness.js";
 import { FULL_LOOK } from "./embedParams.js";
@@ -81,7 +82,7 @@ async function deploy(staging: boolean) {
         </OfframpPortContext>,
         { connected: true, walletChainId: 8453 },
       );
-      return Object.assign(read, { send: vi.spyOn(port.wallet, "send") });
+      return Object.assign(read, { port, send: vi.spyOn(port.wallet, "send") });
     },
   };
 }
@@ -124,6 +125,41 @@ for (const look of ["new", "mixed", "classic"]) {
     }
   });
 }
+
+it("ends a live-only episode when Cash out forgets its screen and announces the next one", async () => {
+  const read = await modern.open();
+  read.mockRestore();
+  read.port.walletAnswer = "lost";
+  const status = document.querySelector('main + [role="status"][aria-live="polite"]')!;
+  const changes: string[] = [];
+  const observer = new MutationObserver(() => changes.push(status.textContent ?? ""));
+  observer.observe(status, { childList: true, subtree: true, characterData: true });
+  fireEvent.click(tab("Ramp"));
+  fireEvent.click(tab("Cash out"));
+  fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+  await openRampPicker("Payout app");
+  fireEvent.click(await screen.findByRole("button", { name: /Wise/ }, WAIT));
+  fireEvent.change(await screen.findByLabelText(/Your own .* account/, {}, WAIT), {
+    target: { value: "synthetic-own-handle" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
+  await screen.findByText("Approval unconfirmed", {}, WAIT);
+  expect(screen.getByLabelText(/^Transaction hash/)).toBeTruthy();
+  marked("Cash out");
+  marked("Ramp");
+  fireEvent.click(tab("Swap"));
+  tab("Ramp");
+  fireEvent.click(tab("Ramp"));
+  tab("Cash out");
+  expect(screen.queryByLabelText(/^Transaction hash/)).toBeNull();
+  await act(async () => modern.cash());
+  marked("Cash out");
+  const notice = "Your payment needs attention.";
+  expect(changes).toEqual([notice, "", notice]);
+  observer.disconnect();
+  expect(read.send).toHaveBeenCalledOnce();
+  expect(read.port.maker.deposits).toBe(0);
+});
 
 it("restores a deposit, keeps its dot while hidden and rechecks on return", async () => {
   modern.cash();
