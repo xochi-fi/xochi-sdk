@@ -546,3 +546,78 @@
   min-width: 0;
   width: 100%;
 }
+
+/* Keep the chip in tab order. Sign-in needs the preferences control beside it. */
+@media (max-height: 629px) {
+  :root:not([data-look])
+    .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
+      :has([data-sign-in])
+    )
+    > .widget-bar:has(> .account-chip) {
+    position: relative;
+    z-index: 6;
+  }
+
+  :root:not([data-look])
+    .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
+      :has([data-sign-in])
+    )
+    > .widget-bar
+    > .account-chip {
+    position: absolute;
+    top: calc(100% + 12px);
+    left: calc(50% - 14px);
+    transform: translateX(-50%);
+    margin: 0;
+  }
+
+  :root:not([data-look])
+    .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
+      :has([data-sign-in])
+    )
+    > .widget-bar
+    > .account-chip::after {
+    content: "";
+    position: absolute;
+    inset: -8px 0 auto;
+    height: 47px;
+  }
+
+  /* Give the amounts the full line, with the timer beside the refund. */
+  :root:not([data-look]) .send-quote .quote-headline:has(.send-payin) {
+    position: relative;
+  }
+  :root:not([data-look]) .send-quote .quote-headline:has(.send-payin) .quote-countdown {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+  }
+  :root:not([data-look]) .send-quote .send-payin {
+    display: inline-block;
+    margin-right: 0.5ch;
+  }
+  :root:not([data-look]) .send-quote .send-payin ~ span:last-child {
+    display: block;
+  }
+  :root:not([data-look]) .send-quote .quote-fee-toggle:focus-visible {
+    box-shadow: none;
+    outline: 2px solid var(--pearl-cream);
+    outline-offset: -2px;
+  }
+}
+
+@media (max-width: 350px) and (max-height: 629px) {
+  :root:not([data-look])
+    .send-quote
+    .trade-card:has([data-shielded]):has(.quote-details[data-summary])
+    .trade-card__body {
+    padding-bottom: 2px;
+    gap: 0;
+  }
+  :root:not([data-look])
+    .send-quote
+    .trade-card:has([data-shielded]):has(.quote-details[data-summary])
+    :is(.stealth-payee-note, .quote-fee-layers:not([hidden])) {
+    padding-bottom: 0;
+  }
+}

@@ -10,9 +10,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 function stylesheet(file: string): string {
-  return readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_, path: string) =>
-    stylesheet(resolve(dirname(file), path)),
-  );
+  return readFileSync(file, "utf8")
+    .replace(/@import\s+"([^"]+)";/g, (_, path: string) => stylesheet(resolve(dirname(file), path)))
+    .replace(/url\("([^"]+\.woff2)(?:\?[^"]*)?"\)/g, (_, path: string) => {
+      const font = readFileSync(resolve(dirname(file), path)).toString("base64");
+      return `url("data:font/woff2;base64,${font}")`;
+    });
 }
 
 const available = await chromium.launch().then(
@@ -41,6 +44,59 @@ describe.skipIf(!available)("the amount in Send's review", () => {
           import { ReviewName } from "./ReviewName.js";
           import { AmountRevealToggle } from "../trade/AmountRevealToggle.js";
           import { useAmountFit } from "../trade/useAmountFit.js";
+          import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+          import { QuoteDetails } from "../../components/QuoteDetails.js";
+          import { HighFeeReviewCard } from "../trade/HighFeeReviewCard.js";
+          function ShieldedReview() {
+            const client = new QueryClient({defaultOptions:{queries:{enabled:false}}});
+            const now = Math.floor(Date.now()/1000);
+            client.setQueryData(["prices"], {
+              prices: {USDC:1, DAI:0.996}, sources:{USDC:"defillama", DAI:"defillama"},
+              updated_at: {USDC:now, DAI:now}
+            });
+            const tag = "coastal-harbour-northwest-trading-circle-regional-cooperative.zk.money";
+            const signedOut = document.title === "sign-in";
+            const payout = "4680118517760000000000";
+            return <QueryClientProvider client={client}>
+              <div className="widget-bar">
+                <div className="order-type-toggle widget-tabs">
+                  {["Trade","Transfer","Activity","Claims"].map(t=>
+                    <button className="type-btn widget-tabs__tab" key={t}>{t}</button>)}
+                </div>
+                {document.title !== "host" && <button className="connect-wallet-btn connected account-chip"><i className="chain-icon"/>0xFCAd…377c</button>}
+                {signedOut && <button className="prefs-pill prefs-pill--compact">Wallet preferences</button>}
+              </div>
+              <div className="widget-panel">
+                <div className="widget-bar send-bar"><button className="send-bar__back">Back</button></div>
+                <section className="send-quote"><div className="trade-card" data-stacked="">
+                  <div className="widget-report"><button className="report__link">Report a bug</button></div>
+                  <div className="trade-card__body">
+                    <div className="trade-card__form">
+                      <section className="stealth-payee-note" data-shielded="">
+                        <span className="send-recipient"><i className="send-identicon"/><span><ReviewName name={tag}/></span></span>
+                        <strong>Shielded</strong>
+                        <p>Amounts and participants hidden inside zk.money.</p><p>Deposit is public on Ethereum.</p>
+                      </section>
+                    </div>
+                    <div className="trade-card__receipt">
+                      {signedOut ? <HighFeeReviewCard classicSend highFeeReview={{needsSignIn:true}} reviewedTerms={{feeUsd:"$0.05",minimum:"1.94 USDC"}}/> :
+                        <QuoteDetails look="classic" sendMode="Shielded" recipientTag={tag}
+                          fromAmount="4875123456" fromSymbol="USDC" fromDecimals={6} fromChainId={8453}
+                          toSymbol="DAI" toDecimals={18} toChainId={1} quoteExpiresIn={600}
+                          approval="none" settlement="public" trustScore={0}
+                          quote={{ success:true, canSolve:true, toAmount:payout, minToAmount:payout,
+                            paymentMethod:"approval", costBps:20, feeDenomination:"origin",
+                            feeBreakdown:{ tier:"standard", assetClass:"stable", gasFloor:{amount:"10000",usd:"0.01"},
+                              solverFeeBps:6,solverFee:"2925074",venueFeeBps:6,venueFee:"2925074",
+                              routingFeeBps:6,routingFee:"2925074",priceImpactBps:2,priceImpact:"975024",
+                              totalBps:20,totalFee:"9750246",totalUsd:"9.75",surplusSharePct:15 }}}/>}
+                    </div>
+                    <div className="trade-card__actions"><button className="submit-btn">Send 4,875.123456 USDC with Shielded</button></div>
+                  </div>
+                </div></section>
+              </div>
+            </QueryClientProvider>;
+          }
           function Quote() {
             const amount = "9".repeat(40);
             const fit = useAmountFit(amount);
@@ -69,7 +125,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
               </section>
             </div>;
           }
-          createRoot(document.getElementById("root")).render(document.title.endsWith(".money") ? <Quote/> :
+          createRoot(document.getElementById("root")).render(["host","chip","sign-in"].includes(document.title) ? <ShieldedReview/> : document.title.endsWith(".money") ? <Quote/> :
             <section className="send-review send-review--transfer">
               <div className="flow-line">
                 <i style={{ width: 28, height: 28 }} />
@@ -82,6 +138,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
         resolveDir: resolve(SRC, "pages/send"),
       },
       bundle: true,
+      loader: { ".svg": "dataurl" },
       write: false,
       format: "iife",
       jsx: "automatic",
@@ -91,6 +148,68 @@ describe.skipIf(!available)("the amount in Send's review", () => {
     script = built.outputFiles[0]?.text ?? "";
   }, 120_000);
   afterAll(async () => browser?.close());
+
+  it.each(["chip", "host", "sign-in"])("fits the short classic quote with %s", async (mode) => {
+    const page = await browser.newPage({ viewport: { width: 344, height: 542 } });
+    try {
+      await page.setContent(
+        `<!doctype html><title>${mode}</title><style>${css}</style><main class="launch-screen launch-screen--full" id="root"></main>`,
+      );
+      await page.addScriptTag({ content: script });
+      const chip = page.locator(".account-chip");
+      const back = page.locator(".send-bar__back");
+      await back.waitFor({ timeout: 3000 });
+      await page.evaluate(() => document.fonts.ready);
+      if (mode === "sign-in") {
+        expect(await page.locator("[data-sign-in]").isVisible()).toBe(true);
+        expect(await chip.evaluate((el) => getComputedStyle(el).position)).not.toBe("absolute");
+        return;
+      }
+      const fee = page.locator(".quote-fee-toggle");
+      await fee.focus();
+      for (const expanded of [true, false]) {
+        await page.keyboard.press("Enter");
+        await expect.poll(() => fee.getAttribute("aria-expanded")).toBe(String(expanded));
+        expect(
+          await fee.evaluate(
+            (el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle === "solid",
+          ),
+        ).toBe(true);
+        if (expanded) {
+          expect(await page.locator(".quote-headline").innerText()).toContain("4,680.11 DAI");
+          expect(await page.locator(".quote-row--impact").isVisible()).toBe(true);
+          expect(await page.locator(".quote-rate-flag").isVisible()).toBe(true);
+          expect(await page.locator(".quote-payment").innerText()).toContain("Approve");
+          expect(
+            await page.evaluate(() => document.documentElement.scrollHeight),
+          ).toBeLessThanOrEqual(542);
+        }
+        if (mode === "chip") {
+          const y = (await back.boundingBox())!.y;
+          for (const target of [back, chip, page.locator(".report__link")]) {
+            expect(
+              await target.evaluate((el, top) => {
+                const box = el.getBoundingClientRect();
+                return Array.from(
+                  { length: 44 },
+                  (_, i) =>
+                    document
+                      .elementFromPoint(box.x + box.width / 2, top + i + 0.5)
+                      ?.closest("button") === el,
+                ).every(Boolean);
+              }, y),
+            ).toBe(true);
+          }
+        }
+      }
+      if (mode === "chip") {
+        await page.setViewportSize({ width: 344, height: 630 });
+        expect((await chip.boundingBox())!.y).toBeLessThan((await back.boundingBox())!.y);
+      }
+    } finally {
+      await page.close();
+    }
+  });
 
   it("keeps the name clear of Report and exposes both amount controls", async () => {
     const page = await browser.newPage({ viewport: { width: 344, height: 542 } });
