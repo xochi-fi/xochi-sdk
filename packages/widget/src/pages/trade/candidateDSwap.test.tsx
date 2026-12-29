@@ -202,6 +202,35 @@ describe("Candidate D swap card", () => {
     },
   );
 
+  it.each(["flip", "background read"] as const)(
+    "highlights a later automatic change from Stealth after a %s",
+    async (cause) => {
+      window.history.replaceState({}, "", "/?fromChain=42161&toChain=1");
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const live = structuredClone(L1_STEALTH_CAPABILITIES.body) as {
+          capabilities: { stealth_chains: number[] };
+        };
+        vi.stubGlobal("fetch", apiStub({ "/api/capabilities": { body: live } }));
+        await renderTrade(<SwapPanelD />, { connected: true });
+        const pub = screen.getByRole("radio", { name: /^Public/ });
+        expect(screen.getByRole("radio", { name: /^Stealth/, checked: true })).toBeTruthy();
+        if (cause === "flip") {
+          fireEvent.change(payAmount(), { target: { value: "25" } });
+          fireEvent.click(screen.getByRole("button", { name: "Swap direction" }));
+        } else {
+          live.capabilities.stealth_chains = [];
+          await act(async () => vi.advanceTimersByTimeAsync(300_000));
+        }
+        await waitFor(() => expect(pub.getAttribute("aria-checked")).toBe("true"), WAIT);
+        expect(pub.hasAttribute("data-public-switch")).toBe(true);
+      } finally {
+        window.history.replaceState({}, "", "/");
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("keeps Public when a background capabilities refetch is in flight", async () => {
     // Live data says this route cannot settle privately, so the unchosen
     // default is Public. The 300 s refetch (react-query isFetching) must not

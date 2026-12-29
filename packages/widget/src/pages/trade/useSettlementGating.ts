@@ -35,6 +35,7 @@ import type { HostCantonRecipient } from "@xochi/widget-lib";
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useMemo,
   useRef,
@@ -124,6 +125,7 @@ export interface UseSettlementGatingParams {
   enableHighFeeAcknowledgement?: boolean;
   quotesSuspended?: boolean;
   holdStealthQuote?: boolean;
+  swapVisible: boolean;
   /** Do not persist a provisional route's automatic mode before URL hydration. */
   openingSettled: boolean;
   /** Referral and promo codes from the frame URL (embedParams.ts), sent on every quote. */
@@ -233,6 +235,7 @@ export function useSettlementGating({
   enableHighFeeAcknowledgement,
   quotesSuspended,
   holdStealthQuote,
+  swapVisible,
   openingSettled,
   codes,
   diagnostics,
@@ -361,25 +364,26 @@ export function useSettlementGating({
     }
   }, [openingSettled, preferStealthByDefault, stealthEligible, zkMoneyDestination]);
 
-  // Compare the opening preview with the final route only. The seed can
-  // briefly read Public before hydration moves it to a Stealth destination.
-  const previewedStealth = useRef(false);
+  // Keep the preview through the transient seed route. Leaving Swap forgets
+  // the comparison so neither the ring nor a hidden change replays on return.
+  const shown = swapVisible && preferStealthByDefault && !zkMoneyDestination ? settlement : null;
+  const previous = useRef<SettlementType | null>(null);
   const [publicSwitched, setPublicSwitched] = useState(false);
-  useEffect(() => {
-    if (!openingSettled) {
-      if (settlement === "stealth") previewedStealth.current = true;
+  useLayoutEffect(() => {
+    if (shown && !openingSettled) {
+      if (capabilitiesLoading) previous.current = shown;
       return;
     }
-    const automatic = previewedStealth.current && selectedSettlement === null;
-    previewedStealth.current = false;
-    if (!automatic || settlement !== "public" || zkMoneyDestination) {
+    const automatic = previous.current === "stealth" && selectedSettlement === null;
+    previous.current = shown;
+    if (!automatic || shown !== "public") {
       setPublicSwitched(false);
       return;
     }
     setPublicSwitched(true);
     const timer = setTimeout(() => setPublicSwitched(false), 1000);
     return () => clearTimeout(timer);
-  }, [openingSettled, selectedSettlement, settlement, zkMoneyDestination]);
+  }, [capabilitiesLoading, openingSettled, selectedSettlement, shown]);
 
   const recipientMode = zkMoneyDestination ? "shielded" : settlement;
   const swapRecipientIssue =
@@ -693,7 +697,7 @@ export function useSettlementGating({
   return {
     intent,
     settlement,
-    publicSwitched: publicSwitched && settlement === "public" && !zkMoneyDestination,
+    publicSwitched,
     // Layout only. An explicit Public choice never defaults to Stealth.
     pendingStealthDefault:
       capabilitiesLoading &&

@@ -319,14 +319,9 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     throw new Error("no frame");
   }
 
-  // As in Cash out, toggle only the ring on recorded, settled Public forms.
-  it.each(
-    (["classic", "candidate-d"] as const).flatMap((look) =>
-      (["reduce", "no-preference"] as const).map((reducedMotion) => ({ look, reducedMotion })),
-    ),
-  )(
-    "the Public switch ring preserves geometry and focus in $look with $reducedMotion",
-    async ({ look, reducedMotion }) => {
+  it.each(["reduce", "no-preference"] as const)(
+    "the Public switch ring preserves geometry and focus with %s",
+    async (reducedMotion) => {
       const page = await browser.newPage({ reducedMotion });
       try {
         for (const viewport of [
@@ -334,9 +329,8 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
           { width: 460, height: 629 },
         ]) {
           await page.setViewportSize(viewport);
-          const body = look === "classic" ? CLASSIC.swap : SWEEP.swap;
           await page.setContent(
-            `<!doctype html><html data-look="${look}" data-embedded=""><style>${css}</style><body><div id="root">${body}</div></body></html>`,
+            `<!doctype html><html data-look="candidate-d" data-embedded=""><style>${css}</style><body><div id="root">${SWEEP.swap}</div></body></html>`,
           );
           await page.keyboard.press("Tab");
           const result = await page
@@ -389,16 +383,22 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     { look: "candidate-d", connected: true, scenario: "default" },
     { look: "classic", connected: true, scenario: "confirm Public" },
     { look: "classic", connected: true, scenario: "public-only pair" },
+    { look: "candidate-d", connected: true, scenario: "visible ring" },
+    { look: "candidate-d", connected: true, scenario: "visible ring reduced" },
+    { look: "candidate-d", connected: true, scenario: "hidden answer" },
+    { look: "candidate-d", connected: true, scenario: "hidden answer reduced" },
   ] as const)(
     "tracks Swap through the route check for $look, connected $connected, $scenario",
     async ({ look, connected, scenario }) => {
-      const publicOnly = scenario === "public-only pair";
+      const tabChange = look === "candidate-d" && scenario !== "default";
+      const publicOnly = scenario === "public-only pair" || tabChange;
+      const animate = tabChange && !scenario.endsWith("reduced");
       const viewport =
         scenario === "default" ? { width: 344, height: 542 } : { width: 374, height: 746 };
       const page = await browser.newPage({
         viewport,
         hasTouch: scenario === "confirm Public",
-        reducedMotion: "reduce",
+        reducedMotion: animate ? "no-preference" : "reduce",
       });
       const load = Promise.withResolvers<void>();
       try {
@@ -452,7 +452,7 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
             window.widget = window.createXochiWidget(host, {
               origin,
               params: publicOnly
-                ? { toChainId: 42161 }
+                ? { toChainId: 42161, presentation: look === "classic" ? undefined : look }
                 : look === "classic"
                   ? {}
                   : { presentation: look },
@@ -507,6 +507,53 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
           expect(await pending.count()).toBe(1);
           expect(await action.innerText()).toBe("Loading routes");
           expect(await measureSwap()).toEqual(withoutReceive);
+        }
+        if (tabChange) {
+          const hidden = scenario.startsWith("hidden");
+          const activity = frame.getByRole("tab", { name: /^Activity/ });
+          const trade = frame.getByRole("tab", { name: /^(Trade|Swap)/ }).first();
+          const pub = frame.getByRole("radio", { name: /^Public/ });
+          await frame.evaluate(() => {
+            document.addEventListener("animationstart", (event) => {
+              if (
+                event.animationName !== "switched-fade" ||
+                !(event.target instanceof HTMLElement) ||
+                !event.target.offsetWidth
+              )
+                return;
+              const data = document.body.dataset;
+              data.starts = String(Number(data.starts ?? 0) + 1);
+            });
+          });
+          const ring = () =>
+            pub.evaluate(async (button) => {
+              await new Promise<void>((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => done())),
+              );
+              const style = getComputedStyle(button, "::after");
+              return {
+                visible:
+                  button.getBoundingClientRect().width > 0 &&
+                  style.content !== "none" &&
+                  Number(style.opacity) > 0,
+                starts: Number(document.body.dataset.starts ?? 0),
+              };
+            });
+          if (hidden) await activity.click();
+          load.resolve();
+          await pending.waitFor({ state: "detached" });
+          const starts = animate && !hidden ? 1 : 0;
+          if (!hidden) {
+            await frame.locator("[data-public-switch]").waitFor();
+            expect(await ring()).toEqual({ visible: true, starts });
+            await activity.click();
+          }
+          expect(await frame.locator("[data-public-switch]").count()).toBe(0);
+          await trade.click();
+          await pub.waitFor();
+          expect(await pub.getAttribute("aria-checked")).toBe("true");
+          expect(await ring()).toEqual({ visible: false, starts });
+          return;
         }
         load.resolve();
         await pending.waitFor({ state: "detached" });

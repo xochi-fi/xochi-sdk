@@ -294,6 +294,7 @@ export function useSwapPanel(
     preferStealthByDefault,
     enableHighFeeAcknowledgement,
     quotesSuspended,
+    swapVisible: !quotesSuspended && !sendRecipient,
     openingSettled: pinnedSettled !== null,
     codes: embed.codes,
     diagnostics,

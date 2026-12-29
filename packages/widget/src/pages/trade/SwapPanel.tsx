@@ -1125,7 +1125,6 @@ export function SwapPanel({
                     <button
                       type="button"
                       className={`type-btn type-btn--privacy ${!zkMoneyDestination && settlement === "public" ? "active" : ""}`}
-                      data-public-switch={publicSwitched || undefined}
                       onClick={() => handleSettlementChange("public")}
                       aria-pressed={!zkMoneyDestination && settlement === "public"}
                     >

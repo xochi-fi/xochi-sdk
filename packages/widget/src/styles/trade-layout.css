@@ -1112,26 +1112,6 @@
   min-width: 0;
 }
 
-/* Inside the button, clear of the keyboard outline. Match Cash out's ring. */
-[data-public-switch] {
-  position: relative;
-}
-
-[data-public-switch]::after {
-  content: "";
-  position: absolute;
-  inset: 1px;
-  pointer-events: none;
-  border: 2px solid var(--cd-ring, var(--muted-gold));
-  border-radius: inherit;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-public-switch]::after {
-    animation: switched-fade 1s var(--ease-in-out) forwards;
-  }
-}
-
 .type-btn--privacy.active {
   box-shadow: none;
 }
