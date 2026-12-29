@@ -501,14 +501,87 @@ describe("TokenPicker", () => {
     expect(copy("DAI Ethereum").innerHTML).toBe(idle);
   });
 
-  it("never claims a copy the browser refused", async () => {
-    clipboard(() => Promise.reject(new Error("refused")));
-    render(<TokenPicker {...props()} />);
-    const idle = copy("DAI Ethereum").innerHTML;
-    fireEvent.click(copy("DAI Ethereum"));
-    await act(async () => {});
-    expect(copy("DAI Ethereum").innerHTML).toBe(idle);
-    expect(screen.queryByText("Copied")).toBeNull();
+  describe("a copy the browser refused", () => {
+    const whole = (chainId: SelectableChainId) => tokenContractAddress(token(chainId, "USDC"))!;
+    const shown = () => document.querySelector(".cd-picker__whole");
+    const said = () => screen.queryByText("Copy failed. The full value is shown and selected.");
+    const press = async (name: string) => {
+      fireEvent.pointerDown(copy(name));
+      fireEvent.click(copy(name));
+      await act(async () => {});
+    };
+    /** On USDC's network step, with Base's copy just refused. */
+    const refuse = async (over: Partial<TokenPickerProps> = {}) => {
+      clipboard(() => Promise.reject(new Error("refused")));
+      const view = render(<TokenPicker {...props(over)} />);
+      fireEvent.click(options()[0]!);
+      await press("USDC Base");
+      expect(shown()).not.toBeNull();
+      return view;
+    };
+
+    it("shows the whole address in its own row, selected and read out, and claims nothing", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const onSelect = vi.fn();
+      await refuse({ onSelect });
+      expect(shown()?.textContent).toBe(whole(BASE));
+      expect(window.getSelection()?.toString()).toBe(whole(BASE));
+      // In the row, beside its copy button: nothing is added around the rows.
+      const row = copy("USDC Base").closest('[role="row"]')!;
+      expect(shown()!.parentElement).toBe(row);
+      expect(within(row as HTMLElement).getAllByRole("gridcell")).toHaveLength(3);
+      expect(said()?.closest("[aria-live]")).not.toBeNull();
+      expect(screen.queryByText("Copied")).toBeNull();
+      expect(copy("USDC Base").innerHTML).toBe(copy("USDC Arbitrum").innerHTML);
+      expect(document.activeElement).toBe(copy("USDC Base"));
+      // Untimed: the visitor still has to copy it.
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(shown()).not.toBeNull();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("selects it again on a second press, and moves to the next row's", async () => {
+      await refuse();
+      window.getSelection()?.removeAllRanges();
+      // By keyboard, with no pointer press before it.
+      fireEvent.click(copy("USDC Base"));
+      await act(async () => {});
+      expect(window.getSelection()?.toString()).toBe(whole(BASE));
+      await press("USDC Arbitrum");
+      expect(document.querySelectorAll(".cd-picker__whole")).toHaveLength(1);
+      expect(shown()?.textContent).toBe(whole(ARBITRUM));
+    });
+
+    it("stays for a press on it and for the copy keys", async () => {
+      await refuse();
+      fireEvent.pointerDown(shown()!);
+      // false: the press takes neither the selection nor the focus.
+      expect(fireEvent.mouseDown(shown()!)).toBe(false);
+      fireEvent.keyDown(copy("USDC Base"), { key: "Control", ctrlKey: true });
+      fireEvent.keyDown(copy("USDC Base"), { key: "c", ctrlKey: true });
+      expect(shown()).not.toBeNull();
+    });
+
+    it.each<[string, () => void]>([
+      ["a press elsewhere", () => fireEvent.pointerDown(search())],
+      ["an arrow key", () => fireEvent.keyDown(copy("USDC Base"), { key: "ArrowDown" })],
+      ["Tab", () => fireEvent.keyDown(copy("USDC Base"), { key: "Tab" })],
+      ["a search", () => fireEvent.change(search(), { target: { value: "base" } })],
+      ["going back", () => fireEvent.keyDown(copy("USDC Base"), { key: "Escape" })],
+    ])("leaves with %s", async (_, leave) => {
+      await refuse();
+      leave();
+      expect(shown()).toBeNull();
+      expect(said()).toBeNull();
+    });
+
+    it("leaves with the picker", async () => {
+      const { rerender } = await refuse();
+      rerender(<TokenPicker {...props({ open: false })} />);
+      rerender(<TokenPicker {...props()} />);
+      fireEvent.click(options()[0]!);
+      expect(shown()).toBeNull();
+    });
   });
 
   it("moves between a row and its copy with Left and Right, and by row in the same column", () => {

@@ -18,7 +18,8 @@
  *     zk.money is no network: Shielded's segment chooses it (item 545).
  * A value is in the display currency at live prices only: "--" without one.
  * Rows are a WAI-ARIA grid of two cells, the row to pick and, by a written
- * address, the button that copies it whole. Up, Down, Home and End move by
+ * address, the button that copies it whole. A refused clipboard puts the whole
+ * address in the row itself, selected, and moves nothing. Up, Down, Home and End move by
  * row, Left and Right between the cells (Tab reaches the active row's copy
  * too), Enter or Space acts, and ArrowDown in the search goes to the first
  * row. Back (or Escape) leaves the network step for the token step, or closes;
@@ -296,6 +297,20 @@ interface Holding {
  * One grid row: the cell that picks it and, by a written address, the cell that
  * copies it. The name says the row whole, so what it shows is hidden.
  */
+/** A copy button, and how its last press went: `refused` counts, so each one selects anew. */
+interface Copy {
+  label: string;
+  address: string;
+  done: boolean;
+  refused: number | null;
+  onCopy: () => void;
+}
+
+/** The whole address selected, ready for the visitor to copy. */
+const selectWhole = (code: HTMLElement | null): void => {
+  if (code) window.getSelection()?.selectAllChildren(code);
+};
+
 function PickerRow({
   icon,
   title,
@@ -319,7 +334,7 @@ function PickerRow({
   holding: Holding | null;
   /** Picking it asks for the network next. */
   opens?: boolean;
-  copy: { label: string; address: string; done: boolean; onCopy: () => void } | null;
+  copy: Copy | null;
   label: string;
   active: boolean;
   selected: boolean;
@@ -363,13 +378,30 @@ function PickerRow({
         )}
         {opens && <Chevron className="cd-picker__chevron" />}
       </button>
+      {copy && copy.refused !== null && (
+        <code
+          key={copy.refused}
+          ref={selectWhole}
+          role="gridcell"
+          className="cd-picker__whole"
+          // A press on the address keeps it, its selection and the focus.
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {copy.address}
+        </code>
+      )}
       {copy && (
         <span role="gridcell" className="cd-picker__copy">
           <IconButton
             label={copy.label}
             title={copy.address}
             tabIndex={tabIndex}
-            onClick={copy.onCopy}
+            onClick={(event) => {
+              // Safari focuses no pressed button; focus moving later would drop the selection.
+              event.currentTarget.focus();
+              copy.onCopy();
+            }}
           >
             {copy.done ? <CheckIcon /> : <CopyIcon />}
           </IconButton>
@@ -412,8 +444,8 @@ export function TokenPicker({
   // The token step's network filter: null is All (the default on every open).
   const [chainFilter, setChainFilter] = useState<SelectableChainId | null>(null);
   const [allChainsShown, setAllChainsShown] = useState(false);
-  // `count` remounts the announcement, so a second copy is read out too.
-  const [copied, setCopied] = useState<{ token: Token; count: number } | null>(null);
+  // How the last copy went; `count` remounts what it shows and says, so a second one is read out too.
+  const [copied, setCopied] = useState<{ token: Token; ok: boolean; count: number } | null>(null);
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -423,7 +455,6 @@ export function TokenPicker({
   // A fresh picker on every open, the search focused (after the trap's own
   // first focus, so it wins).
   useEffect(() => {
-    setCopied(null); // On closing too, so no copy shows on the next open.
     if (!open) return;
     setSymbol(null);
     setQuery("");
@@ -445,7 +476,7 @@ export function TokenPicker({
   }, [open]);
 
   useEffect(() => {
-    if (!copied) return;
+    if (!copied?.ok) return;
     const timer = setTimeout(() => setCopied(null), TIMEOUTS.clipboardFeedback);
     return () => clearTimeout(timer);
   }, [copied]);
@@ -528,7 +559,12 @@ export function TokenPicker({
         );
   const activeIndex = activeKey === null ? -1 : keys.indexOf(activeKey);
   const active = activeIndex === -1 ? Math.max(0, selectedIndex) : activeIndex;
-  useEffect(() => setActiveKey(null), [open, step, query]);
+  useEffect(() => {
+    setActiveKey(null);
+    setCopied(null);
+  }, [open, step, query]);
+  // A refused copy's address stays, untimed, until the next press or move elsewhere.
+  const dropRefused = (): void => setCopied((last) => (last?.ok ? last : null));
 
   // Focus stays in the picker (focus outside, or on the body, comes back).
   useFocusKeeper(open, trapRef, searchRef);
@@ -545,19 +581,24 @@ export function TokenPicker({
     const value = formatValueIn(usd, currency, wallet.livePrices);
     return { amount, value, spoken: `balance ${amount} ${held[0]!.token.symbol}, ${value}` };
   };
-  const copyOf = (token: Token, address: string) => ({
-    address,
-    label: `Copy address, ${token.symbol} ${chainName(token.chainId)}`,
-    done: copied !== null && sameDeployment(copied.token, token),
-    onCopy: async () => {
-      try {
-        await navigator.clipboard.writeText(address);
-        setCopied((last) => ({ token, count: (last?.count ?? 0) + 1 }));
-      } catch {
-        // A refused clipboard leaves the row as it was.
-      }
-    },
-  });
+  const copyOf = (token: Token, address: string): Copy => {
+    const last = copied !== null && sameDeployment(copied.token, token) ? copied : null;
+    return {
+      address,
+      label: `Copy address, ${token.symbol} ${chainName(token.chainId)}`,
+      done: last?.ok === true,
+      refused: last?.ok === false ? last.count : null,
+      onCopy: async () => {
+        let ok = true;
+        try {
+          await navigator.clipboard.writeText(address);
+        } catch {
+          ok = false;
+        }
+        setCopied((before) => ({ token, ok, count: (before?.count ?? 0) + 1 }));
+      },
+    };
+  };
 
   /** The send token's own deployment is listed here: Transfer, not a swap. */
   const transferOffered = (row: SymbolRow): boolean =>
@@ -642,6 +683,7 @@ export function TokenPicker({
   };
 
   const onDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (/^(Arrow|Home|End|Tab)/.test(event.key)) dropRefused();
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -673,6 +715,7 @@ export function TokenPicker({
       aria-modal="true"
       aria-label={`${title}, ${side}`}
       onKeyDown={onDialogKeyDown}
+      onPointerDown={dropRefused}
     >
       <div className="cd-picker__panel">
         <div className="cd-picker__searchline">
@@ -771,7 +814,11 @@ export function TokenPicker({
         )}
 
         <span className="sr-only" aria-live="polite">
-          {copied && <span key={copied.count}>Copied</span>}
+          {copied && (
+            <span key={copied.count}>
+              {copied.ok ? "Copied" : "Copy failed. The full value is shown and selected."}
+            </span>
+          )}
         </span>
         <div
           ref={listRef}

@@ -19,6 +19,8 @@
  *   - a row's name, figures and copy button never overlap, its copy button
  *     fills it, its figures line up with the other rows', and a one-network
  *     token's address is whole or absent.
+ *   - after a refused copy the whole address is inside its row, between the
+ *     logo and the copy button, and no row moves.
  * Classic is held unchanged by candidateDShell.browser.test.tsx.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
@@ -53,7 +55,14 @@ if (!available && process.env.CI) {
 const PICKERS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-picker-dom.json"), "utf8"),
 ) as Record<string, string>;
-const CAPTURED = ["from-token", "from-network", "to-network", "chain", "one-network"] as const;
+const CAPTURED = [
+  "from-token",
+  "from-network",
+  "to-network",
+  "chain",
+  "one-network",
+  "refused",
+] as const;
 const STATES = [...CAPTURED, "long", "long-token"] as const;
 
 /** The network step at its longest: PYUSD on Robinhood with a large balance. */
@@ -328,6 +337,45 @@ describe.skipIf(!available)("Candidate D picker", () => {
     if (state === "to-network")
       expect(result.transfer).toEqual({ icon: true, text: "Transfer possible" });
   });
+
+  it.each([440, 402, 374, 344, 288])(
+    "shows a refused copy's whole address in its row and moves none (%i px)",
+    async (width) => {
+      const { tab, context } = await open(width, 800, "dim", picker("refused"));
+      const result = await tab.evaluate(() => {
+        const boxes = () =>
+          Array.from(
+            document.querySelectorAll(".cd-picker__panel, .cd-picker__item"),
+            (element) => {
+              const { top, bottom } = element.getBoundingClientRect();
+              return [top, bottom];
+            },
+          );
+        const whole = document.querySelector(".cd-picker__whole")!;
+        const row = whole.parentElement!;
+        const range = document.createRange();
+        range.selectNodeContents(whole);
+        const text = range.getBoundingClientRect();
+        const icon = row.querySelector(".cd-picker__icon")!.getBoundingClientRect();
+        const button = row.querySelector(".icon-btn")!.getBoundingClientRect();
+        const bounds = row.getBoundingClientRect();
+        const inside =
+          text.left >= icon.right &&
+          text.right <= button.left + 0.5 &&
+          text.top >= bounds.top &&
+          text.bottom <= bounds.bottom;
+        const under = getComputedStyle(row.querySelector(".cd-picker__text")!).visibility;
+        const refused = boxes();
+        whole.remove();
+        return { characters: whole.textContent?.length, inside, under, refused, idle: boxes() };
+      });
+      await context.close();
+      expect(result.characters).toBe(42);
+      expect(result.inside).toBe(true);
+      expect(result.under).toBe("hidden");
+      expect(result.refused).toEqual(result.idle);
+    },
+  );
 
   it.each([440, 288])("scrolls the list, not the page, in a short frame (%i px)", async (width) => {
     const { tab, context } = await open(width, 320, "dim", picker("from-token"));

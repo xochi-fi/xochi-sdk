@@ -19,6 +19,7 @@
 - Candidate D: searching the token picker by a token's name shows that name beside the symbol ("ZCHF Frankencoin"). Searching by symbol or address does not.
 - Candidate D: hovering a copy button in the token picker shows the whole address it copies.
 - Candidate D: the token picker's network step has Back, the token and the search on one line, so all six USDC networks fit on a 344 px phone; four did. "Select Network · From" and the token's full name are gone from it. The step is still read out as "Select Network, From".
+- Candidate D: when the browser refuses a copy in the token picker, the whole address shows in that row, selected, ready to copy by hand. It stays until the next press elsewhere. A refused copy used to show nothing.
 - Candidate D: Trade's From and To cards are shorter. A balance too long for its line loses its symbol or the word "Balance:", never a digit.
 - Candidate D: Trade with its slider is no taller than before on a phone. An ordinary quote, a swap the loss check stops and an amount under the minimum all fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too. USDT on Tron does not always.
 - With an amount over the balance, Trade's main button reads "Max"; it read "Use max (2.61 USDC)". A screen reader hears the amount: "Max: 2.61 USDC". Over both the balance and the most the route fills, one `Max` shows, for the smaller of the two.

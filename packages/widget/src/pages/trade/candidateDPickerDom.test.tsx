@@ -9,7 +9,7 @@
  * and keeps the others.
  *
  * States (connected, a USDC balance on every network): the From token step;
- * its USDC network step; the To USDC network step with Transfer possible on
+ * its USDC network step, also after a refused copy; the To USDC network step with Transfer possible on
  * Base; the network-only step with zk.money (TokenPicker in chain mode, as a
  * fixed token or zk.money opens it).
  */
@@ -31,7 +31,7 @@ vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
 const FIXTURE = join(process.cwd(), "src/test/fixtures/candidate-d-picker-dom.json");
-type State = "from-token" | "from-network" | "to-network" | "chain" | "one-network";
+type State = "from-token" | "from-network" | "to-network" | "chain" | "one-network" | "refused";
 const stored = JSON.parse(readFileSync(FIXTURE, "utf8")) as Partial<Record<State, string>>;
 const captured: Partial<Record<State, string>> = {};
 const update = process.env.UPDATE_FIXTURES === "1";
@@ -97,6 +97,18 @@ describe("Candidate D picker fixture", () => {
     fireEvent.click(within(dialog).getByRole("gridcell", { name: /^USDC,/ }));
     await screen.findByRole("dialog", { name: "Select Network, From" }, WAIT);
     check("from-network");
+  });
+
+  it("matches the From network step after a refused copy", async () => {
+    const dialog = await open("USDC on Base - Change token", "Select Token, From");
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      clipboard: { writeText: () => Promise.reject(new Error("refused")) },
+    });
+    fireEvent.click(within(dialog).getByRole("gridcell", { name: /^USDC,/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy address, USDC Base" }, WAIT));
+    await within(dialog).findByText(/^Copy failed/, {}, WAIT);
+    check("refused");
   });
 
   it("matches the To network step, with Transfer possible", async () => {
