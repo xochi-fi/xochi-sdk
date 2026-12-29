@@ -10,11 +10,13 @@
  * `heldCashoutWithdrawTerms` says what a withdraw may cost, also while opening is off.
  * Riddler can change every limit in them at any time, so none is copied here, and they are
  * read again before a sale or a withdraw is quoted. An action whose terms can't be read is
- * off, and so is opening a sale that could not be withdrawn.
+ * off, and so is opening a sale that could not be withdrawn. `heldCashoutMarkets` has the
+ * server's addresses: where they are not the ones pinned here, the action is off too.
  */
 
 import { parseUnits } from "viem";
 import { z } from "zod";
+import { servedMarket } from "../../ramp/peer/cashoutMarket.js";
 
 const units = z
   .string()
@@ -157,11 +159,15 @@ export const HELD_MOVE_OFF: HeldMoveFlags = {
 
 export function heldMoveFlags(raw: Record<string, unknown> | null | undefined): HeldMoveFlags {
   if (!raw) return HELD_MOVE_OFF;
+  const market = servedMarket(raw.heldCashoutMarkets);
   const withdraw = withdrawTermsSchema.safeParse(raw.heldCashoutWithdrawTerms);
-  const withdrawTerms = raw.heldCashoutWithdraw === true && withdraw.success ? withdraw.data : null;
+  const withdrawTerms =
+    market.withdraws && raw.heldCashoutWithdraw === true && withdraw.success ? withdraw.data : null;
   const open = termsSchema.safeParse(raw.heldCashoutTerms);
   const cashoutTerms =
-    raw.heldCashout === true && withdrawTerms !== null && open.success ? open.data : null;
+    market.opens && raw.heldCashout === true && withdrawTerms !== null && open.success
+      ? open.data
+      : null;
   return {
     heldMove: raw.heldMove === true,
     heldMoveAnnouncement: raw.heldMoveAnnouncement === true,

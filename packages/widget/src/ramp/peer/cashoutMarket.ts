@@ -1,12 +1,14 @@
 /**
  * Where a held Stealth address sells its USDC (item 719), and every address such a sale signs
- * or is read from. One table for each chain, pinned here and never taken from a server.
+ * or is read from. One table for each chain, pinned here. A server's own are only compared with
+ * these (`servedMarket`), never used in their place.
  *
  * A production build sells on Base, in Peer's own escrow. A staging build sells only on Base
  * Sepolia, in Riddler's copy of that escrow, so it can take no real money.
  */
 
 import { zeroAddress, type Address } from "viem";
+import { z } from "zod";
 import { CASHOUT_CHAIN } from "../../config.js";
 
 export interface RateFeed {
@@ -16,8 +18,7 @@ export interface RateFeed {
 
 export interface CashoutMarket {
   chainId: number;
-  /** Null: nothing is sold on this chain. */
-  escrow: Address | null;
+  escrow: Address;
   usdc: Address;
   gatingService: Address;
   /** Peer's Chainlink adapter: the escrow and this app both read the feeds through it. */
@@ -25,12 +26,6 @@ export interface CashoutMarket {
   /** Fiat per dollar or, for USD, dollars per USDC. A currency without one is not sold. */
   feeds: { USD: RateFeed; EUR?: RateFeed };
 }
-
-/**
- * PLACEHOLDER: Riddler's EscrowV2 copy on Base Sepolia, once deployed. It is the
- * `@base_sepolia_escrow` of Riddler's `peer_sale/config.ex`; null keeps Cash out off there.
- */
-const BASE_SEPOLIA_ESCROW: Address | null = null;
 
 export const CASHOUT_MARKETS = {
   8453: {
@@ -48,7 +43,9 @@ export const CASHOUT_MARKETS = {
   },
   84532: {
     chainId: 84532,
-    escrow: BASE_SEPOLIA_ESCROW as Address | null,
+    // Riddler's copy of EscrowV2, and its CREATE2 copy of Peer's adapter (f62b2f1).
+    escrow: "0x1867ca7B74d3143b80fA74b93f0Ae51Ebacf19Bc",
+    // Circle's test USDC: symbol USDC, 6 decimals.
     usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     gatingService: zeroAddress,
     adapter: "0x43608D2aC2B25D58F16F7C113cC64e4DE8567FB9",
@@ -59,8 +56,43 @@ export const CASHOUT_MARKETS = {
 /** The one market this build sells on. Call it when needed: settings come after module load. */
 export const cashoutMarket = (): CashoutMarket => CASHOUT_MARKETS[CASHOUT_CHAIN];
 
+const isSame = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /** The USDC this build can sell. */
 export const isCashoutUsdc = ({ chainId, token }: { chainId: number; token: string }): boolean => {
-  const { chainId: sold, usdc, escrow } = cashoutMarket();
-  return escrow !== null && chainId === sold && token.toLowerCase() === usdc.toLowerCase();
+  const { chainId: sold, usdc } = cashoutMarket();
+  return chainId === sold && isSame(token, usdc);
 };
+
+const servedSchema = z.object({
+  escrow: z.string(),
+  token: z.string(),
+  gatingService: z.string(),
+  oracleAdapter: z.string(),
+  oracleFeeds: z.object({ USD: z.object({ address: z.string(), invert: z.boolean() }) }),
+});
+
+/**
+ * Whether the addresses the server sells by (`heldCashoutMarkets`, by chain id) are the pinned
+ * ones. One that serves none leaves the pins to stand. A sale needs all of them; taking one back
+ * needs only its escrow and USDC, so a new price adapter strands no open sale.
+ */
+export function servedMarket(markets: unknown): { opens: boolean; withdraws: boolean } {
+  if (markets === undefined || markets === null) return { opens: true, withdraws: true };
+  const { chainId, escrow, usdc, gatingService, adapter, feeds } = cashoutMarket();
+  const market = (markets as Record<string, unknown>)[chainId];
+  const back = servedSchema.pick({ escrow: true, token: true }).safeParse(market);
+  const withdraws =
+    back.success && isSame(back.data.escrow, escrow) && isSame(back.data.token, usdc);
+  const served = servedSchema.safeParse(market);
+  return {
+    withdraws,
+    opens:
+      withdraws &&
+      served.success &&
+      isSame(served.data.gatingService, gatingService) &&
+      isSame(served.data.oracleAdapter, adapter) &&
+      isSame(served.data.oracleFeeds.USD.address, feeds.USD.feed) &&
+      served.data.oracleFeeds.USD.invert === feeds.USD.invert,
+  };
+}

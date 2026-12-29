@@ -12,7 +12,7 @@ import { heldMoveStub } from "../../test/heldMoveStub.js";
 
 const HELD: Address = "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 const OTHER: Address = "0x2222222222222222222222222222222222222222";
-const ESCROW: Address = "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
+const ESCROW: Address = "0x1867ca7B74d3143b80fA74b93f0Ae51Ebacf19Bc";
 const USDC = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
 const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const HASH: Hex = `0x${"33".repeat(32)}`;
@@ -30,8 +30,8 @@ const LIMITS: CashoutTerms = {
   openMaxFee: 250_000n,
 };
 
-/** A fresh build with these settings; `escrow` stands in for the one Riddler has yet to deploy. */
-async function build(settings: Partial<WidgetSettings>, escrow: Address | null = ESCROW) {
+/** A fresh build with these settings. */
+async function build(settings: Partial<WidgetSettings>) {
   vi.resetModules();
   const market = await import("../peer/cashoutMarket.js");
   const { configureWidget } = await import("../../config.js");
@@ -41,7 +41,6 @@ async function build(settings: Partial<WidgetSettings>, escrow: Address | null =
     depositAttestationSigner: "",
     ...settings,
   });
-  market.CASHOUT_MARKETS[84532].escrow = escrow;
   return market;
 }
 const staging = async () => {
@@ -59,7 +58,7 @@ it.each([{}, { deployment: "production" }, { peerEnvironment: "production" }] as
     const peer = getContracts(8453, "production").addresses;
     const market = cashoutMarket();
     expect(market.chainId).toBe(8453);
-    expect(market.escrow?.toLowerCase()).toBe(peer.escrowV2?.toLowerCase());
+    expect(market.escrow.toLowerCase()).toBe(peer.escrowV2?.toLowerCase());
     expect(market.usdc.toLowerCase()).toBe(peer.usdc?.toLowerCase());
     expect(market.gatingService.toLowerCase()).toBe(
       getGatingServiceAddress(8453, "production").toLowerCase(),
@@ -72,16 +71,113 @@ it.each([{}, { deployment: "production" }, { peerEnvironment: "production" }] as
   },
 );
 
-it("sells only on Base Sepolia in a staging build, and nothing without an escrow", async () => {
-  const { isCashoutUsdc, CASHOUT_MARKETS } = await build({ deployment: "staging" });
+it("sells only on Base Sepolia in a staging build", async () => {
+  const { isCashoutUsdc } = await build({ deployment: "staging" });
   expect(isCashoutUsdc({ chainId: 84532, token: USDC })).toBe(true);
   expect(isCashoutUsdc({ chainId: 8453, token: BASE_USDC })).toBe(false);
   const { createPrivatePeer } = await import("./privateSale.js");
   expect(() => createPrivatePeer({ publicClient: {} as never })).toThrow();
-  CASHOUT_MARKETS[84532].escrow = null;
-  expect(isCashoutUsdc({ chainId: 84532, token: USDC })).toBe(false);
+});
+
+/** What riddler-testnet serves of cash-outs (Riddler f62b2f1), and what production Riddler will. */
+const SERVED = {
+  84532: {
+    escrow: "0x1867ca7b74d3143b80fa74b93f0ae51ebacf19bc",
+    token: USDC,
+    gatingService: zeroAddress,
+    oracleAdapter: "0x43608d2ac2b25d58f16f7c113cc64e4de8567fb9",
+    oracleFeeds: {
+      USD: { address: "0xd30e2101a97dcbaebcbc04f14c3f624e67a35165", invert: false },
+    },
+  },
+  8453: {
+    escrow: "0x777777779d229cdf3110e9de47943791c26300ef",
+    token: BASE_USDC,
+    gatingService: "0x396d31055db28c0c6f36e8b36f18fe7227248a97",
+    oracleAdapter: "0xfc81d1b5841e697973af3072fc8e03af76cb39ef",
+    oracleFeeds: {
+      USD: { address: "0x7e860098f58bbfc8648a4311b374b1d669a2bc6b", invert: false },
+      EUR: { address: "0xc91d87e81fab8f93699ecf7ee9b44d11e1d53f0f", invert: true },
+    },
+  },
+};
+const caps = (heldCashoutMarkets?: unknown) => ({
+  heldCashout: true,
+  heldCashoutWithdraw: true,
+  heldCashoutTerms: {
+    apps: { venmo: ["USD"], revolut: ["USD"] },
+    minAmount: "1000000",
+    maxAmount: "1000000000",
+    reserve: "100000",
+    maxParts: 20,
+    maxBelowReferenceBps: 200,
+    maxAboveReferenceBps: 2000,
+    usdFeedMaxStaleness: 90_000,
+    rateModes: { USD: ["fixed"] },
+    market: null,
+    openMaxFeeUsd: "0.25",
+    openMaxFee: null,
+    maxFeeBps: 500,
+  },
+  heldCashoutWithdrawTerms: {
+    maxFeeUsd: "0.25",
+    maxFee: null,
+    feeFloorUsd: "0.05",
+    feeFloor: null,
+    maxFeeBps: 500,
+    reserve: "100000",
+  },
+  heldCashoutMarkets,
+});
+
+it.each([
+  [84532, { deployment: "staging" }],
+  [8453, {}],
+] as const)("sells on %i only by the addresses pinned for it", async (chainId, settings) => {
+  await build(settings);
+  const { heldMoveFlags } = await import("../../lib/heldMove/capabilities.js");
+  const flags = (markets?: unknown) => {
+    const { heldCashout, heldCashoutWithdraw } = heldMoveFlags(caps(markets));
+    return [heldCashout, heldCashoutWithdraw];
+  };
+  const served = SERVED[chainId];
+  const but = (change: object) => ({ ...SERVED, [chainId]: { ...served, ...change } });
+  expect(flags()).toEqual([true, true]);
+  expect(flags(SERVED)).toEqual([true, true]);
+  // Another escrow or token: neither. Another price source: an open sale can still come back.
+  expect(flags(but({ escrow: OTHER }))).toEqual([false, false]);
+  expect(flags(but({ token: OTHER }))).toEqual([false, false]);
+  expect(flags(but({ oracleAdapter: OTHER }))).toEqual([false, true]);
+  expect(flags(but({ gatingService: OTHER }))).toEqual([false, true]);
+  for (const USD of [
+    undefined,
+    { address: OTHER, invert: false },
+    { ...served.oracleFeeds.USD, invert: true },
+  ])
+    expect(flags(but({ oracleFeeds: { USD } }))).toEqual([false, true]);
+  // This chain missing, or nothing readable.
+  for (const markets of [{}, { 1: served }, "x", { [chainId]: null }])
+    expect(flags(markets)).toEqual([false, false]);
+});
+
+it("never offers Venmo, whatever the server lists", async () => {
+  await build({ deployment: "staging" });
+  const { heldMoveFlags } = await import("../../lib/heldMove/capabilities.js");
+  const { saleApps } = await import("../../pages/send/stealth/cashout/saleRows.js");
   const { createTestnetPeer } = await import("./testnetPeer.js");
-  expect(() => createTestnetPeer({ publicClient: {} as never })).toThrow();
+  const { cashoutTerms } = heldMoveFlags(caps(SERVED));
+  expect(cashoutTerms?.apps).toEqual(["venmo", "revolut"]);
+  expect(saleApps(cashoutTerms)).toEqual(["revolut"]);
+  expect(saleApps({ ...cashoutTerms!, apps: ["venmo"] })).toEqual([]);
+  expect(saleApps({ ...cashoutTerms!, apps: ["venmo", "chime", "zelle", "revolut"] })).toEqual([
+    "revolut",
+    "zelle",
+    "chime",
+  ]);
+  const peer = createTestnetPeer({ publicClient: chain().client });
+  await expect(peer.terms(HELD, "venmo", "alice", 5_000_000n, cashoutTerms!)).rejects.toThrow(
+    "capability_unavailable",
+  );
 });
 
 it("prepares, checks and proves a sale on 84532 in a staging build", async () => {

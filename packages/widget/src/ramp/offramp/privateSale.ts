@@ -41,7 +41,10 @@ import { peerPayeeId, type MakerDepositFacts, type MakerPhase } from "../peer/of
 import { buildRampIntent } from "../availability/model.js";
 import { createLiveMakerSDK } from "./port.js";
 
-/** The apps a private address can sell to, in tile order, each with its field's hint. */
+/**
+ * The apps a private address can sell to, in tile order, each with its field's hint: the ones the
+ * owner approved. One the server takes besides (Venmo) is not offered.
+ */
 export const PRIVATE_SALE_APPS: Readonly<Record<string, string>> = {
   revolut: "Revolut tag",
   zelle: "Zelle email",
@@ -124,7 +127,7 @@ export async function escrowEvents<Args>(
     (entry) => entry.type === "event" && entry.name === name,
   ) as AbiEvent | undefined;
   const { escrow } = cashoutMarket();
-  if (!event || !escrow || fromBlock > toBlock) throw new Error("peer_in_doubt");
+  if (!event || fromBlock > toBlock) throw new Error("peer_in_doubt");
   const found: Args[] = [];
   for (let from = fromBlock; from <= toBlock; from += LOG_BLOCKS) {
     const last = from + LOG_BLOCKS - 1n;
@@ -189,7 +192,7 @@ export function createPrivatePeer(options: {
   const config = peerConfiguration({ environment });
   const { chainId, escrow, gatingService, adapter, feeds } = cashoutMarket();
   // Peer's reads below are of its SDK's escrow: the pin must be the same one.
-  if (chainId !== 8453 || !escrow || !isAddressEqual(escrow, config.escrow as Address))
+  if (chainId !== 8453 || !isAddressEqual(escrow, config.escrow as Address))
     throw new Error("capability_unavailable");
   const indexer = createMakerIndexer({
     environment,

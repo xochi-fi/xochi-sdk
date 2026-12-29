@@ -474,6 +474,14 @@ describe("cash out", () => {
     expect(riddler.requests.submit).toHaveLength(1);
   });
 
+  it("shows no Venmo tile while the server lists it", () => {
+    expect(ON.cashoutTerms!.apps).toContain("venmo");
+    mount();
+    press("Cash out 20 USDC, Base");
+    expect(screen.getByRole("button", { name: "Revolut" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /venmo/i })).toBeNull();
+  });
+
   it("finds an open sale with nothing stored, and Withdraw brings Send back", async () => {
     world.open();
     const row = { ...held, amount: world.balance };

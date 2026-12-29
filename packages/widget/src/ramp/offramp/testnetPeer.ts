@@ -50,7 +50,7 @@ export function createTestnetPeer(options: {
 }): PrivatePeer {
   const client = options.publicClient as unknown as PublicClient;
   const { chainId, escrow, gatingService, feeds } = cashoutMarket();
-  if (chainId !== 84532 || !escrow) throw new Error("capability_unavailable");
+  if (chainId !== 84532) throw new Error("capability_unavailable");
   const views = { address: escrow, abi: VIEWS } as const;
   const deposit = (id: bigint, blockNumber?: bigint) =>
     client.readContract({
