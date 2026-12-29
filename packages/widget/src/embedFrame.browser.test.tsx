@@ -322,14 +322,20 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
   // Exercise the real opening and host resize, including classic's connected
   // switch to Stealth. The recorded trees below cannot catch a loading jump.
   it.each([
-    { look: "classic", connected: false },
-    { look: "classic", connected: true },
-    { look: "candidate-d", connected: true },
+    { look: "classic", connected: false, scenario: "default" },
+    { look: "classic", connected: true, scenario: "default" },
+    { look: "candidate-d", connected: true, scenario: "default" },
+    { look: "classic", connected: true, scenario: "confirm Public" },
+    { look: "classic", connected: true, scenario: "public-only pair" },
   ] as const)(
-    "keeps Swap still while checking $look, connected $connected",
-    async ({ look, connected }) => {
+    "tracks Swap through the route check for $look, connected $connected, $scenario",
+    async ({ look, connected, scenario }) => {
+      const publicOnly = scenario === "public-only pair";
+      const viewport =
+        scenario === "default" ? { width: 344, height: 542 } : { width: 374, height: 746 };
       const page = await browser.newPage({
-        viewport: { width: 344, height: 542 },
+        viewport,
+        hasTouch: scenario === "confirm Public",
         reducedMotion: "reduce",
       });
       const load = Promise.withResolvers<void>();
@@ -367,6 +373,11 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
                     destination: { kind: "chain", chain_id: 1, token: "USDC" },
                     privacy_modes: ["public", "stealth"],
                   },
+                  {
+                    origin: { chain_id: 8453, token: "USDC" },
+                    destination: { kind: "chain", chain_id: 42161, token: "USDC" },
+                    privacy_modes: ["public"],
+                  },
                 ],
               },
             },
@@ -374,11 +385,15 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
         });
         await page.goto(hostOrigin);
         await page.evaluate(
-          ({ origin, look, connected }) => {
+          ({ origin, look, connected, publicOnly }) => {
             const host = document.getElementById("host")!;
             window.widget = window.createXochiWidget(host, {
               origin,
-              params: look === "classic" ? {} : { presentation: look },
+              params: publicOnly
+                ? { toChainId: 42161 }
+                : look === "classic"
+                  ? {}
+                  : { presentation: look },
               autoConnect: connected,
               provider: connected
                 ? {
@@ -392,7 +407,7 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
                 : null,
             });
           },
-          { origin: frameOrigin, look, connected },
+          { origin: frameOrigin, look, connected, publicOnly },
         );
         const frame = await waitForFrame(page);
         const action = frame.locator(".submit-btn:visible");
@@ -414,17 +429,38 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
         };
         if (look === "classic" && connected) {
           const spacer = frame.locator(".stealth-receive-link");
+          expect(await spacer.count()).toBe(1);
           expect(await spacer.isDisabled()).toBe(true);
           expect(await spacer.isVisible()).toBe(false);
         }
         const checking = await measureSwap();
-        expect(checking.width).toBe(344);
-        if (look === "candidate-d") expect(checking.height).toBeLessThanOrEqual(542);
+        expect(checking.width).toBe(viewport.width);
+        if (look === "candidate-d") expect(checking.height).toBeLessThanOrEqual(viewport.height);
+        // Classic releases the 44 px Receive action and its 12 px margin once
+        // Public is certain, either at the tap or at the route answer.
+        const withoutReceive = { ...checking, y: checking.y - 56, height: checking.height - 56 };
+        const selectedPublic = frame.getByRole("button", { name: "Public", pressed: true });
+        if (scenario === "confirm Public") {
+          await selectedPublic.tap();
+          expect(await pending.count()).toBe(1);
+          expect(await action.innerText()).toBe("Loading routes");
+          expect(await measureSwap()).toEqual(withoutReceive);
+        }
         load.resolve();
         await pending.waitFor({ state: "detached" });
-        if (look === "classic" && connected)
-          await frame.getByRole("button", { name: "Receive with Stealth" }).waitFor();
-        expect(await measureSwap()).toEqual(checking);
+        if (scenario !== "default") {
+          expect(await selectedPublic.count()).toBe(1);
+          if (publicOnly)
+            expect(
+              await frame.getByRole("button", { name: "On Arbitrum - Change network" }).count(),
+            ).toBe(1);
+          expect(await frame.locator(".stealth-receive-link").count()).toBe(0);
+          expect(await measureSwap()).toEqual(withoutReceive);
+        } else {
+          if (look === "classic" && connected)
+            await frame.getByRole("button", { name: "Receive with Stealth" }).waitFor();
+          expect(await measureSwap()).toEqual(checking);
+        }
       } finally {
         load.resolve();
         await page.close();
