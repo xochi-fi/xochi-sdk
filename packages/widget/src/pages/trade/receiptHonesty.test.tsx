@@ -643,6 +643,45 @@ describe("amount-too-small guidance (R7)", () => {
     expect(screen.queryByText("Amount too small")).toBeNull();
   });
 
+  const main = () => document.querySelector<HTMLButtonElement>(".submit-btn")!;
+  const inBox = () => document.querySelector(".decline-guidance button")?.textContent;
+  it.each([
+    [
+      "a failed quote",
+      { connected: true, walletChainId: 8453, tokenBalance: 900_000_000n },
+      "main",
+      /^Quote failed$/,
+    ],
+    [
+      "the wrong network",
+      { connected: true, walletChainId: 1, tokenBalance: 900_000_000n },
+      "main",
+      /^Quote failed$/,
+    ],
+    ["no wallet", {}, "box", /^Connect wallet/],
+    [
+      "too low a balance",
+      { connected: true, walletChainId: 8453, tokenBalance: 10_000_000n },
+      "box",
+      /^Max$/,
+    ],
+  ] as const)("raises to the minimum with %s", async (_, wallet, where, otherwise) => {
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
+    await renderTrade(<SwapPanel />, wallet);
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await waitFor(() => expect(document.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    const words = "Increase to at least $672.00";
+    if (candidateD() && where === "main") {
+      expect(inBox()).toBeUndefined();
+      expect([main().textContent, main().disabled]).toEqual([words, false]);
+      fireEvent.click(main());
+      expect(payAmount().value).toMatch(/^67[2-9]/);
+    } else {
+      expect(inBox()).toBe(words);
+      expect(main().textContent).toMatch(otherwise);
+    }
+  });
+
   it("says the site sets the amount where the host locked it, and offers no other", async () => {
     window.history.replaceState({}, "", "/?amount=20&lock=amount");
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));

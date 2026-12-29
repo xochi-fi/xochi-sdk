@@ -829,22 +829,44 @@ export function SwapPanel({
     !zkMoneyLookupPending &&
     // Under the minimum, the amount comes first ("Adjust amount").
     (!orderOutOfBounds || sliding);
+  // A refused amount with a minimum. Candidate D raises to it on the main button, whose
+  // only other word there is "Quote failed" (on the wrong network too); under "Connect
+  // wallet" and "Max" it stays in the box.
+  const amountRefused =
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    !excessiveSlippage &&
+    !flowOpen &&
+    !stealthUnavailable &&
+    !!intent.error &&
+    !reviewedTerms &&
+    amountGuidance !== null;
+  const increaseLabel =
+    amountRefused &&
+    !locked("amount") &&
+    amountGuidance.prefillAmount !== null &&
+    amountGuidance.minimumUsd !== null
+      ? `Increase to at least $${amountGuidance.minimumUsd.toFixed(2)}`
+      : null;
+  const increasesOnMain = candidateD && increaseLabel !== null && !!cta.quoteFailed;
   const mainRetry =
-    retriesRoutes && routeCheck.status === "unknown"
-      ? {
-          run: routeCheck.retry,
-          label: routeCheck.retrying ? "Retrying..." : "Retry route data",
-          busy: routeCheck.retrying,
-        }
-      : retriesLookup
-        ? { run: () => setZkMoneyInput(zkMoneyInput), label: "Retry lookup", busy: false }
-        : quoteRetryLabel !== null
-          ? {
-              run: retryQuote,
-              label: quoteWait > 0 ? `Retry in ${quoteWait}s` : quoteRetryLabel,
-              busy: quoteWait > 0 || sliding,
-            }
-          : null;
+    increasesOnMain && increaseLabel !== null
+      ? { run: handleIncreaseToMinimum, label: increaseLabel, busy: false }
+      : retriesRoutes && routeCheck.status === "unknown"
+        ? {
+            run: routeCheck.retry,
+            label: routeCheck.retrying ? "Retrying..." : "Retry route data",
+            busy: routeCheck.retrying,
+          }
+        : retriesLookup
+          ? { run: () => setZkMoneyInput(zkMoneyInput), label: "Retry lookup", busy: false }
+          : quoteRetryLabel !== null
+            ? {
+                run: retryQuote,
+                label: quoteWait > 0 ? `Retry in ${quoteWait}s` : quoteRetryLabel,
+                busy: quoteWait > 0 || sliding,
+              }
+            : null;
   // A pressed retry stays focused while it is off: `aria-disabled`, not `disabled`,
   // which would drop a keyboard user to the top of the page.
   const [retryPressed, setRetryPressed] = useState(false);
@@ -2188,15 +2210,13 @@ export function SwapPanel({
                 {/* A Transfer's amount is locked too, but the user typed it one step before. */}
                 {policy.locks.includes("amount") ? (
                   <p className="decline-guidance__hint">This site sets the amount.</p>
-                ) : !locked("amount") &&
-                  amountGuidance.prefillAmount !== null &&
-                  amountGuidance.minimumUsd !== null ? (
+                ) : increaseLabel !== null && !increasesOnMain ? (
                   <button
                     type="button"
                     className="btn btn--primary btn--sm decline-guidance__cta"
                     onClick={handleIncreaseToMinimum}
                   >
-                    Increase to at least ${amountGuidance.minimumUsd.toFixed(2)}
+                    {increaseLabel}
                   </button>
                 ) : null}
                 {amountGuidance.fineprintUsd !== null && (
