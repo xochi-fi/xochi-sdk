@@ -135,6 +135,7 @@ export interface UseSettlementGatingParams {
 export interface UseSettlementGatingResult {
   intent: UseIntentReturn;
   settlement: SettlementType;
+  pendingStealthDefault: boolean;
   handleSettlementChange: (next: SettlementType) => void;
   /** Derive this wallet's Stealth keys (one wallet signature); true once a payee meta-address exists. */
   setupStealth: () => Promise<boolean>;
@@ -671,6 +672,13 @@ export function useSettlementGating({
   return {
     intent,
     settlement,
+    // Layout only. An explicit Public choice never defaults to Stealth.
+    pendingStealthDefault:
+      capabilitiesLoading &&
+      selectedSettlement === null &&
+      !privateRailsOff &&
+      isConnected &&
+      STEALTH_SETTLEMENT_LIVE,
     handleSettlementChange,
     setupStealth,
     stealthSetupLoading: stealth.isLoading,

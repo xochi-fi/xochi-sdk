@@ -44,6 +44,9 @@ import { build } from "vite";
 import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { FALLBACK_CAPABILITIES } from "./lib/capabilities.js";
+
 const SRC = dirname(fileURLToPath(import.meta.url));
 const SHOTS = process.env.EMBED_FRAME_SCREENSHOTS;
 
@@ -202,6 +205,7 @@ async function bundle(): Promise<Map<string, string>> {
       minify: false,
       rollupOptions: {
         input: {
+          trade: resolve(SRC, "test/embedTradeHarness.tsx"),
           frame: resolve(SRC, "test/embedFrameHarness.ts"),
           host: resolve(SRC, "test/embedFrameHost.ts"),
         },
@@ -314,6 +318,119 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     }
     throw new Error("no frame");
   }
+
+  // Exercise the real opening and host resize, including classic's connected
+  // switch to Stealth. The recorded trees below cannot catch a loading jump.
+  it.each([
+    { look: "classic", connected: false },
+    { look: "classic", connected: true },
+    { look: "candidate-d", connected: true },
+  ] as const)(
+    "keeps Swap still while checking $look, connected $connected",
+    async ({ look, connected }) => {
+      const page = await browser.newPage({
+        viewport: { width: 344, height: 542 },
+        reducedMotion: "reduce",
+      });
+      const load = Promise.withResolvers<void>();
+      try {
+        await page.route("**/*", async (route) => {
+          const url = new URL(route.request().url());
+          if (url.origin !== hostOrigin && url.origin !== frameOrigin) return route.abort();
+          if (url.origin === hostOrigin && url.pathname === "/")
+            return route.fulfill({
+              contentType: "text/html",
+              body: '<!doctype html><body style="margin:0"><div id="host"></div><script type="module" src="/host.js"></script>',
+            });
+          if (url.pathname === "/embed")
+            return route.fulfill({
+              contentType: "text/html",
+              body: `<!doctype html><style>${css}</style><div id="root"></div><script type="module" src="/trade.js"></script>`,
+            });
+          if (url.pathname !== "/api/capabilities") return route.continue();
+          await load.promise;
+          const raw = FALLBACK_CAPABILITIES.raw;
+          return route.fulfill({
+            json: {
+              source: "live",
+              capabilities: {
+                ...raw,
+                chains: (raw.chains as Record<string, unknown>[]).map((chain) =>
+                  chain.chain_id === 1
+                    ? { ...chain, stealth_factory_address: SIMPLE_ACCOUNT_FACTORY }
+                    : chain,
+                ),
+                stealth_chains: [1],
+                routes: [
+                  {
+                    origin: { chain_id: 8453, token: "USDC" },
+                    destination: { kind: "chain", chain_id: 1, token: "USDC" },
+                    privacy_modes: ["public", "stealth"],
+                  },
+                ],
+              },
+            },
+          });
+        });
+        await page.goto(hostOrigin);
+        await page.evaluate(
+          ({ origin, look, connected }) => {
+            const host = document.getElementById("host")!;
+            window.widget = window.createXochiWidget(host, {
+              origin,
+              params: look === "classic" ? {} : { presentation: look },
+              autoConnect: connected,
+              provider: connected
+                ? {
+                    async request({ method }) {
+                      if (method === "eth_accounts" || method === "eth_requestAccounts")
+                        return ["0x1111111111111111111111111111111111111111"];
+                      if (method === "eth_chainId") return "0x2105";
+                      throw new Error(method);
+                    },
+                  }
+                : null,
+            });
+          },
+          { origin: frameOrigin, look, connected },
+        );
+        const frame = await waitForFrame(page);
+        const action = frame.locator(".submit-btn:visible");
+        await action.filter({ hasText: connected ? "Loading routes" : "Connect wallet" }).waitFor();
+        const pending = frame.locator(".cd-token--pending, .token-btn--pending");
+        await pending.waitFor();
+        const measureSwap = async () => {
+          await frame.evaluate(() => document.fonts.ready.then(() => undefined));
+          await frame.waitForFunction(
+            () =>
+              innerHeight ===
+              Math.ceil(document.getElementById("root")!.getBoundingClientRect().height),
+          );
+          return action.evaluate((el) => ({
+            y: el.getBoundingClientRect().y,
+            height: innerHeight,
+            width: innerWidth,
+          }));
+        };
+        if (look === "classic" && connected) {
+          const spacer = frame.locator(".stealth-receive-link");
+          expect(await spacer.isDisabled()).toBe(true);
+          expect(await spacer.isVisible()).toBe(false);
+        }
+        const checking = await measureSwap();
+        expect(checking.width).toBe(344);
+        if (look === "candidate-d") expect(checking.height).toBeLessThanOrEqual(542);
+        load.resolve();
+        await pending.waitFor({ state: "detached" });
+        if (look === "classic" && connected)
+          await frame.getByRole("button", { name: "Receive with Stealth" }).waitFor();
+        expect(await measureSwap()).toEqual(checking);
+      } finally {
+        load.resolve();
+        await page.close();
+      }
+    },
+  );
 
   /** The widget's boxes inside the frame, in frame coordinates. */
   const measure = (frame: Frame, v: View) =>

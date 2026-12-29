@@ -462,11 +462,20 @@ describe("stealth blockers are triaged, not collapsed", () => {
     });
     await renderTrade(<SwapPanel />, { awaitCapabilities: false });
 
+    if (!candidateD()) {
+      const status = document.querySelector(".trade-card__actions [role=status]");
+      expect(status?.textContent).toContain("Loading routes");
+      expect(status?.classList.contains("sr-only")).toBe(true);
+    }
     expect(mode("Stealth").getAttribute("title")).toBe("Loading Stealth routes");
     fireEvent.click(mode("Stealth"));
-    expect(document.getElementById("stealth-destination-guidance")?.textContent).toContain(
-      "Checking Stealth routes",
+    const guidance = document.getElementById("stealth-destination-guidance");
+    expect(guidance?.textContent).toContain("Checking Stealth routes");
+    expect(guidance?.getAttribute("role")).toBe("status");
+    expect(document.getElementById("swap-receive-amount")?.getAttribute("aria-describedby")).toBe(
+      guidance?.id,
     );
+    expect(guidance?.classList.contains("sr-only")).toBe(true);
 
     finishLoad(
       new Response(JSON.stringify(capabilityBody()), {
@@ -493,11 +502,17 @@ describe("stealth blockers are triaged, not collapsed", () => {
         ),
       WAIT,
     );
+    expect(screen.getByText("Route list unavailable").closest(".sr-only")).toBeNull();
+    const retry = screen.getByRole("button", { name: candidateD() ? "Retry route data" : "Retry" });
+    expect(retry.hasAttribute("disabled")).toBe(false);
     expect((mode("Stealth") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(mode("Stealth"));
     expect(selected()).toEqual(["Stealth"]);
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
       "Stealth routes unavailable.",
+    );
+    expect(document.getElementById("stealth-destination-guidance")?.className).toBe(
+      "settlement-caption",
     );
     expect(document.body.textContent).not.toMatch(/temporarily unavailable/i);
     expect(screen.queryByText(/Stealth pays out on/)).toBeNull();
