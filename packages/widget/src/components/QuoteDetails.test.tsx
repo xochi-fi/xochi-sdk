@@ -12,6 +12,7 @@ function receipt(
   stealthAvailability: "available" | "pending" | "unavailable" = "available",
   market?: { preview?: boolean; bps?: number; routeCostBps?: number },
   look: "classic" | "candidate-d" = "classic",
+  costBps?: number,
 ) {
   const shielded = sendMode === "Shielded";
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
@@ -32,6 +33,7 @@ function receipt(
                   delivery: "exact" as const,
                 }),
               }),
+          costBps,
           marketImpactBps: market?.bps,
           routeCostBps: market?.routeCostBps,
           toAmount: "9600000",
@@ -75,7 +77,7 @@ it("keeps the Swap receipt's route and own-wallet description, never suggesting 
 });
 
 it("labels a confirmed Stealth send and sends edits back to Send", () => {
-  const { container } = receipt("Stealth");
+  const { container } = receipt("Stealth", "available", undefined, "classic", 380);
   expect(container.querySelector(".quote-route")).toBeNull();
   expect(screen.getByText("One-time destination")).toBeTruthy();
   expect(screen.getByText(/Increase it in Send\./)).toBeTruthy();
@@ -89,6 +91,20 @@ it("labels a confirmed Stealth send and sends edits back to Send", () => {
   fireEvent.click(fee);
   expect(summary.textContent).toBe("9.6 USDC, or a full refund.");
   expect(screen.getByRole("timer")).toBeTruthy();
+});
+
+it.each([
+  ["Stealth", 20, false],
+  ["Shielded", 380, true],
+  ["Shielded", 200, false],
+  ["Stealth", undefined, false],
+] as const)("attributes a 4%% %s loss with %s fee bps only to a majority", (mode, bps, costs) => {
+  receipt(mode, "available", undefined, "classic", bps);
+  expect(screen.getByText(/^You get about/).textContent).toBe(
+    costs
+      ? "You get about 4.0% less than you send, mostly network cost. Increase it in Send."
+      : "You get about 4.0% less than you send.",
+  );
 });
 
 it.each(["pending", "unavailable"] as const)("omits the Stealth label when %s", (availability) => {

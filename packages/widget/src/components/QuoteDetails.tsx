@@ -808,6 +808,11 @@ export function QuoteDetails({
     );
   }
 
+  // Compare twice the fee fraction with the loss. Allow for rounding at a tie.
+  const blameCosts = loss
+    ? loss.cause === "costs"
+    : !sendMode || (servedBps !== null && (2 * servedBps) / 10_000 > 1 - rate + Number.EPSILON);
+
   // Use the held quote on both sides when the fee breakdown replaces the fields.
   const sendPromise = sendMode && quote.quoteKind !== "preview" && !quote.guaranteedToAmount;
   const sendPayout = `${payoutLabel} ${tokenLabel(toSymbol)}${sendMode === "Shielded" ? " on zk.money" : ""}`;
@@ -944,7 +949,7 @@ export function QuoteDetails({
       {rateFlagged && (
         <p className="quote-rate-flag">
           You get about {stableShortfall?.toFixed(1)}% less than you send
-          {loss !== undefined && loss.cause !== "costs"
+          {!blameCosts
             ? "."
             : `, mostly network cost. ${sendMode ? "Increase it in Send." : "Increase the amount."}`}
         </p>
