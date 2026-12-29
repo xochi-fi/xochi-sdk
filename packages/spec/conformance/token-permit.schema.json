@@ -1,0 +1,286 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "token-permit",
+  "type": "object",
+  "required": [
+    "description",
+    "private_key_note",
+    "vectors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "private_key_note": {
+      "type": "string"
+    },
+    "vectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "chain_id",
+          "token",
+          "symbol",
+          "decimals",
+          "form",
+          "message_form",
+          "domain",
+          "domain_separator",
+          "permitted_amount",
+          "message",
+          "type_hash",
+          "struct_hash",
+          "digest",
+          "token_permit"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "chain_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "decimals": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "form": {
+            "enum": [
+              "standard",
+              "chain_address",
+              "salted",
+              "dai"
+            ]
+          },
+          "message_form": {
+            "enum": [
+              "confirmed",
+              "inferred"
+            ]
+          },
+          "domain": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "name",
+                  "version",
+                  "chainId",
+                  "verifyingContract"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "chainId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "verifyingContract": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "chainId",
+                  "verifyingContract"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "chainId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "verifyingContract": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "name",
+                  "version",
+                  "verifyingContract",
+                  "salt"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "verifyingContract": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "salt": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{64}$"
+                  }
+                }
+              }
+            ]
+          },
+          "domain_separator": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "permitted_amount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "message": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "owner",
+                  "spender",
+                  "value",
+                  "nonce",
+                  "deadline"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "owner": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "spender": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "deadline": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "holder",
+                  "spender",
+                  "nonce",
+                  "expiry",
+                  "allowed"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "holder": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "spender": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-f]{40}$"
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "expiry": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "allowed": {
+                    "const": true
+                  }
+                }
+              }
+            ]
+          },
+          "type_hash": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "struct_hash": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "token_permit": {
+            "type": "object",
+            "required": [
+              "value",
+              "nonce",
+              "signature"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "nonce": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{130}$"
+              }
+            }
+          },
+          "invalid_signatures": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "signature"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "enum": [
+                    "parity_v",
+                    "high_s",
+                    "compact",
+                    "other_signer"
+                  ]
+                },
+                "signature": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{128}([0-9a-f]{2})?$"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
