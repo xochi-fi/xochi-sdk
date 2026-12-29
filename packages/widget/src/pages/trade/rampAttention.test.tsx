@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { atomic } from "@xochi/client";
+import { STORAGE_KEYS } from "../../constants.js";
+import { ROUTE_RECEIVED } from "../../test/routePort.js";
+import { TEST_ACCOUNT, TEST_ACCOUNT_B } from "./harness.js";
+import { FULL_LOOK } from "./embedParams.js";
+import { WAIT } from "../../test/waitBudget.js";
+import type { WidgetEmbedConfig } from "../../config.js";
+
+const at = new Date().toISOString();
+const purchase = {
+  operation_id: "buy",
+  direction: "onramp",
+  wallet: TEST_ACCOUNT.toLowerCase(),
+  rail: { id: "wise", label: "Wise" },
+  pay: { asset: { kind: "fiat", currency: "USD", decimals: 2 }, atomic: atomic("2600") },
+  receive: ROUTE_RECEIVED,
+  quote_expires_at: at,
+  submitted: true,
+  state: "in_doubt",
+  terminal: false,
+  created_at: at,
+  updated_at: at,
+} as const;
+const deposit = {
+  id: "sale",
+  type: "offramp",
+  timestamp: Date.now(),
+  stage: "deposit",
+  status: "in_doubt",
+  data: { rail: "wise", currency: "USD", amount: "25000000" },
+} as const;
+const tab = (name: string) => screen.getByRole("tab", { name });
+const marked = (name: string) => tab(name + ", payment needs attention");
+
+// Each deployment configures its own document once, as in frameLook.test.tsx.
+async function deploy(staging: boolean) {
+  vi.resetModules();
+  const { configureWidget } = await import("../../config.js");
+  configureWidget({
+    apiUrl: "https://api.xochi.fi",
+    deployment: staging ? "staging" : "production",
+    look: staging ? "candidate-d" : "classic",
+    embedPresentations: ["candidate-d"],
+    solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false },
+    depositAttestationSigner: "",
+  });
+  const { Trade } = await import("../Trade.js");
+  const { apiStub, renderTrade } = await import("./harness.js");
+  const buy = await import("../../ramp/recovery/summaries.js");
+  const { upsertLocalOfframp } = await import("../../ramp/offramp/localOfframps.js");
+  const { OfframpPortContext } = await import("../../ramp/offramp/port.js");
+  const { memoryOfframpPort } = await import("../../test/offrampPort.js");
+  return {
+    buy,
+    cash: () => upsertLocalOfframp(TEST_ACCOUNT, deposit),
+    async open(embed: WidgetEmbedConfig = {}, count = 0) {
+      sessionStorage.setItem(
+        STORAGE_KEYS.walletSession,
+        JSON.stringify({ token: "harness-wallet-session", wallet: purchase.wallet }),
+      );
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/settlement": { body: { settlements: Array(count).fill({ status: "claimable" }) } },
+          "/api/intent/history": { body: { orders: [], hasMore: false } },
+        }),
+      );
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const read = vi
+        .spyOn((await port.runtime(TEST_ACCOUNT)).provider, "orderStatus")
+        .mockRejectedValue(new Error("offline"));
+      await renderTrade(
+        <OfframpPortContext value={port}>
+          <Trade look={FULL_LOOK} embed={embed} />
+        </OfframpPortContext>,
+        { connected: true, walletChainId: 8453 },
+      );
+      return read;
+    },
+  };
+}
+let modern: Awaited<ReturnType<typeof deploy>>, production: typeof modern;
+beforeAll(async () => {
+  modern = await deploy(true);
+  production = await deploy(false);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/");
+});
+
+for (const look of ["new", "mixed", "classic"]) {
+  it.each([0, 3, 99])(`${look} restores Buy on Swap with %i claims`, async (count) => {
+    const app = look === "new" ? modern : production;
+    app.buy.upsertRampSummary(purchase);
+    await app.open(look === "mixed" ? { presentation: "candidate-d" } : {}, count);
+    expect(tab("Swap").getAttribute("aria-selected")).toBe("true");
+    const claims = look === "classic" ? "Claims" : "Claim";
+    await screen.findByRole(
+      "tab",
+      { name: count ? `${claims}, ${count} ready to claim` : claims },
+      WAIT,
+    );
+    if (look === "classic") {
+      tab("Trade");
+      marked("Buy");
+      fireEvent.click(tab("Transfer"));
+      fireEvent.click(marked("Trade"));
+      tab("Trade");
+      marked("Buy");
+    } else {
+      fireEvent.click(marked("Ramp"));
+      marked("Ramp");
+      marked("Buy");
+    }
+  });
+}
+
+it("restores a deposit, keeps its dot while hidden and rechecks on return", async () => {
+  modern.cash();
+  const read = await modern.open();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(marked("Ramp"));
+  fireEvent.click(marked("Cash out"));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1), WAIT);
+  fireEvent.click(tab("Swap"));
+  fireEvent.click(marked("Ramp"));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2), WAIT);
+  marked("Cash out");
+  marked("Ramp");
+});
+
+it("ignores another wallet and unoffered destinations, even when saved", async () => {
+  modern.buy.upsertRampSummary({ ...purchase, wallet: TEST_ACCOUNT_B.toLowerCase() });
+  modern.cash();
+  await modern.open({ modes: ["swap", "onramp"] });
+  tab("Ramp");
+  act(() => modern.buy.upsertRampSummary(purchase));
+  fireEvent.click(marked("Ramp"));
+  expect(screen.queryByRole("tab", { name: /^Buy/ })).toBeNull();
+});
+
+it("leaves a host without Ramp unmarked", async () => {
+  modern.cash();
+  await modern.open({ rampProviders: [] });
+  expect(screen.queryByRole("tab", { name: /Ramp|payment needs attention/ })).toBeNull();
+});
