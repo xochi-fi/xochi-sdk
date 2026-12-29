@@ -19,7 +19,6 @@ import { estimateUsdFrom, usePrices } from "../../hooks/usePrices.js";
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
 import {
   useEffect,
-  useLayoutEffect,
   useId,
   useRef,
   useState,
@@ -127,7 +126,6 @@ export interface TrustRowGuideControls {
 interface SwapPanelProps {
   quotesSuspended?: boolean;
   enableHighFeeAcknowledgement?: boolean;
-  onSignInHeader?: (shown: boolean) => void;
   hostCantonRecipient?: HostCantonRecipient | null;
   /** The first-party host connects Metatarz for the recipient (`connectCanton`). */
   connectHostCanton?: () => Promise<CantonConnectResult>;
@@ -179,7 +177,6 @@ export function SwapPanel({
   guideActivity,
   onTransfer,
   enableHighFeeAcknowledgement = false,
-  onSignInHeader,
 }: SwapPanelProps = {}) {
   // Candidate D draws its own parts (`CandidateDSwap.tsx`).
   const look = useLook();
@@ -651,13 +648,6 @@ export function SwapPanel({
     !excessiveSlippage &&
     !flowOpen &&
     !stealthUnavailable;
-  const signInHeader =
-    !candidateD && !!sendRecipient && highFeeCardOpen && !!highFeeReview?.needsSignIn;
-  useLayoutEffect(() => {
-    if (!signInHeader) return;
-    onSignInHeader?.(true);
-    return () => onSignInHeader?.(false);
-  }, [signInHeader, onSignInHeader]);
   // A declined quote has no payout; an open high-fee review states the reviewed one.
   const reviewedPayout = highFeeCardOpen && anchor !== "receive" ? reviewedTerms : null;
   const shownPayout = reviewedPayout ? reviewedPayout.receiveField : payoutField;

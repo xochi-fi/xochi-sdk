@@ -1082,8 +1082,7 @@ export function Trade({
 
   const short = useMediaQuery("(max-height: 629px)", false);
   const { save } = usePreferences();
-  const [signInHeader, setSignInHeader] = useState(false);
-  const compactBar = short && !candidateD && !save && !(signInHeader && !receive);
+  const compactBar = short && !candidateD && !save;
   const cardWallet =
     candidateD &&
     ((selectedTab === "trade" && tradeMode === "swap") ||
@@ -1300,7 +1299,6 @@ export function Trade({
                       (selectedTab === "send" && showSendQuote && !receive)
                     )
                   }
-                  onSignInHeader={setSignInHeader}
                   enableHighFeeAcknowledgement={enableHighFeeAcknowledgement}
                   hostCantonRecipient={tradeMode === "swap" ? hostCantonRecipient : null}
                   connectHostCanton={tradeMode === "swap" ? connectHostCanton : undefined}

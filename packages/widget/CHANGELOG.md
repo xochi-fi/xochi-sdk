@@ -14,7 +14,7 @@
 
 ### Changed
 
-- In short classic embeds, Wallet preferences sits beside the tabs as a wallet icon. The Transfer sign-in header keeps its text button.
+- In short classic embeds, Wallet preferences sits beside the tabs as a wallet icon.
 
 - Transfer groups Wallet and Stealth funds beside Send and Receive. Below 424 px Wallet uses its icon alone. Its accessible name stays the same.
 - In the classic look, Transfer shows the recipient and privacy details above the amounts. Opening fees replaces the amounts with a payment and refund summary. Long recipient names open on a tap, including on Public review.

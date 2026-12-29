@@ -552,11 +552,11 @@
   width: 100%;
 }
 
-/* Keep the chip in tab order. Sign-in needs the preferences control beside it. */
+/* Keep the chip in tab order. Only the full sign-in header shares its row with preferences. */
 @media (max-height: 629px) {
   :root:not([data-look])
     .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
-      :has([data-sign-in])
+      :has([data-sign-in]):has(> .widget-bar:not(.widget-bar--compact))
     )
     > .widget-bar:has(> .account-chip) {
     position: relative;
@@ -565,7 +565,7 @@
 
   :root:not([data-look])
     .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
-      :has([data-sign-in])
+      :has([data-sign-in]):has(> .widget-bar:not(.widget-bar--compact))
     )
     > .widget-bar
     > .account-chip {
@@ -578,7 +578,7 @@
 
   :root:not([data-look])
     .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
-      :has([data-sign-in])
+      :has([data-sign-in]):has(> .widget-bar:not(.widget-bar--compact))
     )
     > .widget-bar
     > .account-chip::after {

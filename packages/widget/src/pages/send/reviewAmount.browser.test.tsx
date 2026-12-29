@@ -59,7 +59,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
             const review = {needsSignIn:signedOut, expiresAt:document.title === "expired" ? 0 : undefined};
             const payout = "4680118517760000000000";
             return <QueryClientProvider client={client}>
-              <div className="widget-bar">
+              <div className="widget-bar widget-bar--compact">
                 <div className="order-type-toggle widget-tabs">
                   {["Trade","Transfer","Activity","Claims"].map(t=>
                     <button className="type-btn widget-tabs__tab" key={t}>{t}</button>)}
@@ -171,6 +171,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
         await expect
           .poll(() => page.locator(".high-fee-review__action").allInnerTexts())
           .toEqual([primary, "Not now"]);
+        expect(await chip.evaluate((el) => getComputedStyle(el).position)).toBe("absolute");
         if (mode !== "sign-in") return;
         const primaryButton = page.locator("[data-sign-in]");
         await primaryButton.click();
@@ -186,7 +187,7 @@ describe.skipIf(!available)("the amount in Send's review", () => {
         );
         expect(retry.y).toBe(cancel.y);
         expect(retry.height).toBe(44);
-        expect(await chip.evaluate((el) => getComputedStyle(el).position)).not.toBe("absolute");
+        expect(await chip.evaluate((el) => getComputedStyle(el).position)).toBe("absolute");
         return;
       }
       const fee = page.locator(".quote-fee-toggle");
