@@ -94,8 +94,8 @@ export function RampRails({
     currency,
     account,
     enabled: active && !unsupportedCurrency,
-    // A selected rail is mid-review (renderSelected): a new offer would supersede its quote.
-    autoRefresh: selected === undefined && locked === undefined,
+    // A selected app keeps its offer fresh under the review only while someone is here.
+    autoRefresh: locked ? false : selected === undefined ? true : "present",
   });
 
   const checked =

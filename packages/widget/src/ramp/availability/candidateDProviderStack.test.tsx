@@ -8,6 +8,10 @@ import { frameExtent } from "../../lib/frameExtent.js";
 import { RailPicker } from "./RailTiles.js";
 import type { RailCard } from "./model.js";
 import { expandUnavailableApps } from "../../test/openRampPicker.js";
+import { apiStub, renderTrade, TEST_ACCOUNT } from "../../pages/trade/harness.js";
+import { memoryOfframpPort } from "../../test/offrampPort.js";
+import { PaymentAppSend } from "../offramp/PaymentAppSend.js";
+import { OfframpPortContext } from "../offramp/port.js";
 
 configureWidget({
   apiUrl: "https://api.xochi.fi",
@@ -104,11 +108,30 @@ describe("Candidate D payment-provider stack", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("names only the Cash out apps that pay the chosen currency before any is read", async () => {
+    vi.stubGlobal("fetch", apiStub({}));
+    await renderTrade(
+      <OfframpPortContext value={memoryOfframpPort({ account: TEST_ACCOUNT })}>
+        <PaymentAppSend active />
+      </OfframpPortContext>,
+      { connected: true },
+    );
+    const named = () =>
+      screen
+        .getByRole("button", { name: /^Payout app/ })
+        .getAttribute("aria-label")!
+        .split(/: |\./)[1];
+    expect(named()).toBe("Venmo, Revolut, Wise, Zelle, Cash App, Chime, X Money");
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    expect(named()).toBe("Revolut, Wise");
+    vi.unstubAllGlobals();
+  });
+
   it("summarizes live no-offer cards and keeps their real reasons in the dialog", () => {
     applyLook("candidate-d");
     const cards = [
       blocked("venmo", "Venmo", "temporarily_unavailable"),
-      blocked("chime", "Chime", "not_supported"),
+      blocked("upi", "UPI", "not_supported"),
     ];
     render(
       <RailPicker
@@ -119,7 +142,7 @@ describe("Candidate D payment-provider stack", () => {
       />,
     );
 
-    const trigger = screen.getByRole("button", { name: /^Payment app: Venmo, Chime/ });
+    const trigger = screen.getByRole("button", { name: /^Payment app: Venmo, UPI/ });
     fireEvent.focus(trigger);
     const preview = screen.getByRole("tooltip");
     expect(preview.textContent).toMatch(/No payment apps for this amount/);
@@ -136,7 +159,7 @@ describe("Candidate D payment-provider stack", () => {
     expandUnavailableApps(dialog);
     const unavailable = dialog.querySelector<HTMLElement>(".ramp-unavailable")!;
     expect(within(unavailable).getByRole("img", { name: "Venmo" })).toBeTruthy();
-    expect(within(unavailable).getByText("Chime")).toBeTruthy();
+    expect(within(unavailable).getByText("UPI")).toBeTruthy();
     // Readable without a pointer to hover: not a title, not screen-reader text.
     for (const reason of [/No liquidity right now/, /Not for this amount/])
       expect(within(unavailable).getByText(reason).className).toBe("ramp-unavailable__reason");

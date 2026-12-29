@@ -365,7 +365,7 @@ it("requires the original wallet, offering abandonment only for an unsubmitted f
   expect(screen.queryByRole("button", { name: /Discard/ })).toBeNull();
   // Another wallet's (or a disconnected browser's) purchase is never dismissed here.
   expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
-  expect(screen.getByText(/Status unknown. Don’t pay again./)).toBeTruthy();
+  expect(screen.getByText(/Payment unconfirmed. Don’t pay again./)).toBeTruthy();
   expect(h.resumes()).toBe(0);
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 });
@@ -420,7 +420,7 @@ it("lists only the connected wallet's sanitized purchases in Activity", () => {
   const rows = screen.getAllByRole("listitem");
   expect(rows).toHaveLength(1);
   expect(rows[0].textContent).toContain("25 USDC");
-  expect(rows[0].textContent).toContain("Unknown. Check before sending again");
+  expect(rows[0].textContent).toContain("Payment unconfirmed. Don’t pay again");
 });
 
 it("frees Buy once a resumed purchase's intent was cancelled in Peer (the owner's state)", async () => {
@@ -467,7 +467,7 @@ it("lets the buyer dismiss a purchase whose status stays unknown", async () => {
   // Activity says what it is: a signaled purchase dismissed here, not "nothing sent".
   cleanup();
   render(<RampActivityList ramps={listRampSummaries()} wallet={ACCOUNT} />);
-  expect(screen.getByRole("listitem").textContent).toContain("Dismissed here, outcome unknown");
+  expect(screen.getByRole("listitem").textContent).toContain("Payment unconfirmed. Dismissed");
 });
 
 it("offers Cancel order on a resumed purchase whose intent is still open", async () => {
@@ -480,7 +480,7 @@ it("offers Cancel order on a resumed purchase whose intent is still open", async
   fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
   // A resumed purchase may have been paid from an earlier page: the confirm says so.
   expect(
-    screen.getByText("Only if you haven’t paid: a payment already sent is lost."),
+    screen.getByText("Only if you haven’t paid, in any currency: a sent payment is lost."),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Yes, cancel" }));
   await screen.findByText("Order cancelled");

@@ -8,6 +8,12 @@ All notable changes to `@xochi/spec` are documented here. Format follows [Keep a
 
 - `SOLVER-RFC.md`: cleanup. Section 13 and Appendix C moved to `SOLVER-RFC-FIRM-LIQUIDITY.md` with section numbers unchanged; reserve measurements moved to `SOLVER-RFC-NOTES.md`. Proposed rules added for bid confidentiality, warm-up, leaving, griefing, scoring without the venue and approval before P3. No signed byte or vector moves.
 
+## [0.21.0] - 2026-12-29
+
+### Added
+
+- `SPEC.md` §3.10 defines token approval by signature for Permit2 pulls, including the quote and execute fields, the four EIP-712 forms and the refusal and retry rules. `conformance/token-permit.json` and its schema cover exact and unlimited approval and invalid signatures. Regenerate with `npm run generate:token-permit`.
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

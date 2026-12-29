@@ -4,6 +4,21 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-25
+
+### Fixed
+
+- The Peer bridge keeps each captured row's `originalIndex` (its place in the payment app's history, hidden rows included) and `state`. Without them a Revolut payment below a hidden row (a card payment, a top-up) was proved by the wrong index, and Peer's attestation refused it.
+- An extension error that names no request (`requestId: ""`, what PeerAuth sends when it cannot start a capture) now crosses as `errorMessage: "error"` instead of being dropped.
+- A capture the host refuses reaches the frame's watchers as an error result at once. Not while an earlier capture of this frame is open (its watchers still wait on it), and not when only the frame's own wait ran out (a slow host may still open the extension).
+- `PEER_CAPTURE_WINDOW_MS` and `PEER_ENROLL_CAPTURE_WINDOW_MS` are 15 minutes, the extension's own capture deadline: the buyer signs in to the payment app's website first, which often took longer than the old 2 minutes.
+
+## [0.18.1] - 2026-12-23
+
+### Added
+
+- `ramp:terminal` may carry `outcome: "cancelled"`: the user cancelled the order (its `peer` stays `failed`). The bridge passes only that value, and only with `peer: "failed"`; any other `outcome` is stripped and the event still arrives. A host that ignores the field reads the event as before.
+
 ## [0.18.0] - 2026-12-21
 
 ### Added

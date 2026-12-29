@@ -5,13 +5,16 @@
  * DOM (hidden) so the button's aria-controls always resolves.
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { setFrameExtent } from "../lib/frameExtent.js";
 import { InfoButton } from "./InfoButton.js";
 
 export function InfoPopover({
   label,
   align = "end",
   className,
+  icon,
+  extendsFrame = false,
   children,
 }: {
   /** Names the button and the dialog. */
@@ -19,12 +22,22 @@ export function InfoPopover({
   /** Which edge of the button the panel lines up with. */
   align?: "start" | "end";
   className?: string;
+  /** The button's mark instead of the (i) (`InfoButton`). */
+  icon?: ReactNode;
+  /** The embed frame grows to hold the panel: it can end below the page. */
+  extendsFrame?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open || !extendsFrame || !panel.current) return;
+    setFrameExtent(panel, panel.current.getBoundingClientRect().bottom + window.scrollY + 8);
+    return () => setFrameExtent(panel, null);
+  }, [open, extendsFrame]);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -49,9 +62,11 @@ export function InfoPopover({
         label={label}
         expanded={open}
         controls={id}
+        icon={icon}
         onClick={() => setOpen((value) => !value)}
       />
       <div
+        ref={panel}
         id={id}
         role="dialog"
         aria-label={label}

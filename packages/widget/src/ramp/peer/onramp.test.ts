@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserRampOperationStore, createRampClient, parseRamp } from "@xochi/client";
 import { createRampEmitter } from "../../lib/rampLifecycle.js";
 import {
+  CLOSED_SETTLE_MS,
   createPeerOnrampProvider,
   peerIdentityAction,
   PeerIdentityRequired,
@@ -9,6 +10,7 @@ import {
   type PeerBuyerDriver,
 } from "./onramp.js";
 import { buyerHarness as buildHarness, SIGNAL_TX } from "../../test/buyerPort.js";
+import { peerPayeeHash } from "./payeeHash.js";
 import type { PeerMetadataMessage } from "@zkp2p/sdk";
 import { formatUnits } from "viem";
 import { peerPayable } from "./paymentGuide.js";
@@ -94,15 +96,39 @@ describe("Peer buyer provider", () => {
     await h.runtime.provider.approve(h.preview, context());
     expect(h.extension.opens).toBe(0);
     expect(h.runtime.openFromGesture(h.preview.operation_id)).toBe(true);
-    const pending = h.runtime.provider.interact(h.preview.operation_id, context());
-    for (const field of ["platform", "recipient", "amount", "currency"]) {
+    let pending = h.runtime.provider.interact(h.preview.operation_id, context());
+    // Another app's result is not this capture's: ignored.
+    const venmo = h.goodCapture();
+    venmo.platform = "venmo";
+    h.extension.deliver(venmo);
+    expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
+    // A lapsed result is an earlier capture's, not this one's answer: ignored.
+    const lapsed = h.goodCapture();
+    lapsed.expiresAt = h.clock.now - 1;
+    h.extension.deliver(lapsed);
+    expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
+    // PeerAuth answers a capture once: an unreadable amount or currency ends it,
+    // fulfilling nothing, with "Capture again".
+    for (const field of ["amount", "currency"]) {
       const bad = h.goodCapture();
-      if (field === "platform") bad.platform = "venmo";
-      else bad.metadata[0][field] = "mismatch";
+      bad.metadata[0][field] = "mismatch";
       h.extension.deliver(bad);
-      expect(h.runtime.phase(h.preview.operation_id)).toBe("capture");
+      await pending;
+      expect(h.runtime.phase(h.preview.operation_id)).toBe("choose");
       expect(h.counts().fulfills).toBe(0);
+      expect(h.runtime.openFromGesture(h.preview.operation_id)).toBe(true);
+      pending = h.runtime.provider.interact(h.preview.operation_id, context());
     }
+    // A payment to someone else is no match: the buyer may pick it, or capture again.
+    const other = h.goodCapture();
+    other.metadata[0].recipient = "mismatch";
+    h.extension.deliver(other);
+    expect((await pending).peer.state).toBe("action_required");
+    expect(h.runtime.phase(h.preview.operation_id)).toBe("choose");
+    expect(h.runtime.paymentMiss(h.preview.operation_id)?.reason).toBe("recipient");
+    expect(h.runtime.openFromGesture(h.preview.operation_id)).toBe(true);
+    pending = h.runtime.provider.interact(h.preview.operation_id, context());
+    expect(h.runtime.paymentChoices(h.preview.operation_id)).toEqual([]);
     h.extension.deliver(h.goodCapture());
     expect((await pending).peer.state).toBe("action_required");
     expect(h.runtime.phase(h.preview.operation_id)).toBe("finalize");
@@ -117,6 +143,123 @@ describe("Peer buyer provider", () => {
       payout_state: "released",
     });
     expect(h.counts()).toEqual({ signals: 1, fulfills: 1 });
+  });
+  it("waits on an order closed on-chain before Peer says how, and lets it be dismissed only after an hour", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    // Past its expiry, then seen closed on-chain before Peer's record says how.
+    h.clock.now += 24 * 3_600_000;
+    h.setPayout("settling");
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    // Likely paid in Peer's app, maybe held: hiding it would lose the order.
+    h.clock.now += CLOSED_SETTLE_MS - 1;
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("in_doubt");
+    expect(h.runtime.dismissible(id)).toBe(false);
+    // Peer's record never says (a manual release): the buyer may hide it after an hour.
+    h.clock.now += 1;
+    expect(h.runtime.dismissible(id)).toBe(true);
+    h.setPayout("paid");
+    expect((await h.runtime.provider.status(id)).peer.state).toBe("completed");
+  });
+  it("proves a Revolut payee by its on-chain hash, even when Peer's text for it differs", async () => {
+    const h = await buyerHarness(undefined, undefined, undefined, "revolut");
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
+    const paid = (recipient: string) => {
+      const message = h.goodCapture();
+      Object.assign(message.metadata[0], {
+        amount: `-${payable.minor}`,
+        recipient,
+        state: "COMPLETED",
+        originalIndex: 2,
+      });
+      return message;
+    };
+    const capture = async (message: PeerMetadataMessage) => {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      h.extension.deliver(message);
+      await pending;
+      return h.runtime.phase(id);
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // Revolut lists the handle Peer hashed ("maker7"); Peer's text for it differs.
+      h.setPayeeHash(peerPayeeHash("maker7"));
+      // Peer's own text for the payee, but not the account the intent pays: refused.
+      expect(await capture(paid(h.privateRecipient))).toBe("choose");
+      expect(h.runtime.paymentMiss(id)?.reason).toBe("recipient");
+      // The account the intent pays, as Revolut lists it: proved.
+      expect(await capture(paid("maker7"))).toBe("finalize");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  it.each([
+    ["Revolut with no known payee hash", "revolut", undefined],
+    ["another rail, whose history may list a name", "wise", "0x" + "9".repeat(64)],
+  ] as const)("compares handles as text for %s", async (_name, rail, payeeHash) => {
+    const h = await buyerHarness(undefined, undefined, undefined, rail);
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    h.setPayeeHash(payeeHash);
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const message = h.goodCapture();
+    if (rail === "revolut") {
+      const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
+      Object.assign(message.metadata[0], {
+        amount: `-${payable.minor}`,
+        state: "COMPLETED",
+        // As written, without @ and case: the text match Revolut always had.
+        recipient: `@${h.privateRecipient.toUpperCase()}`,
+      });
+    }
+    h.extension.deliver(message);
+    await pending;
+    expect(h.runtime.phase(id)).toBe("finalize");
+  });
+  it("reads a history with only older payments as nothing paid yet, not another account", async () => {
+    // The owner's retest: Revolut listed 3 older transfers to other accounts;
+    // the new one was still pending, so Revolut hid it (no completion date).
+    const h = await buyerHarness(undefined, undefined, undefined, "revolut");
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      const message = h.goodCapture();
+      const before = new Date(h.clock.now - 86_400_000).toISOString();
+      message.metadata = [0, 1, 2].map((index) => ({
+        ...message.metadata[0],
+        recipient: "and7080",
+        amount: "-342",
+        state: "COMPLETED",
+        date: before,
+        originalIndex: index,
+      }));
+      h.extension.deliver(message);
+      await pending;
+      expect(h.runtime.paymentMiss(id)?.reason).toBe("date_window");
+      // The way back to paying exists while the order is open, and not after.
+      expect(h.runtime.canBackToPayment(id)).toBe(true);
+      h.clock.now += 24 * 3_600_000;
+      expect(h.runtime.canBackToPayment(id)).toBe(false);
+      expect(h.runtime.backToPayment(id)).toBe(false);
+      expect(warn).toHaveBeenCalledWith(
+        "[xochi-widget] Peer capture: no matching payment",
+        expect.stringContaining('"reasons":{"date_window":3}'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
   it("accepts the quote rounded up to whole cents, the amount the buyer is told to send", async () => {
     const h = await buyerHarness();
@@ -138,31 +281,170 @@ describe("Peer buyer provider", () => {
     await h.runtime.provider.approve(h.preview, context());
     const id = h.preview.operation_id;
     expect(h.runtime.rail(id)).toBe("revolut");
-    expect(h.runtime.openFromGesture(id)).toBe(true);
-    const pending = h.runtime.provider.interact(id, context());
     const payable = peerPayable(`${formatUnits(BigInt(h.preview.pay.atomic), 6)} USD`)!;
     const row = (amount: string, extra: Record<string, unknown> = {}) => {
       const message = h.goodCapture();
       Object.assign(message.metadata[0], {
         amount,
-        // Revolut shows the payee as its handle, possibly with an @.
-        recipient: `@${h.runtime.paymentRecipient(id)!.toUpperCase()}`,
+        // Revolut lists the payee's username: the handle Peer hashed.
+        recipient: h.runtime.paymentRecipient(id)!,
         state: "COMPLETED",
         originalIndex: 7,
         ...extra,
       });
       return message;
     };
+    // One capture per result (PeerAuth answers a capture once).
+    const capture = async (message: ReturnType<typeof row>) => {
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      h.extension.deliver(message);
+      await pending;
+      return h.runtime.phase(id);
+    };
     // A received payment (positive) and an unfinished one are never this payment.
-    h.extension.deliver(row(payable.minor.toString()));
-    h.extension.deliver(row(`-${payable.minor}`, { state: "PENDING" }));
-    h.extension.deliver(row(`-${payable.minor - 1n}`));
-    expect(h.runtime.phase(id)).toBe("capture");
-    h.extension.deliver(row(`-${payable.minor}`));
-    await pending;
-    expect(h.runtime.phase(id)).toBe("finalize");
+    expect(await capture(row(payable.minor.toString()))).toBe("choose");
+    expect(await capture(row(`-${payable.minor}`, { state: "PENDING" }))).toBe("choose");
+    expect(await capture(row(`-${payable.minor}`))).toBe("finalize");
     await h.runtime.provider.interact(id, context());
     expect(h.proofs()).toEqual([{ ...h.goodCapture().metadata[0].params, index: 7 }]);
+  });
+  it("lists the buyer's own payments when none matched, and proves the one picked", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    // Paid in SGD, as on the live 0.19.18 purchase; an older payment is not listed.
+    const message = h.goodCapture();
+    const sgd = { ...message.metadata[0], currency: "SGD", amount: "3.09119" };
+    const before = {
+      ...message.metadata[0],
+      date: new Date(Date.parse(message.metadata[0].date!) - 3_600_000).toISOString(),
+    };
+    message.metadata = [sgd, before];
+    h.extension.deliver(message);
+    expect((await pending).peer.state).toBe("action_required");
+    expect(h.runtime.phase(id)).toBe("choose");
+    expect(h.runtime.paymentMiss(id)).toEqual({ reason: "currency", currencies: ["SGD"] });
+    const choices = h.runtime.paymentChoices(id);
+    expect(choices).toEqual([
+      {
+        key: expect.any(String),
+        amount: "3.09119",
+        currency: "SGD",
+        at: Date.parse(sgd.date!),
+        payee: h.privateRecipient,
+      },
+    ]);
+    // Nothing private reaches the list: no params, no session material.
+    expect(JSON.stringify(choices)).not.toContain(h.privateMaterial);
+    expect(() => h.runtime.choosePayment(id, "not-a-key")).toThrow("invalid_request");
+    expect(h.runtime.choosePayment(id, choices[0].key).peer.state).toBe("action_required");
+    expect(h.runtime.phase(id)).toBe("finalize");
+    await h.runtime.provider.interact(id, context());
+    expect(h.proofs()).toEqual([sgd.params]);
+    expect(h.counts().fulfills).toBe(1);
+  });
+  it.each([
+    ["Peer refuses the proof", new Error("attestation_refused"), "refused"],
+    ["the wallet check stops it before sending", new Error("fulfill_not_sent"), "not_sent"],
+  ] as const)(
+    "keeps the order open when %s, so the buyer can capture again",
+    async (_name, error, reason) => {
+      const h = await buyerHarness();
+      await h.runtime.provider.preview(h.intent, h.offer);
+      await h.runtime.provider.approve(h.preview, context());
+      const id = h.preview.operation_id;
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const pending = h.runtime.provider.interact(id, context());
+      h.extension.deliver(h.goodCapture());
+      await pending;
+      h.failFulfill(error);
+      const snap = await h.runtime.provider.interact(id, context());
+      expect(snap.peer.state).toBe("action_required");
+      expect(h.runtime.phase(id)).toBe("choose");
+      expect(h.runtime.paymentMiss(id)?.reason).toBe(reason);
+      expect(h.runtime.paymentChoices(id)).toEqual([]);
+      // A status read leaves it there; capturing again works.
+      await h.runtime.provider.status(id);
+      expect(h.runtime.phase(id)).toBe("choose");
+      expect(h.runtime.openFromGesture(id)).toBe(true);
+      const again = h.runtime.provider.interact(id, context());
+      h.extension.deliver(h.goodCapture());
+      await again;
+      expect(h.runtime.phase(id)).toBe("finalize");
+    },
+  );
+  it("keeps the proof after a wallet no, so Confirm payment works again", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    h.extension.deliver(h.goodCapture());
+    await pending;
+    h.failFulfill(Object.assign(new Error("User rejected the request."), { code: 4001 }));
+    expect((await h.runtime.provider.interact(id, context())).peer.state).toBe("action_required");
+    expect(h.runtime.phase(id)).toBe("finalize");
+    expect(h.runtime.paymentMiss(id)).toBeUndefined();
+    await h.runtime.provider.interact(id, context());
+    expect(h.counts().fulfills).toBe(1);
+  });
+  it("lists only payments the capture can prove, and none after its session lapsed", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const message = h.goodCapture();
+    const row = message.metadata[0];
+    message.metadata = [
+      { ...row, currency: "SGD" },
+      // Not in the capture's own params: Peer could never verify it.
+      { ...row, currency: "EUR", params: { selection: "other" } },
+    ];
+    h.extension.deliver(message);
+    await pending;
+    const choices = h.runtime.paymentChoices(id);
+    expect(choices.map((choice) => choice.currency)).toEqual(["SGD"]);
+    h.clock.now = message.expiresAt + 1;
+    h.runtime.choosePayment(id, choices[0].key);
+    expect(h.runtime.phase(id)).toBe("choose");
+    expect(h.runtime.paymentMiss(id)?.reason).toBe("capture_expired");
+    expect(h.runtime.paymentChoices(id)).toEqual([]);
+    expect(h.counts().fulfills).toBe(0);
+  });
+  it("names two exact matches as ambiguous, whatever else missed", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    await h.runtime.provider.approve(h.preview, context());
+    const id = h.preview.operation_id;
+    expect(h.runtime.openFromGesture(id)).toBe(true);
+    const pending = h.runtime.provider.interact(id, context());
+    const message = h.goodCapture();
+    const row = message.metadata[0];
+    message.metadata = [row, { ...row }, { ...row, currency: "SGD" }];
+    h.extension.deliver(message);
+    await pending;
+    expect(h.runtime.paymentMiss(id)?.reason).toBe("ambiguous_rows");
+  });
+  it("words a Peer support mail with the order link and the issue", async () => {
+    const h = await buyerHarness();
+    await h.runtime.provider.preview(h.intent, h.offer);
+    const id = h.preview.operation_id;
+    expect(h.runtime.supportLink(id, "x")).toBeUndefined();
+    await h.runtime.provider.approve(h.preview, context());
+    const link = new URL(h.runtime.supportLink(id, "Paid in SGD, not USD.")!);
+    expect(link.protocol).toBe("mailto:");
+    expect(link.pathname).toBe("support@peer.xyz");
+    expect(link.searchParams.get("subject")).toBe(`Report an issue: ${h.privateHash}`);
+    expect(link.searchParams.get("body")).toBe(
+      `Order link (peer.xyz URL): https://app.peer.xyz/explorer/buy/${h.privateHash}\n\nIssue: Paid in SGD, not USD.\n`,
+    );
   });
   it("logs why a captured history has no matching payment, in bounded codes", async () => {
     const h = await buyerHarness();
@@ -188,6 +470,8 @@ describe("Peer buyer provider", () => {
         reasons: { currency: 1 },
         currencies: ["SGD"],
         expected: "USD",
+        payee: "text",
+        choices: 1,
       });
       // No payee, amount, date or params reach the log.
       expect(detail).not.toContain(h.privateRecipient);

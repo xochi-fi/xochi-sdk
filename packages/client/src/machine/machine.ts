@@ -1,18 +1,14 @@
 import {
   NATIVE_ETH_ASSET_ID,
-  assertLongTailFirmQuote,
   signedPullRecord,
   type LongTailQuoteOptions,
   type LongTailSellerPins,
   type VerifiedLongTailQuote,
 } from "@xochi/signer";
 import type { ExpandedRoutePolicy } from "../routeModel.js";
-import {
-  TRUSTED_LONG_TAIL_SELLERS,
-  longTailSellerPinsFor,
-  trustedLongTailSellerPins,
-} from "../shared/longTailSellers.js";
+import { sellerPins } from "../longTailPins.js";
 import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/longTailProceeds.js";
+import { NEEDS_WALLET } from "../shared/quoteErrors.js";
 import { getTokenInfoForChain } from "../shared/tokens.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
@@ -97,7 +93,12 @@ import {
   type DepositAttestationResult,
   type StoredDepositAttestation,
 } from "./deposit.js";
-import { checkSignableQuote, servedLongTailQuote, type EscrowPins } from "./quoteChecks.js";
+import {
+  assertAtomicLongTailQuote,
+  checkSignableQuote,
+  servedLongTailQuote,
+  type EscrowPins,
+} from "./quoteChecks.js";
 import { recipientEchoError } from "./recipientEcho.js";
 import { validatePayoutPin, validateSolverPin, type SolverPinConfig } from "./solverPin.js";
 import {
@@ -224,8 +225,7 @@ export interface MachineConfig {
   /**
    * Narrows the pinned long-tail seller allowlist (`TRUSTED_LONG_TAIL_SELLERS`)
    * for this host: a window here that the allowlist does not cover is dropped,
-   * never trusted. Absent, the allowlist applies as shipped (empty: no firm
-   * long-tail quote is signable).
+   * never trusted. Absent, the allowlist applies as shipped.
    */
   longTailSellers?: LongTailSellerPins;
   /**
@@ -975,6 +975,16 @@ function receiveCeiling(m: Model, ctx: Context, opts: QuoteOpts): string | undef
     : undefined;
 }
 
+/**
+ * A quote refused before anything was sent. No answer is coming, so a form that
+ * was loading one goes back to idle, without the quote it was replacing.
+ */
+function refuseUnsent(m: Model, fx: Effect[], opts: QuoteOpts, error: string): Model {
+  endAllocation(fx, opts, false);
+  const loading = m.intent.status === "quoting";
+  return patch(m, loading ? { status: "idle", quote: null, error } : { error });
+}
+
 function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model {
   // "May have moved" holds until Reset: no quote lands over it and offers the
   // trade again before the user has checked what the last order did.
@@ -1015,15 +1025,19 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
     endAllocation(fx, opts, false);
     return patch(m, { error: "This route is not available right now." });
   }
+  if (shieldedLongTail(ctx)) {
+    log(fx, "error", `${LOG} ${SHIELDED_LONG_TAIL}`);
+    return refuseUnsent(m, fx, opts, "This route is not available right now.");
+  }
   const access = quoteAccessDecision({
     connected: !!address,
     settlementPreference: ctx.settlementPreference,
     isDepositOrigin: depositOrigin,
     allocateDepositRoute: !!opts.allocate,
   });
-  if (access === "needs_wallet" || (!address && ctx.expandedRoute?.quote === "firm")) {
-    endAllocation(fx, opts, false);
-    return patch(m, { error: "Connect a wallet to quote this route" });
+  const firmCorridor = ctx.expandedRoute?.quote === "firm" && ctx.expandedRoute.newCorridor;
+  if (access === "needs_wallet" || (!address && firmCorridor)) {
+    return refuseUnsent(m, fx, opts, NEEDS_WALLET);
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const ceiling = receiveCeiling(m, ctx, opts);
@@ -1615,7 +1629,11 @@ function acceptQuote(
     next = transition(m, fx, "quoted", { ...quoteState, pollExhausted: false });
   }
   // Only if it landed: a refused move leaves the old quote, and its trade, held.
-  if (next.intent.quote === quote) next = { ...next, quotedTrade: tradeKey(flight.ctx) };
+  if (next.intent.quote === quote) {
+    next = { ...next, quotedTrade: tradeKey(flight.ctx) };
+    // A firm quote for the form as it stands answers a re-ask still waiting to go out.
+    if (flight.silent && !quote.preview) clearTimer(fx, "debounce");
+  }
 
   const refreshMs = computeRefreshDelayMs(quote.expiry, now, QUOTE_REFRESH_BUFFER_MS);
   if (refreshMs > 0) {
@@ -1639,6 +1657,16 @@ function acceptQuote(
 // Timers
 // ============================================================
 
+/**
+ * A firm quote in the air already asks what the form now asks for (a changed
+ * amount or trade drops every flight): that request answers the form, failures
+ * shown, since each firm quote takes a venue hold. Null when none is in the air.
+ */
+function adoptFirmFlight(m: Model, fx: Effect[]): Model | null {
+  const flight = m.flights.find((f) => !f.allocate && !f.preview && f.receiveCeiling === undefined);
+  return flight ? putFlight(transition(m, fx, "quoting"), { ...flight, silent: false }) : null;
+}
+
 function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
   switch (timer) {
     case "debounce":
@@ -1647,7 +1675,7 @@ function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
         log(fx, "debug", `${LOG} Ignoring quote request during`, m.intent.status);
         return m;
       }
-      return m.amount ? startQuote(m, fx, now, quoteOpts(m)) : m;
+      return m.amount ? (adoptFirmFlight(m, fx) ?? startQuote(m, fx, now, quoteOpts(m))) : m;
 
     case "refresh": {
       const plan = m.refresh;
@@ -1859,13 +1887,24 @@ function holdsSigningAuthority(m: Model, now: number): boolean {
   );
 }
 
+const SHIELDED_LONG_TAIL = "Refusing a Shielded long-tail sale";
+
+/** A long-tail row may list `shielded` (SPEC §6.1); this client does not place that order. */
+function shieldedLongTail(ctx: Context): boolean {
+  return ctx.expandedRoute?.longTail === true && ctx.settlementPreference === "shielded";
+}
+
 function longTailSellerAuthorized(m: Model, fx: Effect[], now: number): boolean {
   if (!m.ctx.expandedRoute?.longTail) return true;
+  if (shieldedLongTail(m.ctx)) {
+    log(fx, "error", `${LOG} ${SHIELDED_LONG_TAIL}`);
+    return false;
+  }
   const quote = m.intent.quote;
   if (!holdsCurrentQuote(m) || !m.ctx.expandedRoute.execute || m.ctx.quoteAuthorized === false)
     return false;
   try {
-    assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
+    assertAtomicLongTailQuote(quote, longTailOptions(m, now));
     return true;
   } catch (error) {
     log(
@@ -2955,23 +2994,8 @@ function longTailTermsOf(
 ): VerifiedLongTailQuote | null {
   if (!flight.ctx.expandedRoute?.longTail || quote.preview) return null;
   try {
-    return assertLongTailFirmQuote(servedLongTailQuote(quote), longTailOptions(m, now));
+    return assertAtomicLongTailQuote(quote, longTailOptions(m, now));
   } catch {
     return null;
   }
-}
-
-/**
- * Host seller pins narrowed to the shipped allowlist for the host's venue
- * deployment; a host can drop windows, never add one, and a deployment it does
- * not name (or one not listed) trusts nobody.
- */
-function sellerPins(config: {
-  longTailSellers?: LongTailSellerPins | undefined;
-  longTailDeployment?: string | undefined;
-}): LongTailSellerPins {
-  return trustedLongTailSellerPins(
-    config.longTailSellers,
-    longTailSellerPinsFor(config.longTailDeployment, "riddler", TRUSTED_LONG_TAIL_SELLERS),
-  );
 }

@@ -30,6 +30,16 @@
       "details": "Unmodified Canton Coin profile image for CoinMarketCap asset 37263. The same mark appears on the Cantonscan CC token profile and CoinGecko Canton profile, both of which identify CC and link the official Canton Network. Rights-holder redistribution permission remains unverified."
     },
     {
+      "path": "src/assets/tokens/magic.png",
+      "status": "project-exception",
+      "evidence": "https://s2.coinmarketcap.com/static/img/coins/128x128/14783.png",
+      "profile": "https://coinmarketcap.com/currencies/magic-token/",
+      "crossCheck": "https://www.coingecko.com/en/coins/magic",
+      "sha256": "b81943d7c0ebcfb8d5cd57cd9a4d1c4f5e4afc6a4b9e6f11b08022552932aeb9",
+      "ownerDecision": "Item 664: owner answered yes, in this SDK change, to adding MAGIC to the token list with its icon.",
+      "details": "Unmodified Treasure (MAGIC) profile image for CoinMarketCap asset 14783, whose profile names the Arbitrum One contract 0x539bdE0d7Dbd336b79148AA742883198BBF60342. Token identity only. No licence was found; rights-holder redistribution permission remains unverified."
+    },
+    {
       "path": "src/assets/fonts/*.woff2",
       "status": "cleared",
       "license": "OFL-1.1",
@@ -224,6 +234,14 @@
       "sha256": "d6a508cfa1085e0a482b32bf444e11bea74b920140294feacf32543aae049430",
       "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
       "details": "Simple Icons 16.38.0 `cashapp` (CC0-1.0 for the SVG data; the npm version is pinned exactly). Same path data as the package file (the vendored copy has no trailing newline). Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
+    },
+    {
+      "path": "src/assets/rails/chime.svg",
+      "status": "project-exception",
+      "evidence": "https://commons.wikimedia.org/wiki/File:Chime_company_logo.svg",
+      "sha256": "d2224fc15f3af78eae7cb6c1ad7270af181f13d7b59a6aadacc1e551887ead0c",
+      "ownerDecision": "The founder accepted the brand-terms risk on 2026-11-18 and approved using public brand SVGs, monochrome by default and in the supplied brand colour when selected (recorded in src/assets/rails/SOURCES.md)",
+      "details": "The Chime wordmark without its registered-trademark sign, the letters' path data unchanged, from Wikimedia Commons (credited to chime.com; tagged public domain as a text logo). Simple Icons has no Chime entry. Trademark rights remain with the owner. Rights-holder permission for the mark remains unverified."
     },
     {
       "path": "src/assets/rails/mercadopago.svg",

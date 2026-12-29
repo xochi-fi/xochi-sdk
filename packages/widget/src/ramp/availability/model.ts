@@ -18,7 +18,7 @@ import {
   type RampSettlement,
 } from "@xochi/client";
 
-/** USDC and Peer's USD wire precision are both six decimals (ramp/peer/README.md). */
+/** USDC and Peer's fiat quote precision are both six decimals (ramp/peer/README.md). */
 export const RAMP_DECIMALS = 6;
 
 /** Canonical USDC amount from what the user typed; no JS number touches the value. */

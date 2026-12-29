@@ -44,10 +44,14 @@ export type PeerExtensionState = (typeof PEER_EXTENSION_STATES)[number];
 export const PEER_READ_TIMEOUT_MS = 10_000;
 /** How long the host waits for the extension's connect prompt (the frame, a read longer). */
 export const PEER_CONNECT_TIMEOUT_MS = 180_000;
-/** How long a transfer capture stays open on the host after `authenticate`. */
-export const PEER_CAPTURE_WINDOW_MS = 120_000;
-/** Allow time for the buyer to sign in during identity enrollment. */
-export const PEER_ENROLL_CAPTURE_WINDOW_MS = 300_000;
+/**
+ * How long a transfer capture stays open on the host after `authenticate`:
+ * the extension's own capture deadline (PeerAuth 0.7.15, 15 minutes), since
+ * the buyer signs in to their payment app's website inside it first.
+ */
+export const PEER_CAPTURE_WINDOW_MS = 900_000;
+/** Identity enrollment: the buyer signs in the same way, under the same deadline. */
+export const PEER_ENROLL_CAPTURE_WINDOW_MS = PEER_CAPTURE_WINDOW_MS;
 /** How long the host waits for a late `peer#initialized` before reading state. */
 export const PEER_INIT_WAIT_MS = 1_000;
 /** Most `xochi:peer` calls the host runs at once for one frame. */
@@ -130,6 +134,13 @@ export interface PeerMetadata {
   errorMessage?: "error";
   metadata: {
     hidden: boolean;
+    /**
+     * The row's place in the payment app's history as the extension read it,
+     * hidden rows included: Peer proves a Revolut payment by this index.
+     */
+    originalIndex?: number;
+    /** The app's own state for the row (Revolut: "COMPLETED", "PENDING"). */
+    state?: string;
     currency?: string;
     recipient?: string;
     date?: string;
@@ -168,7 +179,8 @@ export function toPeerMetadata(value: unknown): PeerMetadata | null {
     typeof platform !== "string" ||
     !PLATFORM.test(platform) ||
     typeof requestId !== "string" ||
-    requestId.length === 0 ||
+    // An error carries no request (the extension sends ""); a result always does.
+    (requestId.length === 0 && (typeof errorMessage !== "string" || errorMessage === "")) ||
     requestId.length > SHORT ||
     typeof expiresAt !== "number" ||
     !Number.isFinite(expiresAt) ||
@@ -182,7 +194,16 @@ export function toPeerMetadata(value: unknown): PeerMetadata | null {
     // Buy reads visible rows only; other transfers' details stay on the host.
     if (row.hidden) continue;
     const out: PeerMetadata["metadata"][number] = { hidden: row.hidden };
-    for (const key of ["currency", "recipient", "date", "amount"] as const) {
+    if (row.originalIndex !== undefined) {
+      if (
+        typeof row.originalIndex !== "number" ||
+        !Number.isSafeInteger(row.originalIndex) ||
+        row.originalIndex < 0
+      )
+        return null;
+      out.originalIndex = row.originalIndex;
+    }
+    for (const key of ["state", "currency", "recipient", "date", "amount"] as const) {
       const text = shortString(row[key]);
       if (text !== undefined) out[key] = text;
     }

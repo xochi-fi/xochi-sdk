@@ -129,6 +129,15 @@ function resumeFixture(
     "event IntentFulfilled(bytes32 indexed intentHash, address indexed fundsTransferredTo, uint256 amount, address releasedBy)",
   );
   const params = signalEvent.inputs.filter((input) => !("indexed" in input && input.indexed));
+  /** What Peer holds now: an order can close in Peer's own app after the resume. */
+  const world: {
+    status: IndexerIntent["status"];
+    live: typeof live;
+    fulfillTx: Hex;
+    intentError?: Error;
+  } = { status, live, fulfillTx: txHash };
+  /** Receipts by hash; any other hash reads as the signal receipt. */
+  const receipts = new Map<string, unknown>();
   const readPayee = vi.fn(async (_intentHash: string) => ({
     success: true,
     responseObject: { offchainId: "synthetic-handle" },
@@ -195,6 +204,8 @@ function resumeFixture(
       }),
     ],
   ]);
+  /** Signal times of identical repeat buys the indexer lists too. */
+  const repeats: bigint[] = [];
   const driver = createPeerBuyerDriver({
     environment,
     wallet: {
@@ -209,8 +220,10 @@ function resumeFixture(
       async readContract() {
         return 3600n;
       },
-      async waitForTransactionReceipt() {
-        return receipt;
+      async waitForTransactionReceipt({ hash }: { hash: string }) {
+        const found = receipts.get(hash);
+        if (found instanceof Error) throw found;
+        return found ?? receipt;
       },
     } as unknown as PublicClient,
     resumeStorage: {
@@ -221,11 +234,16 @@ function resumeFixture(
       removeItem: (key) => {
         checkpoints.delete(key);
       },
+      get length() {
+        return checkpoints.size;
+      },
+      key: (index) => [...checkpoints.keys()][index] ?? null,
     },
     resumeReads: {
       async intent() {
+        if (world.intentError) throw world.intentError;
         return {
-          ...live,
+          ...world.live,
           referralFees: [],
           payerCommitment: "0x",
           takerWhitelisted: false,
@@ -234,25 +252,32 @@ function resumeFixture(
       },
       ...(signedPayee ? {} : { payee: readPayee }),
       async ownerIntents() {
+        const row = {
+          id: signalHash,
+          owner: indexed.owner,
+          toAddress: indexed.to,
+          orchestratorAddress: config.orchestrator,
+          verifier: other,
+          paymentMethodHash: indexed.paymentMethod,
+          fiatCurrency: indexed.fiatCurrency,
+          signalTimestamp: indexed.timestamp.toString(),
+          amount: indexed.amount.toString(),
+          conversionRate: indexed.conversionRate.toString(),
+          depositId: indexed.depositId.toString(),
+          intentHash: signalHash,
+          isExpired: world.status === "PRUNED",
+          status: world.status,
+          signalTxHash: txHash,
+          fulfillTxHash: world.fulfillTx,
+        };
         return [
-          {
-            id: signalHash,
-            owner: indexed.owner,
-            toAddress: indexed.to,
-            orchestratorAddress: config.orchestrator,
-            verifier: other,
-            paymentMethodHash: indexed.paymentMethod,
-            fiatCurrency: indexed.fiatCurrency,
-            signalTimestamp: indexed.timestamp.toString(),
-            amount: indexed.amount.toString(),
-            conversionRate: indexed.conversionRate.toString(),
-            depositId: indexed.depositId.toString(),
-            intentHash: signalHash,
-            isExpired: status === "PRUNED",
-            status,
-            signalTxHash: txHash,
-            fulfillTxHash: txHash,
-          },
+          ...repeats.map((timestamp) => ({
+            ...row,
+            intentHash: `0x${"8".repeat(64)}`,
+            signalTxHash: `0x${"7".repeat(64)}`,
+            signalTimestamp: timestamp.toString(),
+          })),
+          row,
         ];
       },
     },
@@ -265,6 +290,10 @@ function resumeFixture(
     readPayee,
     signMessage,
     checkpoints,
+    receipt,
+    repeats,
+    world,
+    receipts,
   };
 }
 
@@ -300,7 +329,8 @@ it.each([
         kind: "active",
         intentHash: signalHash,
       });
-      await expect(fixture.fulfill(signalHash, proof)).rejects.toBe(stop);
+      // A failed attestation never reaches the wallet: it reads as Peer's refusal.
+      await expect(fixture.fulfill(signalHash, proof)).rejects.toThrow("attestation_refused");
       expect(prepare).toHaveBeenCalledExactlyOnceWith({
         intentHash: signalHash,
         proof,
@@ -384,6 +414,170 @@ it.each([
   // Asked again: the same handle, never a second read.
   expect(await revealPayee(signalHash)).toBe(handle);
   expect(readPayee).toHaveBeenCalledOnce();
+});
+
+describe("a smart account's purchase, sent by a bundler through the EntryPoint", () => {
+  const userOp = { from: other, to: "0x0000000071727De22E5E9d8BAf0edAc6f37da032" as Address };
+  const closed = { ...exact, owner: "0x0000000000000000000000000000000000000000" as Address };
+
+  it.each(["checkpoint", "signal transaction"] as const)("settles from its %s", async (source) => {
+    const fixture = resumeFixture("FULFILLED", exact, exact, closed, undefined, false, {
+      amount: 100000000n,
+    });
+    Object.assign(fixture.receipt, userOp);
+    if (source === "signal transaction") fixture.checkpoints.clear();
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toEqual({
+      kind: "fulfilled",
+      intentHash: signalHash,
+    });
+    expect(await fixture.status(signalHash)).toBe("paid");
+  });
+
+  it.each([
+    ["owner", { owner: other as Address }],
+    ["deposit", { depositId: 2n }],
+    ["amount", { amount: 99999999n }],
+  ] as const)("rejects an event with another %s", async (_name, change) => {
+    const fixture = resumeFixture("FULFILLED", exact, { ...exact, ...change }, closed);
+    Object.assign(fixture.receipt, userOp);
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+
+  it.each([
+    ["owner", { owner: other as Address }],
+    ["amount", { amount: 99999999n }],
+  ] as const)("rejects another %s without a checkpoint too", async (_name, change) => {
+    const fixture = resumeFixture("FULFILLED", exact, { ...exact, ...change }, closed);
+    Object.assign(fixture.receipt, userOp);
+    fixture.checkpoints.clear();
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+
+  it("rejects an event another contract emitted", async () => {
+    const fixture = resumeFixture("FULFILLED", exact, exact, closed);
+    Object.assign(fixture.receipt, userOp);
+    fixture.receipt.logs[0]!.address = other;
+    expect(await fixture.resume({ ...lookup, signalTx: txHash })).toBeUndefined();
+  });
+});
+
+describe("an order finished or closed in Peer's own app", () => {
+  const closed = { ...exact, owner: "0x0000000000000000000000000000000000000000" as Address };
+  const resumed = async (fulfilled?: { amount: bigint }) => {
+    const fixture = resumeFixture("SIGNALED", exact, exact, exact, undefined, false, fulfilled);
+    expect(await fixture.resume(lookup)).toMatchObject({ kind: "active" });
+    expect(await fixture.status(signalHash)).toBe("pending");
+    fixture.world.live = closed;
+    return fixture;
+  };
+
+  it("reads a fulfillment sent from Peer's app as paid, with the widget's own checks", async () => {
+    const fixture = await resumed({ amount: 100000000n });
+    fixture.world.status = "FULFILLED";
+    expect(await fixture.status(signalHash)).toBe("paid");
+  });
+
+  it("does not read a fulfillment for less than the reviewed USDC as paid", async () => {
+    const fixture = await resumed({ amount: 99999999n });
+    fixture.world.status = "FULFILLED";
+    expect(await fixture.status(signalHash)).toBe("unknown");
+  });
+
+  it("reads one pruned in Peer (expired or cancelled there) as closed", async () => {
+    const fixture = await resumed();
+    fixture.world.status = "PRUNED";
+    expect(await fixture.status(signalHash)).toBe("closed");
+  });
+
+  it("reads one closed that Peer's indexer has not labelled yet as settling", async () => {
+    const fixture = await resumed();
+    expect(await fixture.status(signalHash)).toBe("settling");
+  });
+
+  it("stays undecided when the intent cannot be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const fixture = await resumed();
+      fixture.world.intentError = new Error("rpc down");
+      expect(await fixture.status(signalHash)).toBe("unknown");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Peer intent read failed"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("settles from a separate fulfillment transaction, as Peer's app sends one", async () => {
+    const fixture = await resumed({ amount: 100000000n });
+    const outside = `0x${"6".repeat(64)}` as Hex;
+    // The fulfillment's own receipt: the signal receipt's fulfillment logs only.
+    fixture.receipts.set(outside, {
+      ...fixture.receipt,
+      logs: fixture.receipt.logs.slice(1),
+    });
+    fixture.world.status = "FULFILLED";
+    fixture.world.fulfillTx = outside;
+    expect(await fixture.status(signalHash)).toBe("paid");
+  });
+
+  it.each([
+    ["holds no fulfillment of this intent", "foreign"],
+    ["reverted", "reverted"],
+    ["cannot be read", "unreadable"],
+  ] as const)(
+    "keeps settling, and asks again, while the named fulfillment %s",
+    async (_name, kind) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const fixture = await resumed({ amount: 100000000n });
+        const outside = `0x${"6".repeat(64)}` as Hex;
+        if (kind === "foreign")
+          fixture.receipts.set(outside, {
+            ...fixture.receipt,
+            logs: fixture.receipt.logs.slice(0, 1),
+          });
+        else if (kind === "reverted")
+          fixture.receipts.set(outside, { ...fixture.receipt, status: "reverted" });
+        else fixture.receipts.set(outside, new Error("timeout"));
+        fixture.world.status = "FULFILLED";
+        fixture.world.fulfillTx = outside;
+        expect(await fixture.status(signalHash)).toBe("settling");
+        // Not adopted: once the indexer names the right one, it settles.
+        fixture.world.fulfillTx = txHash;
+        expect(await fixture.status(signalHash)).toBe("paid");
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+});
+
+describe("two identical buys in one submission window", () => {
+  const repeatAt = exact.timestamp + 30n;
+  function repeatFixture(repeatAfter?: number) {
+    const fixture = resumeFixture("SIGNALED");
+    fixture.repeats.push(repeatAt);
+    if (repeatAfter !== undefined) {
+      const key = `xochi:peer-buyer-binding:v1:${operationId}`;
+      const own = JSON.parse(fixture.checkpoints.get(key)!);
+      fixture.checkpoints.set(
+        "xochi:peer-buyer-binding:v1:repeat",
+        JSON.stringify({ ...own, after: repeatAfter, before: repeatAfter + 120_000 }),
+      );
+    }
+    return fixture;
+  }
+
+  it("finds the one signaled before the repeat's own window opened", async () => {
+    const { resume } = repeatFixture(approvedAfter + 20_000);
+    expect(await resume(lookup)).toMatchObject({ kind: "active", intentHash: signalHash });
+  });
+
+  it.each([
+    ["both windows cover both signals", approvedAfter + 1],
+    ["no other checkpoint explains the second signal", undefined],
+  ] as const)("stays in doubt when %s", async (_name, repeatAfter) => {
+    expect(await repeatFixture(repeatAfter).resume(lookup)).toBeUndefined();
+  });
 });
 
 describe("the payout check after a fulfillment", () => {

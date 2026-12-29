@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { err, ok, type Result } from "../types/result.js";
 import {
+  FREE_CLAIMS_EXHAUSTED,
   CLAIM_PENDING_WINDOW_MS,
   CLAIM_PREPARE_WINDOW_MS,
   CLAIM_SUBMIT_ENDPOINT,
@@ -208,6 +209,31 @@ describe("submitClaimUntilSettled", () => {
 
     expect(outcome).toMatchObject({ kind: "failed", status: 429 });
     expect(h.posts).toHaveLength(1);
+  });
+
+  // Xochi's daily free-claim limit: nothing passes it before 00:00 UTC.
+  const freeClaimsExhausted = (): Result<ClaimSubmitted> =>
+    err("Free claims for today are used.", {
+      status: 429,
+      errorCategory: FREE_CLAIMS_EXHAUSTED,
+    });
+
+  it("fails the daily free-claim limit at once", async () => {
+    const h = harness([freeClaimsExhausted()]);
+
+    const outcome = await submitClaimUntilSettled(BODY, h.deps);
+
+    expect(outcome).toMatchObject({ kind: "failed", errorCategory: FREE_CLAIMS_EXHAUSTED });
+    expect(h.posts).toHaveLength(1);
+  });
+
+  it("stops polling an in-flight op at the daily free-claim limit, unconfirmed", async () => {
+    const h = harness([pending(5), freeClaimsExhausted()]);
+
+    const outcome = await submitClaimUntilSettled(BODY, h.deps);
+
+    expect(outcome).toEqual({ kind: "unconfirmed", opHash: OP_HASH });
+    expect(h.posts).toHaveLength(2);
   });
 
   it("keeps polling an in-flight op through server errors, past the pre-pending retry cap", async () => {

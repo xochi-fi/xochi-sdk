@@ -136,10 +136,14 @@ it("times out a pending bridge and ignores its late readiness", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Hold to buy" }));
   expect(screen.getByText("Checking Peer extension…")).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(10_000));
-  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  expect(
+    screen.getByText("Peer extension didn’t answer. Open it once in your browser."),
+  ).toBeTruthy();
   await act(async () => resolve("ready"));
   expect(version).not.toHaveBeenCalled();
-  expect(screen.getByText("Peer extension did not respond")).toBeTruthy();
+  expect(
+    screen.getByText("Peer extension didn’t answer. Open it once in your browser."),
+  ).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
   expect(h.counts()).toEqual({ signals: 0, fulfills: 0 });
 });
@@ -250,7 +254,7 @@ it("keeps an embedded extension with a broken version API on the update path", a
   vi.spyOn(h.extension, "getVersion").mockRejectedValue(new Error());
   render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
   await checkout();
-  await screen.findByText(/Update the Peer extension/);
+  await screen.findByText(/Peer extension out of date/);
   expect(screen.queryByRole("link", { name: "Open new tab" })).toBeNull();
   expect(h.counts().signals).toBe(0);
 });
@@ -560,20 +564,25 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
   await screen.findByText("You pay");
   expect(document.querySelector(`time[datetime="${h.preview.expires_at}"]`)).toBeTruthy();
   expect(screen.getByText(/Peer fee: /)).toBeTruthy();
-  // Lead figures: exact amounts with every provider decimal; only the rate is rounded.
+  // Lead figures: what the buyer sends (the quote rounded up to cents) and gets; the
+  // exact quote, with every provider decimal, is under (i).
   const lead = document.querySelector(".ramp-quote__lead")!.textContent;
-  expect(lead).toBe("You pay25.996971 USDYou get25 USDCRate1:1.04");
+  expect(lead).toBe("You pay26.00 USDYou get25 USDCRate1:1.04");
   expect(lead).not.toMatch(/fee/i);
   fireEvent.click(screen.getByRole("button", { name: "Quote details" }));
   // The fee, in USDC, and the receiving wallet are under (i), so the lead never mixes units.
   const about = screen.getByRole("dialog", { name: "Quote details" });
   expect(about.textContent).toBe(
-    `Your name is tied to this walletTo wallet${h.intent.recipient.slice(0, 10)}…${h.intent.recipient.slice(-8)}FeesPeer fee: 0.239777 USDC`,
+    `Your name is tied to this walletTo wallet${h.intent.recipient.slice(0, 10)}…${h.intent.recipient.slice(-8)}Exact quote25.996971 USDFeesPeer fee: 0.239777 USDC`,
   );
   expect(within(about).getByTitle(h.intent.recipient)).toBeTruthy();
   // Where the USDC goes is also read with the hold, before any wallet prompt.
-  expect(screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./)).toBeTruthy();
-  // Terms collapse into one toggle; the hold still names every fact.
+  expect(
+    screen.getByText(/Holding accepts the quote and terms\. To 0x1111…1111\./, {
+      selector: ".ramp-consent__accepts",
+    }),
+  ).toBeTruthy();
+  // Terms sit behind one (i), so the review never grows; the hold still names every fact.
   const terms = screen.getByRole("button", { name: "Terms" });
   const describedBy = screen
     .getByRole("button", { name: "Hold to buy" })
@@ -582,10 +591,14 @@ it("reviews exact economics, names wallet actions and waits for receipt confirma
     .at(-1)!;
   expect(document.getElementById(describedBy)?.textContent).toMatch(/No refund for expired/);
   // Steps stay visible above consent, outside the collapsed terms.
-  const steps = screen.getByText("Approve, pay in your app, capture in Peer, confirm.");
+  const steps = screen.getByText("Approve, pay in your app, capture, confirm.");
   expect(steps.closest("[hidden]")).toBeNull();
   expect(document.getElementById(describedBy)?.textContent).not.toMatch(/Pay from your own/);
-  expect(terms.getAttribute("aria-controls")).toBe(describedBy);
+  expect(
+    document
+      .getElementById(terms.getAttribute("aria-controls")!)
+      ?.contains(document.getElementById(describedBy)),
+  ).toBe(true);
   expect(screen.queryByRole("list")).toBeNull();
   fireEvent.click(terms);
   expect(terms.getAttribute("aria-expanded")).toBe("true");
@@ -703,6 +716,55 @@ it("replaces a lapsed quote in place while its offer is valid and someone is her
   expect(h.quotes()).toBe(2);
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(h.counts().signals).toBe(0);
+});
+
+it("buys nothing for a press that began while a lapsed quote was read again", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(new Date("2026-11-16T12:00:00.000Z"));
+  const h = await buyerHarness(Date.now(), undefined, 30_000);
+  runtimes.push(h.runtime);
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const quote = h.runtime.provider.preview.bind(h.runtime.provider);
+  let land!: () => void;
+  const landed = new Promise<void>((resolve) => (land = resolve));
+  vi.spyOn(h.runtime.provider, "preview").mockImplementationOnce(async (...args) => {
+    await landed;
+    return quote(...args);
+  });
+  const ready = vi.spyOn(h.runtime, "checkReadiness");
+  fireEvent.pointerDown(document.body);
+  await act(() => vi.advanceTimersByTimeAsync(20_001));
+  const hold = screen.getByRole("button", { name: "Hold to buy" });
+  expect(hold.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
+  await act(async () => {
+    land();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(hold.getAttribute("aria-disabled")).toBe("false");
+  expect(hold.isConnected).toBe(true);
+  fireEvent.pointerUp(hold, { pointerId: 1 });
+  await act(async () => {
+    fireEvent.click(hold);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(ready).not.toHaveBeenCalled();
+  expect(h.counts().signals).toBe(0);
+});
+
+it("keeps the shown quote when the rails renew the same offer", async () => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const view = render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await screen.findByRole("button", { name: "Hold to buy" });
+  const offer = structuredClone(h.offer);
+  if (offer.availability.state !== "available") throw new Error("offer not available");
+  offer.availability.valid_until = new Date(Date.now() + 30_000).toISOString();
+  view.rerender(<BuyOnramp intent={h.intent} offer={offer} runtime={h.runtime} />);
+  expect(screen.getByText("You pay")).toBeTruthy();
+  expect(screen.queryByText("Getting Peer quote…")).toBeNull();
+  expect(h.quotes()).toBe(1);
 });
 
 it("expires a reviewed quote in place: the hold goes inert and one Try again follows", async () => {

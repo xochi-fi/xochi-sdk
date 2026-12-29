@@ -142,6 +142,8 @@ export interface UseStealthScannerReturn {
   /** Rejects payments not discovered by this scanner's current unlocked scope. */
   isPaymentAuthorized: (payment: ChainStealthPayment) => boolean;
   getPaymentKeys: (payment: ChainStealthPayment) => StealthKeys | null;
+  /** The keys that found this held row, while this scanner's scope is current. */
+  getHeldKeys: (row: HeldPayment) => StealthKeys | null;
 }
 
 interface ChainScanResult {
@@ -162,6 +164,7 @@ interface ScanAuthority {
   requireIndexedFinality: boolean;
   historical: Set<string>;
   owners: WeakMap<ChainStealthPayment, StealthKeys>;
+  heldOwners: WeakMap<HeldPayment, StealthKeys>;
   token: string | null;
   sessionGeneration: number;
   revoked: boolean;
@@ -230,6 +233,7 @@ export function useStealthScanner({
       requireIndexedFinality,
       historical: new Set(),
       owners: new WeakMap(),
+      heldOwners: new WeakMap(),
       token,
       sessionGeneration,
       revoked: false,
@@ -311,6 +315,11 @@ export function useStealthScanner({
     (payment: ChainStealthPayment) =>
       isPaymentAuthorized(payment) ? (authority.owners.get(payment) ?? null) : null,
     [authority, isPaymentAuthorized],
+  );
+
+  const getHeldKeys = useCallback(
+    (row: HeldPayment) => (isCurrentAuthority() ? (authority.heldOwners.get(row) ?? null) : null),
+    [authority, isCurrentAuthority],
   );
 
   const scan = useCallback(
@@ -498,7 +507,10 @@ export function useStealthScanner({
           // Funds a private-default claim parked at the user's own `P''`. An unread
           // hop cannot be reported as empty.
           try {
-            held.push(...(await scanRestealth(sources, identity, publicClient, chainId)));
+            for (const row of await scanRestealth(sources, identity, publicClient, chainId)) {
+              authority.heldOwners.set(row, identity);
+              held.push(row);
+            }
           } catch (err) {
             incomplete ??=
               err instanceof Error ? err : new Error("Some balances could not be checked.");
@@ -697,5 +709,6 @@ export function useStealthScanner({
     authority,
     isPaymentAuthorized,
     getPaymentKeys,
+    getHeldKeys,
   };
 }

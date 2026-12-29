@@ -25,6 +25,7 @@ import { peerAttestationOrigin } from "./environment.js";
 import { digest, normalizePeerQuotes } from "./normalization.js";
 import type { PeerDiscoveryOptions } from "./types.js";
 import type { PeerBuyerDriver, PeerResumeBinding, PeerResumeResult } from "./onramp.js";
+import { handleForPayee } from "./payeeHash.js";
 import {
   PeerContractWallet,
   peerIdentityAction,
@@ -100,7 +101,11 @@ const resumeCheckpoint = z.object({
   before: z.number().int().nonnegative().safe(),
 });
 const submissionWindowMs = 120_000;
-const resumeKey = (id: string) => `xochi:peer-buyer-binding:v1:${id}`;
+const resumeKeyPrefix = "xochi:peer-buyer-binding:v1:";
+const resumeKey = (id: string) => `${resumeKeyPrefix}${id}`;
+const inWindow = (timestamp: string, window: { after: number; before: number }) =>
+  Number(timestamp) >= Math.floor(window.after / 1000) &&
+  Number(timestamp) <= Math.floor(window.before / 1000);
 /**
  * A cancel this browser started for an intent, written before the wallet can
  * broadcast it. Keyed by a digest, not the intent hash. While it exists, no page
@@ -181,6 +186,8 @@ type PeerChainBuyerIntent = Parameters<typeof termsDigest>[0] & {
 };
 
 const PRECISE_UNIT = 10n ** 18n;
+/** How long one status read waits for a fulfillment sent from outside this page. */
+const OUTSIDE_RECEIPT_WAIT_MS = 20_000;
 /** Pauses between indexer checks for a fresh intent before its payee read is signed. */
 const PAYEE_INDEX_WAIT_MS = [1_500, 3_000, 6_000];
 /** The wallet prompt for the payee read, after which "Check status" takes over. */
@@ -408,7 +415,8 @@ export function createPeerBuyerDriver(
     wallet: WalletClient;
     publicClient: PublicClient;
     /** Protected correlation storage; never part of public summaries or events. */
-    resumeStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+    resumeStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> &
+      Partial<Pick<Storage, "length" | "key">>;
     /** Trusted read ports for deterministic recovery tests. */
     /** Pauses between indexer checks before the payee read is signed. */
     payeeIndexWaitMs?: readonly number[];
@@ -491,6 +499,61 @@ export function createPeerBuyerDriver(
       return true;
     }
   }
+  /**
+   * How an intent this page never fulfilled stands on-chain: still open, or
+   * closed by another page (fulfilled in Peer's own app) or pruned (expired or
+   * cancelled there). A closed intent reads with a zero owner; Peer's indexer
+   * says how it closed, and a fulfillment is then held to the same receipt
+   * checks as the widget's own. A failed read stays undecided (`unknown`); a
+   * closed intent the indexer has not labelled yet is `settling`.
+   */
+  async function closedElsewhere(
+    hash: string,
+  ): Promise<"open" | "pruned" | "settling" | "unknown" | Hex> {
+    let owner: string | undefined;
+    try {
+      owner = (await orchestratorIntent(hash as Hex)).owner;
+    } catch (error) {
+      console.warn(
+        `[xochi-widget] Peer intent read failed ${JSON.stringify({
+          kind: error instanceof Error ? error.name : "unknown",
+        })}`,
+      );
+      return "unknown";
+    }
+    if (owner && !/^0x0{40}$/i.test(owner)) return "open";
+    const rows = await (
+      options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address)
+    ).catch((error: unknown) => {
+      console.warn(
+        `[xochi-widget] Peer indexer read failed ${JSON.stringify({
+          kind: error instanceof Error ? error.name : "unknown",
+        })}`,
+      );
+      return undefined;
+    });
+    const row = rows?.find((r) => same(r.intentHash, hash));
+    if (row?.status === "PRUNED") return "pruned";
+    if (
+      row?.status === "FULFILLED" &&
+      row.fulfillTxHash &&
+      hex32.safeParse(row.fulfillTxHash).success
+    )
+      return row.fulfillTxHash as Hex;
+    // Closed on-chain; how is not known yet (the indexer lags).
+    return "settling";
+  }
+  /**
+   * The handle to show for a payee: Peer's, in the form that hashes to the
+   * intent's on-chain payee (so the buyer pays the account Peer will check). One
+   * no form of which is that payee is shown as Peer gave it, and logged.
+   */
+  function payeeShown(handle: string, payeeHash: string): string {
+    const verified = handleForPayee(handle, payeeHash);
+    if (verified !== undefined) return verified;
+    console.warn("[xochi-widget] Peer payee handle does not hash to the intent's payee");
+    return handle;
+  }
   async function readPayee(hash: string): Promise<string | undefined> {
     const lookup = resumePayees.get(hash);
     if (!lookup) return undefined;
@@ -539,7 +602,7 @@ export function createPeerBuyerDriver(
     // A cancel may have started while this read awaited: show nothing.
     if (cancelStarted(hash)) return undefined;
     resumePayees.delete(hash);
-    return offchainId;
+    return payeeShown(offchainId, lookup.payeeId);
   }
   /**
    * The payee handle of an intent this wallet owns. One read per intent at a time:
@@ -610,6 +673,25 @@ export function createPeerBuyerDriver(
       clearTimeout(timer);
     }
   }
+  function readCheckpoint(key: string): z.infer<typeof resumeCheckpoint> {
+    return resumeCheckpoint.parse(JSON.parse(storage().getItem(key) ?? "null"));
+  }
+  /**
+   * Submission windows of this browser's other purchases with the same terms.
+   * `undefined` when the storage cannot be listed; throws on an unreadable one.
+   */
+  function repeatWindows(operationId: string, terms: string) {
+    const store = storage();
+    if (store.length === undefined || !store.key) return undefined;
+    const windows: z.infer<typeof resumeCheckpoint>[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (!key?.startsWith(resumeKeyPrefix) || key === resumeKey(operationId)) continue;
+      const other = readCheckpoint(key);
+      if (other.terms === terms) windows.push(other);
+    }
+    return windows;
+  }
   /**
    * Re-find a signaled intent from the local resume checkpoint: indexer and chain
    * reads by the public owner address. The intent hash is re-derived here and
@@ -621,9 +703,7 @@ export function createPeerBuyerDriver(
     if (!lookup.operationId) return undefined;
     let checkpoint: z.infer<typeof resumeCheckpoint>;
     try {
-      checkpoint = resumeCheckpoint.parse(
-        JSON.parse(storage().getItem(resumeKey(lookup.operationId)) ?? "null"),
-      );
+      checkpoint = readCheckpoint(resumeKey(lookup.operationId));
     } catch {
       return undefined;
     }
@@ -639,7 +719,7 @@ export function createPeerBuyerDriver(
     const rail = config.rails[lookup.rail];
     if (!rail) return undefined;
     const currency = resolveFiatCurrencyBytes32(lookup.currency);
-    const rows = (
+    let rows = (
       await (options.resumeReads?.ownerIntents() ?? sdk.indexer.getOwnerIntents(account!.address))
     ).filter(
       (row) =>
@@ -650,8 +730,7 @@ export function createPeerBuyerDriver(
         same(row.paymentMethodHash, rail.paymentMethodHash) &&
         same(row.fiatCurrency, currency) &&
         uint.safeParse(row.signalTimestamp).success &&
-        Number(row.signalTimestamp) >= Math.floor(checkpoint.after / 1000) &&
-        Number(row.signalTimestamp) <= Math.floor(checkpoint.before / 1000) &&
+        inWindow(row.signalTimestamp, checkpoint) &&
         uint.safeParse(row.amount).success &&
         uint.safeParse(row.conversionRate).success &&
         uint.safeParse(row.depositId).success &&
@@ -666,21 +745,23 @@ export function createPeerBuyerDriver(
           fiatCurrency: row.fiatCurrency,
         }) === checkpoint.terms,
     );
+    // An identical repeat buy can signal inside this window too. A row is this
+    // purchase's only when no other same-terms checkpoint's window covers it.
     // Ambiguity is never resolved by guessing: two candidates stay in doubt.
+    if (rows.length > 1) {
+      const repeats = repeatWindows(lookup.operationId, checkpoint.terms);
+      if (!repeats) return undefined;
+      rows = rows.filter((row) => !repeats.some((other) => inWindow(row.signalTimestamp, other)));
+    }
     if (rows.length !== 1) return undefined;
     const row = rows[0];
     const hash = row.intentHash as Hex;
     if (!hex32.safeParse(hash).success || !hex32.safeParse(row.signalTxHash).success)
       return undefined;
     // Terminal indexer statuses are subject to the same receipt identity and
-    // original economic binding as active intents.
+    // original economic binding as active intents. The orchestrator's event is the
+    // proof, not the transaction's from/to: a smart account's go through a relayer.
     const receipt = await confirmed(row.signalTxHash as Hex);
-    if (
-      !same(receipt.from, account!.address) ||
-      !receipt.to ||
-      !same(receipt.to, config.orchestrator)
-    )
-      return undefined;
     const event = parseEventLogs({
       abi: buyerEvents,
       eventName: "IntentSignaled",
@@ -773,7 +854,8 @@ export function createPeerBuyerDriver(
   /**
    * Re-find the intent from the public signal transaction the summary kept, when
    * the local checkpoint cannot. The receipt must hold exactly one `IntentSignaled`
-   * of this wallet's on this orchestrator, escrow, rail and currency.
+   * of this wallet's on this orchestrator, escrow, rail and currency, for at least
+   * the reviewed USDC and, when a checkpoint is readable, with its exact `terms`.
    *
    * Over only on a positive close: the orchestrator no longer holds the intent AND
    * Peer's indexer says how (`PRUNED`: cancelled or expired; `FULFILLED`: paid
@@ -785,17 +867,12 @@ export function createPeerBuyerDriver(
   async function resumeFromSignal(
     lookup: PeerResumeBinding,
     allowActive: boolean,
+    terms?: string,
   ): Promise<PeerResumeResult | undefined> {
     try {
       const rail = config.rails[lookup.rail];
       if (!rail || !hex32.safeParse(lookup.signalTx).success) return undefined;
       const receipt = await confirmed(lookup.signalTx as Hex);
-      if (
-        !same(receipt.from, account!.address) ||
-        !receipt.to ||
-        !same(receipt.to, config.orchestrator)
-      )
-        return undefined;
       const events = parseEventLogs({
         abi: buyerEvents,
         eventName: "IntentSignaled",
@@ -807,7 +884,9 @@ export function createPeerBuyerDriver(
           same(log.args.to, lookup.wallet) &&
           same(log.args.escrow, config.escrow) &&
           same(log.args.paymentMethod, rail.paymentMethodHash) &&
-          same(log.args.fiatCurrency, resolveFiatCurrencyBytes32(lookup.currency)),
+          same(log.args.fiatCurrency, resolveFiatCurrencyBytes32(lookup.currency)) &&
+          log.args.amount >= BigInt(lookup.receiveAtomic) &&
+          (!terms || termsDigest(log.args) === terms),
       );
       if (events.length !== 1) return undefined;
       const event = events[0]!;
@@ -958,10 +1037,11 @@ export function createPeerBuyerDriver(
         }
       : undefined;
   }
-  async function confirmed(hash: Hex) {
+  async function confirmed(hash: Hex, timeout?: number) {
     const receipt = await options.publicClient.waitForTransactionReceipt({
       hash,
       confirmations: 2,
+      ...(timeout === undefined ? {} : { timeout }),
     });
     if (receipt.status !== "success") throw new Error("provider_declined");
     return receipt;
@@ -1309,7 +1389,7 @@ export function createPeerBuyerDriver(
           if (live && !matches)
             console.warn("[xochi-widget] Peer intent payee differs from the quote");
           else if (matches && approval.paymentRecipient)
-            paymentRecipient = approval.paymentRecipient;
+            paymentRecipient = payeeShown(approval.paymentRecipient, q.intent.payeeDetails);
           else {
             resumePayees.set(signaled, {
               payeeId: q.intent.payeeDetails.toLowerCase(),
@@ -1352,9 +1432,11 @@ export function createPeerBuyerDriver(
       // A checkpoint that exists was read and rejected: the fallback may then only
       // find the intent closed, never reopen it for payment.
       let hasCheckpoint = false;
+      let terms: string | undefined;
       try {
         hasCheckpoint =
           !!lookup.operationId && storage().getItem(resumeKey(lookup.operationId)) !== null;
+        if (hasCheckpoint) terms = readCheckpoint(resumeKey(lookup.operationId!)).terms;
       } catch (error) {
         console.warn(
           `[xochi-widget] Peer resume checkpoint unreadable ${JSON.stringify({
@@ -1363,9 +1445,14 @@ export function createPeerBuyerDriver(
         );
         hasCheckpoint = true;
       }
-      return resumeFromSignal(lookup, !hasCheckpoint);
+      return resumeFromSignal(lookup, !hasCheckpoint, terms);
     },
     revealPayee,
+    /** The intent's on-chain payee hash, when this page bound it. */
+    payeeHash: (hash: string) => {
+      const payee = bindings.get(hash)?.payeeDetails;
+      return payee && hex32.safeParse(payee).success ? payee.toLowerCase() : undefined;
+    },
     async cancel(hash, onSending) {
       // Only an intent this wallet owns, on this deployment's orchestrator.
       const live = await liveIntent(hash as Hex);
@@ -1418,14 +1505,33 @@ export function createPeerBuyerDriver(
         (live.payeeId !== undefined && !same(live.payeeId, binding.payeeDetails))
       )
         throw new Error("proof_failed");
-      const tx = await sdk.fulfillIntent.prepare({
-        intentHash: hash as Hex,
-        proof,
-        orchestratorAddress: config.orchestrator as Address,
-        attestationServiceUrl: peerAttestationOrigin(environment),
-        attestationServiceFallbackUrls: [],
-      });
-      await validateWallet(tx);
+      let tx: Awaited<ReturnType<typeof sdk.fulfillIntent.prepare>>;
+      try {
+        tx = await sdk.fulfillIntent.prepare({
+          intentHash: hash as Hex,
+          proof,
+          orchestratorAddress: config.orchestrator as Address,
+          attestationServiceUrl: peerAttestationOrigin(environment),
+          attestationServiceFallbackUrls: [],
+        });
+      } catch (error) {
+        // Peer's attestation answers before any transaction: nothing was sent.
+        console.warn(
+          "[xochi-widget] Peer attestation refused the payment",
+          error instanceof Error ? error.name : "unknown",
+        );
+        throw new Error("attestation_refused");
+      }
+      try {
+        await validateWallet(tx);
+      } catch (error) {
+        // Refused before the wallet sends: nothing reached Base.
+        console.warn(
+          "[xochi-widget] Peer fulfillment refused before sending",
+          error instanceof Error ? error.name : "unknown",
+        );
+        throw new Error("fulfill_not_sent");
+      }
       binding.fulfillHash = await send(tx);
       await confirmed(binding.fulfillHash);
     },
@@ -1434,7 +1540,33 @@ export function createPeerBuyerDriver(
       if (!binding) return "unknown";
       // A cancel this browser may have sent (another tab included): never "pending",
       // which would put the intent back at its payment step.
-      if (!binding.fulfillHash) return cancelStarted(hash) ? "unknown" : "pending";
+      if (!binding.fulfillHash) {
+        if (cancelStarted(hash)) return "unknown";
+        const closed = await closedElsewhere(hash);
+        if (closed === "open") return "pending";
+        if (closed === "pruned") return "closed";
+        if (closed === "unknown" || closed === "settling") return closed;
+        // Adopted only once its receipt holds this intent's fulfillment: a wrong,
+        // reverted or unmined hash is asked about again at the next read.
+        let outside: Awaited<ReturnType<typeof confirmed>>;
+        try {
+          outside = await confirmed(closed, OUTSIDE_RECEIPT_WAIT_MS);
+        } catch (error) {
+          console.warn(
+            `[xochi-widget] Peer outside fulfillment unreadable ${JSON.stringify({
+              kind: error instanceof Error ? error.name : "unknown",
+            })}`,
+          );
+          return "settling";
+        }
+        const ours = parseEventLogs({
+          abi: buyerEvents,
+          eventName: "IntentFulfilled",
+          logs: outside.logs,
+        }).some((log) => same(log.address, config.orchestrator) && same(log.args.intentHash, hash));
+        if (!ours) return "settling";
+        binding.fulfillHash = closed;
+      }
       const receipt = await confirmed(binding.fulfillHash);
       const fulfilled = parseEventLogs({
         abi: buyerEvents,

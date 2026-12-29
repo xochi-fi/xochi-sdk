@@ -1,6 +1,6 @@
 import { Receive } from "./Receive.js";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
-import { useState, type ReactNode, type Ref } from "react";
+import { useLayoutEffect, useState, type ReactNode, type Ref } from "react";
 import { StealthFundsSend, type StealthFundsSendProps } from "./StealthFundsSend.js";
 import type { SwapPrefill } from "../trade/SwapPanel.js";
 import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/WidgetTabs.js";
@@ -44,6 +44,10 @@ export function SendPanel({
   ...props
 }: SendPanelProps) {
   const [funding, setFunding] = useState<"wallet" | "stealth">("wallet");
+  const selected = stealthFunds?.selected;
+  useLayoutEffect(() => {
+    if (selected) setFunding("stealth");
+  }, [selected]);
   const canSendStealthFunds = !!stealthFunds && destinations.includes("address") && !props.retry;
   const fromStealth = canSendStealthFunds && funding === "stealth";
   return (
@@ -115,12 +119,13 @@ export function SendPanel({
       </div>
       {stealthFunds && fromStealth && active && !receive && !showQuote && (
         <div className="send-card">
-          <StealthFundsSend {...stealthFunds} />
+          <StealthFundsSend onShare={() => onReceiveChange(true)} {...stealthFunds} />
         </div>
       )}
       <section className="send-quote" hidden={receive || !showQuote} aria-label="Send quote">
-        <button type="button" className="send-secondary" onClick={onCloseQuote}>
-          Back to Send
+        <button type="button" className="send-secondary send-quote__back" onClick={onCloseQuote}>
+          {/* A phone shows "Back" on the recipient card's line (phone.css). */}
+          Back <span className="send-quote__back-rest">to Send</span>
         </button>
         <div className="send-swap-mount" ref={quoteMount} />
       </section>

@@ -356,8 +356,10 @@ function WalletSendForm({
             <p className="send-stealth-help" id={`${id}-stealth-help`}>
               {WIDGET_LOOK === "candidate-d" && destinations.includes("stealth") ? (
                 <>
-                  Paste a Stealth address or name.{" "}
+                  {/* A phone keeps only the (i), on the To line (phone.css). */}
+                  <span className="send-stealth-help__text">Paste a Stealth address or name. </span>
                   <InfoTip label="About Stealth names" className="cd-info--inline">
+                    <p>Paste a Stealth address or name.</p>
                     <p>Names need Stealth set up by their owner.</p>
                   </InfoTip>
                 </>

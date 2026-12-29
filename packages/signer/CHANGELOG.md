@@ -4,6 +4,12 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-24
+
+### Added
+
+- Announced stealth claims (Riddler item 633, unreleased venue branch): `verifyAnnouncedClaimUserOp` and `verifyAnnouncedEip7702ClaimUserOp` (`AnnouncedClaimParams`: the client's `RecipientAnnouncement`, its ephemeral key R and view tag, and the full-balance inputs or null), and `ClaimExpectation.recipientAnnouncement` on `assertPreparedClaimMatchesRequest`. The claim must be `executeBatch` of exactly the payout to the recipient followed by `announce(1, recipient, R, metadata)` on the pinned `ERC5564_ANNOUNCER`, the metadata rebuilt from the view tag and the decoded token and amount. Without an announcement a batch is refused as before, and the existing verifiers still take no optional input.
+
 ## [0.17.0] - 2026-12-21
 
 ### Added

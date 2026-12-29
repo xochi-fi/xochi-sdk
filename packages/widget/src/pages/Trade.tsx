@@ -1,3 +1,7 @@
+import { heldMoveFlags } from "../lib/heldMove/capabilities.js";
+import type { HeldPayment } from "../lib/restealth.js";
+import { useSendMarks } from "./send/stealth/sendMarks.js";
+import { useHeldSends } from "./send/stealth/useHeldSends.js";
 import { BugReport } from "../components/BugReport.js";
 /**
  * Trade -- the widget.
@@ -127,7 +131,8 @@ import {
   getWalletToken,
   hasWalletSession,
 } from "../lib/walletSession.js";
-import { getTokenInfoForChain, isChainId } from "@xochi/client";
+import { isChainId } from "@xochi/client";
+import { listedTokenInfo } from "../lib/tokenInfo.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
 import {
@@ -252,6 +257,7 @@ export function Trade({
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
   const { features, capabilities, state: capabilityState, credentialUnlocks } = useCapabilities();
+  const heldFlags = useMemo(() => heldMoveFlags(capabilities.raw), [capabilities]);
 
   const {
     orders,
@@ -290,10 +296,9 @@ export function Trade({
   const handleSwapComplete = useCallback(
     (item: SwapActivityItem): void => {
       const from =
-        getTokenInfoForChain(item.data.fromToken, item.data.fromChainId)?.symbol ??
-        item.data.fromToken;
+        listedTokenInfo(item.data.fromToken, item.data.fromChainId)?.symbol ?? item.data.fromToken;
       const to =
-        getTokenInfoForChain(item.data.toToken, item.data.toChainId)?.symbol ?? item.data.toToken;
+        listedTokenInfo(item.data.toToken, item.data.toChainId)?.symbol ?? item.data.toToken;
       const send = item.data.sendRecipientDisplay;
       showToast(
         send
@@ -717,12 +722,16 @@ export function Trade({
       }
       retryNonce.current += 1;
       const fromDefaultDestination = chainId === DEFAULT_TO_CHAIN_ID;
+      const toChainId = fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID;
+      // A held long-tail token opens against WETH; its USDC sales stay in the picker.
+      const saleToken = fromToken.longTail && findTokenBySymbol(toChainId, "WETH");
       setRetryPrefill({
         nonce: retryNonce.current,
         fromChainId: chainId,
-        toChainId: fromDefaultDestination ? DEFAULT_CHAIN_ID : DEFAULT_TO_CHAIN_ID,
+        toChainId,
         fromToken: fromToken.address,
-        toToken: (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN).address,
+        toToken: (saleToken || (fromDefaultDestination ? DEFAULT_FROM_TOKEN : DEFAULT_TO_TOKEN))
+          .address,
         fromAmount: "0",
       });
       selectNavigation({ tab: "trade", mode: "swap" });
@@ -734,6 +743,18 @@ export function Trade({
   useEffect(() => cancelSendRetry, [address, cancelSendRetry]);
   const [sendQuoteRecipient, setSendQuoteRecipient] = useState<ResolvedRecipient>();
   const showSendQuote = sendQuoteRecipient !== undefined;
+  const closeSendQuote = () => {
+    setSendQuoteRecipient(undefined);
+    setRetryPrefill(null);
+  };
+  const [selectedHeld, setSelectedHeld] = useState<HeldPayment>();
+  const sendHeld = (row: HeldPayment): void => {
+    cancelSendRetry();
+    setSendRetry(undefined);
+    closeSendQuote();
+    setSelectedHeld(row);
+    selectNavigation({ tab: "send", receive: false });
+  };
   const tradeSwapMount = useRef<HTMLDivElement>(null);
   const sendSwapMount = useRef<HTMLDivElement>(null);
   const [swapSurface] = useState(() => {
@@ -758,6 +779,27 @@ export function Trade({
     else if (claimsAvailable) selectTab("claims");
     else if (!claimInXochiApp) openClaims();
   }, [claimInXochiApp, claimsAvailable, fundsInReceive, openClaims, selectNavigation, selectTab]);
+
+  const canSendHeld = tabsShown && tabShown("send") && surfaces.destinations.includes("address");
+  const sendMarks = useSendMarks();
+  const heldSends = useHeldSends({
+    held: stealthClaim.held,
+    flags: heldFlags,
+    marks: sendMarks,
+    watching: fundsInReceive ? selectedTab === "send" && receive : selectedTab === "claims",
+  });
+  const claimsTitle = useRef<HTMLHeadingElement>(null);
+  const returning = useRef(false);
+  const returnToClaims = (): void => {
+    returning.current = true;
+    showStealthFunds();
+  };
+  useEffect(() => {
+    if (!returning.current) return;
+    returning.current = false;
+    claimsTitle.current?.setAttribute("tabindex", "-1");
+    claimsTitle.current?.focus();
+  }, [selectedTab, receive]);
 
   // Keep the receipt's existing automatic scan when its wallet session and
   // unlocked keys authorize it. Tabless frames surface the claim nudge.
@@ -890,7 +932,10 @@ export function Trade({
           waiting={waiting}
           onClaim={stealthClaim.claim}
           onClaimAll={stealthClaim.claimAll}
-          held={stealthClaim.held}
+          held={heldSends.held}
+          heldSendable={canSendHeld ? heldSends.sendable : undefined}
+          onSendHeld={sendHeld}
+          titleRef={claimsTitle}
           arriving={stealthClaim.arriving}
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}
@@ -1216,6 +1261,11 @@ export function Trade({
                             scan: handleClaimsAction,
                             scanning: claimsBusy !== null,
                             onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
+                            flags: heldFlags,
+                            selected: selectedHeld,
+                            onSelectedShown: () => setSelectedHeld(undefined),
+                            onReturn: returnToClaims,
+                            marks: sendMarks,
                           }
                         : undefined
                     }
@@ -1224,10 +1274,7 @@ export function Trade({
                     onEditRetry={cancelSendRetry}
                     quoteMount={sendSwapMount}
                     onQuote={handleSendQuote}
-                    onCloseQuote={() => {
-                      setSendQuoteRecipient(undefined);
-                      setRetryPrefill(null);
-                    }}
+                    onCloseQuote={closeSendQuote}
                     onConnectRequest={hostOwnsWalletUi ? requestHostConnect : undefined}
                   />
                 )}

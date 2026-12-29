@@ -21,8 +21,11 @@
 
 import { openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rememberRampRail } from "../availability/lastRail.js";
 import { STORAGE_KEYS } from "../../constants.js";
 import { markStealthClaim } from "../../lib/stealthClaimMarks.js";
+import { connect, disconnect, getAccount } from "wagmi/actions";
+import { mock } from "wagmi/connectors";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { apiStub, renderTrade, TEST_ACCOUNT } from "../../pages/trade/harness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -62,6 +65,9 @@ async function mount(
 }
 
 const section = () => screen.getByRole("region", { name: "Cash out" });
+/** The payout as it is read out; its currency is the control beside it. */
+const payout = () => section().querySelector(".cash-line__get")?.textContent;
+const payoutApp = () => screen.getByRole("button", { name: /^Payout app/ });
 
 async function chooseRail(amount = "25", rail = /Wise/) {
   fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: amount } });
@@ -106,10 +112,7 @@ async function deposited(port: TestOfframpPort) {
 
 const check = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Check status" }));
-  await waitFor(
-    () => expect(screen.queryByRole("button", { name: "Checking..." })).toBeNull(),
-    WAIT,
-  );
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Checking…" })).toBeNull(), WAIT);
 };
 
 beforeEach(() => {
@@ -311,44 +314,503 @@ describe("estimate and review", () => {
     }
   });
 
-  it.each(["EUR", "USD", undefined])(
-    "uses only USD for a USD-only port with default %s",
-    async (code) => {
-      const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
-      port.usdOnly = true;
-      const runtime = await port.runtime(TEST_ACCOUNT);
-      const capabilities = vi.spyOn(runtime.provider, "capabilities");
-      await mount(port, undefined, code);
-      expect(screen.queryByLabelText("Receive in")).toBeNull();
-      expect(screen.queryByText(/Cash out pays in/)).toBeNull();
-      await chooseRail("8.523033");
-      expect(capabilities.mock.calls[0][0].fiat.currency).toBe("USD");
-      expect(port.signed).toEqual([]);
+  it.each([
+    [undefined, "USD"],
+    ["GBP", "GBP"],
+    ["JPY", "USD"],
+  ])("resolves host default %s to %s for discovery", async (host, expected) => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const discovery = vi.spyOn((await port.runtime(TEST_ACCOUNT)).provider, "capabilities");
+    await mount(port, undefined, host);
+    const select = screen.getByLabelText("Receive in");
+    expect(select).toHaveProperty("value", expected);
+    expect([...select.querySelectorAll("option")].map((o) => o.value)).toEqual([
+      "USD",
+      "EUR",
+      "GBP",
+    ]);
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
+    await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
+    expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
+  });
+
+  it("always lists every currency, and leaves an app that does not pay the picked one", async () => {
+    await mount(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["venmo", "revolut"] }));
+    await chooseRail("25", /Venmo/);
+    const select = screen.getByLabelText("Receive in");
+    expect(select.textContent).toBe("USDEURGBP");
+    fireEvent.change(select, { target: { value: "EUR" } });
+    // Venmo pays no EUR: never shown with it, not even while Peer is read.
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    expect(payoutApp().getAttribute("aria-label")).not.toContain("Venmo");
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    // A logo alone: its button and its mark say the name.
+    expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+    expect(payout()).toBe("You get ≈ 24.75");
+    const eur = await openRampPicker("Payout app");
+    await within(eur).findByRole("button", { name: /Revolut/ }, WAIT);
+    expect(within(eur).queryByText("Venmo")).toBeNull();
+  });
+
+  it.each([
+    ["Revolut", "EUR"],
+    ["Revolut", "GBP"],
+    ["Wise", "EUR"],
+    ["Wise", "GBP"],
+  ])("reviews and orders a %s payout in %s", async (app, currency) => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port, undefined, currency);
+    await chooseRail("25", new RegExp(app));
+    expect(payout()).toBe("You get ≈ 24.75");
+    expect(screen.getByLabelText("Receive in")).toHaveProperty("value", currency);
+    // 1% under the estimate: 24.5025, never rounded up.
+    expect(screen.getByText("Minimum").nextElementSibling?.textContent).toBe("24.5");
+    await confirmReview();
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).toContain(`≈ 24.75 ${currency}`);
+  });
+
+  it("keeps the app and the review through a currency change, holding nothing old", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    const review = screen.getByRole("region", { name: "Review cash-out" });
+    const hold = within(review).getByRole("button", { name: "Hold to cash out" });
+    // USD's rate is fixed: there is no lower amount to show.
+    expect(within(review).queryByText("Minimum")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    // The USD estimate is gone at once and cannot be confirmed; its review is not.
+    expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
+    expect(section().textContent).not.toContain("24.75");
+    expect(hold.getAttribute("aria-disabled")).toBe("true");
+    expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
+    expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
+    expect(hold.getAttribute("aria-disabled")).toBe("false");
+    const minimum = () => screen.getByText("Minimum").nextElementSibling?.textContent;
+    expect(minimum()).toBe("24.5");
+    // The old currency's floor goes with its payout.
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "GBP" } });
+    expect(minimum()).toBe("");
+  });
+
+  it("keeps the estimate while cents that change nothing are typed", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const reads = vi.spyOn(runtime.provider, "capabilities");
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    const before = reads.mock.calls.length;
+    const hold = screen.getByRole("button", { name: "Hold to cash out" });
+    for (const value of ["25.", "25.0", "25.00"]) {
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value } });
+      expect(payout()).toBe("You get ≈ 24.75");
+      expect(hold.getAttribute("aria-disabled")).toBe("false");
+    }
+    expect(reads.mock.calls.length).toBe(before);
+  });
+
+  it("keeps the app and the review through an amount change, holding nothing old", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    const amount = screen.getByLabelText("USDC to cash out");
+    const review = screen.getByRole("region", { name: "Review cash-out" });
+    const hold = within(review).getByRole("button", { name: "Hold to cash out" });
+    fireEvent.change(amount, { target: { value: "50" } });
+    expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+    expect(section().textContent).not.toContain("24.75");
+    expect(hold.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(hold);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+    expect(port.maker.registeredAccounts).toEqual([]);
+    expect(screen.getByRole("region", { name: "Review cash-out" })).toBe(review);
+    expect(hold.getAttribute("aria-disabled")).toBe("false");
+    // Nothing to price: the review goes, the app and what was typed do not.
+    fireEvent.change(amount, { target: { value: "" } });
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+    fireEvent.change(amount, { target: { value: "50" } });
+    expect(await screen.findByLabelText("Your own Revolut account", {}, WAIT)).toHaveProperty(
+      "value",
+      PAYEE,
+    );
+  });
+
+  /** Review 25 USDC in USD, then EUR: `landed` releases its estimate, still being read. */
+  async function whileEstimating(port: TestOfframpPort) {
+    port.spendable = async () => 100_000_000n;
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    const preview = runtime.client.preview.bind(runtime.client);
+    const late = Promise.withResolvers<void>();
+    const asked = vi.spyOn(runtime.client, "preview").mockImplementationOnce(async (...args) => {
+      const result = await preview(...args);
+      await late.promise;
+      return result;
+    });
+    const currency = screen.getByLabelText("Receive in");
+    fireEvent.change(currency, { target: { value: "EUR" } });
+    await waitFor(() => expect(asked).toHaveBeenCalledOnce(), WAIT);
+    return {
+      backToUsd: () => fireEvent.change(currency, { target: { value: "USD" } }),
+      land: () => act(async () => late.resolve()),
+    };
+  }
+
+  it.each(["", "1000", "5"])(
+    "never holds the old amount after %j is typed while an estimate is read",
+    async (typed) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const { backToUsd, land } = await whileEstimating(port);
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: typed } });
+      backToUsd();
+      expect(section().textContent).not.toContain("24.75");
+      const hold = screen.queryByRole("button", { name: "Hold to cash out" });
+      expect(hold?.getAttribute("aria-disabled") ?? "true").toBe("true");
+      await land();
+      if (typed !== "5") {
+        expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+        return;
+      }
+      await waitFor(() => expect(payout()).toBe("You get ≈ 4.95"), WAIT);
+      fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
+      await approveInWallet(port, 2);
+      expect(port.maker.preparedAmount).toBe("5000000");
     },
   );
 
-  it.each([
-    [undefined, "EUR"],
-    ["GBP", "EUR"],
-    ["USD", "USD"],
-  ])(
-    "resolves host default %s against EUR-first port order for discovery",
-    async (host, expected) => {
-      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
-      port.payoutCurrencies = ["EUR", "USD"];
-      const discovery = vi.spyOn((await port.runtime(TEST_ACCOUNT)).provider, "capabilities");
-      await mount(port, undefined, host);
-      expect(screen.getByLabelText("Receive in")).toHaveProperty("value", expected);
-      expect(screen.queryByRole("option", { name: "GBP" })).toBeNull();
-      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
-      await waitFor(() => expect(discovery).toHaveBeenCalledOnce(), WAIT);
-      expect(discovery.mock.calls[0][0].fiat.currency).toBe(expected);
-    },
-  );
+  it("never holds the old app after another is picked while an estimate is read", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const { backToUsd, land } = await whileEstimating(port);
+    const apps = await openRampPicker("Payout app");
+    fireEvent.click(await within(apps).findByRole("button", { name: "Wise" }, WAIT));
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    backToUsd();
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    await land();
+    // The next review is Wise's, and asks for a Wise account.
+    const wise = await screen.findByLabelText("Your own Wise account", {}, WAIT);
+    // What was typed for Revolut never becomes a Wise account.
+    expect(wise).toHaveProperty("value", "");
+    within(payoutApp()).getByRole("img", { name: "Wise" });
+  });
+
+  it("locks the amount, the app and the currency while the hold is confirming", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.spendable = async () => 100_000_000n;
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    vi.spyOn(runtime.client, "approve").mockReturnValue(new Promise<never>(() => {}));
+    await mount(port);
+    await chooseRail();
+    const controls = [
+      screen.getByLabelText("USDC to cash out"),
+      screen.getByLabelText("Receive in"),
+      screen.getByRole("button", { name: "Max" }),
+    ];
+    for (const control of controls) expect(control).toHaveProperty("disabled", false);
+    expect(payoutApp().getAttribute("aria-disabled")).toBe("false");
+    enterPayee();
+    fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
+    for (const control of controls) expect(control).toHaveProperty("disabled", true);
+    expect(payoutApp().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("keeps the registered account while the hold is confirming", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    const { client } = await port.runtime(TEST_ACCOUNT);
+    vi.spyOn(client, "approve").mockReturnValue(new Promise<never>(() => {}));
+    await mount(port);
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    await openRampPicker("Payout app");
+    fireEvent.click(await screen.findByRole("button", { name: "Revolut" }, WAIT));
+    const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+    fireEvent.change(setup.getByRole("textbox"), { target: { value: PAYEE } });
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const hold = await screen.findByRole("button", { name: "Hold to cash out" }, WAIT);
+    await waitFor(() => expect(hold.getAttribute("aria-disabled")).toBe("false"), WAIT);
+    const change = screen.getByRole("button", { name: "Use a different account" });
+    expect(change).toHaveProperty("disabled", false);
+    fireEvent.click(hold);
+    screen.getByRole("button", { name: "Confirming…" });
+    expect(change).toHaveProperty("disabled", true);
+  });
+
+  it("shows a fee the estimate carries", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const evidence = port.maker.evidence.bind(port.maker);
+    vi.spyOn(port.maker, "evidence").mockImplementation((...args) =>
+      Object.assign(evidence(...args), { fees: [{ code: "peer_fee", atomic: "100000" }] }),
+    );
+    await mount(port);
+    await chooseRail();
+    expect(screen.getByText("Peer fee").nextElementSibling?.textContent).toBe("0.1 USDC");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    expect(screen.getByText("Peer fee").nextElementSibling?.textContent).toBe("");
+  });
+
+  it("renews the figures for Max, within the cap", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.spendable = async () => 100_000_000n;
+    port.cap = "50000000";
+    await mount(port);
+    await chooseRail();
+    fireEvent.click(screen.getByRole("button", { name: "Max" }));
+    expect(screen.getByLabelText("USDC to cash out")).toHaveProperty("value", "50");
+    expect(section().textContent).not.toContain("24.75");
+    await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+  });
+
+  it("signs nothing for a press that began before the new estimate landed", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail();
+    enterPayee();
+    const hold = screen.getByRole("button", { name: "Hold to cash out" });
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "60" } });
+    expect(hold.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
+    await waitFor(() => expect(hold.getAttribute("aria-disabled")).toBe("false"), WAIT);
+    expect(hold.isConnected).toBe(true);
+    fireEvent.pointerUp(hold, { pointerId: 1 });
+    fireEvent.click(hold);
+    expect(hold.textContent).toBe("Hold to cash out");
+    expect(port.maker.registeredAccounts).toEqual([]);
+    expect(port.signed).toEqual([]);
+    // Assistive technology's own click on the active button goes on.
+    fireEvent.click(hold);
+    await approveInWallet(port, 2);
+  });
+
+  it("closes the review when the balance falls below its amount, until it is back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ttlMs = 10 * 60_000;
+    Object.defineProperty(port.maker.clock, "t", { get: () => Date.now() });
+    let spendable = 100_000_000n;
+    port.spendable = async () => spendable;
+    await mount(port);
+    await chooseRail("80");
+    enterPayee();
+    const hold = () => screen.queryByRole("button", { name: "Hold to cash out" });
+    expect(hold()?.getAttribute("aria-disabled")).toBe("false");
+    spendable = 50_000_000n;
+    await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
+    await screen.findByText("Need 30 more", {}, WAIT);
+    await waitFor(() => expect(hold()).toBeNull(), WAIT);
+    spendable = 100_000_000n;
+    await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
+    // The review comes back with the account as typed.
+    await waitFor(() => expect(hold()?.getAttribute("aria-disabled")).toBe("false"), WAIT);
+    expect(payout()).toBe("You get ≈ 79.2");
+    expect(port.signed).toEqual([]);
+  });
+
+  it("closes the review when the new amount is over the cap", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.cap = "50000000";
+    await mount(port);
+    await chooseRail();
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "60" } });
+    screen.getByText("Limit: 50 USDC");
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Hold/ })).toBeNull();
+  });
+
+  /** Revolut takes up to 30 USDC; Wise takes any amount here. */
+  function revolutUpTo30(port: TestOfframpPort) {
+    const evidence = port.maker.evidence.bind(port.maker);
+    vi.spyOn(port.maker, "evidence").mockImplementation((intent, rail, wallet) => ({
+      ...evidence(intent, rail, wallet),
+      ...(rail === "revolut" ? { bounds: { minimum: "1000000", maximum: "30000000" } } : {}),
+    }));
+  }
+
+  it("leaves the app to the user when the chosen one does not take the new amount", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    revolutUpTo30(port);
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "50" } });
+    await screen.findByText("Choose a payout app.", {}, WAIT);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    expect(within(payoutApp()).queryByRole("img")).toBeNull();
+    // Nor does a later amount pick one.
+    fireEvent.change(amount, { target: { value: "60" } });
+    await screen.findByText("Checking…", {}, WAIT);
+    await screen.findByText("Choose a payout app.", {}, WAIT);
+    expect(within(payoutApp()).queryByRole("img")).toBeNull();
+    // A currency change still does.
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
+  });
+
+  it("picks another app when the one it preselected does not take the new amount", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    revolutUpTo30(port);
+    rememberRampRail("offramp", "revolut");
+    await mount(port);
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "25" } });
+    await waitFor(() => within(payoutApp()).getByRole("img", { name: "Revolut" }), WAIT);
+    fireEvent.change(amount, { target: { value: "250" } });
+    await waitFor(() => within(payoutApp()).getByRole("img", { name: "Wise" }), WAIT);
+    await waitFor(() => expect(payout()).toBe("You get ≈ 247.5"), WAIT);
+    expect(screen.queryByText("Choose a payout app.")).toBeNull();
+  });
+
+  it("keeps the app through an amount no app takes", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["revolut"] });
+    revolutUpTo30(port);
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "50" } });
+    await waitFor(
+      () => expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull(),
+      WAIT,
+    );
+    fireEvent.change(amount, { target: { value: "20" } });
+    await waitFor(() => expect(payout()).toBe("You get ≈ 19.8"), WAIT);
+    within(payoutApp()).getByRole("img", { name: "Revolut" });
+  });
+
+  it("closes the review when its app needs setup on the new read", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    port.maker.ready.sellerSetup = "required";
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+    await waitFor(() => expect(screen.queryByText("Getting estimate…")).toBeNull(), WAIT);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+  });
+
+  it("closes the review when its app needs setup and the amount is typed back", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    enterPayee();
+    port.maker.ready.sellerSetup = "required";
+    const amount = screen.getByLabelText("USDC to cash out");
+    fireEvent.change(amount, { target: { value: "250" } });
+    fireEvent.change(amount, { target: { value: "25" } });
+    // The review is for this very amount again, until Peer asks for setup.
+    screen.getByRole("region", { name: "Review cash-out" });
+    await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+    await waitFor(
+      () => expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull(),
+      WAIT,
+    );
+    expect(screen.queryByRole("button", { name: "Hold to cash out" })).toBeNull();
+  });
+
+  it("closes the review when the balance drops below the amount being read", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    let spendable = 100_000_000n;
+    port.spendable = async () => spendable;
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    vi.spyOn(runtime.provider, "capabilities").mockReturnValue(new Promise<never>(() => {}));
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+    screen.getByText("Getting estimate…");
+    spendable = 30_000_000n;
+    await act(() => vi.advanceTimersByTimeAsync(TIMEOUTS.balanceRefresh / 2));
+    await screen.findByText("Need 20 more", {}, WAIT);
+    expect(screen.queryByText("Getting estimate…")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+  });
+
+  it("offers a new estimate when the changed currency's one fails", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    vi.spyOn(runtime.client, "preview").mockRejectedValueOnce(new Error("synthetic"));
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    fireEvent.click(await screen.findByRole("button", { name: "New estimate" }, WAIT));
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
+  });
+
+  it("drops the review when the app has no offer in the new currency", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const evidence = port.maker.evidence.bind(port.maker);
+    vi.spyOn(port.maker, "evidence").mockImplementation((intent, rail, wallet) => ({
+      ...evidence(intent, rail, wallet),
+      ...(rail === "revolut" && intent.fiat.currency === "EUR"
+        ? { bounds: { minimum: "50000000", maximum: "60000000" } }
+        : {}),
+    }));
+    await mount(port);
+    await chooseRail("25", /Revolut/);
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    await screen.findByText("App unavailable. Pick another.", {}, WAIT);
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+  });
+
+  it("asks Wise users for their Wisetag and registers it without the @", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+    port.maker.ready.sellerSetup = "required";
+    await mount(port, undefined, "GBP");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    const apps = await openRampPicker("Payout app");
+    fireEvent.click(await within(apps).findByRole("button", { name: "Wise" }, WAIT));
+    const setup = within(await screen.findByRole("form", { name: "Set up Wise with Peer" }, WAIT));
+    const field = setup.getByRole("textbox", { name: "Wisetag" });
+    expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toContain(
+      "Turn on “Find me by Wisetag”",
+    );
+    // The disclosures open before anything is registered.
+    fireEvent.click(screen.getByRole("button", { name: "Terms" }));
+    expect(screen.getByRole("dialog", { name: "Terms" }).textContent).toMatch(
+      /Your name is tied to this wallet.*Deposit to Peer escrow/,
+    );
+    // An email is no Wisetag: it cannot be registered.
+    fireEvent.change(field, { target: { value: "alex@example.com" } });
+    setup.getByText("Use your Wisetag");
+    expect(setup.getByRole("button", { name: "Register with Peer" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.change(field, { target: { value: "@AlexS12" } });
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(port.maker.registeredAccounts).toEqual(["AlexS12"]);
+    expect(payout()).toBe("You get ≈ 24.75");
+  });
+
+  it("asks Chime users for their $ChimeSign", async () => {
+    await mount(memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["chime"] }));
+    await chooseRail("25", /Chime/);
+    expect(screen.getByLabelText("Your own Chime account")).toHaveProperty(
+      "placeholder",
+      "$ChimeSign",
+    );
+    const hold = screen.getByRole("button", { name: "Hold to cash out" });
+    fireEvent.change(screen.getByLabelText("Your own Chime account"), {
+      target: { value: "me@example.com" },
+    });
+    screen.getByText("Invalid characters");
+    expect(hold.getAttribute("aria-disabled")).toBe("true");
+    enterPayee();
+    expect(hold.getAttribute("aria-disabled")).toBe("false");
+  });
 
   it("honors supported defaults and discards late discovery after changing currency", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
-    port.payoutCurrencies = ["USD", "EUR"];
     const runtime = await port.runtime(TEST_ACCOUNT);
     const late = Promise.withResolvers<never>();
     const capabilities = vi
@@ -367,11 +829,12 @@ describe("estimate and review", () => {
   it("offers only live-proven rails for Base USDC", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await mount(port);
-    expect(within(section()).getByRole("region", { name: "Disclosures" }).textContent).toMatch(
-      /your own account/i,
-    );
-
     expect(screen.queryByLabelText("Cash out from")).toBeNull();
+    // The disclosures open before an amount or an app is chosen.
+    fireEvent.click(screen.getByRole("button", { name: "Terms" }));
+    expect(screen.getByRole("dialog", { name: "Terms" }).textContent).toMatch(
+      /Your name is tied to this wallet.*Deposit to Peer escrow/,
+    );
 
     fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
     // The one live app is preselected and estimated, with nothing signed.
@@ -379,7 +842,8 @@ describe("estimate and review", () => {
     const apps = await openRampPicker("Payout app");
     const group = within(apps).getByRole("group", { name: "Payout app" });
     expect(within(group).getAllByRole("button", { pressed: true })).toHaveLength(1);
-    expect(group.textContent).toMatch(/≈ 24\.75 USD/);
+    // The review behind has the estimate; a row is the app alone.
+    expect(group.textContent).not.toContain("≈");
     expect(port.signed).toEqual([]);
   });
 
@@ -388,27 +852,38 @@ describe("estimate and review", () => {
     await mount(port);
     await chooseRail();
     const review = screen.getByRole("region", { name: "Review cash-out" });
-    const text = review.textContent ?? "";
-    expect(text).toMatch(/AppWise/);
-    expect(review.querySelector(".ramp-quote__lead")?.textContent).toMatch(
-      /^You send25(\.0+)? USDCYou get≈ 24\.75 USD$/,
-    );
-    expect(text).toMatch(/AppWiseRate1:0\.99/);
-    expect(text).toMatch(/≈ 24\.75 USD/);
-    // Where the USDC goes is behind (i), beside the escrow address.
-    fireEvent.click(within(review).getByRole("button", { name: "Cash out disclosures" }));
-    expect(review.textContent).toMatch(/Deposit to Peer escrow/);
-    fireEvent.click(within(review).getByRole("button", { name: "Terms" }));
-    const facts = within(review).getByRole("list");
+    expect(payoutApp().getAttribute("aria-label")).toContain("Wise");
+    expect(payout()).toBe("You get ≈ 24.75");
+    expect(section().textContent).toMatch(/Valid until \d/);
+    // One (i): the terms, and where the USDC goes with the escrow's address.
+    expect(screen.getAllByRole("button", { name: "Terms" })).toHaveLength(1);
+    const info = screen.getByRole("button", { name: "Terms" });
+    // On the second line, after what it shows and before the account.
+    expect(section().querySelector(".cash-meta")?.contains(info)).toBe(true);
+    fireEvent.click(info);
+    const terms = screen.getByRole("dialog", { name: "Terms" });
+    expect(terms.textContent).toMatch(/^Holding deposits to Peer and accepts the terms\./);
+    expect(terms.textContent).toMatch(/Your name is tied to this wallet/);
+    expect(terms.textContent).toMatch(/Deposit to Peer escrow/);
+    within(terms).getByRole("button", { name: "Copy escrow address" });
+    const facts = within(terms).getByRole("list");
     expect(within(facts).getAllByRole("listitem")).toHaveLength(5);
     // No checkbox: holding confirms the account is the user's own and the terms.
     expect(screen.queryByRole("checkbox")).toBeNull();
     const hold = screen.getByRole("button", { name: "Hold to cash out" });
     expect(hold.getAttribute("aria-disabled")).toBe("true");
-    expect(text).toMatch(/Transfers, amounts and addresses are public\./);
+    // The hold still says what it accepts, and every fact, to a screen reader.
+    const described = (hold.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ");
+    expect(described).toMatch(/Holding deposits to Peer and accepts the terms\./);
+    expect(described).toMatch(
+      /Your own account only\..*Transfers, amounts and addresses are public\./,
+    );
+    expect(review.textContent).not.toMatch(/accepts the terms/);
     // Shortened on screen; the whole address is one tap away.
-    expect(review.innerHTML).toContain(port.escrow()!);
-    expect(text).toMatch(/Own account only/);
+    expect(terms.innerHTML).toContain(port.escrow()!);
 
     enterPayee();
     expect(review.textContent).not.toContain(PAYEE);
@@ -424,36 +899,87 @@ describe("estimate and review", () => {
   });
 });
 
-describe("a lapsed estimate", () => {
-  it("is read again in place, keeping the typed account, and never loops", async () => {
+describe("a refused estimate", () => {
+  it("comes with one click on Try again after the rate moved", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const { client } = await port.runtime(TEST_ACCOUNT);
+    const estimate = client.preview.bind(client);
+    // The rate moves between the read of the apps and the estimate.
+    vi.spyOn(client, "preview").mockImplementationOnce((...args) => {
+      port.maker.rate = { numerator: "9899", denominator: "10000" };
+      return estimate(...args);
+    });
+    await mount(port, undefined, "EUR");
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "25" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }, WAIT));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("a lapsed estimate", () => {
+  /** On Wise's review, with estimates that last 20 seconds and Peer's clock running. */
+  async function onReview() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    Object.defineProperty(port.maker.clock, "t", { get: () => Date.now() });
     const runtime = await port.runtime(TEST_ACCOUNT);
     const preview = vi.spyOn(runtime.client, "preview");
-    // Estimates lapse within a second or so; someone is at the page.
-    port.maker.ttlMs = 1_500;
     fireEvent.pointerDown(document.body);
     await mount(port);
     await chooseRail();
     enterPayee();
-    const input = within(screen.getByRole("group", { name: "Payout account" })).getByLabelText(
-      /Your own .* account/,
-    );
-    // The first lapse renews on its own; the renewed one lapses again at once,
-    // so the second waits for one click instead of looping.
-    await screen.findByRole("button", { name: "New estimate" }, WAIT);
-    // One automatic renewal at most, then it waits: nothing reads again by itself.
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    const renewed = preview.mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    expect(preview.mock.calls.length).toBe(renewed);
-    const renew = screen.getByRole("button", { name: "New estimate" });
-    const review = screen.getByRole("region", { name: "Review cash-out" });
+    // By the second: what a timer changes is rendered before the next one.
+    const pass = async (seconds: number) => {
+      for (let i = 0; i < seconds; i++) await act(() => vi.advanceTimersByTimeAsync(1_000));
+    };
+    return { port, preview, pass };
+  }
+
+  it("is read again in place once, keeping the typed account, and never loops", async () => {
+    const { port, preview, pass } = await onReview();
+    const account = () =>
+      within(screen.getByRole("region", { name: "Review cash-out" })).getByLabelText(
+        /Your own .* account/,
+      );
+    const input = account();
+    const { calls } = preview.mock;
+    const shown = calls.length;
+    // Peer goes quiet: each new estimate fails, some seconds after it was asked for.
+    const estimate = preview.getMockImplementation()!;
+    preview.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
+      throw new Error("capability_unavailable");
+    });
+    // The lapse renews on its own; without an estimate it then waits for a click.
+    await pass(60);
+    expect(calls).toHaveLength(shown + 1);
+    screen.getByText("Expired");
+    // Its offer lapsed with it: the logo is the estimate's.
+    within(payoutApp()).getByRole("img", { name: "Wise" });
     // The same review, the same input and its text: nothing was unmounted.
-    expect(within(review).getByLabelText(/Your own .* account/)).toBe(input);
+    expect(account()).toBe(input);
     expect(input).toHaveProperty("value", PAYEE);
-    fireEvent.click(renew);
-    await waitFor(() => expect(preview.mock.calls.length).toBe(renewed + 1), WAIT);
+    preview.mockImplementation(estimate);
+    fireEvent.click(screen.getByRole("button", { name: "New estimate" }));
+    await screen.findByText(/^Valid until/, {}, WAIT);
+    expect(calls).toHaveLength(shown + 2);
+    expect(account()).toBe(input);
     expect(port.signed).toEqual([]);
+  });
+
+  it("is left alone once nobody has touched the page for three minutes", async () => {
+    const { preview, pass } = await onReview();
+    const { calls } = preview.mock;
+    await pass(150);
+    // While someone is there, each lapse brings a new estimate.
+    expect(calls.length).toBeGreaterThan(4);
+    await pass(60);
+    const asked = calls.length;
+    await pass(120);
+    expect(calls).toHaveLength(asked);
+    screen.getByText("Expired");
+    screen.getByRole("button", { name: "New estimate" });
   });
 });
 
@@ -522,6 +1048,358 @@ describe("payment app setup", () => {
     expect(port.signed).toEqual([]);
   });
 
+  it("replaces the registered account from the review", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    const { maker } = port;
+    maker.ready.sellerSetup = "required";
+    const setup = await chooseSetupRail(port);
+    const register = maker.registerOwnPayee.bind(maker);
+    maker.registerOwnPayee = async (...args) => {
+      const hash = await register(...args);
+      maker.ready.sellerSetup = "ready";
+      return hash;
+    };
+    Object.assign(maker, { forgetPayee: () => (maker.ready.sellerSetup = "required") });
+    const enter = (account: string) => {
+      const form = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+      fireEvent.change(form.getByRole("textbox"), { target: { value: account } });
+      fireEvent.click(form.getByRole("button", { name: "Register with Peer" }));
+    };
+    setup.getByRole("textbox", { name: "Revolut tag" });
+    enter("wrong-account-11");
+    await screen.findByText("wr••••11", {}, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Use a different account" }));
+    // No review, no hold: the wrong account is gone until another is registered.
+    expect(screen.queryByRole("button", { name: "Hold to cash out" })).toBeNull();
+    await screen.findByRole("form", { name: "Set up Revolut with Peer" }, WAIT);
+    enter(PAYEE);
+    await screen.findByText("sy••••42", {}, WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
+    await approveInWallet(port, 2);
+    expect(maker.registeredAccounts).toEqual(["wrong-account-11", PAYEE]);
+  });
+
+  it("shows the payout before registering, with nothing to hold", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.credential = "missing";
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const estimated = vi.spyOn(runtime.client, "preview");
+    const setup = await chooseSetupRail(port);
+    expect(payout()).toBe("You get ≈ 24.75");
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    // The old currency's figure goes at once.
+    expect(payout()).toBe("You get ");
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    // A figure, not an estimate: no floor, no expiry, no hold, and none was asked for.
+    expect(section().textContent).not.toMatch(/Minimum|Valid until|Expired/);
+    expect(screen.queryByRole("button", { name: "Hold to cash out" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    expect(estimated).not.toHaveBeenCalled();
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+    expect(payout()).toBe("You get ≈ 24.75");
+    expect(estimated).toHaveBeenCalledOnce();
+  });
+
+  it("shows no payout at setup when Peer's rate is refused", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    // What the live read does with a feed that is old, or moved too far (liveReads.test.ts).
+    vi.spyOn(port.maker, "evidence").mockImplementation(() => {
+      throw new Error("capability_unavailable");
+    });
+    const setup = await chooseSetupRail(port);
+    setup.getByRole("button", { name: "Register with Peer" });
+    expect(payout()).toBeUndefined();
+  });
+
+  it("asks Peer nothing more while setup or connect stays open, and keeps the payout", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    port.maker.credential = "missing";
+    port.maker.connectableRails = ["revolut"];
+    const runtime = await port.runtime(TEST_ACCOUNT);
+    const reads = vi.spyOn(runtime.provider, "capabilities");
+    /** Ten minutes on the step, touching the page all along. */
+    const staysOpen = async () => {
+      await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
+      const before = reads.mock.calls.length;
+      for (let minute = 0; minute < 10; minute++) {
+        fireEvent.pointerDown(document.body);
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(payout()).toBe("You get ≈ 24.75");
+      }
+      expect(reads.mock.calls.length).toBe(before);
+    };
+    const setup = await chooseSetupRail(port);
+    fireEvent.change(screen.getByLabelText("Receive in"), { target: { value: "EUR" } });
+    await staysOpen();
+    port.maker.clock.t = Date.now();
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    await readyAction("button", "Connect Revolut");
+    await staysOpen();
+  });
+
+  function onlyRevolutNeedsSetup({ maker }: TestOfframpPort) {
+    const { ready } = maker;
+    vi.spyOn(maker, "readiness").mockImplementation(async (...args: unknown[]) => ({
+      ...ready,
+      sellerSetup: args[1] === "revolut" ? "required" : "ready",
+    }));
+  }
+
+  it("drops the setup step when a new amount cannot be read, whatever the picker was reading", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    onlyRevolutNeedsSetup(port);
+    const { provider } = await port.runtime(TEST_ACCOUNT);
+    const setup = await chooseSetupRail(port);
+    const tag = setup.getByRole("textbox", { name: "Revolut tag" });
+    // Expired offers: the open picker reads them again, with the step left as it is.
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    port.maker.clock.t = Date.now();
+    const reads = vi.spyOn(provider, "capabilities").mockRejectedValue(new Error("offline"));
+    await openRampPicker("Payout app");
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1), WAIT);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(tag.isConnected).toBe(true);
+    // That read was for the old amount. The next one speaks for itself.
+    fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "24" } });
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2), WAIT);
+    await waitFor(() => expect(tag.isConnected).toBe(false), WAIT);
+    expect(payout()).toBeUndefined();
+  });
+
+  it("lists a ready app again once its offer expired behind another app's setup", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    onlyRevolutNeedsSetup(port);
+    const { provider } = await port.runtime(TEST_ACCOUNT);
+    const reads = vi.spyOn(provider, "capabilities");
+    const setup = await chooseSetupRail(port);
+    const tag = setup.getByRole("textbox", { name: "Revolut tag" });
+    fireEvent.change(tag, { target: { value: PAYEE } });
+    const before = reads.mock.calls.length;
+    const open = async () => within(await openRampPicker("Payout app"));
+    const close = () => fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const expire = async () => {
+      await act(() => vi.advanceTimersByTimeAsync(21_000));
+      port.maker.clock.t = Date.now();
+    };
+    /** The step and all that was typed in it. */
+    const untouched = () => {
+      expect(tag.isConnected).toBe(true);
+      expect(tag).toHaveProperty("value", PAYEE);
+      expect(screen.getByLabelText("USDC to cash out")).toHaveProperty("value", "25");
+      expect(payoutApp().getAttribute("aria-label")).toContain("Revolut");
+      expect(payout()).toBe("You get ≈ 24.75");
+    };
+
+    // Good offers: opening asks Peer nothing.
+    (await open()).getByRole("button", { name: "Wise" });
+    close();
+    await expire();
+    expect(reads.mock.calls.length).toBe(before);
+
+    // Expired ones: one read, with the sheet and the step left as they are.
+    const apps = await open();
+    apps.getByRole("button", { name: "Revolut" });
+    untouched();
+    await apps.findByRole("button", { name: "Wise" }, WAIT);
+    untouched();
+    expect(reads.mock.calls.length).toBe(before + 1);
+    close();
+
+    // A read that fails takes nothing away.
+    await expire();
+    reads.mockRejectedValueOnce(new Error("offline"));
+    await open();
+    await waitFor(() => expect(reads.mock.calls.length).toBe(before + 2), WAIT);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    untouched();
+    expect(reads.mock.calls.length).toBe(before + 2);
+  });
+
+  it.each(["reconnecting the wallet", "a switch to another wallet and back"])(
+    "cashes out again to the same app after %s",
+    async (change) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const other = "0x2222222222222222222222222222222222222222";
+      const mine = port.runtime.bind(port);
+      const theirs = memoryOfframpPort({ account: other });
+      port.runtime = (account) =>
+        account.toLowerCase() === other ? theirs.runtime(account) : mine(account);
+      port.maker.ready.sellerSetup = "required";
+      const { config } = await mount(port);
+      const amount = (value: string) =>
+        fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value } });
+      amount("25");
+      await openRampPicker("Payout app");
+      fireEvent.click(await screen.findByRole("button", { name: "Revolut" }, WAIT));
+      const setup = within(screen.getByRole("form", { name: "Set up Revolut with Peer" }));
+      fireEvent.change(setup.getByRole("textbox"), { target: { value: PAYEE } });
+      port.maker.ready.sellerSetup = "ready";
+      fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+      const hold = () =>
+        waitFor(() => {
+          const button = screen.getByRole("button", { name: "Hold to cash out" });
+          expect(button.getAttribute("aria-disabled")).toBe("false");
+          fireEvent.click(button);
+        }, WAIT);
+      await hold();
+      await approveInWallet(port, 2);
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", filled: "25000000" });
+      await check();
+      await screen.findByRole("button", { name: "New cash-out" }, WAIT);
+      Object.assign(port.maker.facts, { filled: "0" });
+
+      const [connector] = config.connectors;
+      if (change !== "reconnecting the wallet") {
+        await act(() => connect(config, { connector: mock({ accounts: [other] }) }));
+        await waitFor(() => expect(getAccount(config).address).toBe(other), WAIT);
+        await act(() => disconnect(config));
+      }
+      await act(() => disconnect(config, { connector }));
+      await waitFor(() => expect(getAccount(config).address).toBeUndefined(), WAIT);
+      await act(() => connect(config, { connector }));
+      amount("24");
+      await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+      // The screen forgot the account with the wallet: it is typed again.
+      enterPayee();
+      await hold();
+      await approveInWallet(port, 3);
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      expect(port.signed[2].action).toBe("create_deposit");
+      expect(theirs.signed).toEqual([]);
+    },
+  );
+
+  it("cashes out again to the same app in one session, without registering it twice", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.maker.ready.sellerSetup = "required";
+    const setup = await chooseSetupRail(port);
+    fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+      target: { value: PAYEE },
+    });
+    port.maker.ready.sellerSetup = "ready";
+    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const hold = async () => {
+      await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+      await waitFor(() => {
+        const button = screen.getByRole("button", { name: "Hold to cash out" });
+        expect(button.getAttribute("aria-disabled")).toBe("false");
+        fireEvent.click(button);
+      }, WAIT);
+    };
+    await hold();
+    await approveInWallet(port, 2);
+    await screen.findByText("Finding a buyer", {}, WAIT);
+    Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", filled: "25000000" });
+    await check();
+    fireEvent.click(await screen.findByRole("button", { name: "New cash-out" }, WAIT));
+
+    // USDC is allowed already: the second hold asks for its deposit alone.
+    Object.assign(port.maker.facts, { filled: "0" });
+    await hold();
+    await approveInWallet(port, 3);
+    await screen.findByText("Finding a buyer", {}, WAIT);
+    expect(port.signed.map(({ action }) => action)).toEqual([
+      "approve_usdc",
+      "create_deposit",
+      "create_deposit",
+    ]);
+    expect(port.maker.registeredAccounts).toEqual([PAYEE]);
+  });
+
+  describe("once a registered account is under review", () => {
+    /** Registers Revolut and reaches its review. The next read of Peer waits for `land`. */
+    async function registered(port: TestOfframpPort) {
+      port.maker.ready.sellerSetup = "required";
+      port.maker.connectableRails = ["revolut"];
+      const setup = await chooseSetupRail(port);
+      fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
+        target: { value: PAYEE },
+      });
+      port.maker.ready.sellerSetup = "ready";
+      fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+      await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
+      const { provider } = await port.runtime(TEST_ACCOUNT);
+      const read = provider.capabilities.bind(provider);
+      const landed = Promise.withResolvers<void>();
+      const reads = vi.spyOn(provider, "capabilities").mockImplementationOnce(async (...args) => {
+        await landed.promise;
+        return read(...args);
+      });
+      return { reads, land: () => act(async () => landed.resolve()) };
+    }
+    function reviewAlone() {
+      screen.getByRole("region", { name: "Review cash-out" });
+      expect(section().textContent).not.toMatch(/Checking Peer|Registered\./);
+      expect(screen.queryByRole("heading", { name: "Connect Revolut to Peer" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Connect Revolut" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Open Peer app" })).toBeNull();
+      // The review's own, and no second one.
+      screen.getByRole("button", { name: "Use a different account" });
+      expect(screen.queryByRole("form", { name: "Set up Revolut with Peer" })).toBeNull();
+    }
+
+    it("shows no connect step while a new amount is read", async () => {
+      const { reads, land } = await registered(memoryOfframpPort({ account: TEST_ACCOUNT }));
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+      reviewAlone();
+      await waitFor(() => expect(reads).toHaveBeenCalledOnce(), WAIT);
+      reviewAlone();
+      await land();
+      await waitFor(() => expect(payout()).toBe("You get ≈ 49.5"), WAIT);
+      reviewAlone();
+    });
+
+    it("shows no connect step while its estimate renews", async () => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.maker.ttlMs = 1_500;
+      fireEvent.pointerDown(document.body);
+      const { reads, land } = await registered(port);
+      // Nothing is touched: the estimate lapses and is read again on its own.
+      await waitFor(() => expect(reads).toHaveBeenCalledOnce(), WAIT);
+      reviewAlone();
+      port.maker.ttlMs = 20_000;
+      await land();
+      await screen.findByText(/^Valid until/, {}, WAIT);
+      reviewAlone();
+    });
+
+    it("opens the connect step in its place when Peer asks for it again", async () => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      const { land } = await registered(port);
+      port.maker.ready.sellerSetup = "required";
+      fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "50" } });
+      // The registration form never joins the review, not even for one render.
+      const added: Node[] = [];
+      const watch = new MutationObserver((records) =>
+        added.push(...records.flatMap((record) => [...record.addedNodes])),
+      );
+      watch.observe(section(), { childList: true, subtree: true });
+      await land();
+      await readyAction("button", "Connect Revolut");
+      watch.disconnect();
+      const drawn = (selector: string) =>
+        added.some((node) => node instanceof Element && node.matches(selector));
+      expect(drawn(".ramp-account-setup")).toBe(true);
+      expect(drawn("form.ramp-account-setup")).toBe(false);
+      expect(screen.queryByRole("region", { name: "Review cash-out" })).toBeNull();
+    });
+  });
+
   it("goes straight to the estimate when registration alone readies the rail", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     port.maker.ready.sellerSetup = "required";
@@ -539,6 +1417,8 @@ describe("payment app setup", () => {
     fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
     await screen.findByRole("region", { name: "Review cash-out" }, WAIT);
     expect(screen.queryByText(/registered with Peer/)).toBeNull();
+    // The account registered, masked: no field asks for it again.
+    expect(screen.getByText("Payout account").nextElementSibling?.textContent).toBe("sy••••42");
   });
 
   it("connects Seller Autopilot from the widget, rechecks however the popup ends", async () => {
@@ -550,8 +1430,17 @@ describe("payment app setup", () => {
     fireEvent.change(setup.getByRole("textbox", { name: "Revolut tag" }), {
       target: { value: PAYEE },
     });
-    fireEvent.click(setup.getByRole("button", { name: "Register with Peer" }));
+    const register = setup.getByRole("button", { name: "Register with Peer" });
+    register.focus();
+    fireEvent.click(register);
     const connect = await readyAction("button", "Connect Revolut");
+    screen.getByRole("button", { name: "Terms" });
+    // The button says the step; its heading is read out, and takes the focus.
+    const heading = screen.getByRole("heading", { name: "Connect Revolut to Peer" });
+    expect(heading.className).toBe("sr-only");
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    // Registering read Peer again: the figure is back once that lands.
+    await waitFor(() => expect(payout()).toBe("You get ≈ 24.75"), WAIT);
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
 
     fireEvent.click(connect);
@@ -631,6 +1520,21 @@ describe("canary cap", () => {
 });
 
 describe("wallet approvals and order progress", () => {
+  it("ends an order Peer refuses before its deposit, with no word of one", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    vi.spyOn(port.maker, "prepareDeposit").mockRejectedValue(new Error("provider_declined"));
+    await mount(port);
+    await chooseRail();
+    await confirmReview();
+    await approveInWallet(port, 1);
+    await screen.findByText("Not deposited", {}, WAIT);
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).not.toMatch(/unconfirmed|deposit again/i);
+    screen.getByRole("button", { name: "New cash-out" });
+    expect(screen.queryByRole("button", { name: "Check status" })).toBeNull();
+    expect(port.signed.map(({ action }) => action)).toEqual(["approve_usdc"]);
+  });
+
   it("asks the wallet once per step on its own after the hold, then follows the order", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await mount(port);
@@ -787,6 +1691,77 @@ describe("withdrawal", () => {
     expect(port.signed).toHaveLength(3);
     expect(listLocalOfframps(TEST_ACCOUNT)[0].status).toBe("mixed");
   });
+  it("leaves a last 0.1 USDC to withdraw, and says it was returned only once it was", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await deposited(port);
+    // Peer keeps the emptied deposit open (`retainOnEmpty`): `closed` stays false throughout.
+    Object.assign(port.maker.facts, {
+      remaining: "100000",
+      unmatched: "100000",
+      filled: "24900000",
+    });
+    await check();
+    const order = () => screen.getByRole("region", { name: "Cash-out order" }).textContent;
+    await screen.findByText("24.9 of 25 paid · 0.1 to withdraw", {}, WAIT);
+    expect(order()).not.toContain("returned");
+    const form = within(screen.getByRole("form", { name: "Withdraw unmatched USDC" }));
+    expect(form.getByLabelText(/^USDC to withdraw/)).toHaveProperty("value", "0.1");
+    fireEvent.click(form.getByRole("button", { name: "Withdraw" }));
+    await screen.findByText("Withdraw in wallet", {}, WAIT);
+    expect(port.maker.withdrawalPlans).toEqual([{ amount: "100000", full: true }]);
+    await approveInWallet(port, 3);
+    Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", withdrawn: "100000" });
+    await check();
+    await waitFor(() => expect(order()).toContain("Partly paid, rest returned"), WAIT);
+    expect(order()).toContain("24.9 USDC cashed out; 0.1 USDC returned");
+  });
+
+  it.each([
+    ["sold whole", { filled: "25000000" }, "Paid"],
+    ["whose leftover Peer kept", { filled: "24900000", swept: "100000" }, "24.9 of 25 paid"],
+    [
+      "part withdrawn, whose leftover Peer kept",
+      { filled: "14950000", withdrawn: "10000000", swept: "50000" },
+      "14.95 of 25 paid",
+    ],
+  ])("ends an order %s without a return", async (_, facts, label) => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await deposited(port);
+    Object.assign(port.maker.facts, { remaining: "0", unmatched: "0", ...facts });
+    await check();
+    await screen.findByText(label, {}, WAIT);
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).not.toContain("returned");
+    expect(screen.getByRole("button", { name: "New cash-out" })).toBeTruthy();
+    expect(listLocalOfframps(TEST_ACCOUNT)[0].status).toBe("delivered");
+    cleanup();
+    port.reload();
+    await mount(port);
+    // Saved as finished: a reload opens a new cash-out, not this order.
+    await screen.findByLabelText("USDC to cash out", {}, WAIT);
+  });
+
+  it("finishes a row left open by an older version on its next read", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await deposited(port);
+    expect(listLocalOfframps(TEST_ACCOUNT)[0].status).toBe("open");
+    Object.assign(port.maker.facts, {
+      remaining: "0",
+      unmatched: "0",
+      filled: "24900000",
+      swept: "100000",
+    });
+    cleanup();
+    port.reload();
+    await mount(port);
+    await screen.findByText("24.9 of 25 paid", {}, WAIT);
+    expect(listLocalOfframps(TEST_ACCOUNT)[0].status).toBe("delivered");
+    cleanup();
+    port.reload();
+    await mount(port);
+    await screen.findByLabelText("USDC to cash out", {}, WAIT);
+  });
+
   it("withdraws only unmatched USDC through a separate wallet approval", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await deposited(port);
@@ -840,6 +1815,46 @@ describe("reload", () => {
     await check();
     await screen.findByText("Buyer is paying you", {}, WAIT);
     expect(port.signed).toHaveLength(2);
+  });
+
+  it("keeps a EUR order's currency and paid amount", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await mount(port, undefined, "EUR");
+    await chooseRail();
+    await confirmReview();
+    await approveInWallet(port, 2);
+    await screen.findByText("Finding a buyer", {}, WAIT);
+    cleanup();
+    port.reload();
+    Object.assign(port.maker.facts, {
+      remaining: "0",
+      unmatched: "0",
+      filled: "25000000",
+      closed: true,
+      deliveredFiat: { asset: { kind: "fiat", currency: "EUR", decimals: 2 }, atomic: "2475" },
+    });
+    await mount(port);
+    await screen.findByText("24.75 EUR paid", {}, WAIT);
+  });
+
+  it("shows no paid figure for USDC released by hand, and offers the rest back", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    await deposited(port);
+    const { facts } = port.maker;
+    // Peer has no fiat amount for a release by hand (liveReads.test.ts).
+    Object.assign(facts, { remaining: "15000000", unmatched: "15000000", filled: "10000000" });
+    await check();
+    await screen.findByText("10 of 25 paid · 15 to withdraw", {}, WAIT);
+    screen.getByText("Withdraw rest");
+    const order = screen.getByRole("region", { name: "Cash-out order" });
+    expect(order.textContent).toContain("≈ 24.75 USD");
+    expect(order.textContent).not.toMatch(/USD paid|unconfirmed/);
+    Object.assign(facts, { remaining: "0", unmatched: "0", filled: "25000000", closed: true });
+    await check();
+    await screen.findByText("Paid", {}, WAIT);
+    expect(order.textContent).toContain("≈ 24.75 USD");
+    expect(order.textContent).not.toMatch(/USD paid|unconfirmed/);
+    screen.getByRole("button", { name: "New cash-out" });
   });
 
   it("reconciles a deposit whose hash the page lost, only from the pasted hash", async () => {

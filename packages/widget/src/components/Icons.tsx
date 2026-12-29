@@ -60,6 +60,14 @@ export const FailedIcon = icon(
   </>,
 );
 export const PencilIcon = icon(<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19 4 20zM14 6.5L17.5 10" />);
+export const QrIcon = icon(
+  <>
+    <rect x="4" y="4" width="6" height="6" />
+    <rect x="14" y="4" width="6" height="6" />
+    <rect x="4" y="14" width="6" height="6" />
+    <path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 20v-2M20 14h-2" />
+  </>,
+);
 export const RefreshIcon = icon(<path d="M20 12a8 8 0 1 1-2.4-5.7M20 3v4.5h-4.5" />);
 export const ReturnIcon = icon(<path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" />);
 export const WarningIcon = icon(

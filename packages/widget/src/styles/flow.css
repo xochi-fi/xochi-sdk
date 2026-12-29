@@ -135,7 +135,7 @@
 }
 
 /* A wordmark needs the width its letters do. */
-.rail-mark[data-rail="venmo"] > .ramp-tile__logo {
+:is(.rail-mark, .ramp-tile):is([data-rail="venmo"], [data-rail="chime"]) > .ramp-tile__logo {
   width: 52px;
   mask-size: 52px;
 }
@@ -435,6 +435,18 @@ button.address-value__text:focus-visible {
   gap: 0.75rem;
 }
 
+/* The privacy choice and its (i) on one row. */
+.move-form__privacy {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.move-form__privacy > .choice {
+  flex: 1;
+  min-width: 0;
+}
+
 .move-form__to select {
   flex: 1;
   min-width: 0;
@@ -517,10 +529,54 @@ button.address-value__text:focus-visible {
   opacity: 0.6;
 }
 
-/* The payment rules: one short line and its (i). */
-.onramp-guide__line--warn {
-  flex-wrap: nowrap;
+/* The payment step: the warning in one line, then one row of tools (the
+   app link, its QR code, the rules' (i) at the end). */
+.onramp-guide__how {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.onramp-guide__warn {
+  margin: 0;
+}
+
+.onramp-guide__tools {
+  position: relative;
   min-height: 44px;
+  column-gap: 0.25rem;
+}
+
+.onramp-guide__tools > .onramp-guide__rules-info {
+  position: static;
+  margin-inline-start: auto;
+}
+
+/* Both panels open upward from the tools row, so they cover neither their own
+   buttons nor Capture below; the rules take the row's full width. */
+.onramp-guide__tools .info-popover__panel {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+
+.onramp-guide__rules-info .info-popover__panel {
+  inset-inline: 0;
+  width: auto;
+  max-width: none;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 0.4rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.onramp-guide__rules-info .onramp-guide__rules {
+  gap: 0.1rem;
+}
+
+/* No setup needed: the setup line keeps its live region, out of the layout. */
+.ramp-setup.ramp-setup--idle {
+  display: contents;
 }
 
 /* --- Funding a cash out --- */
@@ -824,7 +880,9 @@ button.activity-line:focus-visible {
   height: 13px;
 }
 
-.activity-line__flow .rail-mark[data-rail="venmo"] > .ramp-tile__logo {
+:is(.activity-line__flow, .cash-line)
+  .rail-mark:is([data-rail="venmo"], [data-rail="chime"])
+  > .ramp-tile__logo {
   width: 40px;
   mask-size: 40px;
 }

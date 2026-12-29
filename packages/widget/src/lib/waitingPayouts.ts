@@ -7,7 +7,8 @@
  * rows do not carry). Nothing here is sent anywhere.
  */
 
-import { CHAIN_NAMES, TOKENS, getTokenInfoForChain, type ChainId } from "@xochi/client";
+import { CHAIN_NAMES, TOKENS, type ChainId } from "@xochi/client";
+import { listedTokenInfo } from "./tokenInfo.js";
 import { formatTokenAmount } from "../utils/format.js";
 
 /** One claimable settlement row, reduced to what the summary reads. */
@@ -47,7 +48,7 @@ export function waitingPayouts(
     const chainId =
       (row.intentId ? intentChains.get(row.intentId) : undefined) ?? chainOfToken(row.token);
     if (chainId === null) return { kind: "unknown" };
-    const info = getTokenInfoForChain(row.token, chainId);
+    const info = listedTokenInfo(row.token, chainId);
     const chainName = CHAIN_NAMES[chainId as ChainId];
     if (!info || !chainName) return { kind: "unknown" };
     return {

@@ -1,4 +1,5 @@
 import type { WidgetSettings } from "../config.js";
+import { peerPayeeHash } from "../ramp/peer/payeeHash.js";
 import type { RampPreview } from "@xochi/client";
 import type { PeerExtensionSdk, PeerMetadataMessage } from "@zkp2p/sdk";
 import { buildRampIntent } from "../ramp/availability/model.js";
@@ -90,6 +91,8 @@ export async function buyerHarness(
   /** Holds the next fulfills until abandoned (`holdFulfill`): nothing is sent. */
   let fulfillGate: Promise<void> | undefined;
   let fulfillStarts = 0;
+  /** What the next fulfill throws before anything is sent (`failFulfill`). */
+  let fulfillError: unknown;
   // In-memory "chain": what a reload can re-find by read-only lookup.
   // `signedPayee`: Peer reveals the payee only to a wallet-signed read (`revealPayee`).
   const chain = {
@@ -105,8 +108,12 @@ export async function buyerHarness(
   let resumes = 0;
   const lookups: PeerResumeBinding[] = [];
   const privateRecipient = crypto.randomUUID();
+  /** The intent's on-chain payee hash, as the live driver reads it (`setPayeeHash`). */
+  let payeeHash: string | undefined = peerPayeeHash(privateRecipient);
   const privateMaterial = crypto.randomUUID();
-  const privateHash = crypto.randomUUID();
+  // An intent hash as Base writes it (Peer support's order link), fixed so
+  // recorded screens stay stable.
+  const privateHash = `0x${"5e".repeat(32)}`;
   const preview: RampPreview = {
     contract_version: "ramp/1",
     kind: "preview",
@@ -173,6 +180,11 @@ export async function buyerHarness(
     },
     async fulfill(hash, proof) {
       fulfillStarts++;
+      if (fulfillError) {
+        const error = fulfillError;
+        fulfillError = undefined;
+        throw error;
+      }
       // A held confirmation: the page goes away before the wallet answers.
       if (fulfillGate) await fulfillGate;
       // Plain checks, not vitest's expect: the Chromium bridge harness bundles this port.
@@ -203,6 +215,7 @@ export async function buyerHarness(
       reveals++;
       return chain.signedPayee && hash === privateHash ? privateRecipient : undefined;
     },
+    payeeHash: (hash) => (hash === privateHash ? payeeHash : undefined),
   };
   /**
    * A fresh provider runtime over the same chain: what a page reload produces.
@@ -260,11 +273,19 @@ export async function buyerHarness(
     offer,
     preview,
     privateRecipient,
+    /** Replaces the intent's payee hash; `undefined`: unknown (handles compare as written). */
+    setPayeeHash: (value: string | undefined) => {
+      payeeHash = value;
+    },
     privateMaterial,
     privateHash,
     goodCapture,
     counts: () => ({ signals, fulfills }),
     proofs: () => proofs,
+    /** The next fulfill fails before the wallet sends anything. */
+    failFulfill: (error: unknown) => {
+      fulfillError = error;
+    },
     /** Intents cancelled through the driver. */
     cancels: () => cancels,
     /** Hold the next cancel at its wallet prompt; the result settles it. */

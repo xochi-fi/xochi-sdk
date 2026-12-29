@@ -246,7 +246,8 @@ export function useOfframp(
         stage: order.stage,
         status: statusOf(order.snapshot, order.phase),
         ...(order.phase ? { phase: order.phase } : {}),
-        ...(order.snapshot.terminal && order.amounts
+        // Only a split has totals: the row's parser needs them to add up to the order.
+        ...(order.snapshot.peer.partial_result && order.amounts
           ? {
               totals: { filled: order.amounts.filled, returned: order.amounts.withdrawn },
             }
@@ -486,7 +487,8 @@ export function useOfframp(
   );
 
   const edit = useCallback(() => {
-    if (busy) return;
+    // An estimate still being read is discarded when it lands (`isCurrent`).
+    if (busy && busy !== "estimating") return;
     setNotice(undefined);
     setFailureReport(undefined);
     setView({ kind: "edit" });

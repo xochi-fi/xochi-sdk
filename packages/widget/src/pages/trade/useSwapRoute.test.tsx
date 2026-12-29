@@ -644,58 +644,44 @@ describe("live route discovery", () => {
     expect(result.current.toToken).toEqual(restored.toToken);
   });
 
-  it.each([
-    {
-      field: "address",
-      address: "0x9999999999999999999999999999999999999999",
-      decimals: token(42161, "USDC").decimals,
-    },
-    {
-      field: "decimals",
-      address: token(42161, "USDC").address,
-      decimals: 8,
-    },
-  ])(
-    "recanonicalizes a selected deployment when its $field changes on the same chain",
-    async ({ address, decimals }) => {
-      const { result, client } = routeHook();
-      const refreshed = parseWidgetCapabilities({
-        ...matrix,
-        tokens: matrix.tokens.map((capability) =>
-          capability.symbol === "USDC"
-            ? {
-                ...capability,
-                decimals,
-                addresses: {
-                  ...capability.addresses,
-                  [42161]: address,
-                },
-              }
-            : capability,
-        ),
-      });
-      if (!refreshed) throw new Error("invalid refreshed capabilities");
+  it("recanonicalizes a selected deployment when its address changes on the same chain", async () => {
+    const address = "0x9999999999999999999999999999999999999999";
+    const { result, client } = routeHook();
+    const refreshed = parseWidgetCapabilities({
+      ...matrix,
+      tokens: matrix.tokens.map((capability) =>
+        capability.symbol === "USDC"
+          ? {
+              ...capability,
+              addresses: {
+                ...capability.addresses,
+                [42161]: address,
+              },
+            }
+          : capability,
+      ),
+    });
+    if (!refreshed) throw new Error("invalid refreshed capabilities");
 
-      act(() => {
-        client.setQueryData(["capabilities"], {
-          caps: refreshed,
-          source: "live",
-          features: TRUST_FEATURES_OFF,
-        });
+    act(() => {
+      client.setQueryData(["capabilities"], {
+        caps: refreshed,
+        source: "live",
+        features: TRUST_FEATURES_OFF,
       });
+    });
 
-      await waitFor(() => {
-        expect(result.current.toChainId).toBe(42161);
-        expect(result.current.toToken).toMatchObject({
-          symbol: "USDC",
-          chainId: 42161,
-          address,
-          decimals,
-        });
-        expect(result.current.routeCheck).toEqual({ status: "supported" });
+    await waitFor(() => {
+      expect(result.current.toChainId).toBe(42161);
+      expect(result.current.toToken).toMatchObject({
+        symbol: "USDC",
+        chainId: 42161,
+        address,
+        decimals: 6,
       });
-    },
-  );
+      expect(result.current.routeCheck).toEqual({ status: "supported" });
+    });
+  });
 
   it("repairs the opposite leg to the nearest exact route", () => {
     const { result } = routeHook();

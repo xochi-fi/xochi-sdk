@@ -790,9 +790,19 @@ describe("send with Stealth to someone else", () => {
     );
     const note = within(card).getByRole("region", { name: "Stealth recipient" });
     expect(within(note).getByTitle(META)).toBeTruthy();
-    expect(within(note).getByText("From Base to Ethereum")).toBeTruthy();
-    expect(within(note).getByText(/Xochi can still link them/)).toBeTruthy();
-    expect(within(card).getAllByText(/Funding, amount and timing stay visible/)).toHaveLength(1);
+    // Candidate D says the mode and the route on one line ("Stealth · Base to Ethereum").
+    expect(
+      within(note).getByText(candidateD() ? /Base to Ethereum/ : "From Base to Ethereum"),
+    ).toBeTruthy();
+    // What the mode hides: on the card, or behind Candidate D's (i) (a portaled tip).
+    if (candidateD()) fireEvent.click(within(note).getByRole("button", { name: "About Stealth" }));
+    const limits = candidateD() ? screen : within(note);
+    expect(limits.getByText(/Xochi can still link them/)).toBeTruthy();
+    expect(
+      (candidateD() ? screen : within(card)).getAllByText(
+        /Funding, amount and timing stay visible/,
+      ),
+    ).toHaveLength(1);
 
     await waitFor(
       () => expect(bodies.some((b) => b.settlement_preference === "stealth")).toBe(true),
@@ -928,7 +938,11 @@ describe("send with Stealth to someone else", () => {
 
     const card = screen.getByRole("region", { name: "Send quote" });
     const payee = within(card).getByRole("region", { name: "Shielded recipient" });
-    await within(payee).findByText("From Base to Ethereum", {}, WAIT);
+    await within(payee).findByText(
+      candidateD() ? /Base to Ethereum/ : "From Base to Ethereum",
+      {},
+      WAIT,
+    );
     expect(within(card).queryByLabelText("zk.money @tag or link")).toBeNull();
     expect(within(card).queryByRole("link", { name: /Create account/ })).toBeNull();
     expect(within(card).getByText(candidateD() ? "zk.money" : "DAI on zk.money")).toBeTruthy();
@@ -944,7 +958,7 @@ describe("send with Stealth to someone else", () => {
 describe("send to a payment app", () => {
   // In Candidate D, Cash out is Ramp's own choice (cashOutTab); the memory
   // port serves the recorded quote for the configured Peer environment.
-  it("states the payout facts first and offers only live-proven rails", async () => {
+  it("offers only live-proven rails, and states the payout facts beside the hold", async () => {
     const calls = stubWallet();
     const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
     await renderTrade(
@@ -957,10 +971,6 @@ describe("send to a payment app", () => {
     fireEvent.click(mode);
     const panel = document.getElementById(mode.getAttribute("aria-controls")!)!;
     expect(panel.hasAttribute("hidden")).toBe(false);
-    const facts = (await within(panel).findByRole("region", { name: "Disclosures" }, WAIT))
-      .textContent;
-    expect(facts).toMatch(/your own account/i);
-    expect(facts).toMatch(/Rates can change/);
     expect(within(panel).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.change(within(panel).getByLabelText("USDC to cash out"), {
@@ -981,6 +991,10 @@ describe("send to a payment app", () => {
     const details = within(picker).getByText("Not available yet").closest("details")!;
     expect(within(details).getByRole("img", { name: /Venmo/, hidden: true })).toBeTruthy();
     fireEvent.click(within(picker).getByRole("button", { name: /Wise/ }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Terms" }, WAIT));
+    const facts = within(panel).getByRole("dialog", { name: "Terms" }).textContent;
+    expect(facts).toMatch(/your own account/i);
+    expect(facts).toMatch(/Rates can change/);
     expect(prompts(calls)).toEqual([]);
     expect(port.signed).toEqual([]);
   });

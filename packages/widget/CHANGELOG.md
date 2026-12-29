@@ -2,6 +2,191 @@
 
 ## [Unreleased]
 
+### Added
+
+- With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
+
+- With `longTailOriginsLive` on, a MAGIC sale shows its symbol and amount in Activity, Retry rebuilds it, and a reload reopens it. MAGIC also shows in the wallet balance lists; tapping it there pairs it with WETH. With the setting off it appears nowhere.
+
+### Changed
+
+- A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
+
+### Fixed
+
+- A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
+- A quote refused without a reason shows "This trade could not be quoted." without Retry; it used to show "Quote expired", "Request a new quote" and Retry. Needs the matching `@xochi/client` release.
+- A zk.money send over the limit reads "Maximum 4,900 DAI per send."; it read "Quote expired" with Retry. With an expanded route setting on, a route that needs a wallet reads "Connect a wallet to quote this route" without one, and has no Retry; it read "Quote expired" too. Both need the matching `@xochi/client` release.
+- An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
+- With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
+- In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
+
+## [0.21.0] - 2026-12-27
+
+### Added
+
+- Cash out pays EUR and GBP as well as USD on Revolut, and pays all three on Wise. The currency choice sits beside the payout and always lists all three; picking one the app does not pay switches to an app that does. Buy stays in USD.
+- Wise is a payout app: it asks for the Wisetag (with or without the @) instead of an account email, says "Use your Wisetag" for anything else, and needs no identity check.
+- Chime is a payout app for USD. Its `$ChimeSign` can be typed with or without the `$`. An email, a link, a phone number with spaces or a name is refused as "Invalid characters".
+- Every payout account refuses characters that do not show (zero-width, right-to-left) as "Invalid characters".
+
+### Changed
+
+- Changing the payout currency or the amount keeps the payout app and its review in place while the new estimate is read. Cents that change nothing (`25.00` for `25`) read nothing. If an app you picked does not take the new amount, Cash out asks for another; one it had picked itself is replaced.
+- Cash out is one line: the USDC amount, the payout app as its logo, the payout and its currency. The minimum, the expiry (or what is missing) and `Max` are under it. On a phone the payout moves to a second line only when the first cannot hold it. The review no longer shows the rate, and its labels are read out instead of shown.
+- The payout app picker shows logos over names, four across.
+- What Cash out's first info button showed, the Peer escrow address included, is behind one info button beside `Max`, on every step and at every width. So is "Holding deposits to Peer and accepts the terms.", which a wide frame used to show above the hold.
+- Cash out shows what an app pays before its account is registered. The figure stands until the amount, app or currency changes, and cannot be held. A fee reads "Peer fee 0.25 USDC", and the connect step is its button alone, without a title.
+- A host's `fiatCurrency` of `EUR` or `GBP` now also sets the Cash out currency. It used to be ignored there, and Cash out opened in USD.
+- The payout app picker no longer repeats the estimate under each app.
+- Payout apps that do not pay the chosen currency are left out of the picker instead of showing as unavailable.
+- Cash out sells at the market rate with no premium, the same on every app: USD at 1, EUR and GBP from the Chainlink feed Peer's contract reads. It used to copy the rate and the limits of another seller's deposit, which held Revolut to 1 USDC. One buyer can now take from 1 USDC up to the whole order.
+- EUR and GBP cash-outs follow the market until a buyer starts, never more than 1% below the rate shown; the review shows that floor as "Minimum". A feed over 24 hours old, or more than 3% away from its reading a day earlier, is refused before signing.
+- The Cash out review has a pencil beside the payout account, to use a different one. It is off while the hold confirms.
+- When a EUR or GBP estimate changes after the hold, the order card states the new floor too: "Now ≈ 23 EUR. Minimum 22.77. Nothing sent."
+- USD payout apps are named one by one: Revolut, Venmo, Cash App, Zelle, X Money, Wise and Chime. An app added by an update of `@zkp2p/sdk` no longer opens by itself, and one not named (PayPal) is left out of the picker.
+- What a buyer leaves of a cash-out, 0.1 USDC or less included, stays the user's to withdraw. Peer used to keep it.
+
+### Fixed
+
+- Pressing "Hold to cash out" or "Hold to buy" while it was inactive, and lifting once it was active again, no longer confirms without the hold.
+- A cash-out whose USDC was released by hand in Peer's app shows what is paid and offers the rest to withdraw. It stayed at "Deposit unconfirmed. Don't deposit again."
+- A Cash out review closes when the balance falls below its amount, and comes back with the balance. The hold stayed active beside "Need 30 more".
+- A second cash-out to the same app in one session goes through. It failed right after the hold with "Deposit unconfirmed. Don't deposit again.", though nothing was deposited.
+- A price update that lands just before a EUR or GBP deposit asks for the new estimate. It ended the order.
+- Cash out refuses a Revolut or X Money payee from Peer that is not the account typed, before anything is signed.
+- "Try again" after a refused Cash out estimate reads the offers again. It repeated the old offer, which kept failing once the rate had moved.
+- The next cash-out to the same app goes through after the wallet reconnects or switches and comes back. It failed with "Peer declined. Nothing sent." until a reload.
+- A cash-out Peer refuses before any deposit says "Not deposited", never "Deposit unconfirmed".
+- A ready payout app no longer leaves the Cash out picker while another app's setup is open. Its offer expires after 20 seconds; opening the picker then reads the offers again.
+- Cash out no longer shows the connect step (`Open Peer app`, `Use a different account`) beside the review of an account registered in the same session while its estimate is read again.
+- Changing the Cash out amount or app while an estimate is being read closes the old estimate. It could stay, and the hold then deposited the old amount while the line showed another.
+- A cash-out whose last 0.1 USDC or less went to Peer no longer says the rest was returned; it says how much was paid. It is also saved as finished, so a reload does not reopen it.
+
+### Removed
+
+- `PeerConfiguration.currencyHash` (returned by `peerConfiguration()`), which was always USD's. Use `resolveFiatCurrencyBytes32(code)` from `@zkp2p/sdk`.
+
+## [0.20.5] - 2026-12-26
+
+### Fixed
+
+- Buy with Peer matches a captured Revolut payment to the order's payee by its on-chain hash, as Peer's attestation proves it (other rails, whose history may list a name instead, compare as before): a Revolut `recipient.username` pays the order when its `keccak256`, byte for byte as listed, is the intent's payee. Before, it compared Peer's handle text, and a handle written differently from the app's own (a revolut.me link, `@`, case) read every payment as "Paid to another account".
+- The handle Buy shows is the form that hashes to the order's on-chain payee, so the buyer pays the account Peer will check. A handle that does not hash to it is shown as Peer gave it, and logged.
+- "Paid to another account" now names the account this order pays ("Paid to another account, not maker7."), which the "Pick your payment" step no longer showed.
+- A captured history whose payments all predate the order (the new one still pending in the app, which Revolut lists without a completion date) now reads "No payment since this order. Pending in Revolut? Capture again once it's done." instead of "Paid to another account": a payment's date is checked before its currency and payee.
+- "Pick your payment" has **Payment details**, back to the amount, the account and Capture while the order is open (shown only then), so the buyer is never stuck there; back there it reads "Paid already? Don't pay again. Capture it in Peer."
+
+## [0.20.4] - 2026-12-25
+
+### Fixed
+
+- A Peer purchase finished or closed outside this page (in Peer's own app, or pruned) now settles on its own instead of sitting on its payment step. The payment step is read every 30 s like the later steps, and each read checks the intent on-chain. Once it is closed there, Peer's indexer says how:
+  - A fulfillment is adopted only after its receipt holds this intent's fulfillment, and then passes the widget's own checks: bought, held or released.
+  - A pruned order ends as "Cancelled or expired".
+  - Closed but not yet labelled, it stays unconfirmed and cannot be dismissed for an hour (likely paid, maybe held); after that, Peer's record will not say (a manual release, a missing row) and Dismiss returns.
+- Past its expiry and still open, an order with no capture ever opened ends as "Cancelled or expired". One the buyer may have paid stays "Payment unconfirmed" and is read on, since Peer can still fulfill it until it is pruned. Neither goes back to paying.
+- In-page Buy keeps a purchase that failed after it was signaled on screen with its steps, rather than dropping back to a fresh quote and "Hold to buy".
+- Dismiss is offered for an unconfirmed purchase past its expiry, even after a capture was opened (it only hides it here), unless the intent was seen closed on-chain within the last hour.
+- Buy with Peer: a dismissed purchase that was submitted and hasn't finished has "Open purchase" in Activity again. It reopens in Buy and its status is checked, so one that was paid ends as bought. No new purchase can start until it is settled or dismissed again.
+
+## [0.20.3] - 2026-12-25
+
+### Added
+
+- "Send" on each "Held privately" row in the claims list opens that payment in Transfer > Stealth funds, ready to send; Back returns to the claims list. A payment that can't be sent right now shows its status ("Sending", "Too small", "Try later.", "Try tomorrow") instead, and one in a token the widget doesn't know shows neither.
+
+### Changed
+
+- "Held privately" rows look like the Stealth funds list: token and network logos, the amount, and the one-time address on one line (tap for all of it) in place of "Payment details". "No stealth payments found" no longer shows above them.
+- The Stealth Send screen's title is the logos and amount ("Send" is read, not shown), and "My wallet" is a quiet text button below Send.
+- At double text size, claim rows wrap instead of squeezing the amount, and "Name or address", amounts' numbers, shortened addresses and network names stay whole.
+
+### Removed
+
+- The "How to move them" guide link under "Held privately" in the claims list.
+
+### Fixed
+
+- Buy with Peer: the chosen app and its quote stay past 30 seconds while you're at the page. The offers are read again before they lapse and the quote is replaced in place; after 3 minutes without a touch it shows "Offers expired", as before.
+- "Report a bug" opened the moment a failure appears lists that failure with its support code, not an earlier one.
+
+## [0.20.2] - 2026-12-25
+
+### Fixed
+
+- Buy's capture works from the payment step again (live 0.20.1 retest: "Peer not ready", then the owner had to finish on peer.xyz):
+  - Peer's readiness is checked when the payment step opens, every 20 s and on coming back to the tab. Capture never says "Peer not ready" because the buyer spent over 30 s paying; a stale check is redone from the press ("Peer ready. Press Capture again.").
+  - What the extension needs is named before the buyer pays, with its fix: "Peer extension not found. Install or enable it in your browser.", "Peer extension not connected. Connect it." (**Connect Peer extension**), "Peer extension out of date. Update it in your browser.", "Peer extension didn't answer. Open it once in your browser." (**Check again**). Checkout uses the same words.
+  - While Peer is open: "Sign in to {app} in the tab Peer opened."
+  - Embedded on a host, a Revolut payment is proved by its place in Revolut's whole list (`originalIndex`, carried by widget-lib's bridge), not among the visible rows; a card payment or top-up above it no longer makes Peer check a different transaction. A row without it (a host on widget-lib 0.18.1 or older) is never guessed: hosts need widget-lib 0.18.2.
+  - The capture waits the extension's 15 minutes, not 2: signing in to Revolut's website often took longer. An extension error (another Peer request open, the tab closed, the host refused) ends it at once with "Peer couldn't read Revolut." and **Capture again**, and so does any result that proves nothing (PeerAuth answers a capture once); identity enrollment ends the same way on an error. On an older host the step says "This page can't verify Revolut payments yet.", never "no payment found".
+
+- Buy with Peer: Check status settles purchases from smart-account wallets (ERC-4337, or any relayer) after a reload. The purchase is matched by the orchestrator's event (owner, deposit, amount), not by the transaction's sender and target.
+- Two identical Peer buys within two minutes are told apart by signal time; if that can't tell, the purchase stays unconfirmed.
+
+### Changed
+
+- Buy's payment step on a phone: the amount and the payee on one row; the warning in one line ("USD only. No card. Late: no refund.", "No card" where the rail has a payment link); one row of tools under it: "Open in Revolut", a QR code button and the rules' (i); both panels open upward from that row, never over their buttons, Capture or past the frame; terser rule wording (no rule dropped; "No currency conversion: Peer deducts 3%."). The phone-fit check holds an open panel inside the frame and above Capture.
+
+## [0.20.1] - 2026-12-24
+
+### Changed
+
+- Transfer, its Stealth send quote, Receive, Claim and Activity fit the /trade page on phones too (360 x 640 and 375 x 667, the host's analytics bar up), as Ramp and Swap do since 0.19.21. Same look, phones only (a frame up to 400 px, `styles/candidate-d/phone.css`), heights at a 344 px frame:
+  - Transfer 554 -> 528 px: the Stealth help's (i) moves to the To line; its words are read.
+  - Send quote 788 -> 529 px: "Back" sits on the recipient card's line; the card reads "Stealth · Base to Ethereum" with what Stealth hides behind its (i) (every width in Candidate D); the From / To labels are read, not shown, and the wallet chip leaves the quote, whose amounts are locked (the tab row's account chip and Swap keep it; "Show all" stays for a cut-off amount); the receipt drops the "… receives" line the card and the To amount already say.
+  - Receive 661 -> 503 px: the address first, its QR code behind a QR button beside Copy.
+  - Claim with many payments 1359 -> 524 px: the title on one line, "Send to" and its two choices on one row, and the payments in a list that scrolls inside the card past 150 px, as Activity's does (a keyboard-focusable "Claimable payments" region).
+  - Activity: its list caps at 220 px.
+- `phoneFit.browser.test.tsx` holds every recorded state to the host's budget at both phones (542 and 569 px).
+
+## [0.20.0] - 2026-12-24
+
+Pins `@xochi/client` 0.15.0 and `@xochi/signer` 0.18.0 (publish both first). Held Stealth payments move through Riddler's held-move API, gated on the `/capabilities` flags `heldMove`, `heldMoveAnnouncement` and `claimAnnouncement`; Base Sepolia (84532) is covered for the staging rehearsal.
+
+### Changed
+
+- Transfer > Stealth funds is one list of Stealth payments, held or not, and one Send screen for whole payments. A held payment moves through Riddler's held-move API (`/api/stealth/claim/held/{prepare,submit}`): the fee comes out of the payment or Riddler sponsors it, and the app rebuilds and checks the served operation (calls, amounts, pinned paymaster, EntryPoint and 7702 delegate, op hash) before signing. A recipient with Stealth gets a new one-time address each time, derived in the app and checked again before signing. Your own wallet and an address paid before take Hold to send, with a confirm step for keyboard and screen readers. A sent payment is remembered on the device (salted, no addresses), so it says Sending after a reload and cannot be sent twice, until the chain settles it: past the op's `validUntil` when it has one, or once the held address's EntryPoint nonce or balance moves (a null `validUntil` never settles by time). Submit answers go by HTTP status: a 422 (or the multi-claim 400) was never broadcast and shows Not sent; a 503 resubmits the same op after `retryAfter`; a 410 or anything else keeps Sending. A held row worth less than a move costs, or left with a self-pay move's unused fee, says Too small. Held moves, and their one-time address, wait for Riddler's `heldMove` and `heldMoveAnnouncement` capability flags (off until set).
+- A claimable Stealth payment sent to a recipient with Stealth also goes to a new one-time address once Riddler's `claimAnnouncement` flag is on: `/api/stealth/claim/prepare` gets the app's R and view tag (`announcement`), and the served `executeBatch([payout, announce])` is rebuilt and checked by `@xochi/signer`'s `verifyAnnouncedClaimUserOp` / `verifyAnnouncedEip7702ClaimUserOp` before signing. A 503 `announcement_unchecked` reads "Try later.". `carriesRecipientCredit` is read only on a prepare that sent an announcement. A one-time address is not remembered as a wallet paid before.
+- A recipient with Stealth is never paid at their normal, public address. When no new one-time address can be used (`claimAnnouncement` or `heldMoveAnnouncement` off, or Riddler refusing the announcement with `chain_unsupported`, `recipient_cannot_move_token` or `announcement_invalid`), the screen says "Can't pay this address." and Send stays disabled, for held moves and claimable payments alike. Recipients without Stealth are unchanged.
+- Stealth send screens, from the design critique: the hold's confirm button is outlined and ignores presses for its first 0.5 s, so a double tap can't skip the hold. Network and token logos on every row and in the Send, Sending and Sent titles. Each new screen moves focus to its heading (My wallet to the address field). A progress bar, named for screen readers, shows while a recipient is looked up, and during unlock. Try again on Not sent keeps the recipient; a refusal that may pass turns Send into Try again, and offline says "Offline.". A daily-limit refusal shows "Try tomorrow" on the list until 00:00 UTC; "Fees are high" no longer marks the row Too small. Rows wrap at double text size, and addresses shorten to 6 + 4 characters when space is tight. Arrives is hidden when the fee is Free. "My wallet" clears whole on the first edit. Amounts show at most 6 significant digits, rounded down, with every digit on tap. Sent names your own wallet "My wallet" and shows a typed address as a tappable short address. Row Send buttons use the main button style.
+- Stealth send screens, second critique: addresses keep 10 + 8 characters on a phone at normal text (6 + 4 only at large text). "Fees are high. Try later." offers Try again, and Try again keeps keyboard focus in the address field. A held Enter no longer passes the confirm step. The network badge on the token logo is larger. Row Send sits on the right when a row wraps, and "Invite a friend" fits at large text. Typing before "My wallet" keeps what was typed. Sent shows a pasted Stealth address as a tappable short address. A recipient whose Stealth registration exists but can't be read gets "Can't pay this address." (`resolveRecipient` marks it `stealthUnreadable`), never their public address; a lookup that fails outright reads "Try later.", or "Offline." when the device is offline.
+- Words: "Still here, minus X." replaces "Your payment is still here. Fee taken: X" when a fee was charged; "Can't pay this address." for an address that can't be paid, "Can't be sent." only for a token or network that can't; "Try later." on rows while sending is switched off on the server; "Try tomorrow."; "Publicly links wallet." and "Links to last payment.". The list's "Stealth" title is for screen readers only, and "Separate from your wallet." is gone.
+- Held-move refusals are read in the Xochi API's shape (`{error, error_category, retryAfter}`, xochi PR 1098) as well as Riddler's (`error.code`, `details.reason`) and the earlier draft's; the most specific known code wins, and `retryAfter` is read at the top level too. New codes: `account_unsupported` and `validation_failed` read "Can't be sent."; a pending submit without `txHash` or `feeCharged` parses.
+- Held submit answers follow Riddler 6c33671c2, and "Not sent" needs proof. A 503 or a 429 waits `retryAfter` and submits the same op again. Only a 503 `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), `claim_service_unavailable`, a 429 or a 200 `pending` does not. A send ends as not sent on a 422 or a 500 `internal_error`, or on a 400, 401, 403, 410 or running out of polls when every earlier answer was a 503 `temporarily_unavailable`. Otherwise it stays Sending and settles by the nonce or balance.
+- A held submit answered 500 `internal_error` (Riddler #1665: it comes only before any send attempt) ends as not sent at once, without polling; any other 500 still keeps the send pending. On a quote it reads "Try later.". Held submit now sends the `chainId` prepare served, so the Xochi API picks that chain's Riddler.
+- A held quote refused `sponsorship_unavailable` (Riddler's 422: this chain does not sponsor, so a token Pimlico takes no fee in cannot move) reads "Can't be sent." with Send disabled, not "Try later.".
+- Claim all stops at Xochi's daily free-claim limit (3 sponsored claims a user a UTC day; 429 `free_claims_exhausted` on claim prepare or submit) instead of preparing every remaining row only to be refused: the batch ends at the first such answer, says "Try tomorrow.", and leaves the remaining rows claimable. Nothing retries it; an in-flight claim's poll that meets it ends as unconfirmed. A single claim, review or not, says "Try tomorrow." too. Sweeps and held moves are not counted.
+
+## [0.19.21] - 2026-12-24
+
+### Changed
+
+- Candidate D on phones (a frame up to 400 px wide) is denser, so every Ramp and Swap state fits the /trade page at 360 x 640 and 375 x 667 with the host's analytics bar up (tallest state 542 px at a 344 px frame with the host's Trust row, from 715 px). Same look, set in `styles/candidate-d/phone.css`: 8 px card padding and gaps, 2 px segmented wells, tighter From / To wells and quote rows.
+  - Swap: the mode caption ("Recipient and amount visible") is read, not shown (the segments and their (i) say it), so the host's Trust row has its line to itself; the flip sits on a 4 px seam between From and To; the balance shows its coin and amount without the word; "Payment: Gasless" is dropped when there is nothing to approve.
+  - Buy: while a purchase is under way the locked amount field and its (i) give way to the flow line; the amount and rate sit on one line; how to pay, the no-refund warning, the app link and the rules are one block ("From your Wise account, in USD only. Late or unverifiable: no refund.").
+  - Buy and Cash out: the (i) with the terms sits beside the hold button and opens upward with what holding accepts on top; on screen stays where the USDC goes ("To 0x1234…5678", Buy). Cash out's quote drops "App" (the picker names it) and reads "Rate 1:0.99 Valid until 12:00 PM".
+  - The move after a Buy: Keep USDC sits beside Get quote. Cash out funding tiles and the setup heading are tighter.
+- At every width and in both looks (classic too): what Public or Stealth shows after a Buy is behind an (i) beside the choice; Buy's payment step reads as one block ("From your Wise account, in USD only. Late or unverifiable: no refund."), with the app link and the Payment rules (i). On a phone, Buy's disclosures (i) moves to the flow line while the purchase is under way.
+
+## [0.19.20] - 2026-12-23
+
+### Added
+
+- When Buy's capture finds no payment that matches the order, it says why in words ("Paid in SGD, not USD.", "Paid to another account.", "No 3.10 USD payment found in Revolut.") and lists up to five payments sent since the order. Tapping yours confirms it in the wallet, and Peer checks it (a wrong currency costs 3%). "Capture again" reopens Peer, and "Email Peer support" opens a mail to support@peer.xyz with the order link and the issue filled in. A capture that stays unconfirmed shows the same reason and link. If Peer does not accept the payment, nothing was sent and the order stays open to capture again; a declined wallet prompt leaves "Confirm payment".
+
+### Changed
+
+- Buy's quote shows what you send, rounded up to whole cents ("You pay 26.00 USD"). The exact quote is under its (i).
+- One name for a purchase whose outcome is unknown: "Payment unconfirmed. Don't pay again." (it was also "Status unknown" and "Unknown. Check before sending again").
+- The cancel confirmation says "Only if you haven't paid, in any currency." A wrong-currency payment is still a payment.
+- Buy and Cash out terms open from an (i) beside "Holding accepts…" instead of a "Terms" link that grew the review in place. Cash out's hold line drops "Own account only." (its account field already says so), and Buy's steps line reads "Approve, pay in your app, capture, confirm."
+
+### Fixed
+
+- A buyer's "Cancel order" is no longer reported to the host as a failure: `ramp:terminal` carries `outcome: "cancelled"`, no `diag:failure` is sent, and Activity shows "Cancelled" (pins `@xochi/widget-lib` 0.18.1).
+
 ## [0.19.19] - 2026-12-23
 
 Pins `@xochi/client` 0.14.3: Robinhood Chain (4663) joins the trusted stealth chains, so scan and claim cover payouts there.

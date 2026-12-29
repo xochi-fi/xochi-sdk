@@ -4,6 +4,42 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- The route model offers a firm long-tail sale paid in WETH, public or Stealth (item 664), under `expandedRoutes.longTail` alone; ETH payouts and WETH bought any other way still need `expandedRoutes.eth`. `RouteModelOptions` takes the machine's `longTailSellers` and `longTailDeployment`.
+
+- MAGIC on Arbitrum One is in the token registry (fee class volatile). `TokenInfo.longTail` marks a token that trades only as a long-tail sale; a host that lists `TOKENS` hides marked tokens unless it offers those sales.
+- `ExpandedRoutePolicy` carries the row's `settlement` and the chain's advertised `sellers` on a firm long-tail sale, so a change in either withdraws a held quote.
+
+### Fixed
+
+- A token the matrix states with other decimals than the registry entry at its address is dropped. The stated precision used to be the one amounts were shown and typed in.
+- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two. So does a form that asks again while its own firm quote is loading.
+- A refusal to a request marked `spec_version=0.15` is read, with its reason, whether or not it states `quote_kind`; it used to end in "Invalid response format" when the kind was left out. A kind other than the one asked for, and a solvable quote without one, are still refused.
+- A quote refused without a reason this client knows reads "This trade could not be quoted." and is final: `classifyFailure` returns `declined`, not `quote_expired`, and it no longer reads the prose of the `unknown` category.
+- When a quote is loading and the form can no longer ask for one (the wallet left a private quote, a long-tail sale turned Shielded), the intent goes back to `idle` without the old quote. It used to stay `quoting`.
+- "Connect a wallet to quote this route" is final too, not `quote_expired`.
+- A quote refused over zk.money's limit per send keeps its reason, `amount_above_cap`. It was dropped, so a client could not say what the limit is.
+- `trustedLongTailSellerPins(null, pins)` from an untyped caller trusts none; it threw.
+- A Tron-origin quote taken from a 0.15 matrix goes out as it does from a 0.14 one: the route model attaches no `ExpandedRoutePolicy` to a firm row with a deposit-funded origin, so the request is not marked `spec_version=0.15`, which the Worker refuses there.
+- Without a wallet, an ordinary firm row of a 0.15 matrix is priced as a preview again, and upgrades to the firm quote once a wallet connects. Only a firm row of a new kind (Bitcoin or Solana payout, ETH payout, long-tail sale) still asks for the wallet first.
+
+### Changed
+
+- A long-tail sale is listed only for a token the registry has under that address and symbol; a preview may also name one the registry has under neither. A new long-tail token needs a registry entry before a firm sale of it is offered.
+- With `expandedRoutes.longTail` off, a token the registry marks `longTail` is listed nowhere, whatever class the matrix gives it.
+- A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
+- A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.
+- This client does not place Shielded long-tail orders: `shielded` on a long-tail route is refused before the quote request and before every wallet prompt. The route model still lists a row that offers it.
+
+## [0.15.0] - 2026-12-24
+
+Requires `@xochi/signer` ^0.18.0.
+
+### Added
+
+- `HELD_MOVE_7702_DELEGATES` (the payout delegates plus `SIMPLE_7702_ACCOUNT` on 100 and 4663), `PIMLICO_ERC20_PAYMASTER_V08` and `TRUSTED_ERC20_PAYMASTERS` (chains 1, 10, 137, 8453, 42161, 100, 4663, and Base Sepolia 84532 for testnet): pins for the widget's held-move check. Payout scans keep `TRUSTED_7702_DELEGATES`.
+
 ## [0.14.3] - 2026-12-23
 
 ### Added

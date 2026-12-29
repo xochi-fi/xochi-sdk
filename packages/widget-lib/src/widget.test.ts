@@ -1654,6 +1654,7 @@ describe("ramp facade and events", () => {
       { name: "ramp:status", rampRef, peer: "in_doubt", xochi: "not_started" },
       { name: "ramp:recovery-required", rampRef, leg: "peer", code: "peer_in_doubt" },
       { name: "ramp:terminal", rampRef, peer: "refunded", xochi: "skipped" },
+      { name: "ramp:terminal", rampRef, peer: "failed", outcome: "cancelled" },
     ];
     for (const event of events)
       fromFrame(frame(), { type: "xochi:event", event: { ...event, extra: "drop" } });
@@ -1669,6 +1670,11 @@ describe("ramp facade and events", () => {
     fromFrame(window, { type: "xochi:event", event: events[0] });
     fromFrame(frame(), { type: "xochi:event", event: events[0] }, "https://other.example");
     send({ ...events[0], name: "ramp:unknown" });
-    expect(seen).toEqual(events);
+    // The one known ending only, on a failed terminal; anything else is stripped.
+    send({ ...events[4], outcome: "abandoned" });
+    send({ ...events[3], outcome: "cancelled" });
+    send({ ...events[1], outcome: "cancelled" });
+    const { outcome: _outcome, ...plain } = events[4] as { outcome?: string };
+    expect(seen).toEqual([...events, plain, events[3], events[1]]);
   });
 });

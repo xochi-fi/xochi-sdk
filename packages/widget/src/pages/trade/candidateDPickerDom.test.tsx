@@ -74,7 +74,13 @@ const open = async (button: string, title: string): Promise<HTMLElement> => {
     tokenBalance: 125_430_000n,
   });
   // Balances read, so the rows carry them.
-  await screen.findAllByText(/^Balance: 125\.43 USDC$/, {}, WAIT);
+  await screen.findAllByText(
+    // The balance line's word is its own span (a phone shows the coin and the amount).
+    (_, el) =>
+      el?.matches(".cd-balance > span") === true && el.textContent === "Balance: 125.43 USDC",
+    {},
+    WAIT,
+  );
   fireEvent.click(screen.getByRole("button", { name: button }));
   return screen.findByRole("dialog", { name: title }, WAIT);
 };

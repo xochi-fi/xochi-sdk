@@ -706,13 +706,23 @@ describe("stealth registration", () => {
     });
   });
 
+  it("does not skip an unreadable Ethereum entry for a valid Base one", async () => {
+    const dependencies = deps({ meta: "0xdead" }, { meta: META_BYTES });
+    const result = await resolveRecipient(VITALIK, dependencies);
+    expect(result.status === "resolved" && result.recipient).toMatchObject({
+      address: VITALIK,
+      stealthUnreadable: true,
+    });
+    expect(result.status === "resolved" && result.recipient.stealthMetaAddress).toBeUndefined();
+  });
+
   it("ignores a failure on a chain behind the winning entry", async () => {
     const dependencies = deps({ meta: META_BYTES }, { offline: true });
     expect(await lookupStealthMetaAddress(VITALIK, dependencies)).toBe(META);
   });
 
   it.each(["0x", "0xdead"] as const)(
-    "treats a missing or invalid registry entry as unregistered (%s), ignoring ENS",
+    "reads a missing registry entry as unregistered, an invalid one as unreadable (%s), ignoring ENS",
     async (meta) => {
       const calls: string[] = [];
       const dependencies = deps({ calls, meta });
@@ -723,6 +733,8 @@ describe("stealth registration", () => {
           input: "sub.vitalik.eth",
           address: VITALIK,
           name: "sub.vitalik.eth",
+          // Registered but unparseable: still Stealth, so never paid publicly.
+          ...(meta !== "0x" && { stealthUnreadable: true }),
         },
       });
       expect(calls).toEqual(["ens:sub.vitalik.eth", "stealthMetaAddressOf"]);

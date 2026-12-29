@@ -58,8 +58,19 @@ closed. Typed `zk_money` destinations remain distinct from chain destinations.
 The required `options.chainEnabledForRole(chainId, role)` applies the consuming
 application's launch gates. `options.presentationTokens` supplies names and
 optional logos only; addresses, decimals and route authority always come from
-capabilities. `RouteToken`, `RouteLeg`, `ExecutableRouteDestination`,
+capabilities. A token whose stated decimals differ from the registry's at its
+address is dropped. `RouteToken`, `RouteLeg`, `ExecutableRouteDestination`,
 `ResolvedRouteModel` and `ResolvedRouteAvailability` describe this model.
+A long-tail sale (`expandedRoutes.longTail`) is listed only for a token the
+registry has under that address and symbol. A preview, which cannot be signed,
+may also name one the registry has under neither. A firm sale also needs every
+seller window advertised for its origin chain inside `longTailSellers` and
+`longTailDeployment`, the machine's own settings. `TokenInfo.longTail` marks a
+token to offer for such sales only: with the option off the model lists it
+nowhere, and a host that lists `TOKENS` itself must filter it (MAGIC today). A
+firm, executable Tron-origin row carries no `expanded` policy, so its quote is
+requested as from a 0.14 document.
+
 Presentation defaults and fallback capability construction remain outside the
 client.
 

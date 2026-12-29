@@ -6,7 +6,7 @@
  * earlier version stored is purged on load.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
 
@@ -26,7 +26,13 @@ vi.mock("../../ramp/availability/RampRails.js", () => ({
 }));
 
 const { BuyPanel } = await import("./BuyPanel.js");
-const { getRampSummary, upsertRampSummary } = await import("../../ramp/recovery/summaries.js");
+const {
+  dismissRampSummary,
+  getRampSummary,
+  markRampOperationLive,
+  undismissRampSummary,
+  upsertRampSummary,
+} = await import("../../ramp/recovery/summaries.js");
 type Summary = Parameters<typeof upsertRampSummary>[0];
 
 function summary(overrides: Partial<Summary> = {}): Summary {
@@ -90,4 +96,40 @@ it("keeps a handed-off draft behind this wallet's submitted purchase", () => {
   expect(screen.getByText("Finish the purchase above first")).toBeTruthy();
   expect(screen.queryByText("Payment apps")).toBeNull();
   expect(getRampSummary("op_stale")?.abandoned).toBeUndefined();
+});
+
+it("shows a reopened purchase only after the one under way in Buy", () => {
+  upsertRampSummary(summary({ operation_id: "op_old", submitted: true, state: "in_doubt" }));
+  dismissRampSummary("op_old");
+  upsertRampSummary(summary({ operation_id: "op_live", submitted: true, state: "in_doubt" }));
+  markRampOperationLive("op_live");
+  render(<BuyPanel active />);
+  act(() => void undismissRampSummary("op_old"));
+  expect(screen.getByText("Payment apps")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Resume purchase" })).toBeNull();
+  act(() => {
+    upsertRampSummary({ ...getRampSummary("op_live")!, state: "completed", terminal: true });
+    markRampOperationLive("op_live", false);
+  });
+  expect(screen.getByRole("heading", { name: "Resume purchase" })).toBeTruthy();
+  expect(screen.queryByText("Payment apps")).toBeNull();
+});
+
+it("offers no new purchase while a reopened one waits behind a finished one", () => {
+  upsertRampSummary(summary({ operation_id: "op_old", submitted: true, state: "in_doubt" }));
+  dismissRampSummary("op_old");
+  upsertRampSummary(summary({ operation_id: "op_done", submitted: true, state: "in_doubt" }));
+  render(<BuyPanel active />);
+  act(() =>
+    upsertRampSummary({ ...getRampSummary("op_done")!, state: "completed", terminal: true }),
+  );
+  expect(screen.getByText("Payment apps")).toBeTruthy();
+  act(() => void undismissRampSummary("op_old"));
+  expect(screen.queryByText("Payment apps")).toBeNull();
+});
+
+it("never reopens a finished purchase", () => {
+  upsertRampSummary(summary({ submitted: true, state: "failed", terminal: true, abandoned: true }));
+  expect(undismissRampSummary("op_stale")).toBe(false);
+  expect(getRampSummary("op_stale")?.abandoned).toBe(true);
 });

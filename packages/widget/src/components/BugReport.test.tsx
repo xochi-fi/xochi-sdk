@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TIMEOUTS } from "../config.js";
 import { clearRecentFailures, recordFailure } from "../lib/recentFailures.js";
@@ -69,6 +70,31 @@ describe("BugReport: click 1 opens, click 2 sends", () => {
     fireEvent.click(control());
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("lists the failure on screen even when opened the moment it is drawn", async () => {
+    const sent = stubReports();
+    recordFailure({ screen: "quote_failed" });
+    const host = document.body.appendChild(document.createElement("div"));
+    // Outside act(), React runs passive effects after the draw, as in a browser.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    const root = createRoot(host);
+    try {
+      const drawn = Promise.withResolvers<void>();
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        host.querySelector<HTMLElement>("[aria-haspopup]")!.click();
+        drawn.resolve();
+      });
+      observer.observe(host, { childList: true });
+      root.render(<BugReport screen="quote_failed" code={CODE} />);
+      await drawn.promise;
+      (await screen.findByRole("button", { name: "Send" })).click();
+      expect(sent[0]!.body.support_code).toBe(CODE);
+    } finally {
+      root.unmount();
+      host.remove();
+    }
   });
 
   it("lists recent failures with a time, and sends the newest with its support code", async () => {

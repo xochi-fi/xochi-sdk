@@ -2,6 +2,7 @@ import {
   assertFirmPayoutFloor,
   assertLongTailFirmQuote,
   type LongTailQuoteOptions,
+  type VerifiedLongTailQuote,
 } from "@xochi/signer";
 /**
  * The `@xochi/signer` value checks the machine runs on a signable (pull-route)
@@ -151,6 +152,23 @@ export function servedLongTailQuote(quote: QuoteResponse | null | undefined): Re
 }
 
 /**
+ * The signer's firm long-tail checks, held to `atomic_sale`: the only order whose Permit2
+ * witness binds the displayed minimum. SPEC §2.3 also admits `solver_fronted`; refused here.
+ */
+export function assertAtomicLongTailQuote(
+  quote: QuoteResponse | null | undefined,
+  options: LongTailQuoteOptions,
+): VerifiedLongTailQuote {
+  const verified = assertLongTailFirmQuote(servedLongTailQuote(quote), options);
+  if (verified.executionOrder !== "atomic_sale") {
+    throw new XochiIntentMismatchError(
+      `execution_order_refused: ${verified.executionOrder} is not atomic_sale`,
+    );
+  }
+  return verified;
+}
+
+/**
  * Run the signer checks over a quote that carries an intent to sign.
  *
  * `pullRecipients` is the CALLER's pin (per chain, per method); it is never
@@ -165,7 +183,7 @@ export function checkSignableQuote(
   quote: QuoteResponse,
   pullRecipients: PinnedPullRecipients | undefined,
   escrowPins: EscrowPins = {},
-  /** Set on a long-tail route: the caller's pins and per-session state (`assertLongTailFirmQuote`). */
+  /** Set on a long-tail route: the caller's pins and per-session state (`assertAtomicLongTailQuote`). */
   longTail?: LongTailQuoteOptions,
   /** The taker-held `max_from_amount` for a receive amount (see `quoteRequestParams`). */
   receiveCeiling?: string,
@@ -232,7 +250,7 @@ export function checkSignableQuote(
   try {
     if (longTail) {
       // Seller, SPEC §2.3 terms, proceeds allowlist and the atomic_sale orderId.
-      assertLongTailFirmQuote(servedLongTailQuote(quote), longTail);
+      assertAtomicLongTailQuote(quote, longTail);
       return { ok: true, escrow: null };
     }
     if (pullRecipients && served.pull_authorization) {

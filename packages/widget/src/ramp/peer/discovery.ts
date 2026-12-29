@@ -1,5 +1,5 @@
 import { parseRamp, sameRampAsset, validateRampSettlement, type RampIntent } from "@xochi/client";
-import { getContracts, getPaymentMethodsCatalog, resolveFiatCurrencyBytes32 } from "@zkp2p/sdk";
+import { getContracts, getPaymentMethodsCatalog } from "@zkp2p/sdk";
 import { PEER_ENVIRONMENT } from "../../config.js";
 import { formatUnits } from "viem";
 import { peerCuratorOrigin } from "./environment.js";
@@ -12,6 +12,7 @@ import {
   type NormalizedPeerQuote,
 } from "./normalization.js";
 import { normalizePeerMakerEvidence } from "./maker.js";
+import { isPayoutCurrency } from "./payouts.js";
 import type {
   PeerBestQuoteRequest,
   PeerQuoteRequest,
@@ -99,7 +100,6 @@ export function peerConfiguration(options: PeerDiscoveryOptions = {}): PeerConfi
     settlement,
     orchestrator: addresses.orchestratorV4,
     escrow: addresses.escrowV2,
-    currencyHash: resolveFiatCurrencyBytes32("USD"),
     rails: getPaymentMethodsCatalog(8453, environment),
   };
 }
@@ -190,7 +190,9 @@ export async function readPeerQuotes(
       !parsed.ok ||
       parsed.value.kind !== "intent" ||
       parsed.value.route ||
-      parsed.value.fiat.currency !== "USD" ||
+      !(parsed.value.direction === "onramp"
+        ? parsed.value.fiat.currency === "USD"
+        : isPayoutCurrency(parsed.value.fiat.currency)) ||
       parsed.value.fiat.decimals !== 6 ||
       !sameRampAsset(parsed.value.crypto, config.settlement) ||
       BigInt(parsed.value.exact.money.atomic) === 0n ||
@@ -298,6 +300,16 @@ export async function readPeerQuotes(
               ]
             : [],
         ),
+        ...(intent.direction === "offramp"
+          ? {
+              // Refused terms (no rate, out of bounds) leave the offer in neither state.
+              indicative: quotes.flatMap(({ offer, receive }) =>
+                ["available", "setup_required"].includes(offer.availability.state)
+                  ? [{ offerId: offer.offer_id, receive }]
+                  : [],
+              ),
+            }
+          : {}),
         availability,
         ...(offerStatusUntil !== undefined ? { offerStatusUntil } : {}),
         ...(quotes.length ? {} : { code: "capability_unavailable" as const }),

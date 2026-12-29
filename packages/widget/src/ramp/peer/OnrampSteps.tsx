@@ -16,18 +16,21 @@
  */
 
 import { truncateAddress } from "../../utils/format.js";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { RampClient, RampSnapshot } from "@xochi/client";
 import { AddressValue } from "../../components/AddressValue.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
-import { IconButton, IconLink, RefreshIcon } from "../../components/Icons.js";
+import { IconButton, IconLink, QrIcon, RefreshIcon } from "../../components/Icons.js";
 import { FlowArrow, RailMark, TokenMark } from "../../components/Marks.js";
 import { Elapsed, StepProgress, type StepState } from "../../components/StepProgress.js";
 import { buildQrSvg } from "../../lib/qr.js";
-import { formatRampDay, formatRampTime } from "../availability/model.js";
+import { formatRampDay, formatRampTime, railName } from "../availability/model.js";
+import { RampFacts, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { useStepFocus } from "../stepFocus.js";
-import type { PeerOnrampRuntime } from "./onramp.js";
+import type { CaptureBlocker, PeerOnrampRuntime, PeerSetupCode } from "./onramp.js";
 import { peerPayable, peerPaymentGuide } from "./paymentGuide.js";
+import { paymentMissText } from "./paymentMiss.js";
+import { EXTENSION_SETUP, setupMessage } from "./setupCopy.js";
 import { baseTxUrl } from "./TxReceipt.js";
 import { isUserRejection } from "../../lib/signFailure.js";
 
@@ -80,13 +83,14 @@ export function BuyFlowLine({
   children?: ReactNode;
 }) {
   return (
-    <p className="flow-line">
+    // A div: its tools may hold an (i), whose panel is block content.
+    <div className="flow-line">
       <RailMark id={rail.id} label={rail.label} prefix="Paid with" />
       <FlowArrow />
       <TokenMark symbol="USDC" chainId={8453} />
       <span>{receive}</span>
       {children && <span className="flow-line__tools">{children}</span>}
-    </p>
+    </div>
   );
 }
 
@@ -124,6 +128,7 @@ function buyProgress(
       return { step: 1, state: "stopped", label: "Funds returned" };
     case "action_required":
       if (phase === "capture") return { step: 2, state: "running", label: "Checking payment" };
+      if (phase === "choose") return { step: 2, state: "waiting", label: "Pick your payment" };
       if (phase === "finalize") return { step: 2, state: "waiting", label: "Confirm in wallet" };
       return {
         step: 1,
@@ -153,6 +158,8 @@ export function OnrampSteps({
 }: OnrampStepsProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  /** What the Peer extension needs before Capture can open it (`checkReadiness`). */
+  const [setup, setSetup] = useState<PeerSetupCode>();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   // From the wallet prompt on (a cancel may be broadcast): no pay instructions.
   const [cancelling, setCancelling] = useState(false);
@@ -161,6 +168,10 @@ export function OnrampSteps({
   }, [busy, cancelling, onBusy]);
   const heading = useRef<HTMLParagraphElement>(null);
   const id = snapshot.operation_id;
+  // The runtime's own steps (choose -> payment) change without a new snapshot.
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  /** Back from "Pick your payment": the buyer may already have paid. */
+  const [backFromChoose, setBackFromChoose] = useState(false);
   const phase = runtime.phase(id);
   const rail = runtime.rail(id);
   const peer = snapshot.peer;
@@ -223,7 +234,8 @@ export function OnrampSteps({
   /**
    * This view captured the payment: confirming it on Base follows on its own
    * (the wallet prompt opens without another click). Once per capture; a
-   * failure leaves "Confirm payment" as the way forward.
+   * wallet no leaves "Confirm payment" as the way forward, and a payment Peer
+   * does not accept goes back to "Capture again".
    */
   const autoFinalize = useRef(false);
   useEffect(() => {
@@ -250,8 +262,12 @@ export function OnrampSteps({
       mounted.current = false;
     };
   }, []);
+  // Read on while others act: Peer, Base, or the buyer in Peer's own app (an
+  // order finished there settles here without a press).
   const waitsOnOthers =
-    (peer.state === "processing" || peer.state === "in_doubt") &&
+    (peer.state === "processing" ||
+      peer.state === "in_doubt" ||
+      (peer.state === "action_required" && phase === "payment")) &&
     snapshot.allowed_actions.includes("check_status");
   useEffect(() => {
     if (!waitsOnOthers || busy || otherWallet) return;
@@ -325,8 +341,8 @@ export function OnrampSteps({
       {confirmingCancel && (
         <span id={`${id}-cancel-hint`}>
           {resumed
-            ? "Only if you haven’t paid: a payment already sent is lost."
-            : "Only if you haven’t paid."}
+            ? "Only if you haven’t paid, in any currency: a sent payment is lost."
+            : "Only if you haven’t paid, in any currency."}
         </span>
       )}
       <button
@@ -344,6 +360,126 @@ export function OnrampSteps({
   const paying = peer.state === "action_required" && phase === "payment";
   const release = heldSince ? new Date(Date.parse(heldSince) + HOLD_MS) : undefined;
   const canAct = !otherWallet && !busy;
+  const app = rail ? railName({ rail: { id: rail, label: rail } }) : "your app";
+  // Why no payment was found (or Peer refused the one picked), in words, with
+  // a mail to Peer support that carries the order link.
+  const miss = runtime.paymentMiss(id);
+  const missText =
+    miss && send
+      ? paymentMissText(miss, send, app, runtime.paymentRecipient(id) || undefined)
+      : undefined;
+  const support = missText
+    ? runtime.supportLink(id, `${missText} Expected ${send} to the seller in ${app}.`)
+    : undefined;
+  const choosing = peer.state === "action_required" && phase === "choose";
+  const choices = choosing ? runtime.paymentChoices(id) : [];
+  /** Opens the Peer extension: call directly in the click handler, before any await. */
+  const capture = () => {
+    const blocker = runtime.captureBlocker(id);
+    if (blocker !== undefined || !runtime.openFromGesture(id)) {
+      explainBlocker(blocker);
+      return;
+    }
+    setSetup(undefined);
+    autoFinalize.current = true;
+    void run(async () => {
+      try {
+        onSnapshot(await client.interact(id, {}, context()));
+      } finally {
+        // Armed only by a capture Peer accepted: anything else disarms it.
+        if (runtime.phase(id) !== "finalize") autoFinalize.current = false;
+      }
+    });
+  };
+  /** The buyer's pick is the proof: confirming it in the wallet follows at once. Once per pick. */
+  const picking = useRef(false);
+  const choose = (key: string) => {
+    if (picking.current || runtime.phase(id) !== "choose") return;
+    picking.current = true;
+    void run(async () => {
+      try {
+        const picked = runtime.choosePayment(id, key);
+        if (runtime.phase(id) !== "finalize") return onSnapshot(picked);
+        onSnapshot(await client.interact(id, {}, context()));
+      } finally {
+        picking.current = false;
+      }
+    });
+  };
+  /**
+   * Why Capture did not open Peer, in words. A stale readiness check (the
+   * buyer spent a while paying) is checked again at once: the buyer presses
+   * Capture again, since Peer opens only from a press.
+   */
+  function explainBlocker(blocker: CaptureBlocker | undefined) {
+    if (blocker === "stale" || blocker === undefined) {
+      if (!rail) return setNote("Check status.");
+      setNote("Checking Peer…");
+      void runtime.checkReadiness(rail).then(
+        (code) => {
+          setSetup(code);
+          setNote(code ? "" : "Peer ready. Press Capture again.");
+        },
+        (error: unknown) => {
+          console.warn(
+            "[xochi-widget] Peer readiness check failed",
+            error instanceof Error ? error.name : "unknown",
+          );
+          setNote("Peer check failed. Press Capture again.");
+        },
+      );
+      return;
+    }
+    if (blocker === "capturing") return setNote(`Peer is open. Sign in to ${app} there.`);
+    if (blocker === "expired") return setNote("The order expired.");
+    if (blocker === "no_recipient" || blocker === "not_payable") return setNote("Check status.");
+    setNote("");
+    setSetup(blocker);
+  }
+  // While the buyer can capture, keep Peer's readiness fresh (every 20 s, and
+  // on coming back to this tab), so Capture opens the extension however long
+  // paying took, and a missing or disconnected extension shows before paying.
+  const canCapture = paying || choosing;
+  useEffect(() => {
+    if (!canCapture || !rail) return;
+    let live = true;
+    const check = () =>
+      void runtime.checkReadiness(rail).then(
+        (code) => {
+          if (!live) return;
+          setSetup(code);
+          // A "Peer ready" from an earlier press no longer holds.
+          if (code) setNote("");
+        },
+        (error: unknown) =>
+          console.warn(
+            "[xochi-widget] Peer readiness check failed",
+            error instanceof Error ? error.name : "unknown",
+          ),
+      );
+    const back = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    check();
+    const timer = setInterval(check, 20_000);
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+  }, [canCapture, rail, runtime]);
+  /** Fixes what the extension needs, from this press, then checks again. */
+  const fixSetup = () =>
+    void run(async () => {
+      if (!rail) return;
+      if (setup === "peer_extension_connection") await runtime.connectFromGesture();
+      const code = await runtime.checkReadiness(rail);
+      setSetup(code);
+      if (!code) setNote("Peer ready.");
+    });
 
   const expiredAfterSignal =
     peer.state === "failed" && peer.failure_code === "quote_expired" && submitted;
@@ -357,6 +493,8 @@ export function OnrampSteps({
   else if (cancelled) status = "Don’t pay.";
   else if (cancelPending) status = "Don’t pay. Check status.";
   else if (peer.state === "in_doubt") status = "Don’t pay again.";
+  else if (peer.state === "action_required" && phase === "capture")
+    status = `Sign in to ${app} in the tab Peer opened.`;
   else if (peer.state === "failed")
     status = expiredAfterSignal
       ? "Paid already? No refund."
@@ -386,6 +524,12 @@ export function OnrampSteps({
       {flow && (
         <BuyFlowLine {...flow}>
           {receipt && <IconLink label="View transaction" href={receipt} />}
+          {/* A phone hides the locked amount and its (i) while under way
+              (phone.css): Buy's disclosures stay one tap away here. */}
+          <InfoPopover label="Buy disclosures" className="onramp-steps__disclosures">
+            <p>{RAMP_PRIVACY_SUMMARY.onramp}</p>
+            <RampFacts direction="onramp" />
+          </InfoPopover>
           {checkable && !checkIsMain && (
             <IconButton
               label={busy ? "Checking…" : "Check status"}
@@ -404,9 +548,22 @@ export function OnrampSteps({
         </p>
       )}
       {otherWallet && <p role="alert">Reconnect {short(wallet)} to continue</p>}
+      {/* Mounted while the buyer can capture, so a change is announced. */}
+      {canCapture && !cancelPending && !cancelled && (
+        <div className={setup ? "ramp-setup" : "ramp-setup ramp-setup--idle"}>
+          <p role="status" className={setup ? undefined : "sr-only"}>
+            {setup ? setupMessage(setup) : ""}
+          </p>
+          {setup && EXTENSION_SETUP.has(setup) && (
+            <button type="button" className="send-secondary" disabled={!canAct} onClick={fixSetup}>
+              {setup === "peer_extension_connection" ? "Connect Peer extension" : "Check again"}
+            </button>
+          )}
+        </div>
+      )}
       {peer.state === "action_required" && phase === "payment" && !cancelPending && !cancelled && (
         <>
-          {resumed && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
+          {(resumed || backFromChoose) && <p>Paid already? Don’t pay again. Capture it in Peer.</p>}
           {recipient ? (
             // The amount (large) beside the account: both copyable, one row.
             <div className="onramp-guide__pay">
@@ -425,25 +582,27 @@ export function OnrampSteps({
           ) : (
             <p>No payment details. Don’t pay. Check status.</p>
           )}
-          {guide && (
-            <div className="onramp-guide__line">
-              {guide.summary}
-              {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
-            </div>
-          )}
-          <div className="onramp-guide__line onramp-guide__line--warn">
-            <p className="move-card__note tone-warn">Late or unverifiable: no refund.</p>
+          {/* The warning in one line with the rules behind its (i); the app link and its QR
+              below. The rules open over the rows above, never over Capture. */}
+          <div className="onramp-guide__how">
+            <p className="move-card__note tone-warn onramp-guide__warn">
+              {guide
+                ? `${guide.currency} only.${guide.link ? " No card." : ""} Late: no refund.`
+                : "Late: no refund."}
+            </p>
             {guide && (
-              <InfoPopover label="Payment rules" align="start">
-                <p>Paying any other way, or late, can lose your money: no refund.</p>
-                <ul className="onramp-guide__rules">
-                  {guide.rules.map((rule) => (
-                    <li key={rule.text} data-kind={rule.kind}>
-                      <span aria-hidden="true">{rule.kind === "do" ? "✓" : "✕"}</span> {rule.text}
-                    </li>
-                  ))}
-                </ul>
-              </InfoPopover>
+              <div className="onramp-guide__line onramp-guide__tools">
+                {guide.link && <PaymentLink link={guide.link} app={guide.app} />}
+                <InfoPopover label="Payment rules" align="end" className="onramp-guide__rules-info">
+                  <ul className="onramp-guide__rules">
+                    {guide.rules.map((rule) => (
+                      <li key={rule.text} data-kind={rule.kind}>
+                        <span aria-hidden="true">{rule.kind === "do" ? "✓" : "✕"}</span> {rule.text}
+                      </li>
+                    ))}
+                  </ul>
+                </InfoPopover>
+              </div>
             )}
           </div>
           {recipient && (
@@ -451,27 +610,75 @@ export function OnrampSteps({
               type="button"
               className="submit-btn send-cta"
               disabled={!canAct}
-              onClick={() => {
-                // authenticate must execute synchronously in this user gesture.
-                if (!runtime.openFromGesture(id)) {
-                  setNote("Peer not ready");
-                  return;
-                }
-                autoFinalize.current = true;
-                void run(async () => {
-                  try {
-                    onSnapshot(await client.interact(id, {}, context()));
-                  } finally {
-                    // Armed only by a capture Peer accepted: anything else disarms it.
-                    if (runtime.phase(id) !== "finalize") autoFinalize.current = false;
-                  }
-                });
-              }}
+              // authenticate must execute synchronously in this user gesture.
+              onClick={capture}
             >
               Capture payment in Peer
             </button>
           )}
         </>
+      )}
+      {choosing && (
+        <>
+          {missText && <p className="move-card__note tone-warn">{missText}</p>}
+          {choices.length > 0 && (
+            <fieldset className="onramp-choices">
+              <legend>Tap yours to confirm in wallet.</legend>
+              {choices.map((choice) => (
+                <button
+                  key={choice.key}
+                  type="button"
+                  className="onramp-choice"
+                  disabled={!canAct}
+                  onClick={() => choose(choice.key)}
+                >
+                  <span className="onramp-choice__amount">
+                    {choice.amount} {choice.currency}
+                  </span>
+                  <span className="onramp-choice__meta">
+                    {formatRampTime(choice.at)}
+                    {choice.payee ? ` · ${choice.payee}` : ""}
+                  </span>
+                </button>
+              ))}
+            </fieldset>
+          )}
+          <div className="onramp-guide__line">
+            {choices.length > 0 && "Not listed?"}
+            <button
+              type="button"
+              className="onramp-steps__cancel"
+              disabled={!canAct}
+              onClick={capture}
+            >
+              Capture again
+            </button>
+            {runtime.canBackToPayment(id) && (
+              <button
+                type="button"
+                className="onramp-steps__cancel"
+                disabled={!canAct}
+                onClick={() => {
+                  // Back to the amount and the account, to pay (or pay the right one).
+                  if (runtime.backToPayment(id)) {
+                    setNote("");
+                    setBackFromChoose(true);
+                    refresh();
+                  }
+                }}
+              >
+                Payment details
+              </button>
+            )}
+            {support && <SupportLink href={support} />}
+          </div>
+        </>
+      )}
+      {!choosing && missText && peer.state !== "completed" && peer.state !== "action_required" && (
+        <div className="onramp-guide__line">
+          <p className="move-card__note tone-warn">{missText}</p>
+          {support && <SupportLink href={support} />}
+        </div>
       )}
       {peer.state === "action_required" && phase === "finalize" && (
         <button
@@ -521,15 +728,29 @@ export function OnrampSteps({
   );
 }
 
+/** Peer support, by mail, with the order link and the issue filled in. */
+function SupportLink({ href }: { href: string }) {
+  return (
+    <a className="onramp-support" href={href} target="_blank" rel="noopener noreferrer">
+      Email Peer support
+    </a>
+  );
+}
+
 /** The rail's payment link, with its QR code for paying from a phone. */
 function PaymentLink({ link, app }: { link: string; app: string }) {
   const qr = buildQrSvg(link);
   return (
     <>
-      <a href={link} target="_blank" rel="noopener noreferrer">
+      <a className="onramp-pay-link" href={link} target="_blank" rel="noopener noreferrer">
         Open in {app}
       </a>
-      <InfoPopover label="Payment QR code" align="start">
+      <InfoPopover
+        label="Payment QR code"
+        align="end"
+        icon={<QrIcon />}
+        className="onramp-guide__qr-toggle"
+      >
         <svg
           className="onramp-guide__qr"
           viewBox={`0 0 ${qr.size} ${qr.size}`}

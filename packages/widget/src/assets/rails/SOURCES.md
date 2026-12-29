@@ -20,7 +20,12 @@ rights remain with the respective owners.
 | X Money      | `x`               |
 | Zelle        | `zelle`           |
 
-Chime, UPI and monobank have no icon in this release and no bundled official
+Chime has no Simple Icons entry. `chime.svg` is Chime's wordmark (`#1EC677`) without
+its ® sign, the letters' paths unchanged, on a square canvas as Venmo's is, from
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Chime_company_logo.svg)
+(source chime.com; public domain as a text logo, still a trademark), taken 2026-12-26.
+
+UPI and monobank have no icon in this release and no bundled official
 fallback, so their tiles show the name and status. The Monzo, Revolut and Wise
 SVGs take precedence over the previously bundled official wordmarks. Their
 sources and the previous brand-terms audit are retained below.

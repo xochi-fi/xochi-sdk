@@ -8,6 +8,7 @@ import {
 } from "@xochi/client";
 import { z } from "zod";
 import { makeOffer, PEER_FRESHNESS_MS, type NormalizedPeerQuote } from "./normalization.js";
+import { paysOut } from "./payouts.js";
 import type { PeerConfiguration } from "./types.js";
 const uint = z
   .string()
@@ -18,7 +19,7 @@ const evidence = z.object({
   observed_at: z.iso.datetime(),
   valid_until: z.iso.datetime(),
   rail: z.string(),
-  currency: z.literal("USD"),
+  currency: z.string(),
   chain_id: z.literal("eip155:8453"),
   asset_id: z.string(),
   decimals: z.literal(6),
@@ -59,11 +60,10 @@ export function normalizePeerMakerEvidence(
       !request.ok ||
       request.value.kind !== "intent" ||
       intent.direction !== "offramp" ||
-      intent.fiat.currency !== "USD" ||
       intent.fiat.decimals !== 6 ||
       !validateRampSettlement(config.settlement) ||
       !sameRampAsset(intent.crypto, config.settlement) ||
-      !Object.hasOwn(config.rails, rail)
+      !paysOut(config.rails, rail, intent.fiat.currency)
     )
       throw new Error();
     const parsed = evidence.safeParse(raw);

@@ -372,7 +372,11 @@ export function BalanceLine({ text, label }: { text: string; label?: string }) {
   return (
     <span className="cd-balance">
       <CoinsIcon />
-      <span aria-hidden={label === undefined ? undefined : true}>Balance: {text}</span>
+      <span aria-hidden={label === undefined ? undefined : true}>
+        {/* A phone shows the coin and the amount; the word is still read. */}
+        <span className="cd-balance__word">Balance: </span>
+        {text}
+      </span>
       {label !== undefined && <span className="sr-only">{label}</span>}
     </span>
   );

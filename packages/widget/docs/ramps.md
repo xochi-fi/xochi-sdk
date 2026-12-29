@@ -38,9 +38,11 @@ this gate. Outside an iframe there is nothing to check.
 Trade/Buy (`onramp`) and Trade/Cash out (`offramp`) show live Peer rails
 through `fetchPeerCapabilities` (`src/ramp/availability/`). The critical facts
 (public Base settlement, what the fiat counterparty sees, the Peer/TEE
-dependency, own-account payout and approximate estimates for Cash out) are shown
-before any rail. Only an offer that `checkRampOffer` accepts at the current
-clock is a radio; every other state (`setup_required`, `temporarily_unavailable`
+dependency) are shown before any rail on Buy. Cash out shows them, with the
+Peer escrow's address, behind one (i) on every step, beside `Max`; its setup
+step says the account must be the user's own, and shows what the app pays
+(`indicative`: read once, never on a timer, and never an estimate to hold). Only an offer that
+`checkRampOffer` accepts at the current clock is a radio; every other state (`setup_required`, `temporarily_unavailable`
 with `retry_after`, `not_supported`, `availability_unknown`, expired) stays
 readable as text with a next step. A timer re-reads the clock at the earliest
 `valid_until`, so an expired offer stops being selectable without a reload.
@@ -57,12 +59,15 @@ readiness on live Peer offers, and drives the lifecycle through S4's
 `createRampClient`:
 
 1. Rails, amount and currency. Only a fresh `available` offer can be estimated.
+   USD, EUR and GBP are always listed; picking one the chosen app does not pay
+   switches to an app that does (`src/ramp/peer/README.md`, "Payout currencies").
    A supported source other than Base USDC first receives a separate fresh Xochi
    quote and wallet approval. Peer remains blocked until the route completes and
    an uncached Base USDC balance read confirms spendable funds in this wallet. An amount over the deployment canary cap
    (`offrampCanaryCapAtomic`) shows its reason and reads no rails.
-2. Review: platform, currency, deposit, an approximate payout (never a locked
-   rate or an ETA), the public Base deposit into Peer's escrow, and the payee.
+2. Review, on the line the amount is typed in: the app, an approximate payout
+   (never a locked rate or an ETA) and its currency; under it the minimum, the
+   estimate's expiry and `Max`, the payee, and the hold.
    The payee must be the user's own account; it is masked once entered and is
    passed only to the provider-private `setOwnAccount`. An estimate past
    `expires_at` cannot be confirmed.

@@ -66,6 +66,7 @@ const SummarySchema = z
     held_since: iso.optional(),
     failure_code: RampErrorCodeSchema.optional(),
     abandoned: z.boolean().optional(),
+    cancelled: z.boolean().optional(),
     move: z
       .object({
         settlement: z.enum(["public", "stealth"]),
@@ -117,6 +118,8 @@ export interface RampOperationSummary {
   readonly held_since?: string;
   readonly failure_code?: RampErrorCode;
   readonly abandoned?: boolean;
+  /** The buyer cancelled the order here, after its intent was signaled: final, no failure. */
+  readonly cancelled?: boolean;
   /**
    * What the buyer last asked to do with the USDC, so a failed quote or a
    * reload never turns a Stealth move into a Public one. Never the recipient.
@@ -165,6 +168,7 @@ export function parseRampSummary(value: unknown): RampOperationSummary | null {
     ...(v.held_since ? { held_since: v.held_since } : {}),
     ...(v.failure_code ? { failure_code: v.failure_code } : {}),
     ...(v.abandoned ? { abandoned: true } : {}),
+    ...(v.cancelled ? { cancelled: true } : {}),
     ...(v.move
       ? {
           move: {
@@ -187,6 +191,11 @@ export function summaryResolved(summary: RampOperationSummary): boolean {
 /** A submitted operation whose outcome is not final: another transfer must not start. */
 export function summaryBlocksNewPurchase(summary: RampOperationSummary): boolean {
   return summary.submitted && !summaryResolved(summary);
+}
+
+/** Dismissed here, but submitted and not final: its status can still be checked. */
+export function summaryReopenable(summary: RampOperationSummary): boolean {
+  return summary.abandoned === true && summary.submitted && !summary.terminal;
 }
 
 type Listener = () => void;
@@ -415,6 +424,19 @@ export function dismissRampSummary(operationId: string): boolean {
   const row = readEntries()?.find((e) => e.row?.operation_id === operationId)?.row;
   if (!row?.submitted) return false;
   upsertRampSummary({ ...row, abandoned: true, updated_at: new Date().toISOString() });
+  return true;
+}
+
+/**
+ * Undo `dismissRampSummary` for a purchase that has not finished, so Buy resumes
+ * and checks it. It holds a new purchase back again. Returns false when there is
+ * no such row.
+ */
+export function undismissRampSummary(operationId: string): boolean {
+  const row = getRampSummary(operationId);
+  if (!row || !summaryReopenable(row)) return false;
+  const { abandoned: _dismissed, ...rest } = row;
+  upsertRampSummary({ ...rest, updated_at: new Date().toISOString() });
   return true;
 }
 

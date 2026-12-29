@@ -9,11 +9,14 @@
 
 import type { RampPreview, RampSnapshot } from "@xochi/client";
 import type { MakerEstimate, MakerPhase, MakerReason, MakerWalletAction } from "../peer/index.js";
+import { minimumPayout } from "../peer/marketRate.js";
+import { isPayoutCurrency } from "../peer/payouts.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import { diagCode, type DiagReport } from "../../lib/diagnostics.js";
 import type { DiagCode } from "@xochi/widget-lib";
 import { shortAmount } from "../../components/ActivityRow.js";
 import type { StepState } from "../../components/StepProgress.js";
+import type { OfframpStage } from "./localOfframps.js";
 
 /** Peer's maker deposits settle Base USDC only (six decimals). */
 export const USDC_DECIMALS = 6;
@@ -36,7 +39,12 @@ export function usdcDecimal(atomic: string): string {
 
 /** An approximate fiat amount, always marked so it never reads as exact. */
 export function formatEstimate(atomic: string, currency: string, decimals: number): string {
-  return `≈ ${formatTokenAmount(BigInt(atomic), decimals, 2)} ${currency}`;
+  return `≈ ${formatFiat(atomic, currency, decimals)}`;
+}
+
+/** Rounded down to cents. */
+export function formatFiat(atomic: string, currency: string, decimals: number): string {
+  return `${formatTokenAmount(BigInt(atomic), decimals, 2)} ${currency}`;
 }
 
 /** Why an amount is over the deployment's per-cash-out canary cap, if it is. */
@@ -49,12 +57,17 @@ export function canaryCapError(
 }
 
 /** Bounded own-account handle: the same limits S5's `setOwnAccount` enforces. */
-export function payeeError(value: string): string | undefined {
+export function payeeError(value: string, rail?: string): string | undefined {
   const v = value.trim();
-  // A lone "@" is the app's prefix with no handle (Peer gets the handle without it).
-  if (v === "" || v === "@") return "Enter your account";
+  // A lone "@" or "$" is the app's prefix with no handle.
+  if (v === "" || v === "@" || v === "$") return "Enter your account";
   if (v.length > 256) return "Too long";
-  if (/[\u0000-\u001f\u007f]/.test(v)) return "Invalid characters";
+  // Control and format characters (zero-width, right-to-left) hide in what is shown.
+  if (/[\p{Cc}\p{Cf}]/u.test(v)) return "Invalid characters";
+  // An email, a link or a name is no Wisetag; its own @ comes first.
+  if (rail === "wise" && /[\s/]|.@/.test(v)) return "Use your Wisetag";
+  // Peer takes nearly anything after the `$` (an email, a name, a link), so stop those here.
+  if (rail === "chime" && /[^!-~]|[@/:]|\$.*\$/.test(v)) return "Invalid characters";
   return undefined;
 }
 
@@ -178,8 +191,13 @@ export function cashOutProgress(
   amounts?: OrderAmounts,
 ): CashOutProgress {
   switch (phase) {
-    case "delivered":
-      return { step: 3, state: "done", label: "Paid", timed: false };
+    case "delivered": {
+      // Short of the deposit with nothing left in it: Peer kept a leftover.
+      const short =
+        amounts !== undefined &&
+        BigInt(amounts.filled) + BigInt(amounts.withdrawn ?? 0) < BigInt(amounts.deposited);
+      return { step: 3, state: "done", label: short ? paidOf(amounts) : "Paid", timed: false };
+    }
     case "returned":
       return {
         step: 1,
@@ -227,9 +245,10 @@ export function orderProgress(order: {
   amounts?: OrderAmounts;
   nextAction?: MakerWalletAction;
   pendingAction?: MakerWalletAction;
+  stage?: OfframpStage;
   elapsedMs: number;
 }): CashOutProgress & { detail?: string } {
-  const { snapshot, phase, reason, estimate, amounts, nextAction, pendingAction } = order;
+  const { snapshot, phase, reason, estimate, amounts, nextAction, pendingAction, stage } = order;
   const leg = snapshot.peer;
   if (estimate) {
     const { receive } = estimate;
@@ -237,11 +256,21 @@ export function orderProgress(order: {
       receive.asset.kind === "fiat"
         ? formatEstimate(receive.atomic, receive.asset.currency, receive.asset.decimals)
         : formatUsdc(receive.atomic);
+    const { asset } = receive;
+    // EUR and GBP follow the market: the new floor is part of what is confirmed.
+    const least =
+      asset.kind === "fiat" && isPayoutCurrency(asset.currency)
+        ? minimumPayout(asset.currency, receive.atomic)
+        : undefined;
+    const floor =
+      asset.kind === "fiat" && least !== undefined
+        ? ` Minimum ${formatFiat(least, asset.currency, asset.decimals).replace(` ${asset.currency}`, "")}.`
+        : "";
     return {
       step: 0,
       state: "waiting",
       label: "Estimate changed",
-      detail: `Now ${figure}. Nothing sent.`,
+      detail: `Now ${figure}.${floor} Nothing sent.`,
       timed: false,
     };
   }
@@ -249,7 +278,10 @@ export function orderProgress(order: {
     return {
       step: pendingAction === "withdraw_unmatched" ? 1 : 0,
       state: "doubt",
-      ...UNCONFIRMED[pendingAction ?? "create_deposit"],
+      // No deposit step was handed out yet: whatever is unconfirmed is not a deposit.
+      ...UNCONFIRMED[
+        pendingAction ?? (stage === "before_deposit" ? "approve_usdc" : "create_deposit")
+      ],
       timed: false,
     };
   if (snapshot.terminal && leg.partial_result)

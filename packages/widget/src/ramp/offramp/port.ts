@@ -50,6 +50,7 @@ import {
   type PeerOfframpProvider,
   type UnsignedMakerSDK,
 } from "../peer/index.js";
+import { PAYOUT_CURRENCIES, paysOut, type PayoutCurrency } from "../peer/payouts.js";
 
 export const BASE_CHAIN_ID = 8453;
 
@@ -71,10 +72,8 @@ export interface OfframpWallet {
 }
 
 export interface OfframpPort {
-  /** The live Peer maker evidence and transaction adapter currently support USD only. */
-  usdOnly?: boolean;
-  /** Supported payout codes, in default order. USD-only takes precedence. */
-  payoutCurrencies?: readonly [string, ...string[]];
+  /** Payout currencies in default order; with an app, only those that app pays. */
+  payoutCurrencies(rail?: string): readonly PayoutCurrency[];
   /** Fresh Base USDC, net of locks, or gross with the portion still locked in-wallet.
    * Peer deposits have already left the ERC-20 wallet balance. Never deduct them twice. */
   spendable?(account: string): Promise<bigint | { balance: bigint; locked: bigint }>;
@@ -159,10 +158,16 @@ export function withReferralCode(
   };
 }
 
+export function payoutCurrencies(rail?: string): readonly PayoutCurrency[] {
+  if (rail === undefined) return PAYOUT_CURRENCIES;
+  const { rails } = peerConfiguration({ environment: PEER_ENVIRONMENT });
+  return PAYOUT_CURRENCIES.filter((currency) => paysOut(rails, rail, currency));
+}
+
 export function createLiveOfframpPort(config: Config): OfframpPort {
   const runtimes = new Map<string, Promise<OfframpRuntime>>();
   return {
-    usdOnly: true,
+    payoutCurrencies,
     async spendable(account) {
       const client = getPublicClient(config, { chainId: BASE_CHAIN_ID });
       if (!client) throw new Error("balance_unavailable");

@@ -1,66 +1,220 @@
 /* Trade/Cash out cash-out: review, wallet steps and order progress.
    Text stays on the shared scale; status is said in words, not only colour. */
 
-.send-check {
+/* What is paid, and what lands where, on one line. */
+.cash-line,
+.cash-line__pay,
+.cash-line__out {
   display: flex;
-  gap: 0.6rem;
-  align-items: flex-start;
-  min-height: 44px;
-  font-size: 0.85rem;
-  line-height: 1.45;
-  color: var(--text-secondary);
-  cursor: pointer;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.send-check input {
-  flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  margin: 0.1rem 0 0;
+/* The payout moves to a second line only when the first cannot hold it. */
+.cash-line {
+  flex-wrap: wrap;
+  row-gap: 0;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--pearl-cream);
+}
+
+.cash-line :is(input, select),
+.cash-line__app {
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
   appearance: none;
-  display: grid;
-  place-content: center;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xs);
-  background: var(--inset-bg);
-  color: var(--text-emphasis);
+}
+
+/* The field runs under its mark: a click on either types, and one outline holds both. */
+.cash-line__pay {
+  position: relative;
+  max-width: 100%;
+}
+
+.cash-line__pay > .token-mark {
+  position: absolute;
+  pointer-events: none;
+}
+
+:root .cash-line__pay > input {
+  box-sizing: content-box;
+  min-width: 0;
+  padding-inline-start: 42px;
+  box-shadow: none;
+}
+
+.cash-line__pay > input::placeholder {
+  color: var(--text-muted);
+}
+
+.cash-line__pay > input[aria-invalid="true"] {
+  color: var(--color-error);
+}
+
+.cash-line__app {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.send-check input:focus {
-  outline: 2px solid var(--pearl-cream);
-  outline-offset: 2px;
+.cash-line__app[aria-disabled="true"] {
+  color: var(--text-secondary);
+  cursor: default;
 }
 
-.send-check input:checked::after {
-  content: "";
-  width: 0.35rem;
-  height: 0.65rem;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: translateY(-1px) rotate(45deg);
+.cash-line__get {
+  white-space: nowrap;
 }
 
-@media (forced-colors: active) {
-  .send-check input {
-    appearance: auto;
-  }
-
-  .send-check input:focus {
-    outline-color: Highlight;
-  }
-
-  .send-check input:checked::after {
-    content: none;
-  }
+.cash-line__currency {
+  position: relative;
+  flex: none;
 }
 
-.ramp-rails .send-review__facts dd {
+.cash-line__currency > select {
+  padding-inline-end: 16px;
+  cursor: pointer;
+}
+
+.cash-line .glyph-chevron {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.cash-line__currency > .glyph-chevron {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+/* The escrow address keeps its copy button beside it, under its own label. */
+.cash-meta__terms .ramp-quote__escrow {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.cash-meta__terms .ramp-quote__escrow dd {
+  flex-basis: 100%;
+}
+
+/* `Max` and the (i) bring their own space (44 px taps); the (i)'s mark ends
+   where the fields below do, which leaves every sentence its width at 344 px. */
+.cash-meta {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-inline-end: -12px;
+}
+
+.cash-meta__facts {
+  flex: 1;
+  min-width: 0;
+}
+
+.cash-meta__facts > .send-field__error {
+  padding: 0;
+}
+
+.cash-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.cash-facts > div {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.cash-facts dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
-.ramp-amount-row {
-  align-items: end;
+/* A small mark beside the account in a 44 px tap that costs the line no height.
+   The tap reaches 7 px under the line, short of the hold, and the rest above it. */
+.cash-facts .cash-facts__edit {
+  display: flex;
+  font-size: inherit;
+  box-sizing: border-box;
+  margin-block: calc(1.4em - 37px) -7px;
+  margin-inline-start: -14px;
+  padding-top: calc(30px - 1.4em);
+}
+
+.cash-facts__edit > .line-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.cash-meta__max {
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  font: 400 0.8rem var(--font-mono);
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.info-popover__panel .cash-meta__accepts {
+  margin-bottom: 0.5rem;
+}
+
+.cash-meta__max:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cash-pending {
+  display: inline-block;
+  width: 4em;
+  height: 0.8em;
+}
+
+/* The sheet: logo over name, four across. "Setup required" heads its group once. */
+.ramp-picker__list--compact .ramp-tile-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+:root:root:root .ramp-picker__list--compact .ramp-tile {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 60px;
+  padding: 0 2px;
+}
+
+:root:root:root .ramp-picker__list--compact .ramp-tile__text {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ramp-picker__list--compact :is(.ramp-tile__check, .ramp-tile__status) {
+  display: none;
 }
 
 .send-review__title {

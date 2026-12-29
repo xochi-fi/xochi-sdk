@@ -111,12 +111,95 @@ describe("preview and connect", () => {
     expect(s.receipt.signing).toEqual({ kind: "ready", signatures: 1 });
   });
 
+  describe("asks one firm quote when the panel re-asks as the wallet connects", () => {
+    const debounce = { type: "TimerFired", timer: "debounce" } as const;
+    const firm = { ok: true, quote: quote({ quoteId: "xq_bound" }) } as const;
+    const busy = { ok: false, error: { value: "Busy", detail: "Busy", rejected: false } } as const;
+    const connecting = () => {
+      const s = new Session(ctx({}, { address: null, chainId: null }));
+      s.quoteWith(quote({ preview: true, eip712Data: undefined }));
+      const { flight } = only(apiCalls(s.send({ type: "ContextChanged", ctx: ctx() }), "quote"));
+      s.send({ type: "QuoteRequested", amount: AMOUNT });
+      return { s, flight };
+    };
+
+    it("answered before the re-ask goes out", () => {
+      const { s, flight } = connecting();
+      const fx = s.send({ type: "QuoteReplied", flight, result: firm });
+      expect(timers(fx)).toContain("clear:debounce");
+      expect(s.intent.quoteId).toBe("xq_bound");
+    });
+
+    it("still in the air when the re-ask would go out", () => {
+      const { s, flight } = connecting();
+      expect(apiCalls(s.send(debounce, 500), "quote")).toEqual([]);
+      expect(s.intent.status).toBe("quoting");
+      s.send({ type: "QuoteReplied", flight, result: firm });
+      expect(s.receipt.signing).toEqual({ kind: "ready", signatures: 1 });
+    });
+
+    it("shows the failure of the request it waited for", () => {
+      const { s, flight } = connecting();
+      s.send(debounce, 500);
+      s.send({ type: "QuoteReplied", flight, result: busy });
+      expect(s.intent).toMatchObject({ status: "failed", error: "Busy" });
+    });
+
+    it("asks again when it failed before the re-ask went out", () => {
+      const { s, flight } = connecting();
+      s.send({ type: "QuoteReplied", flight, result: busy });
+      expect(apiCalls(s.send(debounce, 500), "quote")).toHaveLength(1);
+    });
+
+    it("once for a changed amount", () => {
+      const { s } = connecting();
+      const fx = [
+        ...s.send({ type: "QuoteRequested", amount: "2500000" }),
+        ...s.send(debounce, 500),
+      ];
+      expect(only(apiCalls(fx, "quote")).request.fromAmount).toBe("2500000");
+    });
+  });
+
+  it("asks one firm quote when the form re-asks while its own is in the air", () => {
+    const s = new Session();
+    const { flight } = s.requestQuote();
+    s.send({ type: "QuoteRequested", amount: AMOUNT });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    s.send({ type: "QuoteReplied", flight, result: { ok: true, quote: quote() } });
+    expect(s.receipt.signing).toEqual({ kind: "ready", signatures: 1 });
+  });
+
   it("holds a walletless stealth request instead of asking the solver", () => {
     const s = new Session(ctx({ settlementPreference: "stealth" }, { address: null }));
     s.send({ type: "QuoteRequested", amount: AMOUNT });
     const fx = s.send({ type: "TimerFired", timer: "debounce" }, 500);
     expect(apiCalls(fx, "quote")).toHaveLength(0);
     expect(s.intent.error).toBe("Connect a wallet to quote this route");
+  });
+
+  it("stops loading, without the old quote, when the wallet leaves a stealth quote", () => {
+    const stealthMetaAddress = {
+      spendingPubKey: `0x02${"11".repeat(32)}`,
+      viewingPubKey: `0x03${"22".repeat(32)}`,
+      chainId: 8453,
+    } as const;
+    const stealth = ctx({ settlementPreference: "stealth", stealthMetaAddress });
+    const s = new Session();
+    s.quoteWith(quote());
+    s.send({ type: "ContextChanged", ctx: stealth });
+    s.requestQuote("2500000");
+    expect(s.intent.status).toBe("quoting");
+    s.send({
+      type: "ContextChanged",
+      ctx: { ...stealth, wallet: ctx({}, { address: null }).wallet },
+    });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    expect(s.intent).toMatchObject({
+      status: "idle",
+      quote: null,
+      error: "Connect a wallet to quote this route",
+    });
   });
 });
 

@@ -3,7 +3,7 @@
  * fixture. `candidateDSweep.browser.test.tsx` audits the same markup in
  * Chromium: text size, contrast, 44 px targets, no sideways scroll.
  *
- * Clock times, countdowns and generated ids are fixed first. Update with
+ * Clock times, countdowns, release days and generated ids are fixed first. Update with
  * `UPDATE_FIXTURES=1`.
  */
 
@@ -46,6 +46,9 @@ export function recordFlowStates(fixture: string, pick: (name: string) => boolea
     const copy = document.body.cloneNode(true) as HTMLElement;
     for (const hidden of Array.from(copy.querySelectorAll("[hidden]"))) hidden.remove();
     for (const image of Array.from(copy.querySelectorAll("img"))) image.removeAttribute("src");
+    // A payment QR encodes the run's random payee: its modules, not its size, vary.
+    for (const path of Array.from(copy.querySelectorAll(".onramp-guide__qr path")))
+      path.setAttribute("d", "M0 0h1v1H0z");
     for (const time of Array.from(copy.querySelectorAll("time"))) {
       time.setAttribute("datetime", "2026-06-01T12:00:00.000Z");
       if (/\d:\d\d/.test(time.textContent ?? "")) time.textContent = "Jun 1, 12:00 PM";
@@ -60,8 +63,13 @@ export function recordFlowStates(fixture: string, pick: (name: string) => boolea
           if (!ids.has(id)) ids.set(id, `id${ids.size}`);
           return ids.get(id)!;
         })
-        .replace(/\b\d{1,2}:\d\d\b(?!\.\d)/g, "0:20")
+        // The half of the day a run falls in is not part of the screen: AM and PM both read PM.
+        .replace(/\b\d{1,2}:\d\d\b(?!\.\d)(?:[ \u202f][AP]M\b)?/g, (time) =>
+          /M$/.test(time) ? "0:20 PM" : "0:20",
+        )
         .replace(/\b\d+ ?s\b(?=[^a-z"=-])/g, "20 s")
+        // Counted in days from the run.
+        .replace(/Est\. release [A-Z][a-z]{2} \d{1,2}\b/g, "Est. release Jan 7")
     );
   }
 

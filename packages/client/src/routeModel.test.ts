@@ -1,13 +1,16 @@
 // Copyright (c) 2025-2026 Xochi Contributors
 // SPDX-License-Identifier: MIT
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CANTON_COIN_MAINNET,
   CANTON_MAINNET_CHAIN_ID,
+  NATIVE_ETH_ASSET_ID,
   parseCapabilities,
   type SolverCapabilities,
 } from "@xochi/signer";
+import { longTailSellerPinsFor } from "./shared/longTailSellers.js";
 import { SIMPLE_ACCOUNT_FACTORY } from "./shared/stealth.js";
 import { TRON_CHAIN_ID, type SelectableChainId } from "./shared/chains.js";
 import { CANTON_COIN, TOKENS as EVM_TOKENS, TRON_TOKENS_BY_ADDRESS } from "./shared/tokens.js";
@@ -17,6 +20,7 @@ import {
   type RouteToken,
   type ChainDestination,
   type ResolvedRouteModel,
+  type RouteModelOptions,
   type RouteLeg,
 } from "./routeModel.js";
 
@@ -41,6 +45,13 @@ function resolveRouteModel(
     presentationTokens: TOKENS,
   });
 }
+
+const routeVectors = JSON.parse(
+  readFileSync(
+    new URL("../../spec/conformance/capability-routes-v2.json", import.meta.url),
+    "utf8",
+  ),
+) as { cases: { name: string; document: Record<string, unknown> }[] };
 
 const ETHEREUM: SelectableChainId = 1;
 const BASE: SelectableChainId = 8453;
@@ -575,12 +586,12 @@ describe("negotiated route eligibility", () => {
     expect(make([expanded], "0.15.0", []).destinationChainIds).toEqual([]);
   });
 
-  // SPEC 0.18 §6.1: a liquidate_then_pay row carries the deploy's privacy modes; only a
+  // SPEC 0.18 §6.1: a liquidate_then_pay row keeps its offered modes, public among them; a
   // provider_route row must be exactly ["public"]. Both stay exact-input only.
   it("keeps a private-mode liquidate_then_pay row; a private provider_route row still goes", () => {
     const longTail = {
       ...expanded,
-      privacy_modes: ["public", "stealth", "shielded"],
+      privacy_modes: ["public", "stealth"],
       settlement: "liquidate_then_pay",
       quote: "preview",
       execute: false,
@@ -603,7 +614,11 @@ describe("negotiated route eligibility", () => {
         },
       ).listedRoutes;
     expect(listed(longTail)).toHaveLength(1);
-    expect(listed({ ...longTail, privacy_modes: ["public", "stealth"] })).toHaveLength(1);
+    expect(listed({ ...longTail, privacy_modes: ["public", "stealth", "shielded"] })).toHaveLength(
+      1,
+    );
+    expect(listed({ ...longTail, privacy_modes: ["public", "other"] })).toEqual([]);
+    expect(listed({ ...longTail, privacy_modes: ["public", "public"] })).toEqual([]);
     expect(listed(longTail, false)).toEqual([]);
     expect(listed({ ...longTail, swap_kinds: ["exact_output"] })).toEqual([]);
     expect(listed({ ...longTail, swap_kinds: undefined })).toEqual([]);
@@ -647,6 +662,301 @@ it("rejects a mixed public and Stealth legacy Tron route while preserving a publ
     exactOutput: false,
     privacyModes: ["public"],
   });
+});
+
+describe("a long-tail sale paid in WETH", () => {
+  const OPTIMISM: SelectableChainId = 10;
+  const MAGIC = "0x539bdE0d7Dbd336b79148AA742883198BBF60342";
+  const DEPLOYMENT = "https://riddler.axol.io";
+  const PINNED = longTailSellerPinsFor(DEPLOYMENT)[ARBITRUM]![0]!;
+  const chainIds = [ETHEREUM, BASE, ARBITRUM, OPTIMISM];
+  const magic = {
+    symbol: "MAGIC",
+    decimals: 18,
+    roles: ["origin"],
+    addresses: { [ARBITRUM]: MAGIC },
+    pull_methods: { [ARBITRUM]: "permit2" },
+  };
+  const eth = {
+    symbol: "ETH",
+    decimals: 18,
+    native: true,
+    roles: ["destination"],
+    addresses: Object.fromEntries(chainIds.map((id) => [id, NATIVE_ETH_ASSET_ID])),
+  };
+  const sale = (to: SelectableChainId, over: Record<string, unknown> = {}) => ({
+    origin: { chain_id: ARBITRUM, token: "MAGIC", asset_id: MAGIC },
+    destination: {
+      kind: "chain",
+      chain_id: to,
+      token: "WETH",
+      asset_id: configuredToken(to, "WETH").address,
+    },
+    privacy_modes: ["public", "stealth"],
+    settlement: "liquidate_then_pay",
+    quote: "firm",
+    execute: true,
+    swap_kinds: ["exact_input"],
+    ...over,
+  });
+  const PREVIEW = { quote: "preview", execute: false };
+  const ALL_MODES = ["public", "stealth", "shielded"];
+  const model = (
+    row: unknown,
+    options: Partial<RouteModelOptions> = {},
+    longTailSellers: unknown = { [ARBITRUM]: [PINNED] },
+    token: Record<string, unknown> = magic,
+  ) =>
+    resolveExecutableRouteModel(
+      parsed({
+        chains: chainIds.map(chainRow),
+        tokens: [
+          token,
+          eth,
+          wireToken("WETH", chainIds),
+          // A second entry at one address would drop the row by itself.
+          wireToken("USDC", token === magic ? chainIds : [ETHEREUM, BASE]),
+        ],
+        routes: [row],
+        stealth_chains: [ETHEREUM, BASE],
+        spec_version: "0.15.0",
+        long_tail_sellers: longTailSellers,
+      }),
+      "live",
+      {
+        chainEnabledForRole: () => true,
+        presentationTokens: TOKENS,
+        requestedSpecVersion: "0.15",
+        expandedRoutes: { longTail: true },
+        longTailDeployment: DEPLOYMENT,
+        ...options,
+      },
+    );
+
+  it.each([
+    [ETHEREUM, {}, ["public", "stealth"]],
+    [BASE, {}, ["public", "stealth"]],
+    [OPTIMISM, {}, ["public"]],
+    [ETHEREUM, { privacy_modes: ["public"] }, ["public"]],
+    [ETHEREUM, { privacy_modes: ALL_MODES }, ALL_MODES],
+    [OPTIMISM, { privacy_modes: ALL_MODES }, ["public", "shielded"]],
+    [ETHEREUM, { ...PREVIEW, privacy_modes: ALL_MODES }, ["public"]],
+    [ETHEREUM, PREVIEW, ["public"]],
+    [OPTIMISM, { ...PREVIEW, privacy_modes: ["public"] }, ["public"]],
+  ])("is offered to chain %i with %o as %o, without the ETH setting", (to, over, privacyModes) => {
+    const resolved = model(sale(to, over));
+    const { origin, destination } = selectedRoute(resolved, ARBITRUM, "MAGIC", to, "WETH");
+    expect(resolved.resolve(origin, destination)).toMatchObject({
+      status: "available",
+      privacyModes,
+      expanded: { longTail: true, quote: "quote" in over ? over.quote : "firm" },
+    });
+  });
+
+  it("sells only the token the registry has under that address and symbol", () => {
+    const listed = (symbol: string, address: string, over: Record<string, unknown> = {}) => {
+      const token = { ...magic, symbol, addresses: { [ARBITRUM]: address } };
+      const usdc = address === configuredToken(ARBITRUM, "USDC").address;
+      const origin = { chain_id: ARBITRUM, token: symbol, asset_id: address };
+      return model(sale(ETHEREUM, { origin, ...over }), {}, undefined, {
+        ...token,
+        ...(usdc && { decimals: 6 }),
+      }).listedRoutes.length;
+    };
+    const unknown = "0x1234567890123456789012345678901234567890";
+    const usdc = configuredToken(ARBITRUM, "USDC").address;
+    expect([listed("MAGIC", MAGIC), listed("MAGIC", MAGIC, PREVIEW)]).toEqual([1, 1]);
+    expect([listed("MAGIC", unknown), listed("MAGIC", unknown, PREVIEW)]).toEqual([0, 0]);
+    expect([listed("MAGIC", usdc), listed("MAGIC", usdc, PREVIEW)]).toEqual([0, 0]);
+    expect([listed("OTHER", MAGIC), listed("OTHER", MAGIC, PREVIEW)]).toEqual([0, 0]);
+    // In the registry under neither: an indicative price, never a firm sale.
+    expect([listed("OTHER", unknown), listed("OTHER", unknown, PREVIEW)]).toEqual([0, 1]);
+  });
+
+  it("lists a token the registry marks long-tail nowhere with the setting off", () => {
+    const token = { ...magic, roles: ["origin", "destination"] };
+    const row = sale(ETHEREUM, { settlement: "inventory" });
+    const tokens = (longTail: boolean) => {
+      const { originTokens, destinationTokens } = model(
+        row,
+        { expandedRoutes: { longTail, eth: true } },
+        undefined,
+        token,
+      );
+      return [originTokens, destinationTokens].map((byChain) =>
+        [...byChain.values()].flat().some(({ symbol }) => symbol === "MAGIC"),
+      );
+    };
+    expect(tokens(false)).toEqual([false, false]);
+    expect(tokens(true)[0]).toBe(true);
+  });
+
+  it("drops a firm row without public", () => {
+    for (const privacy_modes of [["stealth"], ["shielded"], ["stealth", "shielded"]]) {
+      expect(model(sale(ETHEREUM, { privacy_modes })).listedRoutes).toEqual([]);
+    }
+  });
+
+  it("keeps the spec's own row that lists all three modes, public only while a preview", () => {
+    const { document } = routeVectors.cases.find(
+      ({ name }) => name === "c-liquidate-then-pay-private-modes-kept",
+    )!;
+    const resolved = resolveExecutableRouteModel(
+      parsed({
+        ...document,
+        chains: [BASE, ETHEREUM, ARBITRUM].map(chainRow),
+        tokens: [magic, wireToken("USDC", chainIds)],
+        stealth_chains: [ETHEREUM, BASE],
+      }),
+      "live",
+      {
+        chainEnabledForRole: () => true,
+        presentationTokens: TOKENS,
+        requestedSpecVersion: "0.15",
+        expandedRoutes: { longTail: true },
+      },
+    );
+    const { origin, destination } = selectedRoute(resolved, ARBITRUM, "MAGIC", BASE, "USDC");
+    expect(resolved.resolve(origin, destination)).toMatchObject({
+      status: "available",
+      privacyModes: ["public"],
+      expanded: { longTail: true, quote: "preview" },
+    });
+  });
+
+  it("keeps a firm row that does not execute priced but not executable", () => {
+    const resolved = model(sale(ETHEREUM, { execute: false }));
+    const { origin, destination } = selectedRoute(resolved, ARBITRUM, "MAGIC", ETHEREUM, "WETH");
+    expect(resolved.resolve(origin, destination)).toMatchObject({
+      status: "available",
+      expanded: { longTail: true, quote: "firm", execute: false },
+    });
+  });
+
+  it.each([{}, PREVIEW])("is not offered with the long-tail setting off (%o)", (over) => {
+    for (const expandedRoutes of [undefined, {}, { longTail: false, eth: true }]) {
+      expect(model(sale(ETHEREUM, over), { expandedRoutes }).listedRoutes).toEqual([]);
+    }
+  });
+
+  it("is firm only while every advertised seller window is pinned", () => {
+    const other = { ...PINNED, seller: "0x2222222222222222222222222222222222222222" };
+    const early = { ...PINNED, valid_from: PINNED.valid_from - 1 };
+    for (const windows of [[other], [PINNED, other], [early], []]) {
+      expect(model(sale(ETHEREUM), {}, { [ARBITRUM]: windows }).listedRoutes).toEqual([]);
+    }
+    expect(model(sale(ETHEREUM), {}, { [BASE]: [PINNED] }).listedRoutes).toEqual([]);
+    expect(model(sale(ETHEREUM), {}, null).listedRoutes).toEqual([]);
+    expect(model(sale(ETHEREUM), { longTailDeployment: undefined }).listedRoutes).toEqual([]);
+    expect(model(sale(ETHEREUM), { longTailSellers: {} }).listedRoutes).toEqual([]);
+    expect(model(sale(ETHEREUM, PREVIEW), {}, null).listedRoutes).toHaveLength(1);
+  });
+
+  it("drops a token whose stated decimals are not the registry's", () => {
+    const usdcToWeth = {
+      ...sale(ETHEREUM, { settlement: "inventory" }),
+      origin: {
+        chain_id: ARBITRUM,
+        token: "USDC",
+        asset_id: configuredToken(ARBITRUM, "USDC").address,
+      },
+    };
+    const stated = (decimals: number) =>
+      resolveExecutableRouteModel(
+        parsed({
+          chains: chainIds.map(chainRow),
+          tokens: [wireToken("USDC", chainIds), { ...wireToken("WETH", chainIds), decimals }],
+          routes: [usdcToWeth],
+          spec_version: "0.15.0",
+        }),
+        "live",
+        {
+          chainEnabledForRole: () => true,
+          presentationTokens: TOKENS,
+          requestedSpecVersion: "0.15",
+          expandedRoutes: { eth: true },
+        },
+      );
+    expect(stated(18).destinationTokens.get(ETHEREUM)).toEqual([
+      expect.objectContaining({ symbol: "WETH", decimals: 18 }),
+    ]);
+    expect(stated(15).destinationTokens.get(ETHEREUM)).toBeUndefined();
+    expect(stated(15).listedRoutes).toEqual([]);
+  });
+
+  it("leaves ETH, and WETH bought any other way, behind the ETH setting", () => {
+    const ethSale = sale(ETHEREUM, {
+      destination: {
+        kind: "chain",
+        chain_id: ETHEREUM,
+        token: "ETH",
+        asset_id: NATIVE_ETH_ASSET_ID,
+      },
+    });
+    const usdcToWeth = sale(ETHEREUM, {
+      origin: {
+        chain_id: ARBITRUM,
+        token: "USDC",
+        asset_id: configuredToken(ARBITRUM, "USDC").address,
+      },
+      settlement: "inventory",
+    });
+    const listed = (row: unknown, isEth: boolean) =>
+      model(row, { expandedRoutes: { longTail: true, eth: isEth } }).listedRoutes.length;
+    expect([listed(ethSale, false), listed(ethSale, true)]).toEqual([0, 0]);
+    expect([listed(usdcToWeth, false), listed(usdcToWeth, true)]).toEqual([0, 1]);
+    const ethPayout = { ...usdcToWeth, destination: ethSale.destination };
+    expect([listed(ethPayout, false), listed(ethPayout, true)]).toEqual([0, 1]);
+  });
+});
+
+it("attaches no expanded route to a firm Tron-origin row of a 0.15 document", () => {
+  const usdt = (chainId: SelectableChainId) => ({
+    chain_id: chainId,
+    token: "USDT",
+    asset_id: configuredToken(chainId, "USDT").address,
+  });
+  const resolve = (from: SelectableChainId, over: Record<string, unknown> = {}) => {
+    const model = resolveExecutableRouteModel(
+      parsed({
+        spec_version: "0.15.0",
+        chains: [chainRow(ETHEREUM), chainRow(ARBITRUM), chainRow(TRON_CHAIN_ID)],
+        tokens: [wireToken("USDT", [ETHEREUM, ARBITRUM, TRON_CHAIN_ID])],
+        routes: [
+          {
+            origin: usdt(from),
+            destination: { kind: "chain", ...usdt(ETHEREUM) },
+            privacy_modes: ["public"],
+            settlement: "inventory",
+            quote: "firm",
+            execute: true,
+            ...over,
+          },
+        ],
+      }),
+      "live",
+      {
+        chainEnabledForRole: () => true,
+        presentationTokens: TOKENS,
+        requestedSpecVersion: "0.15",
+        expandedRoutes: { longTail: true },
+      },
+    );
+    const { origin, destination } = selectedRoute(model, from, "USDT", ETHEREUM, "USDT");
+    return model.resolve(origin, destination);
+  };
+  expect(resolve(TRON_CHAIN_ID)).toEqual({
+    status: "available",
+    privacyModes: ["public"],
+    exactOutput: false,
+  });
+  expect(resolve(TRON_CHAIN_ID, { quote: "preview", execute: false })).toMatchObject({
+    expanded: { quote: "preview", execute: false },
+  });
+  expect(resolve(TRON_CHAIN_ID, { execute: false })).toMatchObject({
+    expanded: { quote: "firm", execute: false },
+  });
+  expect(resolve(ARBITRUM)).toMatchObject({ expanded: { quote: "firm", execute: true } });
 });
 
 describe("exact_output (item 404)", () => {

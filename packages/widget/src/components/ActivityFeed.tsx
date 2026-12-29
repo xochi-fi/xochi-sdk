@@ -11,12 +11,12 @@ import { formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
-  getTokenInfoForChain,
   isCantonDestinationChainId,
   isTerminalIntentStatus,
   isTronChainId,
   verifyStoredDeposit,
 } from "@xochi/client";
+import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { swapExplorerLinks } from "../lib/explorerLinks.js";
 import { ShieldedDisclosure } from "../pages/send/ShieldedDisclosure.js";
 import { getAztecTokenInfo } from "../lib/aztecTokens.js";
@@ -66,6 +66,8 @@ import { CASH_OUT_STEPS, cashOutProgress, formatMixedCashOut } from "../ramp/off
 import {
   heldReleaseEstimate,
   summaryBlocksNewPurchase,
+  summaryReopenable,
+  undismissRampSummary,
   type RampOperationSummary,
 } from "../ramp/recovery/summaries.js";
 
@@ -97,7 +99,7 @@ const getTokenInfo = (
   address: string,
   chainId: SelectableChainId,
 ): { symbol: string; decimals: number } | undefined =>
-  getAztecTokenInfo(address) ?? getTokenInfoForChain(address, chainId);
+  getAztecTokenInfo(address) ?? listedTokenInfo(address, chainId);
 
 // ============================================================
 // Skeleton Loader
@@ -278,7 +280,7 @@ function SwapRow({
       case "Failed":
         return NO_FUNDS_MOVED_NOTICE;
       case "Unconfirmed":
-        return "Funds may have moved. Check Activity.";
+        return "Funds may have moved.";
       case "Refunded":
         // A deposit refund goes to the attested address, or to a sender only
         // that sender can name (an exchange).
@@ -496,8 +498,9 @@ const moneyText = ({ asset, atomic }: RampOperationSummary["pay"]): string =>
 function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; result?: string } {
   if (purchase.abandoned)
     return purchase.submitted
-      ? { status: "Unconfirmed", result: "Dismissed here, outcome unknown" }
+      ? { status: "Unconfirmed", result: "Dismissed. Don’t pay again." }
       : { status: "Cancelled", result: "Nothing sent." };
+  if (purchase.cancelled) return { status: "Cancelled", result: "Order cancelled." };
   if (purchase.payout_state === "held") {
     const release = heldReleaseEstimate(purchase);
     return {
@@ -531,7 +534,8 @@ function PurchaseRow({
 }: LocalRowProps & { purchase: RampOperationSummary; onOpen?: () => void }) {
   const { status, result } = purchaseRow(purchase);
   const { asset, atomic } = purchase.receive;
-  const open = summaryBlocksNewPurchase(purchase) || status === "Held";
+  const reopenable = summaryReopenable(purchase);
+  const open = summaryBlocksNewPurchase(purchase) || status === "Held" || reopenable;
   return (
     <ActivityRow
       {...row}
@@ -548,7 +552,14 @@ function PurchaseRow({
       main={
         open &&
         onOpen && (
-          <button type="button" className="activity-main-btn" onClick={onOpen}>
+          <button
+            type="button"
+            className="activity-main-btn"
+            onClick={() => {
+              if (reopenable) undismissRampSummary(purchase.operation_id);
+              onOpen();
+            }}
+          >
             Open purchase
           </button>
         )

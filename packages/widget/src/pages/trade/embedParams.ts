@@ -96,6 +96,7 @@ import {
   type ResolvedRouteModel,
   type SelectableChainId,
 } from "@xochi/client";
+import { tokenListed } from "../../lib/tokenInfo.js";
 import type { SolverCapabilities as WidgetCapabilities } from "@xochi/signer";
 import {
   EMBED_ALLOW_FIELDS,
@@ -370,7 +371,10 @@ function stealthDisplayOffer(full: EmbedOffer): EmbedOffer {
       const live = advertised.get(chainId) ?? [];
       tokensByChain.set(chainId, [
         ...live,
-        ...tokens.filter((token) => !live.some((candidate) => candidate.symbol === token.symbol)),
+        ...tokens.filter(
+          (token) =>
+            !token.longTail && !live.some((candidate) => candidate.symbol === token.symbol),
+        ),
       ]);
     }
     return tokensByChain;
@@ -1011,7 +1015,7 @@ export function legChainAllowed(
   current: { chainId: number; symbol: string },
 ): boolean {
   const { chainLocked, tokenLocked, chains, symbols } = legPolicy(policy, leg);
-  const carried = (CHAIN_TOKENS[chainId] ?? []).map((t) => t.symbol);
+  const carried = (CHAIN_TOKENS[chainId] ?? []).filter(tokenListed).map((t) => t.symbol);
   return (
     (!chainLocked || chainId === current.chainId) &&
     (chains?.some((id) => id === chainId) ?? true) &&

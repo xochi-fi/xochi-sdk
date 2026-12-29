@@ -84,8 +84,8 @@ const framed = (children: ReactNode) => (
 
 // --- Buy ---
 
-async function buying() {
-  const h = await buyerHarness(Date.now());
+async function buying(rail?: string) {
+  const h = await buyerHarness(Date.now(), undefined, undefined, rail);
   render(
     framed(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} onReset={noop} />),
   );
@@ -94,8 +94,8 @@ async function buying() {
   });
   return h;
 }
-const paying = async () => {
-  const h = await buying();
+const paying = async (rail?: string) => {
+  const h = await buying(rail);
   await screen.findByRole("button", { name: "Capture payment in Peer" }, WAIT);
   return h;
 };
@@ -454,7 +454,17 @@ const running = (over: object) => ({
 });
 
 export const FLOW_STATES: Record<string, () => Promise<unknown>> = {
-  buyPay: paying,
+  buyPay: () => paying(),
+  // Revolut: the payment link, its QR button and the rules, each panel open.
+  buyPayRevolut: () => paying("revolut"),
+  buyPayRevolutRules: async () => {
+    await paying("revolut");
+    await click("Payment rules");
+  },
+  buyPayRevolutQr: async () => {
+    await paying("revolut");
+    await click("Payment QR code");
+  },
   buyChecking: async () => {
     const h = await paying();
     h.holdFulfill();
@@ -466,6 +476,19 @@ export const FLOW_STATES: Record<string, () => Promise<unknown>> = {
     h.setPayout("held");
     await captured(h);
     await screen.findByText("Held by Peer", {}, WAIT);
+  },
+  buyChoose: async () => {
+    const h = await paying();
+    await click("Capture payment in Peer");
+    // Paid in SGD (the live 0.19.18 purchase), plus an older USD payment.
+    const message = h.goodCapture();
+    const row = message.metadata[0];
+    message.metadata = [
+      { ...row, currency: "SGD", amount: "25.99" },
+      { ...row, amount: "12.5", recipient: "someone-else" },
+    ];
+    await act(async () => h.extension.deliver(message));
+    await screen.findByText("Pick your payment", {}, WAIT);
   },
   buyCancelled: async () => {
     await paying();

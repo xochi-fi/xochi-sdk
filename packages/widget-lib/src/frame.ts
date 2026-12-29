@@ -55,6 +55,9 @@ import {
   type XochiWidgetEvent,
 } from "./protocol.js";
 
+/** This frame's own wait for a Peer call ran out (the host may still act on it). */
+const PEER_TIMED_OUT = "Peer extension timed out";
+
 type Listener = (...args: unknown[]) => void;
 
 /** An EIP-1193 provider error from the host wallet or the bridge: `code` and optional `data`. */
@@ -390,6 +393,9 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     return !destroyed && epoch === cantonEpoch && isCantonConnectResult(result) ? result : "failed";
   }
 
+  /** The frame's capture the host accepted, until the frame stops watching. */
+  let peerCaptureOpen = false;
+
   function callPeer(
     method: PeerExtensionMethod,
     timeoutMs: number,
@@ -406,7 +412,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new HostRpcError({ code: RPC_ERROR.internal, message: "Peer extension timed out" }));
+        reject(new HostRpcError({ code: RPC_ERROR.internal, message: PEER_TIMED_OUT }));
       }, timeoutMs);
       pending.set(id, {
         resolve: (value) => {
@@ -451,7 +457,30 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
       authenticate(params) {
         const request = toPeerAuthenticate(params);
         if (request === null) throw new TypeError("invalid Peer authenticate request");
-        callPeer("authenticate", PEER_READ_TIMEOUT_MS, { ...request }).catch(() => {});
+        // A capture the host refused reaches the watchers as the extension's own
+        // error result would, so Buy says so at once instead of waiting out the
+        // capture window. Not while an earlier capture is open (its watchers are
+        // still waiting on it), and not on this frame's own timeout: a slow host
+        // may still open the extension.
+        const earlierOpen = peerCaptureOpen;
+        callPeer("authenticate", PEER_READ_TIMEOUT_MS, { ...request }).then(
+          () => {
+            peerCaptureOpen = true;
+          },
+          (error: unknown) => {
+            const reason = error instanceof Error ? error.message : "unknown";
+            console.warn("[xochi-widget-lib] Peer authenticate failed", reason);
+            if (earlierOpen || reason === PEER_TIMED_OUT) return;
+            const failed: PeerMetadata = {
+              platform: request.platform,
+              requestId: "",
+              expiresAt: Date.now(),
+              errorMessage: "error",
+              metadata: [],
+            };
+            for (const listener of [...peerMetadataListeners]) listener(failed);
+          },
+        );
       },
       onMetadataMessage(callback) {
         const listener = (message: PeerMetadata): void => callback(message);
@@ -462,6 +491,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
         return () => {
           if (!peerMetadataListeners.delete(listener)) return;
           if (peerMetadataListeners.size === 0 && peerEpoch !== null) {
+            peerCaptureOpen = false;
             callPeer("unwatchMetadata", PEER_READ_TIMEOUT_MS).catch(() => {});
           }
         };
@@ -472,6 +502,7 @@ export function connectToHost(options: HostConnectionOptions = {}): HostConnecti
   function setPeer(epoch: number | null): void {
     if (epoch === peerEpoch) return;
     peerEpoch = epoch;
+    peerCaptureOpen = false;
     // A new handshake is a new host document: watchers re-subscribe through the new object.
     peerMetadataListeners.clear();
     peerExtension = epoch === null ? null : makePeerExtension();

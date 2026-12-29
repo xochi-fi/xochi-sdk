@@ -14,7 +14,8 @@ import { formatTimeAgo, formatTokenAmount } from "../utils/format.js";
 
 function label(row: RampOperationSummary): string {
   if (row.abandoned)
-    return row.submitted ? "Dismissed here, outcome unknown" : "Abandoned, nothing sent";
+    return row.submitted ? "Payment unconfirmed. Dismissed" : "Abandoned, nothing sent";
+  if (row.cancelled) return "Cancelled";
   if (row.payout_state === "held") {
     const release = heldReleaseEstimate(row);
     return release
@@ -25,7 +26,7 @@ function label(row: RampOperationSummary): string {
     case "completed":
       return "Received";
     case "in_doubt":
-      return "Unknown. Check before sending again";
+      return "Payment unconfirmed. Don’t pay again";
     case "failed":
       return row.submitted ? "Did not complete" : "Not started, nothing sent";
     case "quoted":

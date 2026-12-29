@@ -20,9 +20,8 @@ match Base USDC identity/precision, requested fiat, exact amount, recipient,
 rail/payment method, deployment and expiry. Canonical USD money uses the
 provider's **six-decimal quote precision**, not the rounded formatted string
 (e.g. `25996971` USD atomic = USD 25.996971). The SDK's exact-fiat request takes
-an exact decimal string; exact-token requests take atomic strings. Other fiat
-currencies/precisions remain unsupported until their wire precision is verified.
-No money passes through a JS number.
+an exact decimal string; exact-token requests take atomic strings. Buy requests
+USD only. No money passes through a JS number.
 
 A quote establishes **only the exact requested amount**. Offers have singleton
 minimum/maximum bounds on the quoted side; the implementation never infers a
@@ -50,6 +49,35 @@ Extension/payment interaction remains required; a fresh available quote is not
 an assertion that a payment has been made or approved. Required dispute stake
 is represented as `setup_required`.
 
+## Payout currencies
+
+`payouts.ts` decides what Cash out pays: `paysOut(rails, rail, currency)` needs the
+currency in the app's catalog entry (`getPaymentMethodsCatalog`: data bundled in the
+pinned SDK, not a live read) and the pair in `PAYOUTS`. `PAYOUTS` names each app
+per currency, so an app an SDK update adds stays closed until it is named there. For
+EUR and GBP, name one once its encoding is checked as below.
+
+| Currency | Bytes32 (keccak256 of the ISO code) |
+| -------- | ----------------------------------- |
+| USD      | `0xc4ae21aa…d16a29e`                |
+| EUR      | `0xfff16d60…2ca6b907`               |
+| GBP      | `0x90832e2d…a5e42e67`               |
+
+Checked read-only against Peer production on 2026-12-26, for Revolut and Wise only:
+
+- Rates are fiat per USDC with 18 decimals in every currency, and curator quotes
+  carry fiat in six decimals. `PaymentVerified` amounts are in minor units. Of the
+  last 60 fills of each of the six app and currency pairs, 55 to 59 paid exactly
+  `released USDC * rate`, rounded up to the minor unit (`payouts.test.ts` pins one
+  per pair checked).
+- `getDepositCurrencyListed` is true on live deposits for all six app and currency
+  pairs, and an `eth_call` of `createDeposit` with the pinned SDK's calldata
+  succeeds for all six.
+- The Revtag and the Wisetag carry no currency: a deposit has one payee hash per
+  app, whatever currencies it lists.
+
+No real EUR, GBP or Wise cash-out has been made from this widget.
+
 ## Maker boundary
 
 The default reader discovers candidate platform names only from a fresh live
@@ -61,13 +89,12 @@ No live platform names means no maker offers.
 S5 can provide the trusted `reads.makerEvidence(intent, rail, user)` callback.
 It must **perform new provider/protocol reads on each invocation** and return only:
 
-- `observed_at`, `valid_until`, `rail`, `currency: "USD"`, `chain_id`, `asset_id`,
+- `observed_at`, `valid_until`, `rail`, the intent's `currency`, `chain_id`, `asset_id`,
   `decimals: 6`, and the exact `region` constraint (or omit when unconstrained).
 - An exact positive net fiat-atomic/USDC-atomic `rate: {numerator, denominator}`,
   including all fee effects, from a current oracle/provider observation.
-- `bounds: {minimum, maximum}` in USDC atomic units, from live protocol/API
-  deposit limits. Caller-chosen deposit/intent ranges and packaged constants do
-  not establish protocol bounds.
+- `bounds: {minimum, maximum}` in USDC atomic units: what one buyer may take of this
+  order, never over the wallet's balance.
 - An explicit `fees` array of `{code, atomic}` in USDC units, including an empty
   array only when a live read establishes no fees.
 - Optional `pricing_revision`, a bounded digest of public oracle configuration, for
@@ -83,6 +110,10 @@ when the other evidence is established; unknown credential state or any other
 unproven prerequisite remains `availability_unknown`. Buyer quotes cannot
 populate this port. These are trusted I/O dependencies, not caller-authored UI
 capabilities; do not bridge them or substitute static/cached data.
+
+`indicative` lists the payout of every offer whose evidence holds, those waiting
+for seller setup included, so setup can show it. `estimates` stays the available
+offers only: nothing in `indicative` may be previewed or confirmed.
 
 Maker preview is an **estimate, never a locked rate or guaranteed fill**. The
 result wrapper has `estimate: true`, and disclosure codes include
@@ -130,8 +161,9 @@ is made without `--live`; CI never invokes the live probe.
 `createPeerOfframpProvider({io, discovery, store})` implements `RampProvider` for
 `offramp`. Use it with S4's `createRampClient`. The discovery reader must supply
 fresh maker evidence as described above; `io.readiness` independently checks the
-oracle/feed pause, identity attestation and seller setup. Wise, PayPal and Alipay
-always require attestation. Unknown seller setup fails closed. An explicit Seller
+oracle/feed pause, identity attestation and seller setup. PayPal and Alipay
+would always require attestation; Cash out offers neither ("Payout currencies"), so
+`IDENTITY_RAILS` only guards against adding one there by itself. Unknown seller setup fails closed. An explicit Seller
 Autopilot/credential refusal becomes `setup_required` on subsequent discovery,
 with `capability_unavailable` in the bounded ramp snapshot and `setup_required`
 as the safe `orderStatus().reason`; no exception text escapes.
@@ -142,52 +174,83 @@ creation reuses its private payee hash. The handle is sent as Peer hashes it
 (`peerPayeeId`). Revolut and X Money: without a leading `@`, lowercased (Peer
 answers a Revolut `@name` with `revolut_profile_not_found_for_name`, 404, and
 `/v2/makers/validate` refuses `NAME`; X Money's connect step hashes the bare
-lowercase username). PayPal: the email lowercased, as its seller credential
-hashes it. Other rails: as typed, trimmed. Approval encodes an exact Base USDC
-ERC-20 allowance for the environment's escrow. Partial withdrawal uses
-`removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
-terms (live intent bounds and the SDK's 18-decimal conversion rate) must come from
-the trusted provider/oracle read layer, with an explicit expiry. No catalog limit or
-buyer rate authorizes a maker transaction. Current effective rates can include ARM
-oracle pricing; a stale feed pauses execution. This port never configures a guessed
-ARM policy or Autopilot workaround.
+lowercase username). Wise: the personal Wisetag without a leading `@`, case kept,
+and never sent with whitespace, `/` or another `@` in it; Peer needs no attestation for it, but refuses a tag Wise cannot find ("Find me by
+Wisetag" off) and an email. PayPal: the email lowercased, as its seller credential
+hashes it. Chime: the ChimeSign lowercased with its leading `$`, added when missing
+(`/v2/makers/validate` refuses it bare or with capitals). Peer takes nearly anything
+after the `$`, so `payeeError` refuses spaces, `@`, `/`, `:`, a second `$` and anything
+but printable ASCII. For every app it refuses control and format characters.
+Other rails: as typed, trimmed.
+
+Payee hash: a deposit pays whoever its payee hash names, and Peer returns that hash
+at registration. For Revolut and X Money it must equal `peerPayeeHash` of the account
+as sent, or nothing is prepared. For Wise, Chime, Cash App and Zelle the rule is
+unverified, so Peer is trusted for the hash until a known registration confirms it;
+also for Venmo, whose hash covers a numeric id the widget never sees.
+
+Approval encodes an exact Base USDC ERC-20 allowance
+for the environment's escrow. Partial withdrawal uses `removeFunds.prepare`; full withdrawal uses `withdrawDeposit.prepare`. Execution
+terms (purchase limits and an 18-decimal market rate) must come from the trusted
+read layer, with an explicit expiry. No catalog limit or buyer rate authorizes a
+maker transaction. USD is encoded as a fixed rate; EUR and GBP as the oracle config
+the pinned SDK holds for them, with a floor ("Market rate" below).
 
 `createLivePeerOfframpProvider({publicClient, sdk, wallet, environment})` supplies
 production read implementations using the existing runtime's Base 8453 viem
 PublicClient and the unauthenticated public indexer (staging selects its indexer).
 No approved-key maker API is used. S2's public quotes discover candidate rails;
 the default maker reader independently checks the chain, escrow/orchestrator pause,
-wallet USDC balance, active rail/currency and effective rate. A live indexed deposit
-is only a corridor template: its on-chain intent range deliberately narrows the new
-order policy, not a claim about platform-wide bounds. Missing templates or an
-unproven region constraint remain unavailable. The exact newly prepared deposit
-is simulated from the actual maker before wallet handoff. ARM templates preserve
-the live oracle config, spread, staleness threshold and floor; an unusable effective
-rate blocks execution, and a changed pricing config changes the capability revision.
+wallet USDC balance and the market rate. An unproven region constraint remains
+unavailable. The exact newly prepared deposit is simulated from the actual maker
+before wallet handoff.
+
+### Market rate
+
+`marketRate.ts` owns the rate, its floor and its refusals. Every app and currency
+sells at the market rate, with no premium:
+
+- EUR and GBP follow the Chainlink feed on Base that Peer's escrow reads. The escrow
+  recomputes the rate when a buyer starts, then locks it for that buyer. The deposit's
+  floor is 1% below the rate shown, and the review shows it as `Minimum`.
+- USD is 1 USDC = 1 USD, fixed. No feed is read.
+- A feed older than 24 hours by the block's clock (Peer's own limit), or more than 3% from its reading a
+  day earlier, is refused before signing. GBP posts about once a day, so it can be
+  briefly unavailable just before a late post. After signing, a feed that stops
+  pauses new buyers; the floor does not take over. Withdrawing needs no rate.
+- One buyer takes at least 1 USDC (the whole order if smaller) and at most the whole
+  order. A buyer can leave less than 1 USDC, which no one can then buy: `Minimum` is
+  for the whole order sold.
+- `retainOnEmpty` is set: without it the escrow closes a deposit left with 0.1 USDC or
+  less (`dustThreshold`) and sends that leftover to Peer. With it the leftover stays
+  the user's to withdraw. A leftover Peer kept from an older order (`CLOSED` with an
+  amount in the index) is `swept`, never `withdrawn`.
+
+Checked read-only on 2026-12-26 by simulating this code's own calldata on Base for
+all six app and currency pairs: created, the escrow's rate equal to ours, the floor as
+encoded, and EUR and GBP paused 25 hours later. Chime in USD: created, rate equal to ours.
 
 Call `setupOwnAccount(rail, account, "own_account")` as an explicit trusted setup
 interaction before the first executable preview. It registers with the curator and
-keeps the account/hash in provider-private memory. Successful registration is
+keeps the account/hash in provider-private memory until reload, for every order. Successful registration is
 required; an explicit Autopilot refusal stays `setup_required`. Venmo, Cash App,
 PayPal and X Money also need Seller Autopilot: the default transport reads Peer's
 public status for the registered payee hash (`GET
 /v2/makers/{rail}/{hash}/seller-credential/status`) and is ready only on `active`
 (`inactive`/`missing` stay `setup_required`; an unreadable answer is `unknown`, i.e.
 temporarily unavailable), so registration alone never enables those deposits.
-Identity-attestation rails (Wise, PayPal, Alipay) report `identitySetupAvailable:
-false` in the default transport and read as unavailable, not as setup. `sellerSetup(rail)` then names the step left: `connect` (Venmo and X
+`sellerSetup(rail)` then names the step left: `connect` (Venmo and X
 Money on production: `connectSeller` opens Peer's hosted mailbox connect page from
 the user's click) or `peer_app` (finish in app.peer.xyz; the UI rechecks on
-return). Identity-attestation
-rails remain `setup_required` in the default transport rather than fabricating an
-attestation. Re-enter account setup for a new cash-out after a runtime reload;
+return). Re-enter account setup for a new cash-out after a runtime reload;
 existing deposits resume entirely from their chain mapping without any payee input.
 
 The default receipt reader compares sender, chain, target, calldata and value
 against the unsigned plan and extracts the deposit ID from that escrow's confirmed
 creation event. Unknown receipts stay pending. Reload recovery independently checks
 the creation transaction/receipt. Deposit status reads compare chain balances and
-active intents with indexed verified fills and withdrawals. ProtocolViewerV4's
+active intents with indexed fills and withdrawals. A part the seller released by hand in
+Peer's app (`MANUALLY_RELEASED`) is a fill too, with no fiat amount. ProtocolViewerV4's
 available liquidity excludes unavailable reservations. Indexed balances and totals
 must agree exactly; disagreement or missing data yields `in_doubt`. The reader caps
 history at 1,000 rows and fails closed if truncated, rather than guessing a terminal
@@ -350,10 +413,33 @@ matched to its platform, lifetime, amount, currency and maker recipient. The amo
 the quote's exact fiat or the same rounded up to the currency's minor unit, which is what
 the payment step asks for (no payment app sends 3.09119 USD; it asks for 3.10). Revolut
 lists a sent payment as negative minor units ("-310"), only `COMPLETED` rows count, its
-handles compare without `@` and case, and its proof carries the row's history `index`
+payee is matched by hash (`payeeHash.ts`: `keccak256` of the listed `recipient.username` against the intent's on-chain payee, as Peer's attestation proves it; handles compare as text only when no hash is known), and its proof carries the row's history `index`
 (Peer's `includeMetadataIndex`). A message that yields no proof logs a bounded reason
-code with per-reason counts and the currency codes seen, never amounts or payees;
-fulfillment then checks the live on-chain intent binding again. Capture and fulfillment
+code with per-reason counts and the currency codes seen, never amounts or payees.
+
+A captured history with no single match ends the capture at once in phase
+`choose` (snapshot `action_required`): the step names the reason in words
+(`paymentMissText`: "Paid in SGD, not USD.", "Paid to another account, not {payee}.") and lists
+up to five payments sent since the order, newest first, in any amount or currency,
+as Peer's own app lists them. The buyer's pick becomes the proof (`choosePayment`)
+and fulfillment follows in the wallet without another click; Peer's attestation
+decides whether it pays the order (a wrong currency costs 3%). "Capture again"
+reopens the extension. The list lives only in the runtime's memory, never in a
+snapshot, summary or event, and carries no params or session material to the view.
+Only rows the capture's own session can prove are listed, and a pick after that
+session lapsed is refused ("Capture again"). Two exact matches read as ambiguous.
+When fulfillment fails before anything reaches Base (Peer's attestation refuses the
+proof, reported as `attestation_refused`, or the wallet check refuses the
+transaction, `fulfill_not_sent`), the order stays open in `choose` with that reason,
+so the buyer can capture again. A wallet "no" keeps the proof: "Confirm payment".
+PeerAuth answers a capture once, so a result that proves nothing (no match and nothing to pick, an extension error) ends the capture at once in `choose` with its reason and "Capture again". A capture with no message in its window stays in doubt with its reason. A purchase finished or closed in Peer's own app settles from any status read, the payment step's 30 s reads included. A closed intent (zero owner on-chain) is looked up in Peer's indexer. A named fulfillment is adopted only when its receipt holds this intent's fulfillment, then passes the widget's own checks (bought, held or released). A pruned one ends as expired. Closed but unlabelled is `settling`: unconfirmed, and not dismissible for `CLOSED_SETTLE_MS` (an hour) after it was first seen closed. Past expiry and still open, it ends as expired only if no capture was ever opened and it was not resumed; otherwise it stays unconfirmed, since Peer can still fulfill it until it is pruned. Each reason comes with "Email Peer support": a
+`mailto:support@peer.xyz` with the order link
+(`https://app.peer.xyz/explorer/buy/<intent hash>`, public on Base) and the issue,
+as Peer's app writes it. A cancel from the widget is the buyer's choice: the host
+hears `ramp:terminal` with `outcome: "cancelled"` and no failure report, and
+Activity shows "Cancelled".
+
+Fulfillment then checks the live on-chain intent binding again. Capture and fulfillment
 use `https://attestation-service-staging.zkp2p.xyz` in staging and
 `https://attestation-service.zkp2p.xyz` in production and preproduction.
 Fulfillment uses no fallback endpoints.
@@ -375,17 +461,31 @@ accepted by this integration.
 
 The payment step shows "Pay exactly {amount} to {payee}", then the rules and the cancel:
 
-- **Rules:** `paymentGuide.ts` gives one short line and the full list behind its info
-  button: an individual account you control, before expiry, exactly the amount in one
-  payment and the rail's currency, any fees on the buyer, no refund if late, plus each
-  rail's own rules (Revolut: pay from the balance in the app, no card on the link, no
-  currency conversion (penalized 3%), no Business, Kids & Teens, or joint accounts).
-  The pay-by line keeps "or no refund" visible. Peer's SDK ships send rules only for
-  Zelle banks, so these come from Peer's own payment screen. Add to a rail's list;
-  never drop from it.
+- **Rules:** one warning line ("USD only. No card. Late: no refund.", "No card" where the rail has a payment link) and the full list from
+  `paymentGuide.ts` behind its info button: your own individual account, before expiry,
+  exactly the amount in one payment and the rail's currency, any fees on the buyer, no
+  refund if late, plus each rail's own rules (Revolut: pay from the balance in the app,
+  no card on the link, no currency conversion (Peer deducts 3%), no Business, Kids & Teens,
+  or joint accounts). The list opens upward over the rows above it, full width, and
+  never covers Capture. Peer's SDK ships send rules only for Zelle banks, so these come
+  from Peer's own payment screen. Add to a rail's list; never drop from it.
 - **Consent:** paying is the consent. There is no checkbox, so no extra click.
-- **Payment link:** a link and its QR code (behind an info button) appear only where
-  the link format is confirmed. Today that is Revolut, `https://revolut.me/{handle}`.
+- **Payment link:** a link and a QR code button beside it appear only where the link
+  format is confirmed. Today that is Revolut, `https://revolut.me/{handle}`.
+- **Readiness:** Capture opens the extension only after a readiness check under
+  `READINESS_FRESH_MS` (30 s) old. While the step shows, the check runs at once, every
+  20 s and on coming back to the tab, so a missing, disconnected or outdated extension
+  is named before the buyer pays (`setupCopy.ts`, with "Connect Peer extension" or
+  "Check again"), and a check that went stale is redone from the press
+  (`captureBlocker`). While Peer is open the step says "Sign in to {app} in the tab
+  Peer opened."
+- **Capture from the extension:** PeerAuth (0.7.15) accepts a buyer-TEE capture from
+  any site the buyer connected, with the production attestation service (staging
+  attestation only from Peer's own pages). It opens the rail's website (Revolut:
+  `app.revolut.com`), where the buyer signs in, and answers with the last 20
+  transactions within its 15-minute deadline, which `PEER_CAPTURE_WINDOW_MS` matches.
+  Revolut hides a row missing a field (card payments, top-ups) and proves a payment by
+  `originalIndex`, its place in the whole list, which the frame bridge carries. A row without it is refused, never guessed. An extension error ends the capture at once (phase `choose`, "Capture again").
 - **Cancel:** "Cancel order" cancels the intent on Base with one wallet transaction
   (`cancelIntent`), after checking the live intent belongs to this wallet. A cancel
   forfeits any payment already made, so the safety rules are strict:
@@ -542,7 +642,9 @@ Resume first re-finds the intent from the local checkpoint. When no checkpoint e
 it falls back to the summary's public signal transaction (`signal_tx`):
 
 - **Receipt:** it must hold exactly one `IntentSignaled` of this wallet's on this
-  orchestrator, escrow, rail and currency.
+  orchestrator, escrow, rail and currency, for at least the reviewed USDC (and with the
+  checkpoint's exact terms when one is readable). The event is the proof, never the
+  transaction's `from`/`to`: a smart account's go through a bundler and the EntryPoint.
 - **Over only on a positive close:** the orchestrator's own `getIntent` reads a zero
   owner (one direct read, so a network error throws and stays unknown), and Peer's
   indexer says how. `PRUNED` (cancelled or expired) reads as over. `FULFILLED` is
@@ -558,7 +660,10 @@ it falls back to the summary's public signal transaction (`signal_tx`):
   or that cannot load, and only when nothing says the buyer may still pay or prove it.
   That rules out a payee waiting for a read, a capture ever opened, a held proof, a
   fulfillment or cancel under way, and any action running in the steps view. It marks the summary `abandoned`
-  (Activity: "Dismissed here, outcome unknown") and changes nothing on-chain.
+  (Activity: "Unconfirmed", "Dismissed. Don’t pay again.") and changes nothing on-chain.
+- **Reopen:** until such a purchase is final, "Open purchase" on its Activity row clears
+  `abandoned` (`undismissRampSummary`). Buy then resumes it with a status check and offers
+  no new purchase meanwhile; one already under way in Buy finishes first.
 
 `ramp/recovery/summaries.ts` keeps one sanitized summary per operation under
 `xochi_local_ramps`: widget-minted `operation_id`, public bound wallet, rail id and
@@ -571,7 +676,8 @@ After a reload (or when the purchase view unmounts), Trade/Buy renders
 `ResumeOnramp` for a summary no live runtime owns. A submitted operation is rebound
 with `runtime.resume`, which calls the driver's read-only `resume(binding)`: the
 production driver looks up the owner's intents in the Peer indexer by public wallet,
-rail payment-method hash, currency and approval time, requires exactly one match,
+rail payment-method hash, currency and approval time, requires exactly one match (of
+identical repeat buys, the one whose signal time no other checkpoint's window covers),
 re-reads the live intent on chain. It never signs, signals or submits, and a resumed
 operation has no signal function. A found active intent stays `in_doubt` (and so do
 the automatic status checks on load) until the buyer clicks **Check status**: only

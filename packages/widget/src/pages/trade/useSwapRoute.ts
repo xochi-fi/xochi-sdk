@@ -1,4 +1,4 @@
-import { expandedTradeRoutes } from "../../config.js";
+import { expandedTradeRoutes, LONG_TAIL_DEPLOYMENT, LONG_TAIL_SELLERS } from "../../config.js";
 /**
  * useSwapRoute
  *
@@ -410,6 +410,8 @@ export function useSwapRoute({
         chainEnabledForRole,
         presentationTokens: TOKENS,
         expandedRoutes: expandedTradeRoutes,
+        longTailSellers: LONG_TAIL_SELLERS,
+        longTailDeployment: LONG_TAIL_DEPLOYMENT,
         requestedSpecVersion: Object.values(expandedTradeRoutes).some(Boolean) ? "0.15" : undefined,
       }),
     [capabilities, capabilityState],
@@ -571,8 +573,8 @@ export function useSwapRoute({
           availability.status === "available" &&
           (!availability.expanded?.newCorridor ||
             sameTokenDeployment(candidate, current) ||
-            (availability.expanded.longTail &&
-              availability.expanded.quote === "preview" &&
+            (selectedLeg === "sell" &&
+              availability.expanded.longTail &&
               destination.token.symbol === "WETH"))
         ) {
           return candidate;
