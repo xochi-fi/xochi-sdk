@@ -50,6 +50,7 @@
 
 ### Fixed
 
+- Activity shows `Pending` for a completed Buy while a follow-on step is still open. The amount paid stays visible.
 - An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".
 - Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
 - `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
