@@ -8,6 +8,7 @@ import {
 import type { ExpandedRoutePolicy } from "../routeModel.js";
 import { sellerPins } from "../longTailPins.js";
 import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/longTailProceeds.js";
+import { NEEDS_WALLET } from "../shared/quoteErrors.js";
 import { getTokenInfoForChain } from "../shared/tokens.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
@@ -1036,7 +1037,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   });
   const firmCorridor = ctx.expandedRoute?.quote === "firm" && ctx.expandedRoute.newCorridor;
   if (access === "needs_wallet" || (!address && firmCorridor)) {
-    return refuseUnsent(m, fx, opts, "Connect a wallet to quote this route");
+    return refuseUnsent(m, fx, opts, NEEDS_WALLET);
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const ceiling = receiveCeiling(m, ctx, opts);

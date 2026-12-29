@@ -1,5 +1,7 @@
 /** What a quote refusal reads when it gives no reason this client knows. */
 export const UNEXPLAINED_REFUSAL = "This trade could not be quoted.";
+/** What a quote reads when only a connected wallet can ask for it. */
+export const NEEDS_WALLET = "Connect a wallet to quote this route";
 const BUSY = "The quote service is busy. Try again shortly.";
 const AUTH = "Authentication required to quote this route.";
 const NO_LIQUIDITY = "Not enough liquidity for this route.";
@@ -10,6 +12,7 @@ const MESSAGES: ReadonlyMap<string, string> = new Map([
   ["amount_too_small", "Amount too small for this route."],
   ["amount_below_floor", "Amount too small for this route."],
   ["amount_too_large", "Amount too large for this route. Try a smaller amount."],
+  ["amount_above_cap", "Amount too large for this route. Try a smaller amount."],
   ["auth", AUTH],
   ["auth_expired", AUTH],
   ["auth_invalid", AUTH],

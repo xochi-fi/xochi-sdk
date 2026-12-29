@@ -243,8 +243,8 @@ describe("classifyFailure: the declined quote's category wins over its prose", (
     expect(kind("x", "constructor")).toBe("declined");
   });
 
-  // `amount_above_cap` stands for any category this client has no words for.
-  it.each(["unknown", "amount_above_cap", undefined])(
+  // `not_in_the_list` stands for any category this client has no words for.
+  it.each(["unknown", "not_in_the_list", undefined])(
     "keeps a refusal without a known reason final (served category: %s)",
     (served) => {
       const { error, errorCategory } = quoteErrorFields({ error_category: served });
@@ -257,6 +257,17 @@ describe("classifyFailure: the declined quote's category wins over its prose", (
       expect(classifyFailure(error)).toEqual(declined);
     },
   );
+
+  it("reads the request for a wallet as final, not as an expired quote", () => {
+    const message = "Connect a wallet to quote this route";
+    expect(classifyFailure(message)).toEqual({ kind: "declined", message, retryable: false });
+  });
+
+  it("keeps the reason of a refusal over zk.money's limit per send, and as final", () => {
+    const { error, errorCategory } = quoteErrorFields({ error_category: "amount_above_cap" });
+    expect(errorCategory).toBe("amount_above_cap");
+    expect(classifyFailure(error, errorCategory).retryable).toBe(false);
+  });
 
   it("reads an HTTP failure of an unknown category by its status", () => {
     const failed = (code: number) =>

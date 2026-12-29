@@ -668,6 +668,27 @@ describe("zk.money destination", () => {
     expect(document.querySelector(".quote-details")?.textContent).toContain(`@${TAG} receives`);
   });
 
+  it("says zk.money's most per send, in place of a wrong reason", async () => {
+    await quoteToTag(
+      quoteWire({
+        can_solve: false,
+        error: "above the cap",
+        error_category: "amount_above_cap",
+        settlement_options: [],
+      }),
+      true,
+    );
+    await waitFor(
+      () =>
+        expect(document.querySelector(".error-title")?.textContent).toBe(
+          "Maximum 4,900 DAI per send.",
+        ),
+      WAIT,
+    );
+    expect(document.body.textContent).not.toContain("Quote expired");
+    expect(document.querySelector(".error-retry-btn")).toBeNull();
+  });
+
   it("guides an invalid tag without requesting a quote", async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.stubGlobal("fetch", recordingStub(taggedQuote, bodies));

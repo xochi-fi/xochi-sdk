@@ -15,7 +15,7 @@
  */
 
 import type { IntentStatus, SettlementOption, SettlementType } from "../shared/index.js";
-import { UNEXPLAINED_REFUSAL } from "../shared/quoteErrors.js";
+import { NEEDS_WALLET, UNEXPLAINED_REFUSAL } from "../shared/quoteErrors.js";
 import type { StructuredError } from "./state.js";
 
 export type Failure = FailureDetail & {
@@ -255,8 +255,9 @@ function minimumAdviceOf(message: string): string | null {
 }
 
 function byMessage(error: string): FailureDetail {
-  // A refusal that gave no reason. Its own "quote" is not an expiry.
-  if (error === UNEXPLAINED_REFUSAL) return { kind: "declined", message: error };
+  // This client's own sentences. Their "quote" is not an expiry.
+  if (error === UNEXPLAINED_REFUSAL || error === NEEDS_WALLET)
+    return { kind: "declined", message: error };
   const lower = error.toLowerCase();
 
   // A Riddler 401 (a can_solve:false "unauthorized: Authentication required",

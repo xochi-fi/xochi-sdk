@@ -22,15 +22,18 @@ describe("ErrorDisplay quote-rejection messaging", () => {
     expect(out).not.toContain("Not enough liquidity");
   });
 
-  it("offers no Retry on a refusal without a reason", () => {
+  it.each([
+    ["a refusal without a reason", "This trade could not be quoted."],
+    ["a route that needs a wallet", "Connect a wallet to quote this route"],
+  ])("offers no Retry on %s", (_, error) => {
     const out = renderToStaticMarkup(
       createElement(ErrorDisplay, {
-        error: "This trade could not be quoted.",
+        error,
         quoteFailure: true,
         onRetry: () => {},
       }),
     );
-    expect(out).toContain("This trade could not be quoted.");
+    expect(out).toContain(error);
     expect(out).not.toContain("Quote expired");
     expect(out).not.toContain("<button");
   });
