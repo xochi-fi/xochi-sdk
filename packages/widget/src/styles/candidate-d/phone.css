@@ -885,3 +885,19 @@
     }
   }
 }
+
+@media (min-width: 370px) and (max-width: 400px) {
+  /* 374 and 390 px frames have 280 px free: the amount and the fee get room. */
+  :root[data-look="candidate-d"] .trade-card .cd-field--folds {
+    padding-bottom: 10px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .cd-quote {
+    margin-top: 6px;
+    padding-block: 8px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .submit-btn {
+    margin-top: 10px;
+  }
+}
