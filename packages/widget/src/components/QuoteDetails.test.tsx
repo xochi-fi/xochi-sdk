@@ -49,7 +49,7 @@ function receipt(
         fromAmount="10000000"
         fromSymbol="USDC"
         fromDecimals={6}
-        toSymbol="USDC"
+        toSymbol={shielded ? "DAI" : "USDC"}
         toDecimals={6}
         fromChainId={8453}
         toChainId={1}
@@ -77,36 +77,51 @@ it("keeps the Swap receipt's route and own-wallet description, never suggesting 
 it("labels a confirmed Stealth send and sends edits back to Send", () => {
   const { container } = receipt("Stealth");
   expect(container.querySelector(".quote-route")).toBeNull();
-  expect(screen.getByText("Stealth · One-time destination")).toBeTruthy();
+  expect(screen.getByText("One-time destination")).toBeTruthy();
   expect(screen.getByText(/Increase it in Send\./)).toBeTruthy();
   expect(screen.queryByText(/Send publicly instead/)).toBeNull();
-  expect(screen.getByRole("button", { name: "Cost details" })).toBeTruthy();
+  const fee = screen.getByRole("button", { name: /Cost details Fee \(incl\. network\)/ });
+  const summary = container.querySelector(".quote-headline__main")!;
+  expect(summary.textContent).toBe("9.6 USDC, or a full refund.");
+  fireEvent.click(fee);
+  expect(summary.textContent).toBe("10 USDC → 9.6 USDC, or a full refund.");
+  expect(container.querySelector(".quote-row--fee-total")).toBeNull();
+  fireEvent.click(fee);
+  expect(summary.textContent).toBe("9.6 USDC, or a full refund.");
   expect(screen.getByRole("timer")).toBeTruthy();
 });
 
 it.each(["pending", "unavailable"] as const)("omits the Stealth label when %s", (availability) => {
   receipt("Stealth", availability);
-  expect(screen.queryByText("Stealth · One-time destination")).toBeNull();
+  expect(screen.queryByText("One-time destination")).toBeNull();
 });
 
-it("explains what a Shielded send hides inside zk.money", () => {
+it("names the Shielded destination without repeating the payee or the privacy note", () => {
   const { container } = receipt("Shielded");
   expect(container.querySelector(".quote-route")).toBeNull();
-  expect(screen.getByText("Amounts and participants hidden inside zk.money.")).toBeTruthy();
-  expect(screen.getByText(/@mira receives/)).toBeTruthy();
+  expect(screen.queryByText("Amounts and participants hidden inside zk.money.")).toBeNull();
+  expect(container.querySelector(".quote-headline__main")?.textContent).toBe(
+    "9.6 DAI on zk.money, or a full refund.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: /DAI, cost details Fee \(incl\. network\)/ }));
+  expect(container.querySelector(".quote-headline__main")?.textContent).toBe(
+    "10 USDC → 9.6 DAI on zk.money, or a full refund.",
+  );
   expect(screen.queryByText(/Public/)).toBeNull();
-  expect(screen.queryByText("Stealth · One-time destination")).toBeNull();
+  expect(screen.queryByText("One-time destination")).toBeNull();
 });
 
 it.each(["classic", "candidate-d"] as const)(
-  "states zk.money's public leg as a fact on the %s quote card (item 545)",
+  "keeps the arrival charge on the %s receipt and the public leg in the new look’s tip",
   (look) => {
     const { container } = receipt("Shielded", "available", undefined, look);
     if (look === "candidate-d") {
       expect(container.textContent).not.toContain("Entry visible on Ethereum.");
       fireEvent.click(screen.getByRole("button", { name: "About Shielded" }));
+      expect(document.body.textContent).toContain("Entry visible on Ethereum.");
+    } else {
+      expect(container.textContent).not.toContain("Entry visible on Ethereum.");
     }
-    expect(document.body.textContent).toContain("Entry visible on Ethereum.");
     expect(container.textContent).not.toContain("Deposit is public on Ethereum.");
     expect(container.textContent).toContain("zk.money takes about $0.40");
     expect(screen.queryByText(/Public/)).toBeNull();

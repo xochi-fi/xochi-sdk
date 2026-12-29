@@ -13,6 +13,7 @@ import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib
  * the transaction log.
  */
 
+import { TokenIcon } from "../../components/TokenIcon.js";
 import { WarningIcon } from "../../components/Icons.js";
 import { estimateUsdFrom, usePrices } from "../../hooks/usePrices.js";
 import { useClaimInXochiApp } from "../../components/widgetTabsContext.js";
@@ -1061,19 +1062,67 @@ export function SwapPanel({
     .filter((line) => line !== null)
     .join(" ");
 
+  const classicSend = !!sendRecipient && !candidateD;
+  const tagRefusal =
+    quoteErrorShown && zkMoneyDestination && zkMoneyRefusal(quoteErrorCategory, zkMoneyTag);
+  // An unrelated failure must leave the payee and address in view.
+  const namesFailedTag =
+    classicSend &&
+    sendRecipient.shieldedAlias &&
+    tagRefusal &&
+    tagRefusal.includes("@" + sendRecipient.shieldedAlias);
+  // A Classic quote places Report beside Back. Render it before the payee
+  // so that keyboard order follows the visible order, including on failure.
+  const report =
+    !flowOpen &&
+    (!highFeeCardOpen &&
+    sendQuoteMatches &&
+    !routeBlocked &&
+    !orderOutOfBounds &&
+    !excessiveSlippage &&
+    !QUOTE_BUSY_STATES.includes(intent.status) &&
+    (intent.error || intent.quoteSupportCode) ? (
+      <BugReport
+        key={intent.quoteSupportCode ?? "quote_failed"}
+        screen="quote_failed"
+        code={intent.quoteSupportCode}
+      />
+    ) : (
+      <BugReport key={sendRecipient ? "send" : "swap"} screen={sendRecipient ? "send" : "swap"} />
+    ));
+
   return (
     <div
+      data-stacked={
+        classicSend &&
+        (amount.length > 8 ||
+          receiveValue.length > 8 ||
+          fromLabel.length > 8 ||
+          toTokenLabel.length > 8)
+          ? ""
+          : undefined
+      }
       className={`trade-card ${sendRecipient && !onConnectRequest ? "trade-card--own-wallet" : ""}`.trim()}
     >
+      {classicSend && report}
       {/* Classic widens beside its receipt; Candidate D keeps its 440 px card
           and stacks the receipt under the amounts at every width. */}
       <div
-        className={`trade-card__body ${showReceipt && !candidateD ? "trade-card__body--split" : ""}`}
+        className={`trade-card__body ${showReceipt && !candidateD && !sendRecipient ? "trade-card__body--split" : ""}`}
       >
         <div className="trade-card__form">
           {sendRecipient ? (
-            <section className="stealth-payee-note" aria-label={`${sendMode} recipient`}>
-              <RecipientChip recipient={payeeShown(sendRecipient, sendMode)} />
+            <section
+              className="stealth-payee-note"
+              data-shielded={sendMode === "Shielded" ? "" : undefined}
+              aria-label={`${sendMode} recipient`}
+            >
+              {!namesFailedTag && (
+                <RecipientChip
+                  review={classicSend}
+                  recipient={payeeShown(sendRecipient, sendMode)}
+                />
+              )}
               {candidateD ? (
                 // One line: the mode and the route, what the mode hides behind its (i).
                 <p className="stealth-payee-note__line">
@@ -1093,8 +1142,8 @@ export function SwapPanel({
                     {modeIcon(sendMode)} {sendMode}
                   </strong>
                   {sendQuoteMatches && (
-                    <p>
-                      From {EXTENDED_CHAIN_NAMES[fromChainId]} to {EXTENDED_CHAIN_NAMES[toChainId]}
+                    <p className="send-route">
+                      · {EXTENDED_CHAIN_NAMES[fromChainId]} to {EXTENDED_CHAIN_NAMES[toChainId]}
                     </p>
                   )}
                   <p>{sendMode === "Stealth" ? STEALTH_PRIVACY_LIMITS : SHIELDED_DESCRIPTION}</p>
@@ -1463,7 +1512,10 @@ export function SwapPanel({
                   </span>
                 )}
                 {sendRecipient ? (
-                  <span className="token-symbol">{fromLabel}</span>
+                  <span className="token-symbol">
+                    <TokenIcon symbol={fromToken.symbol} />
+                    {fromLabel}
+                  </span>
                 ) : (
                   <TokenSelector
                     look={look}
@@ -1793,6 +1845,7 @@ export function SwapPanel({
                 </span>
                 {sendRecipient ? (
                   <span className="token-symbol">
+                    <TokenIcon symbol={toToken.symbol} />
                     {toTokenLabel}
                     {zkMoneyDestination && " on zk.money"}
                   </span>
@@ -2180,6 +2233,7 @@ export function SwapPanel({
 
           {highFeeCardOpen && highFeeReview && reviewedTerms && (
             <HighFeeReviewCard
+              classicSend={classicSend}
               candidateD={candidateD}
               saysPay={highFeeReview.quote.fromAmount !== amountBigInt.toString()}
               highFeeReview={highFeeReview}
@@ -2265,12 +2319,7 @@ export function SwapPanel({
           on a below-the-minimum decline and on a refused Canton quote. */}
           {/* Mounted with no failure too: its live region has to be there before one is. */}
           <ErrorDisplay
-            error={
-              quoteErrorShown
-                ? (zkMoneyDestination && zkMoneyRefusal(quoteErrorCategory, zkMoneyTag)) ||
-                  intent.error
-                : null
-            }
+            error={quoteErrorShown ? tagRefusal || intent.error : null}
             onRetry={retryQuote}
             retryBelow={quoteRetryLabel !== null}
             isRetrying={intent.status === "quoting"}
@@ -2421,25 +2470,7 @@ export function SwapPanel({
                         : cta.label}
             </button>
           )}
-          {!flowOpen &&
-            (!highFeeCardOpen &&
-            sendQuoteMatches &&
-            !routeBlocked &&
-            !orderOutOfBounds &&
-            !excessiveSlippage &&
-            !QUOTE_BUSY_STATES.includes(intent.status) &&
-            (intent.error || intent.quoteSupportCode) ? (
-              <BugReport
-                key={intent.quoteSupportCode ?? "quote_failed"}
-                screen="quote_failed"
-                code={intent.quoteSupportCode}
-              />
-            ) : (
-              <BugReport
-                key={sendRecipient ? "send" : "swap"}
-                screen={sendRecipient ? "send" : "swap"}
-              />
-            ))}
+          {!classicSend && report}
         </div>
         {/* /trade-card__actions */}
       </div>

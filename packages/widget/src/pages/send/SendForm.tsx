@@ -640,11 +640,17 @@ function WalletSendForm({
   }
 
   const busy = phase.step === "approving" || phase.step === "switching";
+  const back = (
+    <button type="button" className="send-secondary" onClick={send.edit} disabled={busy}>
+      Back
+    </button>
+  );
   const notice = phase.step === "review" ? phase.notice : undefined;
   return (
     <section className="send-review send-review--transfer" aria-label="Review send">
       {reviewedRecipient && (
         <RecipientChip
+          review={look !== "candidate-d"}
           recipient={reviewedRecipient}
           address={<AddressValue value={order.recipient} label="Recipient" />}
         />
@@ -657,6 +663,7 @@ function WalletSendForm({
         </p>
       )}
       <div className="send-review__actions">
+        {look !== "candidate-d" && back}
         {send.needsSwitch ? (
           <button
             type="button"
@@ -678,9 +685,7 @@ function WalletSendForm({
             {phase.step === "approving" ? "Confirm in wallet…" : "Confirm in wallet"}
           </button>
         )}
-        <button type="button" className="send-secondary" onClick={send.edit} disabled={busy}>
-          Back
-        </button>
+        {look === "candidate-d" && back}
       </div>
     </section>
   );

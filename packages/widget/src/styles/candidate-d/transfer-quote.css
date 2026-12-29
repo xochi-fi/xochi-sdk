@@ -354,3 +354,13 @@
   .cd-wallet-group {
   display: inline-flex;
 }
+
+/* With its own wallet, the narrow Shielded card needs two pixels of the
+   space after Back. Both the tab and the report link keep their full targets. */
+@media (max-width: 344px) {
+  :root[data-look="candidate-d"]
+    .launch-screen
+    > .widget-panel:has(> .send-quote:not([hidden]) .trade-card--own-wallet [data-shielded]) {
+    row-gap: 6px;
+  }
+}

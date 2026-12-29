@@ -7,7 +7,7 @@ import { SEND_DESTINATION_KINDS, type SendDestinationKind } from "../trade/Widge
 import type { SendRetryDraft } from "./sendRetry.js";
 import { SendForm } from "./SendForm.js";
 import { useLook } from "../../hooks/useLook.js";
-import { WalletIcon } from "../../components/Icons.js";
+import { FundingWalletIcon } from "../../components/Icons.js";
 import { modeIcon } from "../../components/SettlementIcons.js";
 
 interface SendPanelProps {
@@ -82,14 +82,8 @@ export function SendPanel({
         )}
         {canSendStealthFunds && !receive && !showQuote && (
           <div className="send-source" role="group" aria-label="Funding source">
-            {/* Only where the row has room for it (send.css). */}
-            {candidateD && (
-              <span className="send-source__label" aria-hidden="true">
-                Pay with
-              </span>
-            )}
             <button type="button" aria-pressed={!fromStealth} onClick={() => setFunding("wallet")}>
-              <WalletIcon />
+              <FundingWalletIcon />
               Wallet
             </button>
             <button type="button" aria-pressed={fromStealth} onClick={() => setFunding("stealth")}>

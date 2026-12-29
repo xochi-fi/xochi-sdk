@@ -14,6 +14,10 @@
 
 ### Changed
 
+- Transfer groups Wallet and Stealth funds beside Send and Receive. Below 424 px Wallet uses its icon alone. Its accessible name stays the same.
+- In the classic look, Transfer shows the recipient and privacy details above the amounts. Opening fees replaces the amounts with a payment and refund summary. Long recipient names open on a tap, including on Public review.
+- In the new look, a narrow Shielded Transfer quote with the widget wallet uses two fewer pixels above the recipient.
+
 - Bridged USDC appears as `USDC.e`. Token search accepts both `USDC.e` and `USDC_E`.
 - Candidate D: Trade's From and To cards are shorter. A balance too long for its line loses its symbol or the word "Balance:", never a digit.
 - Candidate D: Trade with its slider is no taller than before on a phone. A swap the loss check stops and an amount under the minimum order fit a phone's 542 px frame and a 1280 by 720 desktop, Shielded too, and so does nearly every ordinary quote. With the Trust line, a Stealth swap to an entered recipient and some approvals do not, by up to 30 px. An amount the venue refuses as too small fits both without the Trust line; with it, it is over on a phone by up to 31 px. USDT on Tron, a MAGIC sale or a thirteen-digit amount to an entered Stealth recipient, and Transfer's quote page do not always fit.

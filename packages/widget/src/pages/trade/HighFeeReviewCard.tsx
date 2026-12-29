@@ -47,6 +47,7 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
 type HighFeeReview = NonNullable<UseIntentReturn["highFeeReview"]>;
 
 export function HighFeeReviewCard({
+  classicSend,
   candidateD = false,
   saysPay = false,
   highFeeReview,
@@ -58,6 +59,7 @@ export function HighFeeReviewCard({
 }: {
   /** Less what its From and To cards show just above, and side by side. */
   candidateD?: boolean;
+  classicSend?: boolean;
   /** From does not show the reviewed amount: the one to receive was typed. */
   saysPay?: boolean;
   highFeeReview: HighFeeReview;
@@ -115,12 +117,20 @@ export function HighFeeReviewCard({
           </>
         ) : (
           <>
-            <dt>You pay</dt>
-            <dd>{reviewedTerms.pay}</dd>
+            {(!classicSend || saysPay) && (
+              <>
+                <dt>You pay</dt>
+                <dd>{reviewedTerms.pay}</dd>
+              </>
+            )}
             <dt>All-in fee</dt>
             <dd>{reviewedTerms.feeUsd}</dd>
-            <dt>You receive</dt>
-            <dd>{reviewedTerms.receive}</dd>
+            {!classicSend && (
+              <>
+                <dt>You receive</dt>
+                <dd>{reviewedTerms.receive}</dd>
+              </>
+            )}
             <dt>Minimum</dt>
             <dd>{reviewedTerms.minimum}</dd>
           </>

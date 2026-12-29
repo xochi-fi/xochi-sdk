@@ -835,16 +835,11 @@
   pointer-events: none;
 }
 
-/* The funding buttons have no padding beside their icons or text. */
-.send-source button:focus-visible::before {
-  inset-inline: 0;
-}
-
 .send-bar button:is(:hover, [aria-pressed="true"]) {
   color: var(--pearl-cream);
 }
 
-.send-bar button[aria-pressed="true"] {
+.send-switch button[aria-pressed="true"] {
   text-decoration: underline;
   text-underline-offset: 6px;
 }
@@ -886,16 +881,67 @@
 
 .send-source {
   display: flex;
+  align-self: center;
+  isolation: isolate;
+  gap: 2px;
+  flex: none;
+  border-radius: 20px;
+  background: var(--inset-bg);
+  box-shadow: inset 0 0 0 1px var(--panel-border);
+}
+
+.send-source button {
+  display: flex;
   align-items: center;
-  gap: 14px;
+  justify-content: center;
+  width: 123px;
+  height: 44px;
+  margin-bottom: -8px;
+  padding-bottom: 8px;
+  gap: 5px;
   font-size: 12px;
+  letter-spacing: -0.03em;
+}
+
+.send-source button:first-child {
+  width: 86px;
+  gap: 6px;
+  letter-spacing: normal;
+}
+
+.send-source button::after {
+  inset: 0;
+}
+
+.send-source button[aria-pressed="true"]::after {
+  inset: 2px 1px 10px;
+  z-index: -1;
+  background: var(--muted-gold-15);
+  border: 1px solid var(--muted-gold);
+  border-radius: 18px;
+}
+
+.send-source button:focus-visible::before {
+  inset: 5px 4px 13px;
+  border-radius: 16px;
 }
 
 .send-source svg {
-  width: 13px;
-  height: 13px;
-  margin-right: 4px;
-  vertical-align: -2px;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.send-source button:first-child svg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 423px) {
+  .send-source button:first-child {
+    width: 44px;
+    font-size: 0;
+  }
 }
 
 .send-form.send-form--recipient {
@@ -1279,11 +1325,6 @@
   .launch-screen {
     --send-group: 12px;
   }
-
-  /* Candidate D: Pay with where the row has room. */
-  .send-source__label {
-    display: none;
-  }
 }
 
 @media (max-width: 375px) {
@@ -1308,15 +1349,6 @@
   .send-switch > button:last-child {
     min-width: 72px;
     padding-left: 4px;
-  }
-
-  .send-source {
-    gap: 12px;
-    letter-spacing: -0.03em;
-  }
-
-  .send-source svg {
-    margin-right: 3px;
   }
 }
 

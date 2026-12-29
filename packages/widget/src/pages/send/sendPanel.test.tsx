@@ -338,6 +338,20 @@ afterEach(() => {
 });
 
 describe("send to an address", () => {
+  it("names both funding sources and changes only the pressed choice on a tap", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    const group = within(screen.getByRole("group", { name: "Funding source" }));
+    expect(group.queryByText("Pay with")).toBeNull();
+    const source = (name: string, pressed: boolean) => group.getByRole("button", { name, pressed });
+    source("Wallet", true);
+    fireEvent.click(source("Stealth funds", false));
+    source("Stealth funds", true);
+    fireEvent.click(source("Wallet", false));
+    source("Wallet", true);
+    source("Stealth funds", false);
+  });
+
   it("picks the token and its network with Swap's selector: every one Send offers, Esc closing", async () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
@@ -1304,7 +1318,7 @@ describe("send with Stealth to someone else", () => {
     expect(within(note).getByTitle(META)).toBeTruthy();
     // Candidate D says the mode and the route on one line ("Stealth · Base to Ethereum").
     expect(
-      within(note).getByText(candidateD() ? /Base to Ethereum/ : "From Base to Ethereum"),
+      within(note).getByText(candidateD() ? /Base to Ethereum/ : "· Base to Ethereum"),
     ).toBeTruthy();
     // What the mode hides: on the card, or behind Candidate D's (i) (a portaled tip).
     if (candidateD()) fireEvent.click(within(note).getByRole("button", { name: "About Stealth" }));
@@ -1484,7 +1498,7 @@ describe("send with Stealth to someone else", () => {
     const card = screen.getByRole("region", { name: "Send quote" });
     const payee = within(card).getByRole("region", { name: "Shielded recipient" });
     await within(payee).findByText(
-      candidateD() ? /Base to Ethereum/ : "From Base to Ethereum",
+      candidateD() ? /Base to Ethereum/ : "· Base to Ethereum",
       {},
       WAIT,
     );
@@ -1509,6 +1523,7 @@ describe("send with Stealth to someone else", () => {
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(() => expect(card.querySelector(".error-title")?.textContent).toBe(words), WAIT);
+    if (!candidateD()) expect(card.querySelector(".send-recipient")).toBeNull();
     const retry = within(card).queryAllByRole("button", { name: "Retry lookup" });
     expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
   });
@@ -1545,9 +1560,21 @@ describe("send with Stealth to someone else", () => {
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(() => expect(card.querySelector(".quote-details")).not.toBeNull(), WAIT);
-    expect(card.querySelector(".quote-details")?.textContent).toContain(
-      "Amounts and participants hidden inside zk.money.",
-    );
+    if (candidateD()) {
+      expect(card.querySelector(".quote-details")?.textContent).toContain(
+        "Amounts and participants hidden inside zk.money.",
+      );
+    } else {
+      expect(
+        within(card).getByText("Amounts and participants hidden inside zk.money."),
+      ).toBeTruthy();
+      expect(within(card).getByText("Deposit is public on Ethereum.")).toBeTruthy();
+      expect(card.querySelector(".quote-details")?.textContent).not.toContain(
+        "Entry visible on Ethereum.",
+      );
+      expect(card.querySelector(".send-recipient small")).toBeNull();
+      expect(card.querySelector("button")?.textContent).toBe("Report a bug");
+    }
   });
 });
 

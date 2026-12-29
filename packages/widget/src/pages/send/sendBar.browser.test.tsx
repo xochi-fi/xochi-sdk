@@ -69,7 +69,11 @@ describe.skipIf(!available)("Send's first line", () => {
             return {
               name: button.textContent!.trim(),
               tall: up + down + 1 >= 44,
-              wide: across >= 44,
+              wide:
+                across >= 44 &&
+                hit(middle - 21.5, centre) === button &&
+                hit(middle + 21.5, centre) === button,
+              iconWidth: button.querySelector("svg")?.getBoundingClientRect().width,
               underTabs: centre - up >= tabs.getBoundingClientRect().bottom,
               box: [x, y, across, height],
             };
@@ -85,6 +89,13 @@ describe.skipIf(!available)("Send's first line", () => {
     // Neither word moves or grows when Receive is chosen.
     expect(send!.slice(0, 2).map(({ name }) => name)).toEqual(["Send", "Receive"]);
     expect(receive).toEqual(send!.slice(0, 2));
+    const funding = send!.slice(2);
+    expect(funding.map(({ name }) => name)).toEqual(["Wallet", "Stealth funds"]);
+    expect(funding.map(({ box }) => box.slice(2))).toEqual([
+      [width < 424 ? 44 : 86, 44],
+      [123, 44],
+    ]);
+    expect(funding[0]!.iconWidth).toBe(18);
     expect(quote!.map(({ name }) => name)).toEqual(["Back to Send"]);
   });
 

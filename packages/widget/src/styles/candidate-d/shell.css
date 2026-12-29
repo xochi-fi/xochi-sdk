@@ -160,3 +160,13 @@
     margin-top: 4px;
   }
 }
+
+/* The name list extends over the selected tab. It takes the tap until dismissed. */
+:root[data-look="candidate-d"]
+  .launch-screen
+  > .widget-panel:has(
+    > .send-card:not([hidden]) .send-to > input:focus,
+    .send-names > .send-name:hover
+  ) {
+  z-index: 3;
+}

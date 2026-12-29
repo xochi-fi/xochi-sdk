@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import type { PrimaryName, ResolvedRecipient } from "../../lib/recipient/index.js";
 import { AddressMark } from "../../components/AddressMark.js";
 import { useNameAvatar } from "../../hooks/useNameAvatar.js";
@@ -38,10 +38,13 @@ export const payeeShown = (
 export function RecipientChip({
   recipient,
   stored = false,
+  review = false,
   address,
 }: {
   recipient: ResolvedRecipient;
   stored?: boolean;
+  /** On a Classic review the name opens separately from the address. */
+  review?: boolean;
   /** In place of the short address: one to check and copy. */
   address?: ReactNode;
 }) {
@@ -50,21 +53,44 @@ export function RecipientChip({
     recipient.address ?? recipient.stealthMetaAddress ?? recipient.shieldedAlias ?? recipient.input;
   const short =
     value.startsWith("0x") || value.startsWith("st:eth:") ? checkedAddress(value) : value;
+  const dialog = useRef<HTMLDialogElement>(null);
   const nameOnly = stored && Boolean(recipient.name);
   return (
     // On the span, not the button around it, where it would be read out as well.
     <span className="send-recipient" title={nameOnly ? value : undefined}>
       <AddressMark value={value} className="send-identicon" shape="round" sources={avatar} />
       <span>
-        {recipient.name && (
-          <strong title={address ? recipient.name : undefined}>{recipient.name}</strong>
+        {review && recipient.name && recipient.name.length > 24 ? (
+          <>
+            <button
+              type="button"
+              className="send-identity"
+              aria-haspopup="dialog"
+              onClick={() => dialog.current?.showModal()}
+            >
+              <strong>{recipient.name}</strong>
+            </button>
+            <dialog ref={dialog} className="send-identity-dialog" aria-label={recipient.name}>
+              <button type="button" aria-label="Back" onClick={() => dialog.current?.close()}>
+                ×
+              </button>
+              <b>{recipient.name}</b>
+              {!recipient.shieldedAlias && <span>{value}</span>}
+            </dialog>
+          </>
+        ) : (
+          recipient.name && (
+            <strong title={address ? recipient.name : undefined}>{recipient.name}</strong>
+          )
         )}
         {address}
-        {!address && short !== recipient.name && (
-          <small title={value} className={nameOnly ? "sr-only" : undefined}>
-            {short}
-          </small>
-        )}
+        {!address &&
+          !(review && recipient.shieldedAlias && recipient.name === short + ".zk.money") &&
+          short !== recipient.name && (
+            <small title={value} className={nameOnly ? "sr-only" : undefined}>
+              {short}
+            </small>
+          )}
       </span>
     </span>
   );
