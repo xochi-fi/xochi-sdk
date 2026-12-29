@@ -738,7 +738,7 @@ describe("amount-too-small guidance (R7)", () => {
       fireEvent.click(main());
       expect(payAmount().value).toMatch(/^67[2-9]/);
     } else {
-      expect(inBox()).toBe(candidateD() && where === "nowhere" ? undefined : words);
+      expect(inBox()).toBe(where === "nowhere" ? undefined : words);
       expect(main().textContent).toMatch(otherwise);
     }
   });

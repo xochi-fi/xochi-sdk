@@ -848,7 +848,6 @@ export function SwapPanel({
     amountGuidance.prefillAmount !== null &&
     amountGuidance.increaseUsd !== null &&
     !(
-      candidateD &&
       currentBalance !== null &&
       parseUnits(amountGuidance.prefillAmount, fromToken.decimals) > currentBalance
     )
