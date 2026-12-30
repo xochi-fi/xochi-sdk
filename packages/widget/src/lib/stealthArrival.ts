@@ -23,10 +23,11 @@ export interface ChainCheck {
   incomplete?: unknown;
   arriving: Arrival[];
   confirmed: Set<string>;
+  /** Locally matched on this scan with a readable, positive balance. */
   matched: Set<string>;
 }
 
-/** A complete index read is evidence only for the events it actually returned.
+/** A partial scan can prove an individual result, never the absence of a payment.
  * A historical range is never passed here. It cannot refresh an inbox. */
 export function reconcileArrivals(
   previous: ReadonlyMap<string, Arrival>,
@@ -36,16 +37,20 @@ export function reconcileArrivals(
   const byChain = new Map(scans.map((scan) => [scan.chainId, scan]));
   for (const [id, row] of previous) {
     const scan = byChain.get(row.chainId);
-    if (!scan || scan.incomplete !== undefined) {
+    if (scan?.confirmed.has(id) && scan.matched.has(id)) {
+      // Neither an unrelated RPC error nor the page limit invalidates this event.
+      // Claim and Send still apply their own eligibility checks to the live payment.
+      next.set(id, { ...row, amount: undefined, status: "matched", checkedAt: scan.checkedAt });
+    } else if (!scan || scan.incomplete !== undefined) {
       next.set(id, { ...row, status: "failed" });
-    } else if (row.status === "matched" && !scan.matched.has(id)) {
+    } else if (row.status === "matched" && scan.confirmed.has(id)) {
       // A settled or emptied payment drops out of the balance scan.
       continue;
     } else if (scan.confirmed.has(id)) {
       next.set(id, {
         ...row,
         amount: undefined,
-        status: scan.matched.has(id) ? "matched" : "confirmed",
+        status: "confirmed",
         checkedAt: scan.checkedAt,
       });
     } else {

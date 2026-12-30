@@ -22,7 +22,7 @@ import {
   TEST_ACCOUNT,
 } from "../pages/trade/harness.js";
 import { actionableClaims, useStealthClaim } from "./useStealthClaim.js";
-// Synthetic handler responses from xochi 2621ca39. The original recipient is unrelated to our keys.
+// Synthetic handler responses from xochi-fi/xochi#1166. The original recipient is unrelated to our keys.
 import contract from "./stealth-api-contract.json";
 
 const keys = deriveStealthKeys(signAsTestAccount(STEALTH_DERIVE_MESSAGE));
@@ -33,11 +33,11 @@ type ResponseBody = (typeof contract)[keyof typeof contract];
 
 // Keep the wire envelope, event identity and finality exactly as returned. Supply a
 // locally matchable two-unit payout so an omitted flag cannot hide behind a non-match.
-function addressedToUs(body: ResponseBody) {
+function addressedToUs(body: ResponseBody, seed = "07") {
   const row = body.announcements[0];
   const payment = computeStealthAddress(
     computeMetaAddressFromKeys(keys, row.chainId),
-    `0x${"07".repeat(32)}`,
+    `0x${seed.repeat(32)}`,
   );
   const token = "af88d065e77c8cc2239327c5edb3a432268e5831";
   return {
@@ -72,7 +72,12 @@ async function renderScanner(v2: boolean) {
     ),
   });
   await waitFor(() => expect(config.state.status).toBe("connected"));
-  return async (body: ResponseBody) => {
+  return async (body: ResponseBody, failFirstBalance = false) => {
+    if (failFirstBalance) {
+      // Only Arbitrum has rows. The first call reads the first payout's balance.
+      const rpc = config.getClient({ chainId: 42161 });
+      vi.spyOn(rpc, "request").mockResolvedValueOnce("0x");
+    }
     const chain = body.announcements[0].chainId;
     const fetch = vi.fn(
       apiStub({
@@ -96,6 +101,7 @@ afterEach(() => {
   cleanup();
   clearWalletSession();
   harnessTokenBalance.override = undefined;
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
@@ -156,6 +162,68 @@ describe.each([
         amount: "2",
       });
     }
+  });
+
+  it("keeps a funded match usable on a full page and revokes it when missing or ambiguous", async () => {
+    const scan = await renderScanner(v2);
+    const pending = addressedToUs(contract.pending);
+    await scan(pending);
+    const final = addressedToUs(contract.final);
+    const row = final.announcements[0];
+    const other = Array.from({ length: 499 }, (_, i) => ({ ...row, schemeId: 2, logIndex: i + 1 }));
+    const full = await scan({ ...final, count: 500, announcements: [row, ...other] });
+    expect(full.hasScanned).toBe(false);
+    expect(full.scanError).toMatch(/limited range/);
+    expect(full.arrivalFor?.(full.payments[0], "claim")?.status).toBe("ready");
+    const missing = await scan({ ...final, count: 500, announcements: other });
+    expect(missing.payments).toEqual([]);
+    expect(missing.arriving[0]?.status).toBe("failed");
+    const duplicate = await scan({
+      ...final,
+      count: 2,
+      announcements: [row, pending.announcements[0]],
+    });
+    expect(duplicate.payments).toEqual([]);
+    expect(duplicate.arriving[0]?.status).toBe("failed");
+    const recovered = await scan(final);
+    expect(recovered.arrivalFor?.(recovered.payments[0], "claim")?.status).toBe("ready");
+    const ambiguous = await scan(addressedToUs(contract.withoutIncludePending));
+    expect(ambiguous.payments).toEqual([]);
+    const again = await scan(addressedToUs(contract.withoutIncludePending));
+    expect(again.payments).toEqual([]);
+  });
+
+  it("isolates an unreadable balance and retries it without hiding the other claim", async () => {
+    const scan = await renderScanner(v2);
+    const pair = (body: ResponseBody) => ({
+      ...body,
+      count: 2,
+      announcements: [
+        addressedToUs(body).announcements[0],
+        { ...addressedToUs(body, "08").announcements[0], logIndex: 1 },
+      ],
+    });
+    const waiting = await scan(pair(contract.pending));
+    expect(waiting.arriving).toHaveLength(2);
+    const final = pair(contract.final);
+    const partial = await scan(final, true);
+    expect(partial.scanError).toMatch(/balances/);
+    const [unread, funded] = partial.payments;
+    expect(unread.announcement.logIndex).toBe(0);
+    expect(unread.amount).toBeUndefined();
+    expect(funded.announcement.logIndex).toBe(1);
+    expect(actionableClaims(partial.payments, partial)).toEqual([funded]);
+    expect(partial.arrivalFor?.(unread, "claim")).toMatchObject({
+      status: "failed",
+      checkedAt: waiting.arriving[0].checkedAt,
+    });
+    expect(partial.arrivalFor?.(funded, "claim")?.status).toBe("ready");
+    const retried = await scan(pair(contract.final));
+    expect(retried.hasScanned).toBe(true);
+    expect(retried.payments.map((p) => retried.arrivalFor?.(p, "claim")?.status)).toEqual([
+      "ready",
+      "ready",
+    ]);
   });
 
   it("never promotes a pending event when the worker omits finality", async () => {

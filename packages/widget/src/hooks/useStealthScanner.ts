@@ -93,15 +93,17 @@ interface AnnouncementsResponseBody {
 
 const addressPattern = /^0x[0-9a-f]{40}$/iu;
 const bytesPattern = /^0x(?:[0-9a-f]{2})*$/iu;
-const announcementSchema = z.object({
+const eventSchema = z.object({
+  txHash: z.string().regex(/^0x[0-9a-f]{64}$/iu),
+  logIndex: z.int().nonnegative(),
+});
+const announcementSchema = eventSchema.extend({
   schemeId: z.int().nonnegative(),
   stealthAddress: z.string().regex(addressPattern),
   caller: z.string().regex(addressPattern),
   ephemeralPubKey: z.string().regex(bytesPattern),
   metadata: z.string().regex(bytesPattern),
   blockNumber: z.int().nonnegative(),
-  txHash: z.string().regex(/^0x[0-9a-f]{64}$/iu),
-  logIndex: z.int().nonnegative(),
   /** Announce v1 row not final yet (`includePending=1`); absent on an older worker. */
   pending: z.boolean().optional(),
 });
@@ -427,7 +429,15 @@ export function useStealthScanner({
           checkedAt = Date.now();
           const { announcements: rows, count } = res.data;
           const seen = new Set<string>();
-          const parsedRows = rows.flatMap((row) => {
+          // Never let response order settle conflicting versions of the same log,
+          // even if one version has an invalid payload.
+          const duplicates = new Set<string>();
+          const candidates = rows.flatMap((row) => {
+            const event = eventSchema.safeParse(row);
+            if (!event.success) return [];
+            const id = eventId(chainId, event.data);
+            if (seen.has(id)) duplicates.add(id);
+            seen.add(id);
             const parsed = announcementSchema.safeParse(row);
             if (!parsed.success) return [];
             if (
@@ -436,11 +446,9 @@ export function useStealthScanner({
                 parsed.data.metadata.length < 4)
             )
               return [];
-            const id = `${parsed.data.txHash.toLowerCase()}:${parsed.data.logIndex}`;
-            if (seen.has(id)) return [];
-            seen.add(id);
             return [parsed.data];
           });
+          const parsedRows = candidates.filter((row) => !duplicates.has(eventId(chainId, row)));
           if (
             parsedRows.length !== rows.length ||
             !Number.isSafeInteger(count) ||
@@ -564,7 +572,11 @@ export function useStealthScanner({
           held,
           arriving,
           confirmed,
-          matched: new Set(payments.map((payment) => eventId(chainId, payment.announcement))),
+          matched: new Set(
+            payments
+              .filter((payment) => payment.amount !== undefined && BigInt(payment.amount) > 0n)
+              .map((payment) => eventId(chainId, payment.announcement)),
+          ),
           checkedAt,
           maxBlock: announcements.reduce((max, row) => Math.max(max, row.blockNumber), 0),
           incomplete,
@@ -627,16 +639,9 @@ export function useStealthScanner({
               }
               // A new pending observation overrides even a cached history payment.
               if (pendingIds.has(id)) return false;
-              // A failure elsewhere cannot resurrect a payment absent on its own complete scan.
-              if (
-                prevState.arrivalChecks.has(id) &&
-                fromBlock === undefined &&
-                successful.some(
-                  ({ value }) =>
-                    value.chainId === payment.chainId && value.incomplete === undefined,
-                )
-              )
-                return false;
+              // Re-add tracked payments only from this scan's explicit confirmations.
+              // A failed or truncated scan keeps the retry row, never an old action.
+              if (prevState.arrivalChecks.has(id) && fromBlock === undefined) return false;
               return fromBlock !== undefined || failures.length > 0 || authority.historical.has(id);
             }),
           );

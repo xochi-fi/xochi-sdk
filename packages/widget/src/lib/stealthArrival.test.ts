@@ -36,5 +36,6 @@ it("tracks the same amount independently by network, transaction and log", () =>
       incomplete: new Error(),
     },
   ]);
-  expect(incomplete.get(a.id)).toMatchObject({ status: "failed", checkedAt: 20 });
+  expect(incomplete.get(a.id)).toMatchObject({ status: "matched", checkedAt: 30 });
+  expect(incomplete.get(b.id)).toMatchObject({ status: "failed", checkedAt: 20 });
 });
