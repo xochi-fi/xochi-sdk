@@ -41,7 +41,6 @@ import {
 } from "../../hooks/useRecipientBalance.js";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import {
-  PRESET_DECIMALS,
   formatTokenAmount,
   parseTokenAmount,
   payoutDisplayDecimals,
@@ -207,7 +206,7 @@ export interface UseSwapAmountResult {
  * end is the whole balance's.
  */
 export const presetAmountText = (amount: bigint, decimals: number): string =>
-  formatTokenAmount(amount, decimals, PRESET_DECIMALS);
+  formatTokenAmount(amount, decimals, decimals);
 
 /** `live`, or while `held` what it was before. */
 export function useHeld<T>(live: T, held: boolean): T {
@@ -611,12 +610,10 @@ export function useSwapAmount({
 
   // The field shows six decimals of a token at most, so the slider counts in the
   // last of them: every stop is written whole and the right end is `Max`'s text.
-  const unit = 10n ** BigInt(Math.max(0, fromToken.decimals - PRESET_DECIMALS));
-  const textOf = (value: bigint): string => presetAmountText(value * unit, fromToken.decimals);
+  const textOf = (value: bigint): string => presetAmountText(value, fromToken.decimals);
   const slider: PaySlider = {
-    high: (currentBalance ?? 0n) / unit,
-    // Rounded up, so an amount just over the balance is over the right end.
-    amount: amountBigInt > 0n ? (amountBigInt + unit - 1n) / unit : undefined,
+    high: currentBalance ?? 0n,
+    amount: amountBigInt > 0n ? amountBigInt : undefined,
     textOf,
     onAmount: (value) => {
       if (amountLocked) return;

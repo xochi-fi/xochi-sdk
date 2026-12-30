@@ -712,7 +712,7 @@ describe("Trade's amount slider", () => {
     expect(pay().value).toBe("1.234567");
   });
 
-  it("ends at the balance cut to six decimals, as the token picker's Max does", async () => {
+  it("ends at the exact balance including all digits after a grouped whole part", async () => {
     venue();
     await renderTrade(<SwapPanel prefill={WETH_PREFILL()} />, {
       ...connected,
@@ -720,7 +720,7 @@ describe("Trade's amount slider", () => {
     });
     await until(() => expect(slider().disabled).toBe(false));
     fireEvent.change(slider(), { target: { value: slider().max } });
-    expect(pay().value).toBe("1,234.56789");
+    expect(pay().value).toBe("1,234.567890123456789012");
     expect(slider().value).toBe(slider().max);
     // A plain balance: the slider's end is its Max.
     expect(document.querySelector(".cd-chip")).toBeNull();
@@ -795,9 +795,13 @@ describe("one Max at a time, for an amount over the balance and the route's most
     expect(filled).toBeLessThanOrEqual(15);
   });
 
-  it("offers neither where the field cannot write the balance", async () => {
+  it.each([
+    [1n, "0.000000000000000001"],
+    [999_999_999_999n, "0.000000999999999999"],
+    [1_234_567_890_123_456_789n, "1.234567890123456789"],
+  ] as const)("fills and quotes all %s wei", async (tokenBalance, text) => {
     const address = WETH_PREFILL().fromToken;
-    venue({
+    const { asked } = venue({
       "/api/capabilities": capabilities((caps) => ({
         ...caps,
         tokens: [
@@ -816,14 +820,44 @@ describe("one Max at a time, for an amount over the balance and the route's most
     });
     await renderTrade(<SwapPanel prefill={WETH_PREFILL()} />, {
       ...connected,
-      tokenBalance: 999_999_999_999n,
+      tokenBalance,
     });
+    await until(() => expect(slider().disabled).toBe(false));
+    type("2");
+    await until(() => expect(button().textContent).toBe("Max"));
+    expect(button().getAttribute("aria-label")).toBe(`Max: ${text} WETH`);
+    fireEvent.click(button());
+    expect(pay().value).toBe(text);
+    if (tokenBalance < 10n ** 18n) return;
+
+    type("1.2345669");
+    expect(slider().value).not.toBe(slider().max);
+    await settle();
+    asked.length = 0;
+    const end = Number(slider().max);
+    press(10);
+    moveTo(end);
+    await settle();
+    expect(asked).toEqual([]);
+    lift(end);
+    await settle();
+    expect(asked).toEqual([String(tokenBalance)]);
+    expect(pay().value).toBe(text);
+    expect(slider().getAttribute("aria-valuetext")).toBe(`${text} WETH`);
+
     type("1");
-    await until(() => expect(button().textContent).toBe("Insufficient balance"));
-    expect(button().disabled).toBe(true);
-    expect(fills()).toEqual([]);
-    expect(slider().disabled).toBe(true);
-    expect(pay().value).toBe("1");
+    fireEvent.click(screen.getAllByRole("button", { name: / - Change token$/ })[0]);
+    if (candidateD()) {
+      // Only classic offers Max inside the picker.
+      await until(() => screen.getByRole("option", { name: /^WETH, Wrapped Ether, on Base/ }));
+      expect(screen.queryByRole("button", { name: /^Use max balance:/ })).toBeNull();
+      return;
+    }
+    const max = await until(() =>
+      screen.getByRole("button", { name: /^Use max balance: .* WETH$/ }),
+    );
+    fireEvent.click(max);
+    await until(() => expect(pay().value).toBe(text));
   });
 });
 
