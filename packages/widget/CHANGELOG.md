@@ -4,6 +4,7 @@
 
 ### Added
 
+- Claim and Send show when a Stealth payment is waiting for confirmation, when it was last checked and how to retry. A verified claim remains available if a different balance read fails or the announcement page is full. Before releasing, verify that the production API returns explicit finality for verified announcements with `includePending=1` (xochi-fi/xochi#1166).
 - Activity shows confirmed Stealth claims for the current wallet session only. Changing wallets, disconnecting or signing out clears these receipts (item 274).
 
 - With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
@@ -15,6 +16,8 @@
 - A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
 
 ### Fixed
+
+- Activity no longer labels a swap Public when its settlement mode is missing. Known settlement modes keep their labels.
 
 - A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
 - A quote refused without a reason shows "This trade could not be quoted." without Retry; it used to show "Quote expired", "Request a new quote" and Retry. Needs the matching `@xochi/client` release.

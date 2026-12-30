@@ -756,6 +756,28 @@ describe("terminal rows name the next action", () => {
     expect(screen.queryByRole("button", { name: /try again|new quote/i })).toBeNull();
   });
 
+  it.each([
+    [undefined, null],
+    ["public", "Public"],
+    ["shielded", "Shielded"],
+  ] as const)("shows only known settlement modes for %s history", async (settlementType, label) => {
+    await feed(
+      [
+        record({
+          intentStatus: "completed",
+          status: "completed",
+          data: { ...record().data, settlementType },
+        }),
+      ],
+      () => {},
+    );
+    expandRow();
+    const meta = document.querySelector(".activity-open__meta");
+    expect(meta?.textContent).toContain("Swap");
+    expect(meta?.querySelector(".mode-tag")?.textContent ?? null).toBe(label);
+    expect(screen.queryByRole("button", { name: "View Stealth funds" })).toBeNull();
+  });
+
   it("labels an Aztec stealth route without claiming shielded settlement", async () => {
     await feed([
       record({

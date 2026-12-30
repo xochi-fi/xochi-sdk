@@ -422,6 +422,11 @@
     /* Room for the first and last rows' focus outlines. */
     padding-block: 2px;
   }
+
+  :root[data-look="candidate-d"] .stealth-claims-list.stealth-claims-list--arrival {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 @media (max-width: 400px) {
