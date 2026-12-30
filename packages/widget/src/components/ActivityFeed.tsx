@@ -5,6 +5,7 @@
  */
 
 import { useState, useCallback, useEffect, useId, useMemo } from "react";
+import { claimedSwaps, type ClaimReceipt } from "../lib/claimReceipts.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { isReportableSwapStatus, isRetryableSwapStatus } from "../types/activity.js";
 import { formatTokenAmount, truncateAddress } from "../utils/format.js";
@@ -451,6 +452,7 @@ function SummaryPreview({ item }: { item: SwapActivityItem }) {
 // ============================================================
 
 interface LocalHistory {
+  claims?: readonly ClaimReceipt[];
   sends: readonly SendActivityItem[];
   purchases: readonly RampOperationSummary[];
   cashOuts: readonly OfframpActivityItem[];
@@ -466,6 +468,32 @@ const SEND_STATUS: Record<SendActivityItem["status"], RowStatus> = {
   completed: "Done",
   failed: "Failed",
 };
+
+function ClaimRow({ receipt }: { receipt: ClaimReceipt }) {
+  // Drop expansion with the receipt. The feed can outlive a wallet session.
+  const [expanded, setExpanded] = useState(false);
+  const { chainId, amount, symbol, timestamp } = receipt;
+  const chain = chainId as SelectableChainId;
+  return (
+    <ActivityRow
+      isExpanded={expanded}
+      onToggle={() => setExpanded((open) => !open)}
+      from={<span>Claim</span>}
+      to={symbol ? <TokenMark symbol={symbol} chainId={chain} /> : <span>Stealth</span>}
+      amount={amount}
+      amountAfter="to"
+      status="Done"
+      timestamp={timestamp}
+      mode="Stealth"
+      type="Claim"
+    >
+      <p>
+        {symbol ? `${amount} ${symbol} claimed` : "Payment claimed"} on{" "}
+        {EXTENDED_CHAIN_NAMES[chain] ?? `chain ${chain}`}
+      </p>
+    </ActivityRow>
+  );
+}
 
 function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
   const { data, status } = item;
@@ -799,8 +827,18 @@ export function ActivityFeed({
     isExpanded: expandedIds.has(key),
     onToggle: () => toggleExpanded(key),
   });
+  const claims =
+    isConnected && connectedWallet && connectedWallet.toLowerCase() === sessionWallet?.toLowerCase()
+      ? (localHistory?.claims ?? [])
+      : [];
+  const claimed = claimedSwaps(activities, claims, connectedWallet);
   const historyRows = localHistory
     ? [
+        ...claims.map((receipt) => ({
+          key: `claim:${receipt.id}`,
+          timestamp: receipt.timestamp,
+          content: <ClaimRow receipt={receipt} />,
+        })),
         ...localHistory.sends.map((item) => ({
           key: `send:${item.id}`,
           timestamp: item.timestamp,
@@ -839,7 +877,7 @@ export function ActivityFeed({
               reportable
               wallet={connectedWallet}
               onRetry={onRetrySwap}
-              onClaimNudge={onClaimNudge}
+              onClaimNudge={claimed.has(item.id) ? undefined : onClaimNudge}
               linksSignIn={linksSignInFor(item)}
             />
           ),
