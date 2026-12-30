@@ -828,7 +828,10 @@ export function useStealthClaim(): UseStealthClaimReturn {
       const signal = finalityRef.current?.signal;
       if (!signal) return;
       const { chainId, announcement } = payment;
-      const info = listedTokenInfo(payout.token, chainId);
+      const info =
+        payout.token.toLowerCase() === ERC5564_NATIVE_TOKEN
+          ? { symbol: "ETH", decimals: 18 }
+          : listedTokenInfo(payout.token, chainId);
       // A swap has no log index. Never infer which announcement a batch paid.
       const unique =
         currentPayments.current.filter(
@@ -852,7 +855,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
           if (
             signal.aborted ||
             currentAuthorityRef.current !== authority ||
-            !scanner.isPaymentAuthorized(payment) ||
+            !scanner.isCurrentAuthority() ||
             !claimLanded(mined, txHash, opHash)
           )
             return;
@@ -864,7 +867,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         },
       });
     },
-    [authority, config, scanner.getPaymentKeys, scanner.isPaymentAuthorized],
+    [authority, config, scanner.getPaymentKeys, scanner.isCurrentAuthority],
   );
 
   // Keys unlocked by `scan`, held until the render whose scanner owns them.

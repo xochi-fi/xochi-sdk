@@ -469,12 +469,15 @@ const SEND_STATUS: Record<SendActivityItem["status"], RowStatus> = {
   failed: "Failed",
 };
 
-function ClaimRow({ receipt, ...row }: LocalRowProps & { receipt: ClaimReceipt }) {
+function ClaimRow({ receipt }: { receipt: ClaimReceipt }) {
+  // Drop expansion with the receipt. The feed can outlive a wallet session.
+  const [expanded, setExpanded] = useState(false);
   const { chainId, amount, symbol, timestamp } = receipt;
   const chain = chainId as SelectableChainId;
   return (
     <ActivityRow
-      {...row}
+      isExpanded={expanded}
+      onToggle={() => setExpanded((open) => !open)}
       from={<span>Claim</span>}
       to={symbol ? <TokenMark symbol={symbol} chainId={chain} /> : <span>Stealth</span>}
       amount={amount}
@@ -834,7 +837,7 @@ export function ActivityFeed({
         ...claims.map((receipt) => ({
           key: `claim:${receipt.id}`,
           timestamp: receipt.timestamp,
-          content: <ClaimRow receipt={receipt} {...rowState(`claim:${receipt.id}`)} />,
+          content: <ClaimRow receipt={receipt} />,
         })),
         ...localHistory.sends.map((item) => ({
           key: `send:${item.id}`,

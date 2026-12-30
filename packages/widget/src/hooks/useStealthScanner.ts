@@ -139,6 +139,8 @@ export interface UseStealthScannerReturn {
   clearPayments: () => void;
   /** Opaque, in-memory scope; never persisted or supplied by the backend. */
   authority: object;
+  /** Check a late result without retaining its payment and spending key. */
+  isCurrentAuthority: () => boolean;
   /** Rejects payments not discovered by this scanner's current unlocked scope. */
   isPaymentAuthorized: (payment: ChainStealthPayment) => boolean;
   getPaymentKeys: (payment: ChainStealthPayment) => StealthKeys | null;
@@ -707,6 +709,7 @@ export function useStealthScanner({
     scanHistory,
     clearPayments,
     authority,
+    isCurrentAuthority,
     isPaymentAuthorized,
     getPaymentKeys,
     getHeldKeys,

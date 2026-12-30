@@ -156,6 +156,7 @@ export interface FinalityOptions {
   now?: () => number;
   /** Stops the wait, writing nothing (the wallet or keys changed, or the panel closed). */
   signal?: AbortSignal;
+  /** Observe the final receipt without another RPC or changing scan eligibility. */
   onFinal?: (receipt: TransactionReceipt) => void;
 }
 
@@ -182,19 +183,21 @@ export async function markSettledWhenFinal(
   const deadline = now() + timeoutMs;
   for (;;) {
     if (signal?.aborted) return false;
+    let final: TransactionReceipt | undefined;
     try {
       const receipt = await client.getTransactionReceipt({ hash: txHash });
       if (receipt.status !== "success") return false;
       const head = await client.getBlockNumber({ cacheTime: 0 });
-      if (head - receipt.blockNumber + 1n >= confirmations) {
-        if (signal?.aborted) return false;
-        markStealthSettled(id);
-        onFinal?.(receipt);
-        return true;
-      }
+      if (head - receipt.blockNumber + 1n >= confirmations) final = receipt;
     } catch (err) {
       // Not mined yet, or a transient RPC failure: keep waiting until the deadline.
       console.debug("[stealthSettled] Claim receipt not final yet", err);
+    }
+    if (signal?.aborted) return false;
+    if (final) {
+      markStealthSettled(id);
+      onFinal?.(final);
+      return true;
     }
     if (now() >= deadline) return false;
     await sleep(pollMs);

@@ -14,6 +14,7 @@ import {
   encodeEventTopics,
   parseAbiParameters,
   getAddress,
+  isHex,
   keccak256,
   parseAbi,
   recoverAddress,
@@ -1399,6 +1400,7 @@ describe("settled marks from a claim", () => {
 
   function bundle(success: boolean, hash = preparedClaim(TEST_ACCOUNT).userOpHash) {
     harnessReceipts.set(CLAIM_TX, "success");
+    if (!isHex(hash)) throw new Error("Missing synthetic operation hash");
     harnessReceiptLogs.set(CLAIM_TX, [
       {
         address: ENTRYPOINT_V08_ADDRESS,
@@ -1479,6 +1481,21 @@ describe("settled marks from a claim", () => {
       expect(result.current.claim.receipts).toEqual([]);
     },
   );
+
+  it("deduplicates repeated confirmations for the same announcement", async () => {
+    bundle(true);
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { result } = await renderClaims(claimRoutes());
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    await act(async () => {
+      for (let i = 0; i < 2; i++) {
+        const outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+        expect(outcome.success).toBe(true);
+      }
+    });
+    await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+  });
 
   it("records only the verified member of a mixed claim-all", async () => {
     bundle(true);
