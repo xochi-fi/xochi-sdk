@@ -4,7 +4,7 @@ import { ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import type { ArrivingPayment } from "../hooks/useStealthScanner.js";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { AssetMark } from "../pages/send/stealth/Logos.js";
-import { formatAmount, type TokenInfo } from "../pages/send/stealth/rows.js";
+import { formatFull, type TokenInfo } from "../pages/send/stealth/rows.js";
 import type { ChainId } from "../types/intent.js";
 import { ClockIcon, DoneIcon, RefreshIcon, WarningIcon } from "./Icons.js";
 
@@ -28,7 +28,11 @@ function useStale(checkedAt?: number) {
   return checkedAt === undefined || Date.now() - checkedAt >= FRESH_MS || Date.now() < checkedAt;
 }
 
-function copy(status: ArrivingPayment["status"] | "checking", arbitrum: boolean, action: string) {
+function copy(
+  status: ArrivingPayment["status"] | "checking",
+  arbitrum: boolean,
+  action: string,
+): [string, string, string?, string?] {
   switch (status) {
     case "checking":
       return ["Checking payment…", "Checking the announcement and balance."];
@@ -37,7 +41,7 @@ function copy(status: ArrivingPayment["status"] | "checking", arbitrum: boolean,
         "Couldn’t check status",
         "The scan was incomplete. Try again.",
         "What happened?",
-        "The current status is unknown. The time shown is the last successful check.",
+        "The current status is unknown. A failed scan doesn’t update the last successful check.",
       ];
     case "stale":
       return [
@@ -98,7 +102,7 @@ export function StealthArrival({ row, scanning, disabled, onScan, action, onRead
         : undefined);
   const amount =
     token && row.amount && /^\d{1,78}$/u.test(row.amount)
-      ? formatAmount(BigInt(row.amount), token)
+      ? formatFull(BigInt(row.amount), token)
       : undefined;
   const status = scanning
     ? "checking"

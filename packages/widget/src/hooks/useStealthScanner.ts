@@ -604,7 +604,7 @@ export function useStealthScanner({
             eventId(payment.chainId, payment.announcement);
           const arrivalChecks =
             history || fromBlock !== undefined
-              ? prevState.arrivalChecks
+              ? new Map(prevState.arrivalChecks)
               : reconcileArrivals(
                   prevState.arrivalChecks,
                   successful.map(({ value }) => value),
@@ -645,7 +645,12 @@ export function useStealthScanner({
           }
           for (const payment of discovered) {
             const id = paymentId(payment);
-            if (history) authority.historical.add(id);
+            if (history) {
+              // History independently proves finality via the chain's finalized
+              // block. Retire only this event's index label, never date other rows.
+              authority.historical.add(id);
+              arrivalChecks.delete(id);
+            }
             // Once the index has marked an event pending, a legacy response
             // without a finality flag cannot make it actionable.
             if (

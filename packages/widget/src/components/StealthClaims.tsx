@@ -516,6 +516,8 @@ export function StealthClaims({
       )
         return [];
       const row = arrivalFor?.(payment, "claim");
+      // A token outside this host’s list keeps the original claim path.
+      if (row?.status === "ready" && (!row.token || !tokenInfo(row.token, row.chainId))) return [];
       return row ? [[payment, row] as const] : [];
     }),
   );

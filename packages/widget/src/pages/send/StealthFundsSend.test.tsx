@@ -156,7 +156,7 @@ describe("list", () => {
           {
             chainId: 8453,
             token: USDC,
-            amount: "12000000",
+            amount: "12123456",
             id: "pending",
             status: "waiting",
             checkedAt: Date.now(),
@@ -168,7 +168,7 @@ describe("list", () => {
     expect(screen.getByRole("heading", { name: "Stealth" }).className).toBe("sr-only");
     expect(screen.getByRole("button", { name: "Send 20 USDC, Base" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send 1.25 USDC, Base" })).toBeTruthy();
-    expect(screen.getByText("12 USDC")).toBeTruthy();
+    expect(screen.getByText("12.123456 USDC")).toBeTruthy();
     expect(screen.getByText("Waiting for confirmation")).toBeTruthy();
     expect(screen.queryByText(/Ethereum/)).toBeNull();
   });

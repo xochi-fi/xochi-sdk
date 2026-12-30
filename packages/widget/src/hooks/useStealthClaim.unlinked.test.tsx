@@ -442,7 +442,9 @@ describe("unlinked claims (item 416)", () => {
         amount: "1",
       });
     }
+    const previousLookup = result.current.claim.arrivalFor;
     await refresh([ARRIVING]);
+    expect(previousLookup?.(matched, "claim")).toBeUndefined();
     expect(result.current.claim.payments).toHaveLength(0);
     expect(result.current.claim.arriving[0]?.status).toBe("waiting");
     expect(matched.stealthPrivKey.every((byte) => byte === 0)).toBe(true);

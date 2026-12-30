@@ -164,14 +164,14 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
     );
     const payout = { ...payment(1, "25000000"), chainId: 42161, tokenAddress: ARBITRUM_USDC };
     const info = { symbol: "USDC", decimals: 6 };
-    for (const status of ["waiting", "ready"] as const) {
+    for (const status of ["waiting", "stale", "failed", "confirmed", "ready"] as const) {
       const row = {
         id: "arrival",
         chainId: 42161,
         token: ARBITRUM_USDC,
         amount: payout.amount,
         status,
-        checkedAt: Date.now(),
+        checkedAt: Date.now() - (status === "stale" || status === "failed" ? 600_000 : 0),
       };
       const ready = status === "ready";
       for (const view of ["claims", "send"] as const) {
@@ -239,8 +239,22 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
         );
         await tab.evaluate(() => document.fonts.ready);
         const arrival = tab.locator(".stealth-arrival");
-        expect(await arrival.innerText()).toContain(
-          ready ? (view === "claims" ? "Ready to claim" : "Ready to send") : "Waiting for Ethereum",
+        const titles = {
+          waiting: "Waiting for Ethereum",
+          stale: "Status out of date",
+          failed: "Couldn’t check status",
+          confirmed: "Payment not yet verified",
+          ready: view === "claims" ? "Ready to claim" : "Ready to send",
+        };
+        expect(await arrival.innerText()).toContain(titles[status]);
+        expect(await arrival.locator("button").innerText()).toBe(
+          ready
+            ? view === "claims"
+              ? "Claim"
+              : "Send"
+            : status === "failed"
+              ? "Retry"
+              : "Check again",
         );
         expect((await arrival.locator("button").boundingBox())!.height).toBeGreaterThanOrEqual(44);
         const shots = process.env.STEALTH_CLAIMS_SHOTS;

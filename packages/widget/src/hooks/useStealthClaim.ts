@@ -1692,7 +1692,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
     arriving: scanner.arriving,
     arrivalFor(payment, action) {
       const row = scanner.arrivalChecks.get(eventId(payment.chainId, payment.announcement));
-      if (!row) return;
+      if (
+        !row ||
+        currentAuthorityRef.current !== authority ||
+        !currentPayments.current.includes(payment)
+      )
+        return;
       const source = sourceId(payment);
       const eligible =
         !isAlreadyClaimed(payment) &&
@@ -1704,7 +1709,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         BigInt(payment.amount) > 0n &&
         !!announcedPayout(payment) &&
         sourceIsUnique(payment) &&
-        payment.stealthPrivKey.length > 0;
+        payment.stealthPrivKey.some((byte) => byte !== 0);
       return {
         ...row,
         token: payment.tokenAddress ?? row.token,
