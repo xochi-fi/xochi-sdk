@@ -197,6 +197,38 @@ describe.skipIf(!available)("Candidate D shell", () => {
         expect(ok, String(count)).toBe(true);
       }
       const bar = page.locator(".widget-bar");
+      for (const tab of classicTabs) {
+        for (const preferences of [true, false]) {
+          const markup = renderToStaticMarkup(
+            <>
+              <WidgetTabs baseId="w" tabs={[tab]} active={tab.id} onSelect={() => undefined} />
+              {preferences && <button className="prefs-pill prefs-pill--compact" />}
+              <button className="account-chip connect-wallet-btn connected">0xFCAd…377c</button>
+            </>,
+          );
+          await bar.evaluate((el, html) => {
+            el.innerHTML = html;
+          }, markup);
+          const neighbour = bar.locator(preferences ? ".prefs-pill" : "[role=tab]");
+          for (const wrapped of [false, true]) {
+            if (wrapped)
+              await bar.locator(".widget-tabs").evaluate((el) => (el.style.flexBasis = "100%"));
+            const box = (await neighbour.boundingBox())!;
+            const chip = (await bar.locator(".account-chip").boundingBox())!;
+            expect(
+              chip.y >= box.y + box.height || (preferences && box.y > (await bar.boundingBox())!.y),
+            ).toBe(wrapped);
+            await neighbour.evaluate((el) =>
+              el.addEventListener("click", () => el.setAttribute("data-hit", "yes"), {
+                once: true,
+              }),
+            );
+            await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2);
+            expect(await neighbour.getAttribute("data-hit")).toBe("yes");
+            await neighbour.evaluate((el) => el.removeAttribute("data-hit"));
+          }
+        }
+      }
       for (const width of [344, 401]) {
         await page.setViewportSize({ width, height: 542 });
         for (const preferences of [false, true]) {

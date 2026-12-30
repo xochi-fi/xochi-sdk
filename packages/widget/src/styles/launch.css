@@ -872,6 +872,9 @@ html:has(.launch-screen--fixed) .modal-content {
 .launch-screen > .widget-bar--compact {
   column-gap: 4px;
 }
+.launch-screen > .widget-bar--compact > .account-chip::before {
+  inset-inline: -4px;
+}
 .launch-screen > .widget-bar--compact > .widget-tabs {
   gap: 0;
 }
