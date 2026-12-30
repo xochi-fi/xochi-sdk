@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
@@ -34,6 +34,7 @@ function payment(chainId: number, tokenAddress: string, amount: string, logIndex
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -578,6 +579,52 @@ describe("Stealth funds", () => {
     expect(onStopClaimAll).toHaveBeenCalledOnce();
   });
 
+  it("ages a local check to stale and only offers Claim after an eligible scan", () => {
+    vi.useFakeTimers();
+    const props = {
+      payments: [],
+      isClaiming: false,
+      action: "scan" as const,
+      busy: null,
+      onAction: vi.fn(),
+      walletAddress: wallet,
+      authority: {},
+      waiting: [],
+      error: null,
+      scanError: null,
+      hasScanned: true,
+      onClaim: vi.fn().mockResolvedValue({ success: true }),
+      onClaimAll: vi.fn(),
+    };
+    const arrival = {
+      id: "one",
+      chainId: 42161,
+      status: "waiting" as const,
+      checkedAt: Date.now(),
+    };
+    const { rerender } = render(<StealthClaims {...props} arriving={[arrival]} />);
+    act(() => vi.advanceTimersByTime(180000));
+    expect(screen.getByText("Status out of date")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
+    rerender(<StealthClaims {...props} arriving={[arrival]} busy="scanning" />);
+    expect(screen.getByRole("button", { name: "Checking…" })).toHaveProperty("disabled", true);
+    const matched = payment(42161, "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "25000000", 0);
+    const confirmed = { ...arrival, status: "confirmed" as const, checkedAt: Date.now() };
+    rerender(<StealthClaims {...props} arriving={[confirmed]} />);
+    expect(screen.getByText("Payment not yet verified")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
+    const ready = {
+      ...confirmed,
+      status: "ready" as const,
+      token: matched.tokenAddress,
+      amount: matched.amount,
+    };
+    rerender(<StealthClaims {...props} payments={[matched]} arrivalFor={() => ready} />);
+    expect(screen.getByText("Ready to claim")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Claim" }));
+    expect(props.onClaim).toHaveBeenCalledWith(matched, "private");
+  });
+
   it("says a payment is arriving instead of nothing found, and lists held funds", () => {
     const props = {
       payments: [],
@@ -597,11 +644,21 @@ describe("Stealth funds", () => {
     const { rerender } = render(<StealthClaims {...props} />);
     expect(screen.getByText("No stealth payments found")).toBeTruthy();
 
-    rerender(<StealthClaims {...props} arriving={[{ chainId: 42161 }]} />);
-    expect(screen.getByText("Payment arriving")).toBeTruthy();
+    const arrival = {
+      chainId: 42161,
+      id: "first",
+      status: "waiting" as const,
+      checkedAt: Date.now(),
+    };
+    rerender(<StealthClaims {...props} arriving={[arrival]} />);
+    expect(screen.getByText("Waiting for Ethereum")).toBeTruthy();
+    expect(screen.getByText(/No need to resend/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(props.onAction).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
     expect(screen.queryByText("No stealth payments found")).toBeNull();
-    rerender(<StealthClaims {...props} arriving={[{ chainId: 42161 }, { chainId: 42161 }]} />);
-    expect(screen.getByText("2 payments arriving")).toBeTruthy();
+    rerender(<StealthClaims {...props} arriving={[arrival, { ...arrival, id: "second" }]} />);
+    expect(screen.getAllByText("Waiting for Ethereum")).toHaveLength(2);
 
     rerender(
       <StealthClaims

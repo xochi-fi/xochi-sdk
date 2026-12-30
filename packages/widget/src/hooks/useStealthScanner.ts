@@ -12,7 +12,7 @@
  * - `held`: funds a private-default claim moved to a restealth `P''` of the user's own
  *   keys. Nothing announces those, so they are recomputed (`../lib/restealth.ts`).
  * - `arriving`: payments announced but not final yet (announce v1 on 42161 waits for
- *   L1 finality). Shown as "Payment arriving", never as claimable.
+ *   L1 finality). A scan must match and verify the payment before it can be used.
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
@@ -50,6 +50,12 @@ import {
   getWalletSessionGeneration,
   subscribeWalletSession,
 } from "../lib/walletSession.js";
+import {
+  eventId,
+  reconcileArrivals,
+  type Arrival,
+  type ChainCheck,
+} from "../lib/stealthArrival.js";
 import { useCapabilities } from "./useCapabilities.js";
 
 const DEFAULT_SCAN_LIMIT = 500;
@@ -62,12 +68,9 @@ const DELEGATE_ONLY_CHAIN_IDS = trustedStealthChains(TRUSTED_7702_DELEGATES).fil
 
 export type { HeldPayment };
 
-/** A payment announced but not final yet: shown as arriving, never claimable. */
-export interface ArrivingPayment {
-  chainId: number;
-  token?: string;
-  amount?: string;
-}
+export type ArrivingPayment = Omit<Arrival, "status"> & {
+  status: Exclude<Arrival["status"], "matched"> | "ready";
+};
 
 /** A matched payment and the chain whose claim operation must sweep it. */
 export interface ChainStealthPayment extends ScannedStealthPayment {
@@ -122,8 +125,9 @@ export interface UseStealthScannerReturn {
   payments: ChainStealthPayment[];
   /** Funds at the user's own restealth destinations (private-default claims). */
   held: HeldPayment[];
-  /** Payments announced and not final yet. */
+  /** Read-only rows, including unresolved checks after an earlier match. */
   arriving: ArrivingPayment[];
+  arrivalChecks: ReadonlyMap<string, Arrival>;
   /** Whether currently scanning */
   isScanning: boolean;
   /** Highest announcement block seen in the last scan (for display) */
@@ -146,14 +150,10 @@ export interface UseStealthScannerReturn {
   getHeldKeys: (row: HeldPayment) => StealthKeys | null;
 }
 
-interface ChainScanResult {
-  chainId: number;
+interface ChainScanResult extends ChainCheck {
   payments: ChainStealthPayment[];
   held: HeldPayment[];
-  arriving: ArrivingPayment[];
   maxBlock: number;
-  /** Set when some announcements could not be checked; `payments` are still real. */
-  incomplete?: unknown;
 }
 
 interface ScanAuthority {
@@ -245,7 +245,7 @@ export function useStealthScanner({
     authority,
     payments: [] as ChainStealthPayment[],
     held: [] as HeldPayment[],
-    arriving: [] as ArrivingPayment[],
+    arrivalChecks: new Map<string, Arrival>(),
     isScanning: false,
     lastScannedBlock: null as bigint | null,
     hasScanned: false,
@@ -256,7 +256,7 @@ export function useStealthScanner({
       authority,
       payments: [],
       held: [],
-      arriving: [],
+      arrivalChecks: new Map(),
       isScanning: false,
       lastScannedBlock: null,
       hasScanned: false,
@@ -396,9 +396,12 @@ export function useStealthScanner({
 
         let announcements: StealthAnnouncement[];
         let pendingRows: StealthAnnouncement[] = [];
+        const confirmed = new Set<string>();
         let incomplete: unknown;
+        let checkedAt: number;
         if (history) {
           announcements = await readStealthHistory(publicClient, history);
+          checkedAt = Date.now();
         } else {
           const pageLimit = Math.min(limit, MAX_ANNOUNCEMENT_LIMIT);
           const params = new URLSearchParams({
@@ -410,6 +413,7 @@ export function useStealthScanner({
 
           const res = await apiGet<AnnouncementsResponseBody>(
             `/api/stealth/announcements?${params.toString()}`,
+            { cache: "no-store" },
           );
           if (!res.success) throw new Error(res.error);
           if (!isCurrentAuthority()) throw new Error("Stealth scan authority changed");
@@ -420,6 +424,7 @@ export function useStealthScanner({
           ) {
             throw new Error("The Stealth announcement index is unavailable.");
           }
+          checkedAt = Date.now();
           const { announcements: rows, count } = res.data;
           const seen = new Set<string>();
           const parsedRows = rows.flatMap((row) => {
@@ -452,6 +457,9 @@ export function useStealthScanner({
             (row) =>
               row.pending === false || (!requireIndexedFinality && row.pending === undefined),
           );
+          for (const row of parsedRows) {
+            if (row.pending === false) confirmed.add(eventId(chainId, row));
+          }
           pendingRows = parsedRows.filter((row) => row.pending === true);
           debugLog(
             "[useStealthScanner] Loaded",
@@ -465,7 +473,7 @@ export function useStealthScanner({
         }
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
-        const arriving: ArrivingPayment[] = [];
+        const arriving: Arrival[] = [];
         // A history scan is the cache's reset path: it reads every balance again.
         const settled = readStealthSettled();
         const disproved: Hex[] = [];
@@ -535,7 +543,13 @@ export function useStealthScanner({
             }
             for (const payment of pendingMatches) {
               payment.stealthPrivKey.fill(0);
-              arriving.push({ chainId, token: payment.tokenAddress, amount: payment.amount });
+              arriving.push({
+                id: eventId(chainId, payment.announcement),
+                status: "waiting",
+                chainId,
+                token: payment.tokenAddress,
+                amount: payment.amount,
+              });
             }
           }
         }
@@ -549,6 +563,9 @@ export function useStealthScanner({
           payments,
           held,
           arriving,
+          confirmed,
+          matched: new Set(payments.map((payment) => eventId(chainId, payment.announcement))),
+          checkedAt,
           maxBlock: announcements.reduce((max, row) => Math.max(max, row.blockNumber), 0),
           incomplete,
         };
@@ -584,7 +601,17 @@ export function useStealthScanner({
         setState((prevState) => {
           if (prevState.authority !== authority || authority.revoked) return prevState;
           const paymentId = (payment: ChainStealthPayment) =>
-            `${payment.chainId}:${payment.announcement.txHash}:${payment.announcement.logIndex}`;
+            eventId(payment.chainId, payment.announcement);
+          const arrivalChecks =
+            history || fromBlock !== undefined
+              ? prevState.arrivalChecks
+              : reconcileArrivals(
+                  prevState.arrivalChecks,
+                  successful.map(({ value }) => value),
+                );
+          const pendingIds = new Set(
+            successful.flatMap(({ value }) => value.arriving.map((row) => row.id)),
+          );
           const previous = new Map(
             prevState.payments.map((payment) => [paymentId(payment), payment]),
           );
@@ -598,6 +625,18 @@ export function useStealthScanner({
                   BigInt(payment.announcement.blockNumber) > history.toBlock
                 );
               }
+              // A new pending observation overrides even a cached history payment.
+              if (pendingIds.has(id)) return false;
+              // A failure elsewhere cannot resurrect a payment absent on its own complete scan.
+              if (
+                prevState.arrivalChecks.has(id) &&
+                fromBlock === undefined &&
+                successful.some(
+                  ({ value }) =>
+                    value.chainId === payment.chainId && value.incomplete === undefined,
+                )
+              )
+                return false;
               return fromBlock !== undefined || failures.length > 0 || authority.historical.has(id);
             }),
           );
@@ -607,6 +646,17 @@ export function useStealthScanner({
           for (const payment of discovered) {
             const id = paymentId(payment);
             if (history) authority.historical.add(id);
+            // Once the index has marked an event pending, a legacy response
+            // without a finality flag cannot make it actionable.
+            if (
+              !history &&
+              prevState.arrivalChecks.has(id) &&
+              !successful.some(({ value }) => value.confirmed.has(id))
+            ) {
+              authority.payments.delete(payment);
+              payment.stealthPrivKey.fill(0);
+              continue;
+            }
             const prior = latest.get(id) ?? previous.get(id);
             if (
               prior &&
@@ -635,9 +685,7 @@ export function useStealthScanner({
             ...prevState,
             payments: [...latest.values()],
             held: successful.flatMap((result) => result.value.held),
-            arriving: history
-              ? prevState.arriving
-              : successful.flatMap((result) => result.value.arriving),
+            arrivalChecks,
             error,
             lastScannedBlock: maxBlock > 0 ? BigInt(maxBlock) : prevState.lastScannedBlock,
             // Partial completion cannot assert an empty inbox.
@@ -675,7 +723,7 @@ export function useStealthScanner({
       ...prev,
       payments: [],
       held: [],
-      arriving: [],
+      arrivalChecks: new Map(),
       isScanning: false,
       hasScanned: false,
       lastScannedBlock: null,
@@ -695,10 +743,18 @@ export function useStealthScanner({
     }
   }, [autoScan, keys, historicalKeys, address, token, authority, scan]);
 
+  const arrivalChecks =
+    state.authority === authority ? state.arrivalChecks : new Map<string, Arrival>();
+  const listed = new Set(
+    state.payments.map((payment) => eventId(payment.chainId, payment.announcement)),
+  );
   return {
     payments: state.authority === authority ? state.payments : [],
     held: state.authority === authority ? state.held : [],
-    arriving: state.authority === authority ? state.arriving : [],
+    arrivalChecks,
+    arriving: [...arrivalChecks.values()].flatMap((row): ArrivingPayment[] =>
+      listed.has(row.id) || row.status === "matched" ? [] : [{ ...row, status: row.status }],
+    ),
     isScanning: state.authority === authority && state.isScanning,
     lastScannedBlock: state.authority === authority ? state.lastScannedBlock : null,
     hasScanned: state.authority === authority && state.hasScanned,

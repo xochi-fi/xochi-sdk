@@ -26,6 +26,7 @@ export interface StealthFundsSendProps {
     | "settledPayments"
     | "held"
     | "arriving"
+    | "arrivalFor"
     | "getHeldKeys"
     | "authority"
     | "keysReady"
@@ -102,7 +103,21 @@ export function StealthFundsSend({
     held: claim.held,
     payments: claim.payments,
     settled: claim.settledPayments,
-    arriving: claim.arriving,
+    arriving: [
+      ...claim.arriving,
+      ...claim.payments.flatMap((payment) => {
+        if (
+          claim.settledPayments.has(payment) ||
+          (claim.hasScanned &&
+            payment.amount &&
+            payment.tokenAddress &&
+            tokenInfo(payment.tokenAddress, payment.chainId))
+        )
+          return [];
+        const arrival = claim.arrivalFor?.(payment, "send");
+        return arrival ? [arrival] : [];
+      }),
+    ],
     tokenInfo,
   }).flatMap((row) => {
     const balance = row.kind === "held" ? balances.get(row.held) : undefined;
@@ -112,7 +127,9 @@ export function StealthFundsSend({
 
   useSettleSent(claim.held, screen.kind === "list", reads, setBalance);
 
-  const locked = !claim.keysReady || !claim.hasScanned;
+  // Incomplete scans never unlock Send. Keep only the read-only rows available for retry.
+  const visibleRows = claim.hasScanned ? rows : rows.filter((row) => row.kind === "arriving");
+  const locked = !claim.keysReady || (!claim.hasScanned && visibleRows.length === 0);
 
   useLayoutEffect(() => {
     setScreenState({ kind: "list" });
@@ -234,7 +251,8 @@ export function StealthFundsSend({
     );
   return (
     <StealthList
-      rows={rows}
+      rows={visibleRows}
+      arrivalFor={claim.arrivalFor}
       locked={locked}
       scanning={scanning}
       status={(row) => sendStatus(row, marks, flags, now)}

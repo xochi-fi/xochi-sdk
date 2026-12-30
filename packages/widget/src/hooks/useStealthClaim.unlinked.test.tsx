@@ -389,10 +389,63 @@ describe("unlinked claims (item 416)", () => {
 
   it("a payment announced and not final is arriving, not claimable", async () => {
     const { result } = await renderClaims(routes([], []));
-    expect(result.current.claim.arriving).toEqual([{ chainId: 1, token: TOKEN, amount: "1" }]);
+    expect(result.current.claim.arriving).toEqual([
+      {
+        id: `1:${ARRIVING.txHash}:2`,
+        chainId: 1,
+        token: TOKEN,
+        amount: "1",
+        status: "waiting",
+        checkedAt: expect.any(Number),
+      },
+    ]);
     expect(result.current.claim.payments.map((p) => p.announcement.stealthAddress)).not.toContain(
       ARRIVING.stealthAddress,
     );
+  });
+
+  it("requires a fresh match and balance after a missing or failed announcement check", async () => {
+    const { result } = await renderClaims(routes([], []));
+    const first = result.current.claim.arriving[0]!;
+    const refresh = async (rows: StealthAnnouncement[], status = 200) => {
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/stealth/announcements?chainId=1&": {
+            status,
+            body: { success: true, announcements: rows, count: rows.length },
+          },
+          "/api/stealth/announcements": { body: { success: true, announcements: [], count: 0 } },
+        }),
+      );
+      await act(() => result.current.claim.scan());
+    };
+    await refresh([], 503);
+    expect(result.current.claim.arriving).toEqual([{ ...first, status: "failed" }]);
+    await refresh([]);
+    expect(result.current.claim.arriving).toEqual([{ ...first, status: "stale" }]);
+    const legacy = { ...ARRIVING, pending: undefined };
+    await refresh([legacy]);
+    expect(result.current.claim.arriving[0]?.status).toBe("stale");
+    expect(result.current.claim.payments).toHaveLength(0);
+    const final = { ...ARRIVING, pending: false };
+    await refresh([{ ...final, stealthAddress: A.stealthAddress }]);
+    expect(result.current.claim.arriving[0]?.status).toBe("confirmed");
+    expect(result.current.claim.payments).toHaveLength(0);
+    await refresh([final]);
+    const matched = result.current.claim.payments[0]!;
+    expect(result.current.claim.arriving).toHaveLength(0);
+    for (const action of ["claim", "send"] as const) {
+      expect(result.current.claim.arrivalFor?.(matched, action)).toMatchObject({
+        id: first.id,
+        status: "ready",
+        amount: "1",
+      });
+    }
+    await refresh([ARRIVING]);
+    expect(result.current.claim.payments).toHaveLength(0);
+    expect(result.current.claim.arriving[0]?.status).toBe("waiting");
+    expect(matched.stealthPrivKey.every((byte) => byte === 0)).toBe(true);
   });
 
   it("lists funds at the user's own P'' as held", async () => {

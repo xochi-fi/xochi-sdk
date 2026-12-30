@@ -152,7 +152,16 @@ describe("list", () => {
       {},
       claimOf({
         payments: [payment],
-        arriving: [{ chainId: 8453, token: USDC, amount: "12000000" }],
+        arriving: [
+          {
+            chainId: 8453,
+            token: USDC,
+            amount: "12000000",
+            id: "pending",
+            status: "waiting",
+            checkedAt: Date.now(),
+          },
+        ],
       }),
     );
     expect(screen.queryByText("Separate from your wallet.")).toBeNull();
@@ -160,7 +169,47 @@ describe("list", () => {
     expect(screen.getByRole("button", { name: "Send 20 USDC, Base" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send 1.25 USDC, Base" })).toBeTruthy();
     expect(screen.getByText("12 USDC")).toBeTruthy();
-    expect(screen.getByText("Arriving")).toBeTruthy();
+    expect(screen.getByText("Waiting for confirmation")).toBeTruthy();
+    expect(screen.queryByText(/Ethereum/)).toBeNull();
+  });
+
+  it("keeps a failed check read-only and retryable without unlocking other payments", () => {
+    const { scan } = mount(
+      {},
+      claimOf({
+        hasScanned: false,
+        scanError: "Scan incomplete",
+        payments: [payment],
+        arriving: [
+          { id: "pending", chainId: 42161, status: "failed", checkedAt: Date.now() - 120000 },
+        ],
+      }),
+    );
+    expect(screen.getByText("Couldn’t check status")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(scan).toHaveBeenCalledOnce();
+  });
+
+  it("opens the Send form only for an eligible arrival", () => {
+    mount(
+      {},
+      claimOf({
+        held: [],
+        payments: [payment],
+        arrivalFor: () => ({
+          id: "payout",
+          chainId: 8453,
+          token: USDC,
+          amount: payment.amount,
+          status: "ready",
+          checkedAt: Date.now(),
+        }),
+      }),
+    );
+    expect(screen.getByText("Ready to send")).toBeTruthy();
+    fireEvent.click(sendButton());
+    expect(screen.getByRole("textbox", { name: "Name or address" })).toBeTruthy();
   });
 
   it("asks to unlock, then scans", () => {

@@ -19,7 +19,9 @@ export type SendableRow =
   | (RowBase & { kind: "held"; held: HeldPayment })
   | (RowBase & { kind: "payout"; payment: ChainStealthPayment });
 
-export type StealthRow = SendableRow | (RowBase & { kind: "arriving" });
+export type StealthRow =
+  | SendableRow
+  | { id: string; kind: "arriving"; arrival: ArrivingPayment; info?: TokenInfo };
 
 export interface RowSources {
   held: readonly HeldPayment[];
@@ -70,13 +72,11 @@ export function stealthRows(sources: RowSources): StealthRow[] {
     const base = known(payment.tokenAddress, payment.chainId, BigInt(payment.amount));
     return base ? [{ ...base, kind: "payout" as const, id: payoutId(payment), payment }] : [];
   });
-  const arriving = sources.arriving.flatMap((row, index) => {
-    const base = known(
-      row.token,
-      row.chainId,
-      /^\d{1,78}$/.test(row.amount ?? "") ? BigInt(row.amount ?? 0) : 0n,
-    );
-    return base ? [{ ...base, kind: "arriving" as const, id: `arriving:${index}` }] : [];
-  });
+  const arriving = sources.arriving.map((arrival) => ({
+    kind: "arriving" as const,
+    id: arrival.id,
+    arrival,
+    info: arrival.token ? sources.tokenInfo(arrival.token, arrival.chainId) : undefined,
+  }));
   return [...held, ...payouts, ...arriving];
 }

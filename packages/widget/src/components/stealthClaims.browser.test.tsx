@@ -27,6 +27,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
+import { WidgetTabs } from "../pages/trade/WidgetTabs.js";
+import { StealthList } from "../pages/send/stealth/StealthList.js";
 import { CLAIM_COPY, StealthClaims } from "./StealthClaims.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -110,7 +112,16 @@ const STATES = [
       <StealthClaims
         {...base}
         payments={[]}
-        arriving={[{ chainId: 42161 }]}
+        arriving={[
+          {
+            chainId: 42161,
+            id: "pending",
+            status: "waiting",
+            checkedAt: Date.now(),
+            token: ARBITRUM_USDC,
+            amount: "25000000",
+          },
+        ]}
         held={[
           {
             chainId: 8453,
@@ -135,6 +146,116 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
   });
   afterAll(async () => {
     await browser.close();
+  });
+
+  it.each([320, 1024])("arrival status fits Claim and Send at %i px", async (width) => {
+    const tab = await browser.newPage({ viewport: { width, height: 640 }, hasTouch: width < 500 });
+    const asset = (path: string) => {
+      const ext = path.endsWith(".woff2")
+        ? "font/woff2"
+        : path.endsWith(".png")
+          ? "image/png"
+          : "image/svg+xml";
+      return `data:${ext};base64,${readFileSync(resolve(SRC, "assets", path)).toString("base64")}`;
+    };
+    const styles = css.replace(
+      /\.\.\/assets\/(fonts\/[\w.-]+\.woff2)\?no-inline/g,
+      (_, file: string) => asset(file),
+    );
+    const payout = { ...payment(1, "25000000"), chainId: 42161, tokenAddress: ARBITRUM_USDC };
+    const info = { symbol: "USDC", decimals: 6 };
+    for (const status of ["waiting", "ready"] as const) {
+      const row = {
+        id: "arrival",
+        chainId: 42161,
+        token: ARBITRUM_USDC,
+        amount: payout.amount,
+        status,
+        checkedAt: Date.now(),
+      };
+      const ready = status === "ready";
+      for (const view of ["claims", "send"] as const) {
+        const content = renderToStaticMarkup(
+          <main className="launch-screen launch-screen--full">
+            <div className="widget-bar">
+              <WidgetTabs
+                baseId="test"
+                active={view}
+                onSelect={() => {}}
+                tabs={[
+                  { id: "trade", label: "Swap" },
+                  { id: "ramp", label: "Ramp" },
+                  { id: "send", label: "Transfer" },
+                  { id: "claims", label: "Claim" },
+                  { id: "activity", label: "Activity" },
+                ]}
+              />
+            </div>
+            <div className="widget-panel" role="tabpanel" id={`test-panel-${view}`}>
+              {view === "claims" ? (
+                <section className="launch-stealth">
+                  <StealthClaims
+                    {...base}
+                    payments={ready ? [payout] : []}
+                    arriving={ready ? [] : [row]}
+                    arrivalFor={() => row}
+                  />
+                </section>
+              ) : (
+                <div className="send-card">
+                  <StealthList
+                    locked={false}
+                    scanning={false}
+                    status={() => null}
+                    onUnlock={() => {}}
+                    onSend={() => {}}
+                    arrivalFor={() => row}
+                    rows={
+                      ready
+                        ? [
+                            {
+                              kind: "payout",
+                              id: row.id,
+                              payment: payout,
+                              amount: 25000000n,
+                              token: ARBITRUM_USDC,
+                              chainId: 42161,
+                              info,
+                            },
+                          ]
+                        : [{ kind: "arriving", id: row.id, arrival: row, info }]
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          </main>,
+        ).replace(
+          /src="[^"]*?\/assets\/([\w./-]+)(?:\?[^"]*)?"/g,
+          (_, file: string) => `src="${asset(file)}"`,
+        );
+        await tab.setContent(
+          `<!doctype html><html data-look="candidate-d"><head><style>${styles}</style></head><body style="margin:0">${content}</body></html>`,
+        );
+        await tab.evaluate(() => document.fonts.ready);
+        const arrival = tab.locator(".stealth-arrival");
+        expect(await arrival.innerText()).toContain(
+          ready ? (view === "claims" ? "Ready to claim" : "Ready to send") : "Waiting for Ethereum",
+        );
+        expect((await arrival.locator("button").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        const shots = process.env.STEALTH_CLAIMS_SHOTS;
+        if (shots) await tab.screenshot({ path: resolve(shots, `${view}-${status}-${width}.png`) });
+        await arrival.locator("summary").click();
+        expect(await arrival.locator("details").evaluate((el) => el.hasAttribute("open"))).toBe(
+          true,
+        );
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+        expect(await arrival.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+    }
+    await tab.close();
   });
 
   it.each(VIEWPORTS.flatMap((viewport) => STATES.map((state) => ({ ...viewport, state }))))(
@@ -232,7 +353,7 @@ describe.skipIf(!available)("stealth funds (item 416) in Chromium", () => {
         expect(layout.text).toContain(CLAIM_COPY.left(2));
       }
       if (state.name === "arriving-and-held") {
-        expect(layout.text).toContain("Payment arriving");
+        expect(layout.text).toContain("Waiting for Ethereum");
         expect(layout.text).not.toContain("No stealth payments found");
         expect(layout.text).toContain(CLAIM_COPY.held);
       }

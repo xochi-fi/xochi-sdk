@@ -97,6 +97,7 @@ import {
   checkEip7702Authorization,
   type ServedAuthorization,
 } from "../lib/eip7702Authorization.js";
+import { eventId } from "../lib/stealthArrival.js";
 import type { ArrivingPayment, HeldPayment } from "./useStealthScanner.js";
 
 /**
@@ -229,8 +230,13 @@ export interface UseStealthClaimReturn {
   held: HeldPayment[];
   /** The keys that found a held row, while the scan's scope is current. */
   getHeldKeys: (row: HeldPayment) => StealthKeys | null;
-  /** Payments announced and not final yet. */
+  /** Read-only arrival rows without a listed payment. */
   arriving: ArrivingPayment[];
+  /** Display only. The existing claim and send paths still revalidate before preparing. */
+  arrivalFor?: (
+    payment: ChainStealthPayment,
+    action: "claim" | "send",
+  ) => ArrivingPayment | undefined;
   /** Claim a specific stealth payment on the chain it settled on */
   claim: (payment: ChainStealthPayment, destination: ClaimDestination) => Promise<ClaimResult>;
   /**
@@ -1684,6 +1690,28 @@ export function useStealthClaim(): UseStealthClaimReturn {
     held: scanner.held,
     getHeldKeys: scanner.getHeldKeys,
     arriving: scanner.arriving,
+    arrivalFor(payment, action) {
+      const row = scanner.arrivalChecks.get(eventId(payment.chainId, payment.announcement));
+      if (!row) return;
+      const source = sourceId(payment);
+      const eligible =
+        !isAlreadyClaimed(payment) &&
+        !requiresClaimCli(payment) &&
+        !reviewedSources.current.has(source) &&
+        !isClaimingSource(source) &&
+        (action !== "send" || !usedSources.current.has(source)) &&
+        payment.amount !== undefined &&
+        BigInt(payment.amount) > 0n &&
+        !!announcedPayout(payment) &&
+        sourceIsUnique(payment) &&
+        payment.stealthPrivKey.length > 0;
+      return {
+        ...row,
+        token: payment.tokenAddress ?? row.token,
+        amount: payment.amount,
+        status: row.status === "matched" ? (eligible ? "ready" : "confirmed") : row.status,
+      };
+    },
     settledPayments:
       claimState.authority === authority
         ? reviewedSources.current.size

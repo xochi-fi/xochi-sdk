@@ -335,7 +335,9 @@ describe("historical identity scanning", () => {
       recent.txHash,
     ]);
     expect(result.current.arriving).toHaveLength(1);
+    const arrival = result.current.arriving[0];
     await act(() => result.current.scanHistory({ chainId: 1, fromBlock: 10n, toBlock: 20n }));
+    expect(result.current.arriving).toEqual([arrival]);
     expect(past).toHaveBeenCalledOnce();
     await act(() => result.current.scan());
     const headers = result.current.payments.map((payment) => [
