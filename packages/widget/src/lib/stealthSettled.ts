@@ -29,7 +29,14 @@
  * a dropped mark only costs a balance read.
  */
 
-import { concat, sha256, stringToBytes, type Hex, type PublicClient } from "viem";
+import {
+  concat,
+  sha256,
+  stringToBytes,
+  type Hex,
+  type PublicClient,
+  type TransactionReceipt,
+} from "viem";
 import type { StealthAnnouncement, StealthPayment } from "@xochi/signer";
 import { STORAGE_KEYS } from "../constants.js";
 
@@ -149,6 +156,7 @@ export interface FinalityOptions {
   now?: () => number;
   /** Stops the wait, writing nothing (the wallet or keys changed, or the panel closed). */
   signal?: AbortSignal;
+  onFinal?: (receipt: TransactionReceipt) => void;
 }
 
 /**
@@ -168,6 +176,7 @@ export async function markSettledWhenFinal(
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now = Date.now,
     signal,
+    onFinal,
   }: FinalityOptions = {},
 ): Promise<boolean> {
   const deadline = now() + timeoutMs;
@@ -180,6 +189,7 @@ export async function markSettledWhenFinal(
       if (head - receipt.blockNumber + 1n >= confirmations) {
         if (signal?.aborted) return false;
         markStealthSettled(id);
+        onFinal?.(receipt);
         return true;
       }
     } catch (err) {

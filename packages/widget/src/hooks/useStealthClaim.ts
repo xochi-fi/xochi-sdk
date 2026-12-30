@@ -60,6 +60,8 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { TRUSTED_7702_DELEGATES, type ClaimErrorCategory } from "@xochi/client";
+import { claimLanded, fillKey, type ClaimReceipt } from "../lib/claimReceipts.js";
+import { formatTokenAmount } from "../utils/format.js";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { bytesToHex, erc20Abi, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
@@ -251,6 +253,8 @@ export interface UseStealthClaimReturn {
     destination: Address,
   ) => Promise<ClaimResult>;
   discardPayout: () => void;
+  /** Final, individually verified claims for this scanner authority only. */
+  receipts: readonly ClaimReceipt[];
   /** Payments this session already claimed or sent (still confirming): not claimable again. */
   settledPayments: ReadonlySet<ChainStealthPayment>;
   /**
@@ -640,6 +644,7 @@ interface ClaimState {
   isClaiming: boolean;
   isConfirming: boolean;
   error: string | null;
+  receipts: readonly ClaimReceipt[];
   settled: ReadonlySet<ChainStealthPayment>;
   reconciliationRevision: number;
 }
@@ -716,6 +721,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     isClaiming: false,
     isConfirming: false,
     error: null,
+    receipts: [],
     settled: new Set(),
     reconciliationRevision: 0,
   });
@@ -727,6 +733,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       isClaiming: false,
       isConfirming: false,
       error: null,
+      receipts: [],
       settled: new Set(),
       reconciliationRevision: 0,
     });
@@ -803,7 +810,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
   // This browser's claim was mined: once it is final, scans skip the announcement
   // with no RPC. The id is taken now, while the keys are held; nothing keeps them.
   const markClaimedWhenFinal = useCallback(
-    (payment: ChainStealthPayment, txHash: string) => {
+    (
+      payment: ChainStealthPayment,
+      txHash: string,
+      opHash: string,
+      payout: NonNullable<ClaimResult["payout"]>,
+    ) => {
       const keys = scanner.getPaymentKeys(payment);
       const client = getPublicClient(config, { chainId: payment.chainId });
       if (!keys || !payment.accountScheme || !client || !isHex(txHash)) return;
@@ -815,9 +827,44 @@ export function useStealthClaim(): UseStealthClaimReturn {
       );
       const signal = finalityRef.current?.signal;
       if (!signal) return;
-      void markSettledWhenFinal(client, txHash, id, { signal });
+      const { chainId, announcement } = payment;
+      const info = listedTokenInfo(payout.token, chainId);
+      // A swap has no log index. Never infer which announcement a batch paid.
+      const unique =
+        currentPayments.current.filter(
+          (other) =>
+            other.chainId === chainId &&
+            other.announcement.txHash.toLowerCase() === announcement.txHash.toLowerCase(),
+        ).length === 1;
+      const receipt: ClaimReceipt = {
+        id,
+        timestamp: Date.now(),
+        chainId,
+        symbol: info?.symbol ?? null,
+        amount: info ? formatTokenAmount(payout.amount, info.decimals, info.decimals) : "",
+        fill: unique
+          ? fillKey(chainId, announcement.txHash, payout.token, payout.announcedAmount.toString())
+          : null,
+      };
+      void markSettledWhenFinal(client, txHash, id, {
+        signal,
+        onFinal: (mined) => {
+          if (
+            signal.aborted ||
+            currentAuthorityRef.current !== authority ||
+            !scanner.isPaymentAuthorized(payment) ||
+            !claimLanded(mined, txHash, opHash)
+          )
+            return;
+          setClaimState((prev) =>
+            prev.authority !== authority || prev.receipts.some((row) => row.id === id)
+              ? prev
+              : { ...prev, receipts: [receipt, ...prev.receipts] },
+          );
+        },
+      });
     },
-    [config, scanner.getPaymentKeys],
+    [authority, config, scanner.getPaymentKeys, scanner.isPaymentAuthorized],
   );
 
   // Keys unlocked by `scan`, held until the render whose scanner owns them.
@@ -1072,6 +1119,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         isClaiming: true,
         isConfirming: false,
         error: null,
+        receipts: prev.authority === authority ? prev.receipts : [],
         settled: prev.authority === authority ? prev.settled : new Set(),
         reconciliationRevision: prev.authority === authority ? prev.reconciliationRevision : 0,
       }));
@@ -1287,7 +1335,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
             );
           }
           if (outcome.kind === "submitted") {
-            markClaimedWhenFinal(payment, outcome.data.txHash);
+            markClaimedWhenFinal(payment, outcome.data.txHash, userOpHash, payout);
             return {
               success: true,
               txHash: outcome.data.txHash,
@@ -1684,6 +1732,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     held: scanner.held,
     getHeldKeys: scanner.getHeldKeys,
     arriving: scanner.arriving,
+    receipts: claimState.authority === authority ? claimState.receipts : [],
     settledPayments:
       claimState.authority === authority
         ? reviewedSources.current.size
