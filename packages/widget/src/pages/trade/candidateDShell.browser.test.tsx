@@ -226,6 +226,19 @@ describe.skipIf(!available)("Candidate D shell", () => {
             await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2);
             expect(await neighbour.getAttribute("data-hit")).toBe("yes");
             await neighbour.evaluate((el) => el.removeAttribute("data-hit"));
+            const account = bar.locator(".account-chip");
+            const openEdges = [chip.x + chip.width + 3];
+            if (chip.y >= box.y + box.height) openEdges.push(chip.x - 3);
+            for (const x of openEdges) {
+              await account.evaluate((el) =>
+                el.addEventListener("click", () => el.setAttribute("data-hit", "yes"), {
+                  once: true,
+                }),
+              );
+              await page.mouse.click(x, chip.y + chip.height / 2);
+              expect(await account.getAttribute("data-hit")).toBe("yes");
+              await account.evaluate((el) => el.removeAttribute("data-hit"));
+            }
           }
         }
       }

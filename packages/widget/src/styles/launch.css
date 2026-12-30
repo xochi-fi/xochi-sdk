@@ -872,8 +872,10 @@ html:has(.launch-screen--fixed) .modal-content {
 .launch-screen > .widget-bar--compact {
   column-gap: 4px;
 }
-.launch-screen > .widget-bar--compact > .account-chip::before {
-  inset-inline: -4px;
+/* Let adjacent controls take the overlap beyond the 4px gap. On a
+   wrapped row the chip keeps its full 6px strip on both open sides. */
+.launch-screen > .widget-bar--compact:has(> .account-chip) > :is(.widget-tabs, .prefs-pill) {
+  z-index: 1;
 }
 .launch-screen > .widget-bar--compact > .widget-tabs {
   gap: 0;
