@@ -171,8 +171,8 @@ interface ScanAuthority {
   historicalKeys: StealthKeys | null;
   requireIndexedFinality: boolean;
   historical: Set<string>;
-  /** Only matched transactions. A null records ambiguity for the rest of this authority. */
-  fills: Map<Hex, { logIndex: number; id: string | null } | null>;
+  /** Only matched transactions. A second log permanently rules out a sole match. */
+  fills: Map<Hex, { logIndex: number; verifiedMark?: string } | "ambiguous">;
   owners: WeakMap<ChainStealthPayment, StealthKeys>;
   heldOwners: WeakMap<HeldPayment, StealthKeys>;
   token: string | null;
@@ -189,38 +189,39 @@ function revokeAuthority(authority: ScanAuthority): void {
   authority.fills.clear();
 }
 
-// Settlement history has no log index. Count the raw rows before wallet matching,
-// balance reads and settled marks remove siblings. A later scan can disprove a
-// match even after a receipt has been rendered. Never promote a partial scan.
+// A swap has no log index. Check every raw row, including those filtered out
+// before claims. Only keep a transaction digest and log evidence for our matches.
 function recordFillEvidence(
   authority: ScanAuthority,
   chainId: number,
   rows: readonly StealthAnnouncement[],
+  matched: ReadonlySet<StealthAnnouncement>,
   payments: readonly ChainStealthPayment[],
   complete: boolean,
 ): void {
   const key = (tx: string) => sha256(stringToBytes(`${chainId}:${tx.toLowerCase()}`));
+  for (const row of matched) {
+    const tx = key(row.txHash);
+    if (!authority.fills.has(tx)) authority.fills.set(tx, { logIndex: row.logIndex });
+  }
+  for (const row of rows) {
+    const tx = key(row.txHash);
+    const prior = authority.fills.get(tx);
+    if (!prior || prior === "ambiguous") continue;
+    if (prior.logIndex !== row.logIndex) authority.fills.set(tx, "ambiguous");
+    else if (!complete) authority.fills.set(tx, { logIndex: row.logIndex });
+  }
+  if (!complete) return;
   for (const payment of payments) {
     const { announcement, accountScheme } = payment;
     const owner = authority.owners.get(payment);
     const tx = key(announcement.txHash);
     const prior = authority.fills.get(tx);
-    if (prior === null || !owner || !accountScheme) continue;
-    if (prior && prior.logIndex !== announcement.logIndex) {
-      authority.fills.set(tx, null);
-      continue;
-    }
+    if (!prior || prior === "ambiguous" || !owner || !accountScheme) continue;
     authority.fills.set(tx, {
       logIndex: announcement.logIndex,
-      id: complete
-        ? announcementMarkId(owner.viewingKey, chainId, announcement, accountScheme)
-        : null,
+      verifiedMark: announcementMarkId(owner.viewingKey, chainId, announcement, accountScheme),
     });
-  }
-  for (const row of rows) {
-    const tx = key(row.txHash);
-    const known = authority.fills.get(tx);
-    if (known && known.logIndex !== row.logIndex) authority.fills.set(tx, null);
   }
 }
 
@@ -510,6 +511,7 @@ export function useStealthScanner({
             incomplete ??= new Error("The announcement index returned a limited range.");
           }
         }
+        const matchedAnnouncements = new Set<StealthAnnouncement>();
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
         const arriving: ArrivingPayment[] = [];
@@ -531,6 +533,7 @@ export function useStealthScanner({
               {
                 standardPayouts: true,
                 sources,
+                matchedAnnouncements,
                 settled,
                 ignoreSettled: history !== undefined,
                 disproved,
@@ -574,7 +577,7 @@ export function useStealthScanner({
                 publicClient,
                 factories,
                 chainId,
-                { standardPayouts: true },
+                { standardPayouts: true, matchedAnnouncements },
               );
             } catch (err) {
               pendingMatches = err instanceof StealthScanIncompleteError ? err.payments : [];
@@ -595,6 +598,7 @@ export function useStealthScanner({
           authority,
           chainId,
           [...announcements, ...pendingRows],
+          matchedAnnouncements,
           payments,
           incomplete === undefined,
         );
@@ -763,7 +767,9 @@ export function useStealthScanner({
     authority,
     isCurrentAuthority,
     soleAnnouncements: new Set(
-      Array.from(authority.fills.values()).flatMap((fill) => (fill?.id ? [fill.id] : [])),
+      Array.from(authority.fills.values()).flatMap((fill) =>
+        fill !== "ambiguous" && fill.verifiedMark ? [fill.verifiedMark] : [],
+      ),
     ),
     isPaymentAuthorized,
     getPaymentKeys,

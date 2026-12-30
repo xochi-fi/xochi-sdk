@@ -1495,17 +1495,19 @@ describe("settled marks from a claim", () => {
     "partial",
     "later sibling",
     "omitted sibling",
+    "previously settled sibling",
   ] as const)("matches a swap only with sole-announcement evidence (%s)", async (scenario) => {
     bundle(true);
     harnessChain.head = SETTLED_CONFIRMATIONS;
     const sibling = { ...announcement, logIndex: 1 };
-    if (scenario.endsWith("sibling")) {
+    if (scenario.endsWith("sibling") && scenario !== "pending sibling") {
       const keys = deriveStealthKeys(
         signAsTestAccount(STEALTH_DERIVE_MESSAGE, { account: TEST_ACCOUNT }),
       );
       markStealthSettled(announcementMarkId(keys.viewingKey, 1, sibling, "simple_account"));
     }
     const rest = claimRoutes();
+    let onlySibling = scenario === "previously settled sibling";
     let showSibling =
       scenario === "settled sibling" ||
       scenario === "pending sibling" ||
@@ -1513,9 +1515,11 @@ describe("settled marks from a claim", () => {
     const fetch: FetchStub = (input, init) => {
       if (!String(input).includes("/api/stealth/announcements?chainId=1&"))
         return rest(input, init);
-      const announcements = showSibling
-        ? [announcement, { ...sibling, pending: scenario === "pending sibling" }]
-        : [announcement];
+      const announcements = onlySibling
+        ? [sibling]
+        : showSibling
+          ? [announcement, { ...sibling, pending: scenario === "pending sibling" }]
+          : [announcement];
       return Promise.resolve(
         json({
           success: true,
@@ -1528,6 +1532,11 @@ describe("settled marks from a claim", () => {
     };
     const { result } = await renderClaims(fetch);
     await act(() => result.current.claim.scan());
+    if (onlySibling) {
+      expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(false);
+      onlySibling = false;
+      await act(() => result.current.claim.scan());
+    }
     if (scenario === "omitted sibling") {
       showSibling = false;
       await act(() => result.current.claim.scan());
