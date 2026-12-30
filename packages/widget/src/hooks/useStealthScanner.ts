@@ -361,7 +361,6 @@ export function useStealthScanner({
 
       scanningRef.current = authority;
       setState((prev) => ({ ...prev, isScanning: true, error: null }));
-      const settled = readStealthSettled();
       const scanChain = async (chainId: number): Promise<ChainScanResult> => {
         const publicClient = getPublicClient(config, { chainId });
         if (!publicClient) {
@@ -485,6 +484,8 @@ export function useStealthScanner({
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
         const arriving: Arrival[] = [];
+        // Finality may have arrived while fetching this page. History ignores marks.
+        const settled = readStealthSettled();
         const empty = new Set<string>();
         const disproved: Hex[] = [];
         for (const identity of identities) {
@@ -614,6 +615,17 @@ export function useStealthScanner({
                 .join(" ")
             : null;
         const discovered = successful.flatMap((result) => result.value.payments);
+        // A final mark also covers logs outside a truncated page or on a failed chain.
+        // Snapshot marks outside React's updater, after the network requests finish.
+        const finalMarks = readStealthSettled();
+        const isSettled = ({ id, chainId }: Arrival) => {
+          if (!finalMarks.size) return false;
+          const [, txHash, index] = id.split(":");
+          const event = { txHash, logIndex: Number(index) };
+          return identities.some(
+            ({ viewingKey }) => settledScheme(finalMarks, viewingKey, chainId, event) !== null,
+          );
+        };
         setState((prevState) => {
           if (prevState.authority !== authority || authority.revoked) return prevState;
           const paymentId = (payment: ChainStealthPayment) =>
@@ -624,18 +636,7 @@ export function useStealthScanner({
               : reconcileArrivals(
                   prevState.arrivalChecks,
                   successful.map(({ value }) => value),
-                  ({ id, chainId }) => {
-                    // A final claim mark proves settlement even when this page omits the log.
-                    if (!settled.size) return false;
-                    const [, txHash, index] = id.split(":");
-                    return identities.some(
-                      ({ viewingKey }) =>
-                        settledScheme(settled, viewingKey, chainId, {
-                          txHash,
-                          logIndex: Number(index),
-                        }) !== null,
-                    );
-                  },
+                  isSettled,
                 );
           const pendingIds = new Set(
             successful.flatMap(({ value }) => value.arriving.map((row) => row.id)),

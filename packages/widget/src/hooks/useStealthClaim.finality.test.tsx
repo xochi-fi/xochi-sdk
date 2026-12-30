@@ -73,7 +73,10 @@ async function renderScanner(v2: boolean) {
     ),
   });
   await waitFor(() => expect(config.state.status).toBe("connected"));
-  return async (body: ResponseBody, { failFirstBalance = false } = {}) => {
+  return async (
+    body: ResponseBody,
+    { failFirstBalance, onIndex }: { failFirstBalance?: boolean; onIndex?: () => void } = {},
+  ) => {
     if (failFirstBalance) {
       // Only Arbitrum has rows. The first call reads the first payout's balance.
       const rpc = config.getClient({ chainId: 42161 });
@@ -82,7 +85,12 @@ async function renderScanner(v2: boolean) {
     const chain = body.announcements[0].chainId;
     const fetch = vi.fn(
       apiStub({
-        [`/api/stealth/announcements?chainId=${chain}&`]: { body },
+        [`/api/stealth/announcements?chainId=${chain}&`]: {
+          answer: () => {
+            onIndex?.();
+            return body;
+          },
+        },
         "/api/stealth/announcements": { body: { success: true, announcements: [], count: 0 } },
       }),
     );
@@ -218,17 +226,16 @@ describe.each([
         logIndex: i + 1,
       }));
       const full = { ...final, count: 500, announcements: [row, ...other] };
-      if (evidence !== "zero balance") {
-        // The exact receipt-backed mark the claim hook writes after finality.
+      if (evidence === "zero balance") harnessTokenBalance.override = 0n;
+      // Finality can arrive while a request for the announcement page is in flight.
+      const markFinal = () =>
         markStealthSettled(announcementMarkId(keys.viewingKey, row.chainId, row, "eip7702"));
-      } else {
-        harnessTokenBalance.override = 0n;
-      }
       const cleared = await scan(
         evidence === "final claim mark outside the page" ? { ...full, announcements: other } : full,
+        { onIndex: evidence === "zero balance" ? undefined : markFinal },
       );
       expect(cleared.hasScanned).toBe(false);
-      expect(cleared.payments).toEqual([]);
+      expect(cleared.payments).toHaveLength(0);
       expect(cleared.arriving).toEqual([]);
       const later = await scan({ ...full, announcements: other });
       expect(later.arriving).toEqual([]);
