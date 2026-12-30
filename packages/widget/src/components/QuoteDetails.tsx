@@ -947,7 +947,7 @@ export function QuoteDetails({
           {GLYPH.more}
         </span>
       </button>
-      {rateFlagged && (
+      {rateFlagged && !(sendMode && loss?.cause === "costs") && (
         <p className="quote-rate-flag">
           You get about {stableShortfall?.toFixed(1)}% less than you send
           {!shortfallFromCosts

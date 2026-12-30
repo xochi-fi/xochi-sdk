@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
+import { excessiveLossCopy } from "../lib/priceImpact.js";
 import { QuoteDetails } from "./QuoteDetails.js";
 
 afterEach(cleanup);
@@ -14,6 +15,7 @@ function receipt(
   look: "classic" | "candidate-d" = "classic",
   costBps?: number,
   amounts?: { from: string; to: string; fromDecimals: number; toDecimals: number },
+  loss?: ReturnType<typeof excessiveLossCopy>,
 ) {
   const shielded = sendMode === "Shielded";
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
@@ -62,6 +64,7 @@ function receipt(
         trustScore={0}
         quoteExpiresIn={45}
         recipientTag={shielded ? "mira" : undefined}
+        loss={loss}
         sendMode={sendMode}
         look={look}
       />
@@ -93,6 +96,30 @@ it("labels a confirmed Stealth send and sends edits back to Send", () => {
   fireEvent.click(fee);
   expect(summary.textContent).toBe("9.6 USDC, or a full refund.");
   expect(screen.getByRole("timer")).toBeTruthy();
+});
+
+it.each([
+  ["Shielded", 6000, false],
+  ["Stealth", 6000, false],
+  ["Shielded", 22, true],
+  ["Stealth", 22, true],
+  [undefined, 6000, true],
+] as const)("keeps the shortfall unless %s is stopped for costs at %s bps", (mode, bps, shown) => {
+  const { container } = receipt(
+    mode,
+    "available",
+    undefined,
+    "classic",
+    bps,
+    { from: "5000000", to: "2000000", fromDecimals: 6, toDecimals: 6 },
+    excessiveLossCopy({ paid: 5n, received: 2n }, bps),
+  );
+  const toggle = container.querySelector<HTMLButtonElement>(".quote-fee-toggle")!;
+  for (const open of [false, true]) {
+    if (open) fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
+    expect(Boolean(container.querySelector(".quote-rate-flag"))).toBe(shown);
+  }
 });
 
 it.each([
