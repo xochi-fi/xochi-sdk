@@ -832,22 +832,18 @@ export function useStealthClaim(): UseStealthClaimReturn {
         payout.token.toLowerCase() === ERC5564_NATIVE_TOKEN
           ? { symbol: "ETH", decimals: 18 }
           : listedTokenInfo(payout.token, chainId);
-      // A swap has no log index. Never infer which announcement a batch paid.
-      const unique =
-        currentPayments.current.filter(
-          (other) =>
-            other.chainId === chainId &&
-            other.announcement.txHash.toLowerCase() === announcement.txHash.toLowerCase(),
-        ).length === 1;
       const receipt: ClaimReceipt = {
         id,
         timestamp: Date.now(),
         chainId,
         symbol: info?.symbol ?? null,
         amount: info ? formatTokenAmount(payout.amount, info.decimals, info.decimals) : "",
-        fill: unique
-          ? fillKey(chainId, announcement.txHash, payout.token, payout.announcedAmount.toString())
-          : null,
+        fill: fillKey(
+          chainId,
+          announcement.txHash,
+          payout.token,
+          payout.announcedAmount.toString(),
+        ),
       };
       void markSettledWhenFinal(client, txHash, id, {
         signal,
@@ -1735,7 +1731,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
     held: scanner.held,
     getHeldKeys: scanner.getHeldKeys,
     arriving: scanner.arriving,
-    receipts: claimState.authority === authority ? claimState.receipts : [],
+    receipts:
+      claimState.authority === authority
+        ? claimState.receipts.map((receipt) =>
+            scanner.soleAnnouncements.has(receipt.id) ? receipt : { ...receipt, fill: null },
+          )
+        : [],
     settledPayments:
       claimState.authority === authority
         ? reviewedSources.current.size

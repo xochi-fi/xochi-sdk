@@ -48,6 +48,10 @@ afterEach(() => {
 it("leaves ambiguous, incomplete, other-wallet and near matches alone", () => {
   const match = (rows: SwapActivityItem[]) => [...claimedSwaps(rows, [receipt], TEST_ACCOUNT)];
   expect(match([swap])).toEqual(["one"]);
+  expect([...claimedSwaps([swap], [receipt, { ...receipt, id: "sibling" }], TEST_ACCOUNT)]).toEqual(
+    [],
+  );
+  expect([...claimedSwaps([swap], [{ ...receipt, fill: null }], TEST_ACCOUNT)]).toEqual([]);
   expect(match([swap, { ...swap, id: "two" }])).toEqual([]);
   expect(match([{ ...swap, ownerWallet: TEST_ACCOUNT_B }])).toEqual([]);
   for (const change of [

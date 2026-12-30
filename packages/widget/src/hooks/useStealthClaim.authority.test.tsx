@@ -39,7 +39,13 @@ import {
 import { SIMPLE_ACCOUNT_FACTORY, trustedStealthChains } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
-import { readStealthSettled, SETTLED_CONFIRMATIONS } from "../lib/stealthSettled.js";
+import { fillKey } from "../lib/claimReceipts.js";
+import {
+  announcementMarkId,
+  markStealthSettled,
+  readStealthSettled,
+  SETTLED_CONFIRMATIONS,
+} from "../lib/stealthSettled.js";
 import { clearWalletSession } from "../lib/walletSession.js";
 import {
   apiStub,
@@ -1481,6 +1487,70 @@ describe("settled marks from a claim", () => {
       expect(result.current.claim.receipts).toEqual([]);
     },
   );
+
+  it.each([
+    "sole",
+    "settled sibling",
+    "pending sibling",
+    "partial",
+    "later sibling",
+    "omitted sibling",
+  ] as const)("matches a swap only with sole-announcement evidence (%s)", async (scenario) => {
+    bundle(true);
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const sibling = { ...announcement, logIndex: 1 };
+    if (scenario.endsWith("sibling")) {
+      const keys = deriveStealthKeys(
+        signAsTestAccount(STEALTH_DERIVE_MESSAGE, { account: TEST_ACCOUNT }),
+      );
+      markStealthSettled(announcementMarkId(keys.viewingKey, 1, sibling, "simple_account"));
+    }
+    const rest = claimRoutes();
+    let showSibling =
+      scenario === "settled sibling" ||
+      scenario === "pending sibling" ||
+      scenario === "omitted sibling";
+    const fetch: FetchStub = (input, init) => {
+      if (!String(input).includes("/api/stealth/announcements?chainId=1&"))
+        return rest(input, init);
+      const announcements = showSibling
+        ? [announcement, { ...sibling, pending: scenario === "pending sibling" }]
+        : [announcement];
+      return Promise.resolve(
+        json({
+          success: true,
+          announcements,
+          count:
+            announcements.length +
+            Number(scenario === "partial" || (scenario === "omitted sibling" && showSibling)),
+        }),
+      );
+    };
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    if (scenario === "omitted sibling") {
+      showSibling = false;
+      await act(() => result.current.claim.scan());
+    }
+    const payments = result.current.claim.payments.filter((row) => row.chainId === 1);
+    expect(payments).toHaveLength(1);
+    await act(async () => {
+      expect((await result.current.claim.claim(payments[0], TEST_ACCOUNT)).success).toBe(true);
+    });
+    await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+    const key = fillKey(1, announcement.txHash, TOKEN, "1");
+    expect(key).not.toBeNull();
+    const matched = scenario === "sole" || scenario === "later sibling";
+    expect(result.current.claim.receipts[0].fill).toBe(matched ? key : null);
+    if (scenario === "later sibling" || scenario === "settled sibling") {
+      showSibling = true;
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+      showSibling = false;
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+    }
+  });
 
   it("deduplicates repeated confirmations for the same announcement", async () => {
     bundle(true);

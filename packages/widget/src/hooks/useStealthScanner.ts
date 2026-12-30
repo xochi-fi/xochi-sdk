@@ -18,7 +18,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
-import type { Hex } from "viem";
+import { sha256, stringToBytes, type Hex } from "viem";
 import { z } from "zod";
 import {
   stealthFactoryFor,
@@ -40,7 +40,11 @@ import {
   type ScannedStealthPayment,
 } from "../lib/stealth.js";
 import { readStealthHistory, type StealthHistoryRange } from "../lib/stealthHistory.js";
-import { clearStealthSettled, readStealthSettled } from "../lib/stealthSettled.js";
+import {
+  announcementMarkId,
+  clearStealthSettled,
+  readStealthSettled,
+} from "../lib/stealthSettled.js";
 import { scanRestealth, type HeldPayment } from "../lib/restealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
@@ -141,6 +145,8 @@ export interface UseStealthScannerReturn {
   authority: object;
   /** Check a late result without retaining its payment and spending key. */
   isCurrentAuthority: () => boolean;
+  /** Mark ids whose transaction had exactly one announcement in a complete scan. */
+  soleAnnouncements: ReadonlySet<string>;
   /** Rejects payments not discovered by this scanner's current unlocked scope. */
   isPaymentAuthorized: (payment: ChainStealthPayment) => boolean;
   getPaymentKeys: (payment: ChainStealthPayment) => StealthKeys | null;
@@ -165,6 +171,8 @@ interface ScanAuthority {
   historicalKeys: StealthKeys | null;
   requireIndexedFinality: boolean;
   historical: Set<string>;
+  /** Only matched transactions. A null records ambiguity for the rest of this authority. */
+  fills: Map<Hex, { logIndex: number; id: string | null } | null>;
   owners: WeakMap<ChainStealthPayment, StealthKeys>;
   heldOwners: WeakMap<HeldPayment, StealthKeys>;
   token: string | null;
@@ -178,6 +186,42 @@ function revokeAuthority(authority: ScanAuthority): void {
   for (const payment of authority.payments) payment.stealthPrivKey?.fill(0);
   authority.payments.clear();
   authority.historical.clear();
+  authority.fills.clear();
+}
+
+// Settlement history has no log index. Count the raw rows before wallet matching,
+// balance reads and settled marks remove siblings. A later scan can disprove a
+// match even after a receipt has been rendered. Never promote a partial scan.
+function recordFillEvidence(
+  authority: ScanAuthority,
+  chainId: number,
+  rows: readonly StealthAnnouncement[],
+  payments: readonly ChainStealthPayment[],
+  complete: boolean,
+): void {
+  const key = (tx: string) => sha256(stringToBytes(`${chainId}:${tx.toLowerCase()}`));
+  for (const payment of payments) {
+    const { announcement, accountScheme } = payment;
+    const owner = authority.owners.get(payment);
+    const tx = key(announcement.txHash);
+    const prior = authority.fills.get(tx);
+    if (prior === null || !owner || !accountScheme) continue;
+    if (prior && prior.logIndex !== announcement.logIndex) {
+      authority.fills.set(tx, null);
+      continue;
+    }
+    authority.fills.set(tx, {
+      logIndex: announcement.logIndex,
+      id: complete
+        ? announcementMarkId(owner.viewingKey, chainId, announcement, accountScheme)
+        : null,
+    });
+  }
+  for (const row of rows) {
+    const tx = key(row.txHash);
+    const known = authority.fills.get(tx);
+    if (known && known.logIndex !== row.logIndex) authority.fills.set(tx, null);
+  }
 }
 
 export function useStealthScanner({
@@ -234,6 +278,7 @@ export function useStealthScanner({
       historicalKeys,
       requireIndexedFinality,
       historical: new Set(),
+      fills: new Map(),
       owners: new WeakMap(),
       heldOwners: new WeakMap(),
       token,
@@ -546,6 +591,13 @@ export function useStealthScanner({
           revokeAuthority(authority);
           throw new Error("Stealth scan authority changed");
         }
+        recordFillEvidence(
+          authority,
+          chainId,
+          [...announcements, ...pendingRows],
+          payments,
+          incomplete === undefined,
+        );
         return {
           chainId,
           payments,
@@ -710,6 +762,9 @@ export function useStealthScanner({
     clearPayments,
     authority,
     isCurrentAuthority,
+    soleAnnouncements: new Set(
+      Array.from(authority.fills.values()).flatMap((fill) => (fill?.id ? [fill.id] : [])),
+    ),
     isPaymentAuthorized,
     getPaymentKeys,
     getHeldKeys,

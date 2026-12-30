@@ -58,9 +58,14 @@ export function claimedSwaps(
     const key = fillKey(data.toChainId, data.settlementTxHash, data.toToken, data.toAmount);
     if (key) matches.set(key, matches.has(key) ? null : id);
   }
+  const seen = new Set<string>();
   for (const { fill } of receipts) {
-    const id = fill && matches.get(fill);
-    if (id) claimed.add(id);
+    if (!fill) continue;
+    const id = matches.get(fill);
+    if (!id) continue;
+    if (seen.has(fill)) claimed.delete(id);
+    else claimed.add(id);
+    seen.add(fill);
   }
   return claimed;
 }
