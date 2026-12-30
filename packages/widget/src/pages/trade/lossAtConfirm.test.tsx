@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { parseUnits } from "viem";
 import { XOCHI_TYPES } from "@xochi/signer";
 import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -248,25 +249,35 @@ function route(sell: string, buy: string) {
 }
 
 it.each([
-  ["1987654321000987654", "1.987654321000987654", "1967777777790977778", "1.9677"],
-  ["823456789123", "0.000000823456789123", "815222221232", "<0.000001"],
-])("reviews the exact WETH debit sent to the wallet for %s wei", async (raw, pay, payout, get) => {
-  const { signed, debits } = venue({ payout }, route("WETH", "WETH"));
-  window.history.replaceState({}, "", "/?fromChain=8453&toChain=42161&sell=WETH&buy=WETH");
-  await renderTrade(<SwapPanel />, { ...connected, tokenBalance: BigInt(raw) });
-  fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "2.5" } });
-  await waitFor(() => expect(mainButton().textContent).toBe("Max"), WAIT);
-  fireEvent.click(mainButton());
-  const review = await openReview();
-  const amounts = Array.from(
-    document.querySelectorAll(".tx-preview-amount-value"),
-    (el) => el.textContent,
-  );
-  expect(amounts).toEqual([pay, get]);
-  fireEvent.click(review.getByRole("button", { name: /^Confirm/ }));
-  await waitFor(() => expect(signed).toEqual([payout]), WAIT);
-  expect(debits).toEqual([BigInt(amounts[0]!.replace(".", "")).toString()]);
-});
+  ["WETH", "1987654321000987654", "1.987654321000987654", "1967777777790977778", "1.9677"],
+  ["WETH", "823456789123", "0.000000823456789123", "815222221232", "<0.000001"],
+  ["WETH", "1234500000000000000000", "1,234.5", "1200000000000000000000", "1,200"],
+  ["USDC", "1230000", "1.23", "1220000", "1.22"],
+])(
+  "reviews the exact %s debit sent to the wallet for %s units",
+  async (symbol, raw, pay, payout, get) => {
+    const { decimals } = findTokenBySymbol(8453, symbol)!;
+    const { signed, debits } = venue({ payout }, route(symbol, symbol));
+    window.history.replaceState(
+      {},
+      "",
+      `/?fromChain=8453&toChain=42161&sell=${symbol}&buy=${symbol}`,
+    );
+    await renderTrade(<SwapPanel />, { ...connected, tokenBalance: BigInt(raw) });
+    fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "2000" } });
+    await waitFor(() => expect(mainButton().textContent).toBe("Max"), WAIT);
+    fireEvent.click(mainButton());
+    const review = await openReview();
+    const amounts = Array.from(
+      document.querySelectorAll(".tx-preview-amount-value"),
+      (el) => el.textContent,
+    );
+    expect(amounts).toEqual([pay, get]);
+    fireEvent.click(review.getByRole("button", { name: /^Confirm/ }));
+    await waitFor(() => expect(signed).toEqual([payout]), WAIT);
+    expect(debits).toEqual([parseUnits(amounts[0]!.replaceAll(",", ""), decimals).toString()]);
+  },
+);
 
 for (const [sell, buy, whole] of [
   ["USDC", "DAI", 20n],
