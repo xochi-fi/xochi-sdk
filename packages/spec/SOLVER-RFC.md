@@ -205,7 +205,7 @@ Until bids are hidden from the venue, it SHOULD:
 
 - Keep bid prices out of logs and telemetry.
 - Limit who and what can read stored bids.
-- Delete losing bids once no dispute or audit needs them.
+- Delete losing prices when the quote expires. Keep aggregate outcomes.
 
 Future direction: the committed or encrypted bids of section 2.4.
 
@@ -267,7 +267,7 @@ no bond at all. The bond asset is USDC, valued at par (`bondUsd`).
 **Warm-up.** The venue MUST NOT award a solver until the warm-up period has
 passed since its bond first reached the minimum. Bond added later counts
 toward the exposure cap (section 8) only after the same period. The solver
-MAY register and read the feed while it waits. The venue MUST publish the
+MAY register while it waits, but gets no live feed. The venue MUST publish the
 period. The venue MUST ignore a bid it is
 not allowed to award, including when it sets a second price.
 
@@ -455,13 +455,48 @@ Proposal: publish enough for anyone to recompute it.
 
 - Count fills from escrow claims, and no-shows from refunds and slashes on
   chain, keyed by the solver's address.
-- The venue SHOULD publish the FillAcceptance for each settled award, so a
-  refund can be tied to the solver that accepted it. It SHOULD publish them
-  where they stay readable without the venue.
-- The same records and formula should give anyone the same rate.
+- The venue MUST keep FillAcceptance records private. Without them an
+  outsider cannot tie every refund to a solver, so a recomputed rate may
+  differ from the venue's.
 
 Limits: this does not make the venue replaceable. It still runs the auction
-and the attesters. Publishing acceptances also shows who won which order.
+and the attesters.
+
+---
+
+### 3.5 First live auctions  `[PROPOSED]`
+
+These rules apply to the first live auctions and override other sections
+where they differ.
+
+**Entry.** The venue approves each outside solver by hand. Before seeing any
+order, the solver posts a cash bond, standing prices and available capacity.
+A new bond, key or top-up waits 24 hours and a readiness drill. There is no
+live feed during warm-up. Only the winner sees order details.
+
+**Award.** Riddler commits its quote up front. If eligible offers beat it,
+the user gets the highest net amount in full. The earliest standing offer
+wins a tie.
+
+**Probation.** Outstanding awards cannot exceed the active bond or $1,000,
+whichever is lower. The venue reviews probation after 10 settled customer
+fills. Self trades do not count. Disputes are settled before the cap lifts.
+
+**Misses.** The scoring denominator is at least 10. Two proven misses in a
+row pause the solver, and it must pass a recovery drill. To prove a miss,
+anyone may call the destination contract after the deadline. It closes an
+unfilled order and logs the expiry. Once that is final, it is checked against
+what the solver signed. No proof means no strike and no slash.
+
+**Penalties.** There is no verified price data yet, so penalties are set per
+route. A slash needs a proven failure after signed acceptance. The solver has
+72 hours to appeal to an independent reviewer. Refunds are never delayed. Two
+upheld pauses in 30 days remove the solver.
+
+**Records.** Acceptance records are private. Losing prices are deleted when
+the quote expires, and aggregate outcomes are kept. A complaint is checked by
+comparing the signed quote with the payout transaction. This shows the user
+got what was promised, not that it was the best offer.
 
 ---
 
@@ -1383,11 +1418,11 @@ settlement is final:
 
 - **fill** -- the lock was claimed against an attestation of the winner's own
   fill;
-- **no-show** -- the winner held the award (it accepted the FillAuth, or the
-  award was delivered to it) and the lock was refunded at its deadline, or
+- **no-show** -- the winner held the award (it signed an acceptance
+  of it) and the lock was refunded at its deadline, or
   claimed by the venue's backstop instead;
-- **neither** -- the award was never delivered. Not the solver's doing (and
-  never slashable, §5.3), so it moves no rate.
+- **neither** -- the solver never signed an acceptance, for example because
+  the award was never delivered. Never slashable (§5.3); it moves no rate.
 
 Section 3.3 proposes a minimum sample size for the no-show rate.
 
