@@ -85,6 +85,7 @@ export function StealthList({
                   <li key={row.id}>
                     <StealthArrival
                       row={row.arrival}
+                      blockedBy={error ? "incomplete" : undefined}
                       scanning={scanning}
                       onScan={onUnlock}
                       info={row.info}

@@ -619,7 +619,27 @@ describe("Stealth funds", () => {
       token: matched.tokenAddress,
       amount: matched.amount,
     };
-    rerender(<StealthClaims {...props} payments={[matched]} arrivalFor={() => ready} />);
+    rerender(
+      <StealthClaims
+        {...props}
+        walletAddress={undefined}
+        payments={[matched]}
+        arrivalFor={() => ready}
+      />,
+    );
+    expect(screen.getByText(/Reconnect your wallet/)).toBeTruthy();
+    expect(screen.queryByText("Payment not yet verified")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
+    rerender(
+      <StealthClaims
+        {...props}
+        hasScanned={false}
+        scanError="Base unavailable"
+        payments={[matched]}
+        arrivalFor={() => ready}
+      />,
+    );
+    expect(screen.getByText(/Scan incomplete/)).toBeTruthy();
     expect(screen.getByText("Ready to claim")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Claim" }));
     expect(props.onClaim).toHaveBeenCalledWith(matched, "private");

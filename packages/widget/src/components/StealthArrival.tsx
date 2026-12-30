@@ -29,7 +29,7 @@ function useStale(checkedAt?: number) {
 }
 
 function copy(
-  status: ArrivingPayment["status"] | "checking",
+  status: ArrivingPayment["status"] | "checking" | "wallet" | "incomplete",
   arbitrum: boolean,
   action: string,
 ): [string, string, string?, string?] {
@@ -56,6 +56,13 @@ function copy(
         "The announcement is confirmed. We couldn’t verify that you can use this payment.",
         "What’s missing?",
         "A scan must also find an available balance and check whether this payment can be used.",
+      ];
+    case "wallet":
+      return ["Balance verified", "Reconnect your wallet to claim this payment."];
+    case "incomplete":
+      return [
+        "Balance verified",
+        "Send needs a complete scan. Check again to finish scanning all networks.",
       ];
     case "ready":
       return [
@@ -88,10 +95,20 @@ interface Props {
   onScan: () => void;
   action?: "claim" | "send";
   onReady?: () => void;
+  blockedBy?: "wallet" | "incomplete";
   info?: TokenInfo;
 }
 
-export function StealthArrival({ row, scanning, disabled, onScan, action, onReady, info }: Props) {
+export function StealthArrival({
+  row,
+  scanning,
+  disabled,
+  onScan,
+  action,
+  onReady,
+  blockedBy,
+  info,
+}: Props) {
   const stale = useStale(row.checkedAt);
   const token =
     info ??
@@ -111,7 +128,7 @@ export function StealthArrival({ row, scanning, disabled, onScan, action, onRead
       : stale
         ? "stale"
         : row.status === "ready" && (!amount || !action || !onReady)
-          ? "confirmed"
+          ? (blockedBy ?? "confirmed")
           : row.status;
   const [title, description, label, detail] = copy(
     status,
@@ -129,7 +146,11 @@ export function StealthArrival({ row, scanning, disabled, onScan, action, onRead
           <strong>{amount ?? token?.symbol ?? "Stealth payment"}</strong>
           <span>{CHAIN_NAMES[row.chainId as ChainId] ?? `Network ${row.chainId}`}</span>
         </div>
-        <button type="button" disabled={disabled || scanning} onClick={ready ? onReady : onScan}>
+        <button
+          type="button"
+          disabled={disabled || scanning || status === "wallet"}
+          onClick={ready ? onReady : onScan}
+        >
           {ready ? (
             action === "send" ? (
               "Send"

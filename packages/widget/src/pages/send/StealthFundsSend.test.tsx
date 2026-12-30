@@ -191,6 +191,30 @@ describe("list", () => {
     expect(scan).toHaveBeenCalledOnce();
   });
 
+  it("explains the complete-scan gate when a different network failed", () => {
+    const { scan } = mount(
+      {},
+      claimOf({
+        hasScanned: false,
+        scanError: "Arbitrum unavailable",
+        payments: [payment],
+        arrivalFor: () => ({
+          id: "payout",
+          chainId: 8453,
+          token: USDC,
+          amount: payment.amount,
+          status: "ready",
+          checkedAt: Date.now(),
+        }),
+      }),
+    );
+    expect(screen.getByText("Balance verified")).toBeTruthy();
+    expect(screen.getByText(/Send needs a complete scan/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(scan).toHaveBeenCalledOnce();
+  });
+
   it("opens the Send form only for an eligible arrival", () => {
     mount(
       {},

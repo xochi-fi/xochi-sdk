@@ -703,6 +703,7 @@ export function StealthClaims({
                             onScan={onAction}
                             disabled={busy !== null || isClaiming || claimAllProgress !== null}
                             action="claim"
+                            blockedBy={!walletAddress ? "wallet" : undefined}
                             onReady={
                               walletAddress && !balanceUnknown
                                 ? () => void handleClaim(payment)
