@@ -63,6 +63,8 @@
 
 ### Fixed
 
+- In classic Transfer, a failed sign-in replaces the high-fee review title so the buttons stay in place.
+- Compact headers reserve 272 px for the tabs only when all four tabs are present.
 - In the new look, short phone frames with the widget wallet reclaim the gap above the recipient throughout Transfer’s high-fee review.
 
 - Activity shows `Pending` for a completed Buy while a follow-on step is still open. The amount paid stays visible.
