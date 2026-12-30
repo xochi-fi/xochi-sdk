@@ -72,7 +72,7 @@ async function renderScanner(v2: boolean) {
     ),
   });
   await waitFor(() => expect(config.state.status).toBe("connected"));
-  return async (body: ResponseBody, failFirstBalance = false) => {
+  return async (body: ResponseBody, { failFirstBalance = false } = {}) => {
     if (failFirstBalance) {
       // Only Arbitrum has rows. The first call reads the first payout's balance.
       const rpc = config.getClient({ chainId: 42161 });
@@ -177,7 +177,16 @@ describe.each([
     expect(full.arrivalFor?.(full.payments[0], "claim")?.status).toBe("ready");
     const missing = await scan({ ...final, count: 500, announcements: other });
     expect(missing.payments).toEqual([]);
+    expect(full.payments[0].stealthPrivKey.every((byte) => byte === 0)).toBe(true);
+    expect(full.arrivalFor?.(full.payments[0], "claim")).toBeUndefined();
     expect(missing.arriving[0]?.status).toBe("failed");
+    const wrongChain = await scan({
+      ...final,
+      count: 2,
+      announcements: [other[0], { ...row, chainId: 8453 }],
+    });
+    expect(wrongChain.payments).toEqual([]);
+    expect(wrongChain.arriving[0]?.status).toBe("failed");
     const duplicate = await scan({
       ...final,
       count: 2,
@@ -206,7 +215,7 @@ describe.each([
     const waiting = await scan(pair(contract.pending));
     expect(waiting.arriving).toHaveLength(2);
     const final = pair(contract.final);
-    const partial = await scan(final, true);
+    const partial = await scan(final, { failFirstBalance: true });
     expect(partial.scanError).toMatch(/balances/);
     const [unread, funded] = partial.payments;
     expect(unread.announcement.logIndex).toBe(0);

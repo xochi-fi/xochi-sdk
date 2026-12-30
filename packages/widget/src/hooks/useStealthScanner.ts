@@ -98,6 +98,7 @@ const eventSchema = z.object({
   logIndex: z.int().nonnegative(),
 });
 const announcementSchema = eventSchema.extend({
+  chainId: z.int().positive().optional(),
   schemeId: z.int().nonnegative(),
   stealthAddress: z.string().regex(addressPattern),
   caller: z.string().regex(addressPattern),
@@ -433,13 +434,14 @@ export function useStealthScanner({
           // even if one version has an invalid payload.
           const duplicates = new Set<string>();
           const candidates = rows.flatMap((row) => {
-            const event = eventSchema.safeParse(row);
+            const parsed = announcementSchema.safeParse(row);
+            const event = parsed.success ? parsed : eventSchema.safeParse(row);
             if (!event.success) return [];
             const id = eventId(chainId, event.data);
             if (seen.has(id)) duplicates.add(id);
             seen.add(id);
-            const parsed = announcementSchema.safeParse(row);
             if (!parsed.success) return [];
+            if (parsed.data.chainId !== undefined && parsed.data.chainId !== chainId) return [];
             if (
               parsed.data.schemeId === 1 &&
               (!/^0x0[23][0-9a-f]{64}$/iu.test(parsed.data.ephemeralPubKey) ||
