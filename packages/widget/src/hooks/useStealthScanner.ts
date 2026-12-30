@@ -40,7 +40,7 @@ import {
   type ScannedStealthPayment,
 } from "../lib/stealth.js";
 import { readStealthHistory, type StealthHistoryRange } from "../lib/stealthHistory.js";
-import { clearStealthSettled, readStealthSettled } from "../lib/stealthSettled.js";
+import { clearStealthSettled, readStealthSettled, settledScheme } from "../lib/stealthSettled.js";
 import { scanRestealth, type HeldPayment } from "../lib/restealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
@@ -361,6 +361,7 @@ export function useStealthScanner({
 
       scanningRef.current = authority;
       setState((prev) => ({ ...prev, isScanning: true, error: null }));
+      const settled = readStealthSettled();
       const scanChain = async (chainId: number): Promise<ChainScanResult> => {
         const publicClient = getPublicClient(config, { chainId });
         if (!publicClient) {
@@ -484,8 +485,7 @@ export function useStealthScanner({
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
         const arriving: Arrival[] = [];
-        // A history scan is the cache's reset path: it reads every balance again.
-        const settled = readStealthSettled();
+        const empty = new Set<string>();
         const disproved: Hex[] = [];
         for (const identity of identities) {
           if (!isCurrentAuthority()) throw new Error("Stealth scan authority changed");
@@ -502,6 +502,7 @@ export function useStealthScanner({
               {
                 standardPayouts: true,
                 sources,
+                onEmpty: (row) => empty.add(eventId(chainId, row)),
                 settled,
                 ignoreSettled: history !== undefined,
                 disproved,
@@ -574,6 +575,7 @@ export function useStealthScanner({
           held,
           arriving,
           confirmed,
+          empty,
           matched: new Set(
             payments
               .filter((payment) => payment.amount !== undefined && BigInt(payment.amount) > 0n)
@@ -622,6 +624,18 @@ export function useStealthScanner({
               : reconcileArrivals(
                   prevState.arrivalChecks,
                   successful.map(({ value }) => value),
+                  ({ id, chainId }) => {
+                    // A final claim mark proves settlement even when this page omits the log.
+                    if (!settled.size) return false;
+                    const [, txHash, index] = id.split(":");
+                    return identities.some(
+                      ({ viewingKey }) =>
+                        settledScheme(settled, viewingKey, chainId, {
+                          txHash,
+                          logIndex: Number(index),
+                        }) !== null,
+                    );
+                  },
                 );
           const pendingIds = new Set(
             successful.flatMap(({ value }) => value.arriving.map((row) => row.id)),

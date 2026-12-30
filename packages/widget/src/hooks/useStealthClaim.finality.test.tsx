@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { connect } from "wagmi/actions";
 import { STORAGE_KEYS } from "../constants.js";
+import { announcementMarkId, markStealthSettled } from "../lib/stealthSettled.js";
 import { clearWalletSession } from "../lib/walletSession.js";
 import {
   computeMetaAddressFromKeys,
@@ -200,6 +201,56 @@ describe.each([
     expect(ambiguous.payments).toEqual([]);
     const again = await scan(addressedToUs(contract.withoutIncludePending));
     expect(again.payments).toEqual([]);
+  });
+
+  it.each(["zero balance", "final claim mark", "final claim mark outside the page"])(
+    "keeps a verified payment cleared on full pages after a %s",
+    async (evidence) => {
+      const scan = await renderScanner(v2);
+      await scan(addressedToUs(contract.pending));
+      const final = addressedToUs(contract.final);
+      const funded = await scan(final);
+      expect(funded.arrivalFor?.(funded.payments[0], "claim")?.status).toBe("ready");
+      const row = final.announcements[0];
+      const other = Array.from({ length: 499 }, (_, i) => ({
+        ...row,
+        schemeId: 2,
+        logIndex: i + 1,
+      }));
+      const full = { ...final, count: 500, announcements: [row, ...other] };
+      if (evidence !== "zero balance") {
+        // The exact receipt-backed mark the claim hook writes after finality.
+        markStealthSettled(announcementMarkId(keys.viewingKey, row.chainId, row, "eip7702"));
+      } else {
+        harnessTokenBalance.override = 0n;
+      }
+      const cleared = await scan(
+        evidence === "final claim mark outside the page" ? { ...full, announcements: other } : full,
+      );
+      expect(cleared.hasScanned).toBe(false);
+      expect(cleared.payments).toEqual([]);
+      expect(cleared.arriving).toEqual([]);
+      const later = await scan({ ...full, announcements: other });
+      expect(later.arriving).toEqual([]);
+    },
+  );
+
+  it("keeps a retry after missing or unreadable evidence until a verified zero", async () => {
+    const scan = await renderScanner(v2);
+    await scan(addressedToUs(contract.pending));
+    const final = addressedToUs(contract.final);
+    await scan(final);
+    const other = { ...final.announcements[0], schemeId: 2, logIndex: 1 };
+    markStealthSettled(announcementMarkId(keys.viewingKey, other.chainId, other, "eip7702"));
+    const missing = await scan({ ...final, announcements: [other], count: 2 });
+    expect(missing.arriving[0]?.status).toBe("failed");
+    const unread = await scan(final, { failFirstBalance: true });
+    expect(unread.arrivalFor?.(unread.payments[0], "claim")?.status).toBe("failed");
+    expect(actionableClaims(unread.payments, unread)).toEqual([]);
+    harnessTokenBalance.override = 0n;
+    const empty = await scan({ ...final, count: 2 });
+    expect(empty.payments).toEqual([]);
+    expect(empty.arriving).toEqual([]);
   });
 
   it("isolates an unreadable balance and retries it without hiding the other claim", async () => {

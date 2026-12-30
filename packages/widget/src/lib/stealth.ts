@@ -162,6 +162,8 @@ export interface StealthScanOptions {
    * the roots of the restealth scan (`restealth.ts`). Keys are never collected.
    */
   sources?: MatchedSource[];
+  /** A local match whose balance read succeeded and returned exactly zero. */
+  onEmpty?: (announcement: StealthAnnouncement) => void;
   /**
    * Marks from `readStealthSettled()` (`stealthSettled.ts`). An announcement mark
    * (a claim from this browser, final) is skipped before the match, so it costs no
@@ -390,6 +392,7 @@ export async function scanAnnouncements(
     }
     if (balance?.balance === 0n) {
       payment.stealthPrivKey.fill(0);
+      options.onEmpty?.(announcement);
       continue;
     }
 

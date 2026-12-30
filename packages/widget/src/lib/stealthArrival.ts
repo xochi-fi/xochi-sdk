@@ -7,6 +7,8 @@ export interface Arrival {
   token?: string;
   amount?: string;
   checkedAt?: number;
+  /** A previously verified positive balance survives a failed check, never as authority. */
+  previouslyFunded?: boolean;
   status: "waiting" | "stale" | "failed" | "confirmed" | "matched";
 }
 
@@ -25,6 +27,8 @@ export interface ChainCheck {
   confirmed: Set<string>;
   /** Locally matched on this scan with a readable, positive balance. */
   matched: Set<string>;
+  /** Locally matched on this scan with a successful zero balance read. */
+  empty: Set<string>;
 }
 
 /** A partial scan can prove an individual result, never the absence of a payment.
@@ -32,6 +36,7 @@ export interface ChainCheck {
 export function reconcileArrivals(
   previous: ReadonlyMap<string, Arrival>,
   scans: readonly ChainCheck[],
+  isSettled: (row: Arrival) => boolean,
 ): Map<string, Arrival> {
   const next = new Map<string, Arrival>();
   const byChain = new Map(scans.map((scan) => [scan.chainId, scan]));
@@ -40,12 +45,22 @@ export function reconcileArrivals(
     if (scan?.confirmed.has(id) && scan.matched.has(id)) {
       // Neither an unrelated RPC error nor the page limit invalidates this event.
       // Claim and Send still apply their own eligibility checks to the live payment.
-      next.set(id, { ...row, amount: undefined, status: "matched", checkedAt: scan.checkedAt });
+      next.set(id, {
+        ...row,
+        amount: undefined,
+        status: "matched",
+        previouslyFunded: true,
+        checkedAt: scan.checkedAt,
+      });
+    } else if (
+      isSettled(row) ||
+      (row.previouslyFunded && scan?.confirmed.has(id) && scan.empty.has(id))
+    ) {
+      // A full page can still prove a payment cleared. Absence and RPC errors cannot.
+      // Before the first funded match a zero may just mean the transfer has yet to arrive.
+      continue;
     } else if (!scan || scan.incomplete !== undefined) {
       next.set(id, { ...row, status: "failed" });
-    } else if (row.status === "matched" && scan.confirmed.has(id)) {
-      // A settled or emptied payment drops out of the balance scan.
-      continue;
     } else if (scan.confirmed.has(id)) {
       next.set(id, {
         ...row,
