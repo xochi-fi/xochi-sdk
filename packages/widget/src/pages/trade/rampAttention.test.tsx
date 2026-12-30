@@ -148,6 +148,7 @@ it("ends a live-only episode when Cash out forgets its screen and announces the 
   fireEvent.click(screen.getByRole("button", { name: "Hold to cash out" }));
   await screen.findByText("Approval unconfirmed", {}, WAIT);
   expect(screen.getByLabelText(/^Transaction hash/)).toBeTruthy();
+  await waitFor(() => expect(changes).toEqual(["Your payment needs attention."]), WAIT);
   marked("Cash out");
   marked("Ramp");
   fireEvent.click(tab("Swap"));
