@@ -254,6 +254,7 @@ export function StealthFundsSend({
       rows={visibleRows}
       arrivalFor={claim.arrivalFor}
       locked={locked}
+      needsFullScan={!claim.hasScanned}
       scanning={scanning}
       status={(row) => sendStatus(row, marks, flags, now)}
       focus={navigated.current}

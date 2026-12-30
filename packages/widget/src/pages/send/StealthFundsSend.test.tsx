@@ -191,12 +191,15 @@ describe("list", () => {
     expect(scan).toHaveBeenCalledOnce();
   });
 
-  it("explains the complete-scan gate when a different network failed", () => {
+  it.each([
+    { reason: "a different network failed", scanError: "Arbitrum unavailable" },
+    { reason: "only history was scanned", scanError: null },
+  ])("explains the complete-scan gate when $reason", ({ scanError }) => {
     const { scan } = mount(
       {},
       claimOf({
         hasScanned: false,
-        scanError: "Arbitrum unavailable",
+        scanError,
         payments: [payment],
         arrivalFor: () => ({
           id: "payout",

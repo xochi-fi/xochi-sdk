@@ -10,6 +10,7 @@ export interface StealthListProps {
   rows: readonly StealthRow[];
   arrivalFor?: UseStealthClaimReturn["arrivalFor"];
   locked: boolean;
+  needsFullScan?: boolean;
   scanning: boolean;
   /** Why a row can't be sent right now; null when it can. */
   status: (row: StealthRow) => string | null;
@@ -25,6 +26,7 @@ export function StealthList({
   rows,
   arrivalFor,
   locked,
+  needsFullScan,
   scanning,
   status,
   focus = false,
@@ -85,7 +87,7 @@ export function StealthList({
                   <li key={row.id}>
                     <StealthArrival
                       row={row.arrival}
-                      blockedBy={error ? "incomplete" : undefined}
+                      blockedBy={needsFullScan ? "incomplete" : undefined}
                       scanning={scanning}
                       onScan={onUnlock}
                       info={row.info}
