@@ -134,9 +134,9 @@ export function TransactionPreview({
   const toAmount = safeBigInt(quote.toAmount);
 
   // Format values
-  const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, 6);
+  const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, fromDecimals);
   const toFormatted = formatTokenAmount(toAmount, toDecimals, 6);
-  // The payout as the panel headline prints it, so the two never differ.
+  // Keep the headline's precision, but never label a positive payout zero.
   const toLabel = formatTokenAmount(
     toAmount,
     toDecimals,
@@ -233,7 +233,9 @@ export function TransactionPreview({
           <FlowArrow />
           <span className="sr-only">You get</span>
           {quote.delivery === "at_least" && <span className="flow-line__word">at least</span>}
-          <b className="tx-preview-amount-value">{toLabel}</b>
+          <b className="tx-preview-amount-value">
+            {toAmount > 0n && toLabel === "0" ? "<0.000001" : toLabel}
+          </b>
           <TokenMark
             symbol={toSymbol}
             chainId={

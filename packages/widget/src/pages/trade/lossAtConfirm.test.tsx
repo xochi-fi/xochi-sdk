@@ -36,6 +36,7 @@ const RECIPIENT = `0x${"5".repeat(40)}`;
 /** Quotes 20 USDC at `now.payout`, and every signature the wallet is asked for. */
 function venue(now: { payout: string; costBps?: number }, capabilities = L1_STEALTH_CAPABILITIES) {
   const signed: string[] = [];
+  const debits: string[] = [];
   const quotes = { count: 0 };
   const seconds = Math.floor(Date.now() / 1000);
   const api = apiStub({
@@ -83,13 +84,16 @@ function venue(now: { payout: string; costBps?: number }, capabilities = L1_STEA
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (typeof init?.body === "string" && init.body.includes("eth_signTypedData_v4")) {
       const { id, params } = JSON.parse(init.body) as { id: number; params: [string, string] };
-      const { message } = JSON.parse(params[1]) as { message: { toAmount: string } };
+      const { message } = JSON.parse(params[1]) as {
+        message: { fromAmount: string; toAmount: string };
+      };
+      debits.push(message.fromAmount);
       signed.push(message.toAmount);
       return new Response(JSON.stringify({ jsonrpc: "2.0", id, result: `0x${"ab".repeat(64)}1b` }));
     }
     return api(input, init);
   });
-  return { signed, quotes };
+  return { signed, quotes, debits };
 }
 
 const connected = { connected: true, walletChainId: 8453, tokenBalance: 100_000_000n };
@@ -212,6 +216,58 @@ it.each([
   },
 );
 
+function route(sell: string, buy: string) {
+  const body = L1_STEALTH_CAPABILITIES.body as { capabilities: { tokens: unknown[] } };
+  return {
+    body: {
+      ...body,
+      capabilities: {
+        ...body.capabilities,
+        tokens: [
+          ...body.capabilities.tokens,
+          {
+            symbol: "WETH",
+            roles: ["origin", "destination"],
+            decimals: 18,
+            addresses: {
+              8453: findTokenBySymbol(8453, "WETH")!.address,
+              42161: findTokenBySymbol(42161, "WETH")!.address,
+            },
+          },
+        ],
+        routes: [
+          {
+            origin: { chain_id: 8453, token: sell },
+            destination: { kind: "chain", chain_id: 42161, token: buy },
+            privacy_modes: ["public"],
+          },
+        ],
+      },
+    },
+  };
+}
+
+it.each([
+  ["1987654321000987654", "1.987654321000987654", "1967777777790977778", "1.9677"],
+  ["823456789123", "0.000000823456789123", "815222221232", "<0.000001"],
+])("reviews the exact WETH debit sent to the wallet for %s wei", async (raw, pay, payout, get) => {
+  const { signed, debits } = venue({ payout }, route("WETH", "WETH"));
+  window.history.replaceState({}, "", "/?fromChain=8453&toChain=42161&sell=WETH&buy=WETH");
+  await renderTrade(<SwapPanel />, { ...connected, tokenBalance: BigInt(raw) });
+  fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "2.5" } });
+  await waitFor(() => expect(mainButton().textContent).toBe("Max"), WAIT);
+  fireEvent.click(mainButton());
+  const review = await openReview();
+  const amounts = Array.from(
+    document.querySelectorAll(".tx-preview-amount-value"),
+    (el) => el.textContent,
+  );
+  expect(amounts).toEqual([pay, get]);
+  fireEvent.click(review.getByRole("button", { name: /^Confirm/ }));
+  await waitFor(() => expect(signed).toEqual([payout]), WAIT);
+  expect(debits).toEqual([BigInt(amounts[0]!.replace(".", "")).toString()]);
+});
+
 for (const [sell, buy, whole] of [
   ["USDC", "DAI", 20n],
   ["DAI", "USDC", 20n],
@@ -224,34 +280,7 @@ for (const [sell, buy, whole] of [
   it.each([-1n, 0n, 1n])(`${sell} to ${buy}: half plus %s at entry and Confirm`, async (delta) => {
     const target = String(half + delta);
     const now = { payout: target };
-    const body = L1_STEALTH_CAPABILITIES.body as { capabilities: { tokens: unknown[] } };
-    const { signed, quotes } = venue(now, {
-      body: {
-        ...body,
-        capabilities: {
-          ...body.capabilities,
-          tokens: [
-            ...body.capabilities.tokens,
-            {
-              symbol: "WETH",
-              roles: ["origin", "destination"],
-              decimals: 18,
-              addresses: {
-                8453: findTokenBySymbol(8453, "WETH")!.address,
-                42161: findTokenBySymbol(42161, "WETH")!.address,
-              },
-            },
-          ],
-          routes: [
-            {
-              origin: { chain_id: 8453, token: sell },
-              destination: { kind: "chain", chain_id: 42161, token: buy },
-              privacy_modes: ["public"],
-            },
-          ],
-        },
-      },
-    });
+    const { signed, quotes } = venue(now, route(sell, buy));
     const prefill = {
       nonce: 1,
       fromChainId: 8453,
