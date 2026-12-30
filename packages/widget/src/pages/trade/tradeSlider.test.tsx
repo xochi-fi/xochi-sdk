@@ -799,7 +799,7 @@ describe("one Max at a time, for an amount over the balance and the route's most
     [1n, "0.000000000000000001"],
     [999_999_999_999n, "0.000000999999999999"],
     [1_234_567_890_123_456_789n, "1.234567890123456789"],
-  ] as const)("fills and quotes all %s wei", async (tokenBalance, text) => {
+  ] as const)("fills all %s wei with Max", async (tokenBalance, text) => {
     const address = WETH_PREFILL().fromToken;
     const { asked } = venue({
       "/api/capabilities": capabilities((caps) => ({

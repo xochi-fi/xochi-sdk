@@ -52,7 +52,7 @@
 - Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover. One saved from an address shows the address. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row.
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
-- Market values and the market line use rates up to 45 minutes old, up from 30. This allows for EUR, CHF and GBP rates arriving a few minutes after each half hour.
+- Swap’s live values and market line use rates up to 45 minutes old, up from 30.
 - A missing price reads "--". With no live feed, a missing expected price also hides the total. With a live feed the total adds only priced holdings. Dollar coins still count as $1.
 - Swap and Transfer compare whole units at entry and confirmation. A loss of exactly 50% passes. Above that, the warning says "Amount too small" when fees account for most of the loss and "Rate too low" otherwise.
 - The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
@@ -63,6 +63,8 @@
 
 ### Fixed
 
+- The final review shows the full amount you pay and reads `<0.000001` for a smaller positive payout.
+- Classic Transfer shows the cost warning once when costs stop a quote.
 - In classic Transfer, a failed sign-in replaces the high-fee review title so the buttons stay in place.
 - Compact headers reserve 272 px for the tabs only when all four tabs are present.
 - In the new look, short phone frames with the widget wallet reclaim the gap above the recipient throughout Transfer’s high-fee review.
@@ -74,13 +76,12 @@
 - Once the wallet UI has loaded, Swap keeps the main button in place through the route check on a supported default opening. Screen readers still announce the check.
 - An order minimum that is not a whole dollar shows its cents: "Minimum order is $0.25." It was rounded to a dollar, so it would have read "$0".
 - Candidate D: a screen reader hears a failed quote and its wait once. A failure was not announced. The main button keeps keyboard focus while its retry runs.
-- `Max` on a balance under a millionth of a token no longer writes `0` over the amount: the button reads "Insufficient balance".
 - A swap refused for its costs shows "High fee for this small transfer" when a larger amount was quoted before it. It said "Amount too small", and the fee could not be accepted.
 - Swap no longer pays the public address of a name whose Stealth address cannot be read. The recipient sheet says "Can't pay this address.", and trying such a swap again asks for another recipient.
 - "First time sending here" can no longer be missed: the review shows it too, and with Stealth, which has no review, it stays on the form while `To` is typed in.
 - A balance under 0.01 reads "<0.01" on Swap, on both sides and for a recipient, and in the tokens Cash out offers to swap to Base. It read 0.
 - Send from the wallet no longer pays the public address of a name whose Stealth address cannot be read. It says "Can't pay this address.", as sending Stealth funds already did.
-- Cash out checks that the deposit receipt was saved before asking the wallet. If the check fails, no deposit is requested and the alert reads “Deposit not sent.” You can try again while still on the same order. A USDC approval may already have gone through.
+- Cash out checks that the deposit receipt was saved before asking the wallet. If that fails, no deposit is requested. After a successful release, the same order shows “Deposit not sent.” A USDC approval may already have gone through.
 - A frame that asks for Candidate D on a deployment that shows classic, as xochi.fi's pages do, is Candidate D on every screen. Buy's and Cash out's payment apps, Send with its token picker, Swap's zk.money button and Activity's history still showed classic, and bug reports said classic. A frame without tabs (`layout=swap`) now gets the look it asks for too. A frame that does not ask is unchanged.
 - Claims opened in a new tab keeps the `presentation` its frame was given, as it keeps the theme. A frame opens Claims this way when it has no tabs (`layout=swap`) or its `tabs` leave Claims out.
 - A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
