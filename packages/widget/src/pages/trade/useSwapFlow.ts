@@ -1252,9 +1252,9 @@ export function useSwapFlow({
   // An amount over the balance has exactly one next step, so the CTA names it
   // and performs it rather than stating the problem on a dead button -- but only
   // when there is a balance to fill. An unread balance is not an empty one, and
-  // a Max of 0 (nothing there, or less than the field can write) would erase the
-  // typed amount; both keep a dead CTA that says which case it is. Where the
-  // route's most is the smaller, its own Max stands alone, by the decline.
+  // a Max of 0 would erase the typed amount. Both keep a disabled button that
+  // says which case it is. Where the route limit is lower, its own Max stands
+  // alone by the decline.
   const useMaxCta: SwapCta | null = balanceFills
     ? {
         label: "Max",

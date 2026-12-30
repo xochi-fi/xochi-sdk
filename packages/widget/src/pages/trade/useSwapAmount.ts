@@ -117,9 +117,9 @@ export interface UseSwapAmountParams {
   exactOutputAvailable?: boolean;
 }
 
-/** The slider's half of the pay amount, in units of the last decimal the field shows. */
+/** The slider's half of the pay amount, in atomic units. */
 export interface PaySlider {
-  /** The right end: the whole balance as `Max` fills it; 0n with none known, or none the field can write. */
+  /** The right end: the whole balance as `Max` fills it; 0n for an empty or unknown balance. */
   high: bigint;
   /** The amount in the field; undefined while it holds none. */
   amount: bigint | undefined;
@@ -301,13 +301,9 @@ export function useSwapAmount({
   const orderBoundsNotice = useHeld(liveBoundsNotice, sliding);
   const orderOutOfBounds = orderBoundsNotice !== null;
 
-  // All-in cost of the returned quote vs the live market rate (fees + fixed
-  // network minimum + slippage). Used to protect the user from executing a trade
-  // that loses most of its value -- typically a dust order the fixed network
-  // minimum eats. A client-side estimate against gross output that needs a
-  // price feed, unlike the server's `cost_bps`, which is measured against input.
-  // Live prints only (xochi#568): a fallback or stale price is not a market rate,
-  // so off one the guard reads no impact rather than refusing on a fake gap.
+  // Compare equal symbols at par. For different symbols use market prices
+  // up to five hours old. A missing price skips the comparison unless a
+  // solvable quote pays nothing.
   //
   // Paired with the amount the HELD quote was requested at, never the live
   // field: mid-edit the live amount belongs to the next quote, and pairing it
@@ -608,8 +604,7 @@ export function useSwapAmount({
     setPayText("");
   };
 
-  // The field shows six decimals of a token at most, so the slider counts in the
-  // last of them: every stop is written whole and the right end is `Max`'s text.
+  // Count in atomic units so the right end and balance Max fill every decimal.
   const textOf = (value: bigint): string => presetAmountText(value, fromToken.decimals);
   const slider: PaySlider = {
     high: currentBalance ?? 0n,

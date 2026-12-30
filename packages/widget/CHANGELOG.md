@@ -8,7 +8,7 @@
 - GBP is a display currency, and the default in the United Kingdom, Jersey, Guernsey and the Isle of Man: the account overview and the swap confirmation read "£1,234.50". Its rate is the feed's tGBP price; with none, or an old one, they stay in USD.
 - Cash out has a slider under its amount, in place of `Max`: from 1 USDC to the balance, or to the cash-out limit if that is lower. Nothing is read while it is held; one estimate is read on release. It shows once the balance is known and is over 1 USDC.
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
-- Trade has the same slider under its amount, in place of `All` (`Max` in the classic look): from 0 to the balance, cut to six decimals. While it is held no quote is asked for and the last one stays, dimmed; letting go asks once. It is off at 0 for an empty or unknown balance, and absent without a wallet or with the amount locked by the host.
+- Trade has the same slider under its amount, in place of `All` (`Max` in the classic look): from 0 to the exact balance. End and the balance `Max` fill every token decimal. While it is held no quote is asked for and the last one stays, dimmed; letting go asks once. It is off at 0 for an empty or unknown balance, and absent without a wallet or with the amount locked by the host.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
 - With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
 - With `longTailOriginsLive` on, a MAGIC sale shows its symbol and amount in Activity, Retry rebuilds it, and a reload reopens it. MAGIC also shows in the wallet balance lists; tapping it there pairs it with WETH. With the setting off it appears nowhere.
@@ -36,7 +36,7 @@
 - Candidate D: on phones 370 to 400 px wide the amount, the fee and the main button have more room around them.
 - Candidate D: a declined Stealth set-up shows its answer until the next press, which brings the warning back before the wallet asks. A failed sign-in for a high fee stands in the review's title.
 - Candidate D: a swap the check against a loss of over 50% stops says why in the quote's card, with the fee, in place of a box of its own. The rest of the quote is behind its (i) or back once the quote can be used. "Increase the amount." shows only before a wallet connects.
-- Candidate D: the (i) on a stablecoin quote says "mostly network cost. Increase the amount." only when the fee is at least half of what is lost. It said so of a bad rate too.
+- In both looks, Swap and Transfer name network costs only when the stated fees account for more than half the loss. A stopped quote uses the market loss. Other stablecoin quotes use the shortfall against par.
 - Candidate D: an amount under the minimum says "Minimum order is $25." under the amount, once, in place of "Outside limits" and a box. The main button reads "Adjust amount" there after a failed tag lookup too; it read "Retry lookup".
 - Trade's recipient address field, for a token on a network the wallet has no address on, no longer says "Paste the receiving address." under it.
 - The classic look's `Send` tab reads `Transfer`, as Candidate D's does. Its id, `send`, and every URL parameter and event are the same.
@@ -52,20 +52,18 @@
 - Recent recipients, in Send and in Swap's recipient sheet, are one row that scrolls sideways, at every width and in both looks. A recipient is its name alone, shown in full (one that would hide the next recipient is cut with "…"); its address is still read out and shown on hover. One saved from an address shows the address. Keyboard focus brings a recipient into view, and with a mouse an arrow at each end that has more moves the row.
 - Buy ignores a host `fiatCurrency` it cannot take: it opens in USD, as for a host that passes none. Cash out still opens in the host's EUR or GBP.
 - Cash out and Buy: a fiat figure has two digits of cents ("≈ 3.90"), or none when whole ("≈ 5"): Cash out's payout, `Minimum` and order card, and Buy's exact quote and fiat fees under the (i).
-- A market rate counts for 45 minutes, not 30. EUR, CHF and GBP rates arrive every 30 minutes and a few minutes late, so each was missing for about 2 hours a day: amounts fell back to USD, and the check against signing at a loss of over 50% had no rate.
-- A token without a price reads "--" in the account overview, the holdings, the swap confirmation and Activity. While the price feed was down, and on every page load until it answered, ETH and WETH showed a fixed price at about twice the market. The total reads "--" too while a held token waits for its price. Dollar coins still count as $1.
-- A quote that loses over 50% because of its rate says "Rate too low" and "Over 50% below market." One that would pass without its fees still says "Amount too small".
+- Market values and the market line use rates up to 45 minutes old, up from 30. This allows for EUR, CHF and GBP rates arriving a few minutes after each half hour.
+- A missing price reads "--". With no live feed, a missing expected price also hides the total. With a live feed the total adds only priced holdings. Dollar coins still count as $1.
+- Swap and Transfer compare whole units at entry and confirmation. A loss of exactly 50% passes. Above that, the warning says "Amount too small" when fees account for most of the loss and "Rate too low" otherwise.
 - The same token on two networks is checked for a loss of over 50% without a rate, so also while the price feed is down.
 - The check against signing at a loss of over 50% takes a rate up to 5 hours old, for every token. It had none for RAXOL 43% of the last 30 days. On Swap, the value beside each amount and the market line keep the 45-minute limit. A quote that pays out nothing is blocked too.
-- Cash out opens in the chosen display currency when it pays that one (USD, EUR or GBP), else in USD. A host `fiatCurrency` still decides when there is one. The currency stays put once an amount or an app is chosen. Buy stays in USD.
-- Cash out switches to USD by itself when no app can pay the visitor's display currency at the typed amount and one pays USD. The currency is ringed for a second when it does, and so is the payout app when it changes with it. A currency the host set or the visitor picked is never changed, and nothing switches when Peer cannot be reached, or under an estimate or account entry whose amount stays the same.
+- Cash out opens in the link’s currency or the display currency when supported (USD, EUR or GBP), otherwise USD. After an amount or app is chosen it ignores display changes. Buy stays in USD.
+- When no app pays the amount in the display currency and one pays USD, Cash out can switch to USD. It highlights the currency and any changed app for a second. A link’s `fiatCurrency` or a “Receive in” choice prevents the switch.
 - A long-tail preview paid in WETH no longer needs `ethDestinationsLive`.
 
 ### Fixed
 
 - In the new look, short phone frames with the widget wallet reclaim the gap above the recipient throughout Transfer’s high-fee review.
-
-- Classic Transfer only attributes a stablecoin shortfall to network costs when the quote identifies costs as the cause or the known fees account for more than half the loss.
 
 - Activity shows `Pending` for a completed Buy while a follow-on step is still open. The amount paid stays visible.
 - Swap keeps the privacy choice after a Transfer quote and clears the amount and recipient. Shielded asks for a fresh tag. Reloading starts from the page defaults.

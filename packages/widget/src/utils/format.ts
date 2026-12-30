@@ -8,7 +8,7 @@
  * Token-amount conversion uses integer arithmetic to avoid precision loss.
  */
 
-/** Maximum fractional places for amounts written by Trade presets. */
+/** Maximum fractional places for the increase to a route minimum. */
 export const PRESET_DECIMALS = 6;
 
 /**
