@@ -90,7 +90,7 @@ export function HighFeeReviewCard({
   );
   return (
     <div className={`decline-guidance ${candidateD ? "high-fee-review" : ""}`.trim()}>
-      {candidateD && signInFailed ? (
+      {(candidateD || classicSend) && signInFailed ? (
         <p className="decline-guidance__title high-fee-review__failed" role="status">
           Sign-in failed. Try again.
         </p>
@@ -136,7 +136,9 @@ export function HighFeeReviewCard({
           </>
         )}
       </dl>
-      {!candidateD && signInFailed && <p role="status">Sign-in failed. Try again.</p>}
+      {!candidateD && !classicSend && signInFailed && (
+        <p role="status">Sign-in failed. Try again.</p>
+      )}
       {candidateD && notNow}
       <button
         type="button"

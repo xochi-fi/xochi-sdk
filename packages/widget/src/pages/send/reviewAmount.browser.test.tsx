@@ -174,9 +174,14 @@ describe.skipIf(!available)("the amount in Send's review", () => {
         expect(await chip.evaluate((el) => getComputedStyle(el).position)).toBe("absolute");
         if (mode !== "sign-in") return;
         const primaryButton = page.locator("[data-sign-in]");
+        const before = (await primaryButton.boundingBox())!;
         await primaryButton.click();
         const status = page.getByText("Sign-in failed. Try again.");
         await status.waitFor({ timeout: 3000 });
+        await page.mouse.move(0, 0);
+        expect(await status.getAttribute("role")).toBe("status");
+        expect(await page.getByText("High fee for this small transfer").count()).toBe(0);
+        await expect.poll(async () => (await primaryButton.boundingBox())!.y).toBe(before.y);
         const retry = (await primaryButton.boundingBox())!;
         const cancel = (await page.getByRole("button", { name: "Not now" }).boundingBox())!;
         expect(
