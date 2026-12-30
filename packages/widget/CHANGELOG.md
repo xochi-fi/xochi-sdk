@@ -63,7 +63,8 @@
 
 ### Fixed
 
-- The final review shows the full amount you pay and reads `<0.000001` for a smaller positive payout.
+- The final review shows the full amount you pay, continuing on a second line when needed. A positive payout below 0.000001 reads `<0.000001`.
+- The received amount stays with its token icon in the final review.
 - Classic Transfer shows the cost warning once when costs stop a quote.
 - In classic Transfer, a failed sign-in replaces the high-fee review title so the buttons stay in place.
 - Compact headers reserve 272 px for the tabs only when all four tabs are present.
