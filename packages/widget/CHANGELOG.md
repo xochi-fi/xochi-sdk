@@ -10,6 +10,8 @@
 - Send has the same slider under its amount, in place of `Max`: from 0 to the exact balance. The balance is now beside the "Amount" label, to two decimals as on Swap.
 - Trade has the same slider under its amount, in place of `All` (`Max` in the classic look): from 0 to the exact balance. End and the balance `Max` fill every token decimal. While it is held no quote is asked for and the last one stays, dimmed; letting go asks once. It is off at 0 for an empty or unknown balance, and absent without a wallet or with the amount locked by the host.
 - Wrap and Unwrap have the same slider under their amount. The balance there is text; it used to be a button that filled the amount.
+- Activity shows confirmed Stealth claims for the current wallet session only. Changing wallets, disconnecting or signing out clears these receipts (item 274).
+
 - With `longTailOriginsLive` on, a firm long-tail sale paid in WETH can be picked, quoted and confirmed, public or Stealth (item 664), without `ethDestinationsLive`. Picking the token to sell sets WETH as the token to receive; picking WETH never changes what is paid. It needs `longTailDeployment`: without it, or when the matrix advertises a seller window that deployment does not pin, no firm long-tail sale is offered. Needs the `@xochi/client` release with the matching route model.
 - With `longTailOriginsLive` on, a MAGIC sale shows its symbol and amount in Activity, Retry rebuilds it, and a reload reopens it. MAGIC also shows in the wallet balance lists; tapping it there pairs it with WETH. With the setting off it appears nowhere.
 

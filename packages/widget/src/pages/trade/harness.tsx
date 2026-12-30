@@ -189,6 +189,7 @@ const callData = (params: unknown): string | undefined => {
  * other suite can come to depend on a receipt it did not ask for.
  */
 export const harnessReceipts = new Map<string, "success" | "reverted">();
+export const harnessReceiptLogs = new Map<string, readonly object[]>();
 
 /**
  * The block every chain reports as its head (`eth_blockNumber`). Receipts are mined
@@ -218,7 +219,7 @@ const receiptFor = (chain: Chain, params: unknown) => {
     gasUsed: "0x5208",
     effectiveGasPrice: "0x1",
     contractAddress: null,
-    logs: [],
+    logs: typeof hash === "string" ? (harnessReceiptLogs.get(hash) ?? []) : [],
     logsBloom: `0x${"0".repeat(512)}`,
     status: status === "success" ? "0x1" : "0x0",
     type: "0x2",

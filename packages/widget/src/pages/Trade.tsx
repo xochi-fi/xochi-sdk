@@ -1460,6 +1460,10 @@ export function Trade({
                               <ActivityFeed
                                 activities={activities}
                                 localHistory={{
+                                  claims:
+                                    STEALTH_CLAIM_LIVE && !claimInXochiApp
+                                      ? stealthClaim.receipts
+                                      : [],
                                   sends: localSends,
                                   purchases: localRamps,
                                   cashOuts: localOfframps,
@@ -1495,6 +1499,8 @@ export function Trade({
                         <ActivityFeed
                           activities={activities}
                           localHistory={{
+                            claims:
+                              STEALTH_CLAIM_LIVE && !claimInXochiApp ? stealthClaim.receipts : [],
                             sends: localSends,
                             purchases: localRamps,
                             cashOuts: localOfframps,
