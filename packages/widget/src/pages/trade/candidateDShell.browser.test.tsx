@@ -196,6 +196,51 @@ describe.skipIf(!available)("Candidate D shell", () => {
         }, count);
         expect(ok, String(count)).toBe(true);
       }
+      const bar = page.locator(".widget-bar");
+      for (const width of [344, 401]) {
+        await page.setViewportSize({ width, height: 542 });
+        for (const preferences of [false, true]) {
+          for (const count of [0, 3, 9999]) {
+            const tabs = [
+              ...(width === 401 ? [{ ...classicTabs[0], attention: true }] : []),
+              classicTabs[1],
+              { ...classicTabs[3], count },
+            ];
+            for (const subset of width === 344 ? [[classicTabs[1]], tabs] : [tabs]) {
+              const markup = renderToStaticMarkup(
+                <>
+                  <WidgetTabs baseId="w" tabs={subset} active="send" onSelect={() => undefined} />
+                  {preferences && <button className="prefs-pill prefs-pill--compact" />}
+                  <button className="account-chip connect-wallet-btn connected">0xFCAd…377c</button>
+                </>,
+              );
+              const result = await bar.evaluate((el, html) => {
+                el.innerHTML = html;
+                const chip = el.querySelector(".account-chip")!.getBoundingClientRect();
+                const top = el.getBoundingClientRect().top;
+                const fit = [...el.querySelectorAll('[role="tab"],.prefs-pill')].every((item) => {
+                  const r = item.getBoundingClientRect();
+                  const badge = item.querySelector(".claims-nudge__count")?.getBoundingClientRect();
+                  return (
+                    r.top === top &&
+                    r.width >= 44 &&
+                    item.scrollWidth <= item.clientWidth &&
+                    (!badge || badge.right <= r.right) &&
+                    Array.from({ length: 44 }, (_, j) =>
+                      item.contains(document.elementFromPoint(r.left + r.width / 2, top + j + 0.5)),
+                    ).every(Boolean)
+                  );
+                });
+                return { fit, beside: chip.top < top + 44 };
+              }, markup);
+              expect(result.fit).toBe(true);
+              if (!preferences || count < 9999 || subset.length === 1) {
+                expect(result.beside).toBe(true);
+              }
+            }
+          }
+        }
+      }
     } finally {
       await page.context().close();
     }

@@ -868,13 +868,15 @@ html:has(.launch-screen--fixed) .modal-content {
   margin-inline-end: auto;
 }
 
-/* Short classic frames reserve the second row for the connected account. */
+/* Only a full set of tabs needs the reserved width in short classic frames. */
 .launch-screen > .widget-bar--compact {
   column-gap: 4px;
 }
 .launch-screen > .widget-bar--compact > .widget-tabs {
-  flex: 1 0 272px;
   gap: 0;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs:has(> .widget-tabs__tab:nth-child(4)) {
+  flex: 1 0 272px;
 }
 .launch-screen > .widget-bar--compact > .widget-tabs > .widget-tabs__tab {
   font-size: 12px;
