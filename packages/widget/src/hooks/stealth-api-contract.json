@@ -1,0 +1,94 @@
+{
+  "pending": {
+    "success": true,
+    "announcements": [
+      {
+        "schemeId": 1,
+        "stealthAddress": "0x1111111111111111111111111111111111111111",
+        "caller": "0x2222222222222222222222222222222222222222",
+        "ephemeralPubKey": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "viewTag": 133,
+        "metadata": "0x85",
+        "blockNumber": 12345,
+        "txHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+        "logIndex": 0,
+        "chainId": 42161,
+        "pending": true
+      }
+    ],
+    "count": 1
+  },
+  "final": {
+    "success": true,
+    "announcements": [
+      {
+        "schemeId": 1,
+        "stealthAddress": "0x1111111111111111111111111111111111111111",
+        "caller": "0x2222222222222222222222222222222222222222",
+        "ephemeralPubKey": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "viewTag": 133,
+        "metadata": "0x85",
+        "blockNumber": 12345,
+        "txHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+        "logIndex": 0,
+        "chainId": 42161,
+        "pending": false
+      }
+    ],
+    "count": 1
+  },
+  "legacyEthereum": {
+    "success": true,
+    "announcements": [
+      {
+        "schemeId": 1,
+        "stealthAddress": "0x1111111111111111111111111111111111111111",
+        "caller": "0x2222222222222222222222222222222222222222",
+        "ephemeralPubKey": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "viewTag": 133,
+        "metadata": "0x85",
+        "blockNumber": 12345,
+        "txHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+        "logIndex": 0,
+        "chainId": 1
+      }
+    ],
+    "count": 1
+  },
+  "legacyBase": {
+    "success": true,
+    "announcements": [
+      {
+        "schemeId": 1,
+        "stealthAddress": "0x1111111111111111111111111111111111111111",
+        "caller": "0x2222222222222222222222222222222222222222",
+        "ephemeralPubKey": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "viewTag": 133,
+        "metadata": "0x85",
+        "blockNumber": 12345,
+        "txHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+        "logIndex": 0,
+        "chainId": 8453
+      }
+    ],
+    "count": 1
+  },
+  "withoutIncludePending": {
+    "success": true,
+    "announcements": [
+      {
+        "schemeId": 1,
+        "stealthAddress": "0x1111111111111111111111111111111111111111",
+        "caller": "0x2222222222222222222222222222222222222222",
+        "ephemeralPubKey": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "viewTag": 133,
+        "metadata": "0x85",
+        "blockNumber": 12345,
+        "txHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+        "logIndex": 0,
+        "chainId": 42161
+      }
+    ],
+    "count": 1
+  }
+}

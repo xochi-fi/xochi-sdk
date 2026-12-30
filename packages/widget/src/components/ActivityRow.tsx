@@ -104,7 +104,7 @@ export interface ActivityRowProps {
   timestamp: number;
   isExpanded: boolean;
   onToggle: () => void;
-  mode: "Public" | "Stealth" | "Shielded";
+  mode: "Public" | "Stealth" | "Shielded" | undefined;
   /** "Swap", "Send", "Move", "Buy", "Cash out". */
   type: string;
   /** More facts on the meta line, such as the fee. */
@@ -136,7 +136,7 @@ export function ActivityRow({
   const figure = <b className="activity-line__amount">{shortAmount(amount)}</b>;
   const facts = (
     <div className="activity-open__meta">
-      <ModeTag mode={mode} />
+      {mode && <ModeTag mode={mode} />}
       <span>{type}</span>
       <time dateTime={new Date(timestamp).toISOString()}>{formatDate(timestamp)}</time>
       {meta}

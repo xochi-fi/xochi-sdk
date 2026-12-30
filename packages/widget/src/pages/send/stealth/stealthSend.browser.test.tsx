@@ -57,7 +57,18 @@ const rows: StealthRow[] = [
   row("d", 8453, 50_000_000n, EURC),
   row("e", 8453, 10_000n),
   row("g", 8453, 1_234_567_890_123_456_789n, ETH),
-  { ...row("f", 8453, 12_000_000n), kind: "arriving" } as StealthRow,
+  {
+    id: "f",
+    kind: "arriving",
+    info: USDC,
+    arrival: {
+      id: "f",
+      chainId: 8453,
+      amount: "12000000",
+      status: "waiting",
+      checkedAt: Date.now(),
+    },
+  },
 ];
 const STATUS: Record<string, string> = {
   c: COPY.sending,

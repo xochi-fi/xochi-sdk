@@ -39,6 +39,7 @@ import {
 import { SIMPLE_ACCOUNT_FACTORY, trustedStealthChains } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
+import * as history from "../lib/stealthHistory.js";
 import { fillKey } from "../lib/claimReceipts.js";
 import {
   announcementMarkId,
@@ -1559,6 +1560,93 @@ describe("settled marks from a claim", () => {
       await act(() => result.current.claim.scan());
       expect(result.current.claim.receipts[0].fill).toBeNull();
     }
+  });
+
+  it.each([
+    "duplicate",
+    "wrong network",
+    "malformed sibling",
+    "invalid log index",
+    "unrelated transaction",
+  ] as const)(
+    "keeps the receipt but never infers a sole fill after discarded evidence (%s)",
+    async (kind) => {
+      bundle(true);
+      harnessChain.head = SETTLED_CONFIRMATIONS;
+      const final = { ...announcement, chainId: 1, pending: false };
+      const sibling = { ...final, logIndex: 1 };
+      const discarded = {
+        duplicate: [sibling, { ...sibling, pending: true }],
+        "wrong network": [{ ...sibling, chainId: 8453 }],
+        "malformed sibling": [{ ...sibling, metadata: "invalid" }],
+        "invalid log index": [{ ...sibling, logIndex: null }],
+        "unrelated transaction": [
+          { ...sibling, chainId: 8453, txHash: payoutB.announcement.txHash },
+        ],
+      }[kind];
+      let rows: readonly unknown[] = discarded;
+      const rest = claimRoutes();
+      const { result } = await renderClaims((input, init) => {
+        if (!String(input).includes("/api/stealth/announcements?chainId=1&"))
+          return rest(input, init);
+        return Promise.resolve(json({ success: true, announcements: rows, count: rows.length }));
+      });
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.hasScanned).toBe(false);
+      expect(result.current.claim.payments.some((p) => p.chainId === 1)).toBe(false);
+      rows = [{ ...final, pending: true }];
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.arriving[0]?.status).toBe("waiting");
+      rows = [final];
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((p) => p.chainId === 1)!;
+      expect(result.current.claim.arrivalFor?.(payment, "claim")?.status).toBe("ready");
+      await act(async () => {
+        expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(true);
+      });
+      await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+      expect(result.current.claim.receipts[0].fill).toBe(
+        kind === "unrelated transaction" ? fillKey(1, announcement.txHash, TOKEN, "1") : null,
+      );
+      // A discarded sibling alone also has to invalidate an existing positive match.
+      rows = [{ ...sibling, chainId: 8453 }];
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+      expect(result.current.claim.arriving).toEqual([]);
+      rows = [final];
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+      expect(result.current.claim.arriving).toEqual([]);
+    },
+  );
+
+  it("retains ambiguity from an empty sibling across finalized history and index refreshes", async () => {
+    bundle(true);
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const rest = claimRoutes();
+    let rows = [{ ...announcement, logIndex: 1, pending: false }];
+    const { result } = await renderClaims((input, init) => {
+      if (!String(input).includes("/api/stealth/announcements?chainId=1&"))
+        return rest(input, init);
+      return Promise.resolve(json({ success: true, announcements: rows, count: rows.length }));
+    });
+    harnessTokenBalance.override = 0n;
+    await act(() => result.current.claim.scan());
+    expect(result.current.claim.payments).toHaveLength(0);
+    harnessTokenBalance.override = 1n;
+    rows = [{ ...announcement, pending: false }];
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((p) => p.chainId === 1)!;
+    await act(async () => {
+      expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(true);
+    });
+    await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+    expect(result.current.claim.receipts[0].fill).toBeNull();
+    vi.spyOn(history, "readStealthHistory").mockResolvedValue([announcement]);
+    await act(() => result.current.claim.scanHistory({ chainId: 1, fromBlock: 10n, toBlock: 10n }));
+    expect(result.current.claim.receipts[0].fill).toBeNull();
+    await act(() => result.current.claim.scan());
+    expect(result.current.claim.receipts[0].fill).toBeNull();
   });
 
   it("deduplicates repeated confirmations for the same announcement", async () => {

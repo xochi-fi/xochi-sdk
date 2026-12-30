@@ -952,6 +952,7 @@ export function Trade({
           onSendHeld={sendHeld}
           titleRef={claimsTitle}
           arriving={stealthClaim.arriving}
+          arrivalFor={stealthClaim.arrivalFor}
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}
           claimBlock={stealthClaim.claimBlock}
