@@ -114,10 +114,6 @@
 .stealth-claim-arrival .stealth-arrival {
   padding-top: 0.25rem;
 }
-:root[data-look="candidate-d"] .stealth-claims-list.stealth-claims-list--arrival {
-  max-height: none;
-  overflow: visible;
-}
 .stealth-arrival {
   container: arrival / inline-size;
 }
