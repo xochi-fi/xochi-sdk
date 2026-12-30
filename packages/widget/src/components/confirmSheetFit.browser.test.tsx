@@ -73,7 +73,7 @@ const TERMS: VerifiedLongTailQuote = {
   },
 };
 
-function sheet(): string {
+function sheet(paid?: string): string {
   const quote = mapQuoteResponse(quoteWire() as unknown as QuoteResponseWire);
   const intent: IntentView = {
     status: "quoted",
@@ -106,21 +106,21 @@ function sheet(): string {
   // The modal renders only where a document exists (its portal target).
   vi.stubGlobal("document", { body: {} });
   try {
-    return render(intent);
+    return render(intent, paid);
   } finally {
     vi.unstubAllGlobals();
   }
 }
 
-function render(intent: IntentView): string {
+function render(intent: IntentView, paid?: string): string {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <SwapFlowModal
         open
         intent={intent}
-        fromAmount="1000000"
-        fromSymbol="USDC"
-        fromDecimals={6}
+        fromAmount={paid ?? "1000000"}
+        fromSymbol={paid ? "DAI" : "USDC"}
+        fromDecimals={paid ? 18 : 6}
         toSymbol="WETH"
         toDecimals={18}
         receivedAmount="0.002"
@@ -147,6 +147,44 @@ describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667",
   });
   afterAll(async () => {
     await browser.close();
+  });
+
+  it.each([
+    [288, "10,000"],
+    [304, "1,000,000"],
+    [344, "1,000,000,000"],
+  ] as const)("keeps every paid digit inside the %i px dialog", async (width, whole) => {
+    const page = await browser.newPage({ viewport: { width, height: 545 }, reducedMotion: "reduce" });
+    await page.route("https://widget.test/assets/fonts/**", (route) =>
+      route.fulfill({ path: resolve(SRC, "." + new URL(route.request().url()).pathname) }),
+    );
+    for (const lines of [1, 2]) {
+      const length = width === 288 ? 24 : width === 304 ? 26 : 30;
+      const fraction = "1".repeat(length + lines - 2 - whole.length);
+      const paid = whole.replaceAll(",", "") + fraction.padEnd(18, "0");
+      await page.setContent(
+        `<!doctype html><base href="https://widget.test/"><style>${css}</style>${sheet(paid)}`,
+      );
+      const number = page.locator(".tx-preview-amount-value").first();
+      expect(await number.textContent()).toBe(whole + "." + fraction);
+      expect(await page.locator(".modal-btn--confirm").isEnabled()).toBe(true);
+      const result = await number.evaluate(async (el) => {
+        await document.fonts.ready;
+        const modal = el.closest<HTMLElement>(".swap-flow-modal")!;
+        const box = modal.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const fragments = Array.from(range.getClientRects());
+        return {
+          loaded: Array.from(document.fonts).some((font) => font.status === "loaded"),
+          lines: fragments.length,
+          inside: fragments.every((r) => r.left >= box.left + 1 && r.right <= box.right - 1),
+          scroll: modal.scrollWidth - modal.clientWidth,
+        };
+      });
+      expect(result).toEqual({ loaded: true, lines, inside: true, scroll: 0 });
+    }
+    await page.close();
   });
 
   it("renders the confirm phase with both sale rows", () => {
