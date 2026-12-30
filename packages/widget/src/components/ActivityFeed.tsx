@@ -262,7 +262,9 @@ function SwapRow({
       ? "Shielded"
       : data.settlementType === "stealth"
         ? "Stealth"
-        : "Public");
+        : data.settlementType === "public"
+          ? "Public"
+          : undefined);
   const toZkMoney =
     recipientTag !== null || data.destinationType === "aztec" || data.settlementType === "shielded";
   const received = toAmount && `${toAmount} ${toSymbol}`;
