@@ -34,12 +34,12 @@ afterEach(() => {
 const RECIPIENT = `0x${"5".repeat(40)}`;
 
 /** Quotes 20 USDC at `now.payout`, and every signature the wallet is asked for. */
-function venue(now: { payout: string; costBps?: number }) {
+function venue(now: { payout: string; costBps?: number }, capabilities = L1_STEALTH_CAPABILITIES) {
   const signed: string[] = [];
   const quotes = { count: 0 };
   const seconds = Math.floor(Date.now() / 1000);
   const api = apiStub({
-    "/api/capabilities": L1_STEALTH_CAPABILITIES,
+    "/api/capabilities": capabilities,
     "/api/prices": {
       body: {
         prices: { USDC: 1, DAI: 1 },
@@ -211,3 +211,79 @@ it.each([
     expect(signed).toEqual([next]);
   },
 );
+
+for (const [sell, buy, whole] of [
+  ["USDC", "DAI", 20n],
+  ["DAI", "USDC", 20n],
+  ["USDC", "USDC", 20n],
+  ["WETH", "WETH", 1n],
+] as const) {
+  const from = findTokenBySymbol(8453, sell)!;
+  const to = findTokenBySymbol(42161, buy)!;
+  const half = (whole * 10n ** BigInt(to.decimals)) / 2n;
+  it.each([-1n, 0n, 1n])(`${sell} to ${buy}: half plus %s at entry and Confirm`, async (delta) => {
+    const target = String(half + delta);
+    const now = { payout: target };
+    const body = L1_STEALTH_CAPABILITIES.body as { capabilities: { tokens: unknown[] } };
+    const { signed, quotes } = venue(now, {
+      body: {
+        ...body,
+        capabilities: {
+          ...body.capabilities,
+          tokens: [
+            ...body.capabilities.tokens,
+            {
+              symbol: "WETH",
+              roles: ["origin", "destination"],
+              decimals: 18,
+              addresses: {
+                8453: findTokenBySymbol(8453, "WETH")!.address,
+                42161: findTokenBySymbol(42161, "WETH")!.address,
+              },
+            },
+          ],
+          routes: [
+            {
+              origin: { chain_id: 8453, token: sell },
+              destination: { kind: "chain", chain_id: 42161, token: buy },
+              privacy_modes: ["public"],
+            },
+          ],
+        },
+      },
+    });
+    const prefill = {
+      nonce: 1,
+      fromChainId: 8453,
+      toChainId: 42161,
+      fromToken: from.address,
+      toToken: to.address,
+      fromAmount: String(whole * 10n ** BigInt(from.decimals)),
+      settlement: "public",
+    } as const;
+    await renderTrade(<SwapPanel prefill={prefill} />, {
+      ...connected,
+      tokenBalance: 100n * 10n ** BigInt(from.decimals),
+    });
+    if (delta < 0n) {
+      await waitFor(() => expect(lossWords()).not.toBeNull(), WAIT);
+      expect(mainButton().disabled).toBe(true);
+    } else {
+      await waitFor(() => expect(mainButton().disabled).toBe(false), WAIT);
+      expect(lossWords()).toBeNull();
+    }
+    now.payout = String(half * 2n);
+    await refresh(quotes);
+    const review = await openReview();
+    now.payout = target;
+    await refresh(quotes);
+    fireEvent.click(review.getByRole("button", { name: /^Confirm/ }));
+    if (delta < 0n) {
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
+      expect(lossWords()).not.toBeNull();
+      expect(signed).toEqual([]);
+    } else {
+      await waitFor(() => expect(signed).toEqual([target]), WAIT);
+    }
+  });
+}

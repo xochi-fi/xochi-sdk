@@ -49,13 +49,18 @@ import {
 } from "../../utils/format.js";
 import { type Token, isChainId } from "../../types/intent.js";
 import { UI } from "../../constants.js";
-import { tokenLabel, MAX_PRICE_IMPACT_PERCENT, type SelectableChainId } from "@xochi/client";
+import { tokenLabel, type SelectableChainId } from "@xochi/client";
 import { WETH_ADDRESSES } from "@xochi/client";
 import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
-import { calculatePriceImpact, excessiveLossCopy, type LossCopy } from "../../lib/priceImpact.js";
+import {
+  excessiveLoss,
+  quoteValues,
+  excessiveLossCopy,
+  type LossCopy,
+} from "../../lib/priceImpact.js";
 import { isAmountTooSmall } from "../../lib/errorCategory.js";
 import {
   amountTooLargeGuidance,
@@ -317,12 +322,12 @@ export function useSwapAmount({
   const toRate = sameToken ? 1 : lossCheckPrices[toToken.symbol]?.price;
   const refused = intent.quote?.canSolve === false;
   const refusedFromAmount = refused ? intent.quote?.fromAmount : undefined;
-  const priceImpactPct = useMemo(() => {
-    if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;
+  const values = useMemo(() => {
+    if (!intent.quote?.toAmount || amountBigInt === 0n) return null;
     // A payout of nothing is a total loss at any rate. A refused quote's 0 only
     // means it names no payout, and its own reason is what to show.
-    if (Number(intent.quote.toAmount) <= 0) return refused ? 0 : 100;
-    return calculatePriceImpact(
+    if (/^0+$/.test(intent.quote.toAmount)) return refused ? null : { paid: 1n, received: 0n };
+    return quoteValues(
       refusedFromAmount ?? intent.quotedFromAmount ?? amountBigInt.toString(),
       intent.quote.toAmount,
       fromToken.decimals,
@@ -343,10 +348,8 @@ export function useSwapAmount({
   ]);
   const fromLivePrice = livePrices[fromToken.symbol]?.price;
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
-  const excessiveSlippage = useHeld(
-    intent.quote != null && priceImpactPct > MAX_PRICE_IMPACT_PERCENT,
-    sliding,
-  );
+  const excessiveSlippage = useHeld(excessiveLoss(values), sliding);
+  const priceImpactPct = values ? (1 - Number(values.received) / Number(values.paid)) * 100 : 0;
   // Held with the check it explains: a slide never changes its words.
   const lossCopy = useHeld(excessiveLossCopy(priceImpactPct, intent.quote?.costBps), sliding);
 

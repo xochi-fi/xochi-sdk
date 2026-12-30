@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   calculatePriceImpact,
+  quoteValues,
+  excessiveLoss,
   excessiveLossCopy,
   servedCostSeverity,
   marketGapSeverity,
@@ -291,4 +293,14 @@ describe("formatCostPct", () => {
   it("never rounds a real sub-0.01% cost down to zero", () => {
     expect(formatCostPct(0.4)).toBe("<0.01%");
   });
+});
+
+it("compares decimal market values before rounding, including exponential prices", () => {
+  const below = (out: string) => excessiveLoss(quoteValues("1000000", out, 6, 18, 3e-7, 2e-7));
+  expect(below("749999999999999999")).toBe(true);
+  expect(below("750000000000000000")).toBe(false);
+  expect(below("750000000000000001")).toBe(false);
+  for (const price of [0, -1, Infinity, NaN, undefined]) {
+    expect(excessiveLoss(quoteValues("1000000", "1", 6, 18, price, 1))).toBe(false);
+  }
 });

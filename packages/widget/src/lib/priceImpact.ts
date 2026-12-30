@@ -4,6 +4,35 @@
  */
 
 import { tokenLabel, MAX_PRICE_IMPACT_PERCENT, isStableSymbol } from "@xochi/client";
+import { decimalRatio } from "./declineGuidance.js";
+
+type QuoteValues = { paid: bigint; received: bigint };
+
+/** Put both amounts on the same scale without dividing or rounding either one. */
+export function quoteValues(
+  from: string,
+  to: string,
+  fromDecimals: number,
+  toDecimals: number,
+  fromPrice: number | undefined,
+  toPrice: number | undefined,
+): QuoteValues | null {
+  if (!/^\d+$/.test(from) || !/^\d+$/.test(to) || !BigInt(from)) return null;
+  if (!fromPrice || fromPrice <= 0 || !Number.isFinite(fromPrice)) return null;
+  if (!toPrice || toPrice <= 0 || !Number.isFinite(toPrice)) return null;
+  const [a, b] = decimalRatio(fromPrice);
+  const [c, d] = decimalRatio(toPrice);
+  return {
+    paid: BigInt(from) * 10n ** BigInt(toDecimals) * a * d,
+    received: BigInt(to) * 10n ** BigInt(fromDecimals) * c * b,
+  };
+}
+
+export function excessiveLoss(values: QuoteValues | null): boolean {
+  return (
+    values !== null && 100n * values.received < BigInt(100 - MAX_PRICE_IMPACT_PERCENT) * values.paid
+  );
+}
 
 /**
  * All-in cost of a quote as a percentage below the live market rate. Positive =
