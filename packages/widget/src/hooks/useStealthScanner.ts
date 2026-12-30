@@ -98,8 +98,10 @@ interface AnnouncementsResponseBody {
 
 const addressPattern = /^0x[0-9a-f]{40}$/iu;
 const bytesPattern = /^0x(?:[0-9a-f]{2})*$/iu;
-const eventSchema = z.object({
+const transactionSchema = z.object({
   txHash: z.string().regex(/^0x[0-9a-f]{64}$/iu),
+});
+const eventSchema = transactionSchema.extend({
   logIndex: z.int().nonnegative(),
 });
 const announcementSchema = eventSchema.extend({
@@ -175,7 +177,7 @@ interface ScanAuthority {
   historicalKeys: StealthKeys | null;
   requireIndexedFinality: boolean;
   historical: Set<string>;
-  /** Only matched transactions. A second log permanently rules out a sole match. */
+  /** Session-only digests. A sibling or discarded row permanently rules out a sole match. */
   fills: Map<Hex, { logIndex: number; verifiedMark?: string } | "ambiguous">;
   owners: WeakMap<ChainStealthPayment, StealthKeys>;
   heldOwners: WeakMap<HeldPayment, StealthKeys>;
@@ -193,8 +195,11 @@ function revokeAuthority(authority: ScanAuthority): void {
   authority.fills.clear();
 }
 
-// A swap has no log index. Check every raw row, including those filtered out
-// before claims. Only keep a transaction digest and log evidence for our matches.
+const fillTransaction = (chainId: number, tx: string) =>
+  sha256(stringToBytes(`${chainId}:${tx.toLowerCase()}`));
+
+// A swap has no log index. Check every accepted row, including pending, settled
+// and empty siblings. Rejected rows can only disqualify a match during parsing.
 function recordFillEvidence(
   authority: ScanAuthority,
   chainId: number,
@@ -203,13 +208,12 @@ function recordFillEvidence(
   payments: readonly ChainStealthPayment[],
   complete: boolean,
 ): void {
-  const key = (tx: string) => sha256(stringToBytes(`${chainId}:${tx.toLowerCase()}`));
   for (const row of matched) {
-    const tx = key(row.txHash);
+    const tx = fillTransaction(chainId, row.txHash);
     if (!authority.fills.has(tx)) authority.fills.set(tx, { logIndex: row.logIndex });
   }
   for (const row of rows) {
-    const tx = key(row.txHash);
+    const tx = fillTransaction(chainId, row.txHash);
     const prior = authority.fills.get(tx);
     if (!prior || prior === "ambiguous") continue;
     if (prior.logIndex !== row.logIndex) authority.fills.set(tx, "ambiguous");
@@ -219,7 +223,7 @@ function recordFillEvidence(
   for (const payment of payments) {
     const { announcement, accountScheme } = payment;
     const owner = authority.owners.get(payment);
-    const tx = key(announcement.txHash);
+    const tx = fillTransaction(chainId, announcement.txHash);
     const prior = authority.fills.get(tx);
     if (!prior || prior === "ambiguous" || !owner || !accountScheme) continue;
     authority.fills.set(tx, {
@@ -482,21 +486,33 @@ export function useStealthScanner({
           // Never let response order settle conflicting versions of the same log,
           // even if one version has an invalid payload.
           const duplicates = new Set<string>();
+          // A discarded sibling can precede our first local match or arrive after a
+          // receipt. Remember only negative evidence under the requested chain.
+          const disqualify = (txHash: string) => {
+            authority.fills.set(fillTransaction(chainId, txHash), "ambiguous");
+          };
           const candidates = rows.flatMap((row) => {
             const parsed = announcementSchema.safeParse(row);
             const event = parsed.success ? parsed : eventSchema.safeParse(row);
-            if (!event.success) return [];
+            if (!event.success) {
+              const tx = transactionSchema.safeParse(row);
+              if (tx.success) disqualify(tx.data.txHash);
+              return [];
+            }
             const id = eventId(chainId, event.data);
             if (seen.has(id)) duplicates.add(id);
             seen.add(id);
-            if (!parsed.success) return [];
-            if (parsed.data.chainId !== undefined && parsed.data.chainId !== chainId) return [];
             if (
-              parsed.data.schemeId === 1 &&
-              (!/^0x0[23][0-9a-f]{64}$/iu.test(parsed.data.ephemeralPubKey) ||
-                parsed.data.metadata.length < 4)
-            )
+              duplicates.has(id) ||
+              !parsed.success ||
+              (parsed.data.chainId !== undefined && parsed.data.chainId !== chainId) ||
+              (parsed.data.schemeId === 1 &&
+                (!/^0x0[23][0-9a-f]{64}$/iu.test(parsed.data.ephemeralPubKey) ||
+                  parsed.data.metadata.length < 4))
+            ) {
+              disqualify(event.data.txHash);
               return [];
+            }
             return [parsed.data];
           });
           const parsedRows = candidates.filter((row) => !duplicates.has(eventId(chainId, row)));
@@ -518,6 +534,7 @@ export function useStealthScanner({
           );
           for (const row of parsedRows) {
             if (row.pending === false) confirmed.add(eventId(chainId, row));
+            if (requireIndexedFinality && row.pending === undefined) disqualify(row.txHash);
           }
           pendingRows = parsedRows.filter((row) => row.pending === true);
           debugLog(
