@@ -349,16 +349,23 @@ export interface LossCopy {
   cause: "costs" | "rate";
 }
 
-/**
- * The words for a loss of `lossPct` against the market: would the trade pass
- * without the served fees (`cost_bps`, a share of the input)? What is left of
- * the input after them buys the payout, so the rate alone loses
- * 1 - (1 - loss) / (1 - fees). At most 50%: a larger amount can pass, costs are
- * the cause. Otherwise, or with no served fees, the rate is.
- */
-export function excessiveLossCopy(lossPct: number, costBps: number | undefined): LossCopy {
-  const inputLeftPct = 100 - (costBps ?? 0) / 100;
-  if (100 - lossPct >= inputLeftPct * (1 - MAX_PRICE_IMPACT_PERCENT / 100)) {
+/** The served fee is a share of the input. A tie does not explain most of a loss. */
+export function feesAreMajority(
+  values: QuoteValues | null,
+  costBps: number | null | undefined,
+): boolean {
+  if (!values || !costBps || costBps <= 0 || !Number.isFinite(costBps)) return false;
+  const { paid, received } = values;
+  if (received >= paid) return false;
+  const [n, scale] = decimalRatio(costBps);
+  return 2n * n * paid > 10_000n * scale * (paid - received);
+}
+
+export function excessiveLossCopy(
+  values: QuoteValues | null,
+  costBps: number | undefined,
+): LossCopy {
+  if (feesAreMajority(values, costBps)) {
     const reason = `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs.`;
     return {
       title: "Amount too small",

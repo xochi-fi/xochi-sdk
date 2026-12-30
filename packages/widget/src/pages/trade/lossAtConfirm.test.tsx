@@ -266,7 +266,7 @@ for (const [sell, buy, whole] of [
       tokenBalance: 100n * 10n ** BigInt(from.decimals),
     });
     if (delta < 0n) {
-      await waitFor(() => expect(lossWords()).not.toBeNull(), WAIT);
+      await waitFor(() => expect(lossWords()).toEqual(RATE), WAIT);
       expect(mainButton().disabled).toBe(true);
     } else {
       await waitFor(() => expect(mainButton().disabled).toBe(false), WAIT);
@@ -280,7 +280,7 @@ for (const [sell, buy, whole] of [
     fireEvent.click(review.getByRole("button", { name: /^Confirm/ }));
     if (delta < 0n) {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), WAIT);
-      expect(lossWords()).not.toBeNull();
+      expect(lossWords()).toEqual(RATE);
       expect(signed).toEqual([]);
     } else {
       await waitFor(() => expect(signed).toEqual([target]), WAIT);

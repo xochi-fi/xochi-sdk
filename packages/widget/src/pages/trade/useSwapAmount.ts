@@ -349,9 +349,8 @@ export function useSwapAmount({
   const fromLivePrice = livePrices[fromToken.symbol]?.price;
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
   const excessiveSlippage = useHeld(excessiveLoss(values), sliding);
-  const priceImpactPct = values ? (1 - Number(values.received) / Number(values.paid)) * 100 : 0;
   // Held with the check it explains: a slide never changes its words.
-  const lossCopy = useHeld(excessiveLossCopy(priceImpactPct, intent.quote?.costBps), sliding);
+  const lossCopy = useHeld(excessiveLossCopy(values, intent.quote?.costBps), sliding);
 
   // Clearing an input revokes pre-dispatch allocation identity without quoting
   // zero. Never clear an issued deposit or an in-flight settlement this way.

@@ -26,10 +26,11 @@ import { paysNoGas, resolvePaymentMethod } from "../types/intent.js";
 import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
 import { tokenLabel, EXTENDED_CHAIN_NAMES, QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
 import { getFeeSchedule, getNextTier } from "@xochi/client";
-import { decimalRatio } from "../lib/declineGuidance.js";
 import { usePrices } from "../hooks/usePrices.js";
 import {
   calculatePriceImpact,
+  feesAreMajority,
+  quoteValues,
   servedCostSeverity,
   marketGapSeverity,
   impliedRate,
@@ -461,6 +462,15 @@ export function QuoteDetails({
   const privacyLabel =
     recipientTag !== undefined ? "Shielded" : privateConfirmed ? "Stealth" : "Public";
 
+  // The stop measures market loss. An ordinary stablecoin warning measures against par.
+  const shortfallFromCosts = loss
+    ? loss.cause === "costs"
+    : rateFlagged &&
+      feesAreMajority(
+        quoteValues(fromAmount, quote.toAmount, fromDecimals, toDecimals, 1, 1),
+        servedBps,
+      );
+
   if (look === "candidate-d") {
     // Only the layers the served breakdown carries, and only those with an
     // amount (D7): nothing is synthesised from the local schedule.
@@ -475,11 +485,6 @@ export function QuoteDetails({
         <span> (incl. network)</span>
       </span>
     );
-    // The stablecoin shortfall, said once: what it is and what to do. Costs are named
-    // only where they are the cause: what the check found, or at least half of it.
-    const shortfallFromCosts = loss
-      ? loss.cause === "costs"
-      : servedBps !== null && stableShortfall !== null && servedBps / 100 >= stableShortfall / 2;
     const shortfallAdvice = !rateFlagged
       ? null
       : [
@@ -809,17 +814,6 @@ export function QuoteDetails({
     );
   }
 
-  const blameCosts = (() => {
-    if (loss) return loss.cause === "costs";
-    if (!sendMode) return true;
-    if (!rateFlagged || servedBps === null) return false;
-    // Compare both amounts at the same scale, preserving exact ties and fractional bps.
-    const paid = safeBigInt(fromAmount) * 10n ** BigInt(toDecimals);
-    const received = safeBigInt(quote.toAmount) * 10n ** BigInt(fromDecimals);
-    const [bps, scale] = decimalRatio(servedBps);
-    return 2n * bps * paid > (paid - received) * 10_000n * scale;
-  })();
-
   // Use the held quote on both sides when the fee breakdown replaces the fields.
   const sendPromise = sendMode && quote.quoteKind !== "preview" && !quote.guaranteedToAmount;
   const sendPayout = `${payoutLabel} ${tokenLabel(toSymbol)}${sendMode === "Shielded" ? " on zk.money" : ""}`;
@@ -956,7 +950,7 @@ export function QuoteDetails({
       {rateFlagged && (
         <p className="quote-rate-flag">
           You get about {stableShortfall?.toFixed(1)}% less than you send
-          {!blameCosts
+          {!shortfallFromCosts
             ? "."
             : `, mostly network cost. ${sendMode ? "Increase it in Send." : "Increase the amount."}`}
         </p>

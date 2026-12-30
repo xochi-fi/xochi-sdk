@@ -249,10 +249,10 @@ describe("a payout of nothing", () => {
 });
 
 describe("what the guard says", () => {
-  // A 90% loss: without fees of 80% the rate alone would lose exactly 50%.
+  // A 90% loss: fees must exceed 45% of input to account for most of it.
   it.each([
-    ["rate", 7999, BAD_RATE],
-    ["costs", 8000, costs()],
+    ["rate", 4500, BAD_RATE],
+    ["costs", 4500.01, costs()],
   ] as const)("names the %s", async (_cause, costBps, says) => {
     await quoteLosingTrade(PRICE_FEEDS.live(), { costBps });
     await waitFor(() => expect(lossWords()).toEqual(says), WAIT);

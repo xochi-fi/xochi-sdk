@@ -72,7 +72,7 @@ function receipt(
 it("keeps the Swap receipt's route and own-wallet description, never suggesting Public", () => {
   const { container } = receipt();
   expect(container.querySelector(".quote-route")?.textContent).toMatch(/Base.*Ethereum.*Stealth/);
-  expect(screen.getByText(/Increase the amount\./)).toBeTruthy();
+  expect(screen.getByText("You get about 4.0% less than you send.")).toBeTruthy();
   expect(screen.queryByText(/Public instead/i)).toBeNull();
   expect(screen.getByRole("button", { name: "Cost details" })).toBeTruthy();
   expect(screen.getByRole("timer")).toBeTruthy();
@@ -195,3 +195,22 @@ it.each([undefined, 99])("keeps a high route cost separate from impact %s", (bps
   expect(screen.queryByText(/^Market impact/) !== null).toBe(bps !== undefined);
   expect(container.querySelector(".quote-gap.warning, .quote-gap.severe")).toBeNull();
 });
+
+for (const look of ["classic", "candidate-d"] as const) {
+  it.each([
+    [199.99, false],
+    [200, false],
+    [200.01, true],
+    [undefined, false],
+  ] as const)(`${look} Swap attributes a 4%% shortfall at %s bps`, (bps, majority) => {
+    receipt(undefined, "available", undefined, look, bps);
+    if (look === "candidate-d") {
+      fireEvent.click(screen.getByRole("button", { name: /About the (shortfall|gap to market)/ }));
+    }
+    expect(screen.getByText(/^You get about/).textContent).toBe(
+      majority
+        ? "You get about 4.0% less than you send, mostly network cost. Increase the amount."
+        : "You get about 4.0% less than you send.",
+    );
+  });
+}

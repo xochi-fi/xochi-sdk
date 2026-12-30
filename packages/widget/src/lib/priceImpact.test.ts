@@ -267,19 +267,28 @@ describe("formatImpliedRate", () => {
 });
 
 describe("excessiveLossCopy", () => {
-  // The rate alone loses 1 - (1 - loss) / (1 - fees); at most 50% names the costs.
   it.each([
-    ["fees 25%, rate 35% off", 51.25, 2500, "Amount too small"],
-    ["fees 60%, rate 55% off", 82, 6000, "Rate too low"],
-    ["fees 20%, rate exactly 50% off", 60, 2000, "Amount too small"],
-    ["fees 20%, rate just over 50% off", 60.01, 2000, "Rate too low"],
-    ["fees 75%, rate at market", 75, 7500, "Amount too small"],
-    ["no fees", 50.01, 0, "Rate too low"],
-    ["fees unknown", 90, undefined, "Rate too low"],
-    ["fees take the whole amount", 100, 10_000, "Amount too small"],
-    ["pays nothing, fees 0.22%", 100, 22, "Rate too low"],
-  ])("%s", (_label, lossPct, costBps, title) => {
-    expect(excessiveLossCopy(lossPct, costBps).title).toBe(title);
+    [1000n, 499n, 22, "rate"],
+    [2500n, 499n, 22, "rate"],
+    [100n, 49n, 4000, "costs"],
+    [100n, 40n, 2999.999, "rate"],
+    [100n, 40n, 3000, "rate"],
+    [100n, 40n, 3000.001, "costs"],
+    [100n, 20n, 5000, "costs"],
+    [100n, 0n, 10000, "costs"],
+    [100n, 0n, 22, "rate"],
+    [100n, 10n, undefined, "rate"],
+    [100n, 10n, 0, "rate"],
+    [100n, 10n, -1, "rate"],
+    [100n, 10n, Infinity, "rate"],
+    [100n, 10n, NaN, "rate"],
+  ] as const)("%s to %s at %s bps names %s", (paid, received, fee, cause) => {
+    expect(excessiveLossCopy({ paid, received }, fee).cause).toBe(cause);
+  });
+  it("uses the market loss when the two prices differ", () => {
+    const values = quoteValues("100", "80", 6, 6, 2, 1);
+    expect(excessiveLossCopy(values, 3000).cause).toBe("rate");
+    expect(excessiveLossCopy(values, 3000.01).cause).toBe("costs");
   });
 });
 
