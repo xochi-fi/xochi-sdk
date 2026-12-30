@@ -233,17 +233,19 @@ export function TransactionPreview({
           <FlowArrow />
           <span className="sr-only">You get</span>
           {quote.delivery === "at_least" && <span className="flow-line__word">at least</span>}
-          <b className="tx-preview-amount-value">
-            {toAmount > 0n && toLabel === "0" ? "<0.000001" : toLabel}
-          </b>
-          <TokenMark
-            symbol={toSymbol}
-            chainId={
-              destination.recipientTag !== undefined || destination.type === "aztec"
-                ? "zkmoney"
-                : toChainId
-            }
-          />
+          <span className="tx-preview-payout">
+            <b className="tx-preview-amount-value">
+              {toAmount > 0n && toLabel === "0" ? "<0.000001" : toLabel}
+            </b>
+            <TokenMark
+              symbol={toSymbol}
+              chainId={
+                destination.recipientTag !== undefined || destination.type === "aztec"
+                  ? "zkmoney"
+                  : toChainId
+              }
+            />
+          </span>
           <ModeTag mode={mode} />
         </div>
         {(payeeName || recipientValue) && (

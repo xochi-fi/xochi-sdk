@@ -73,8 +73,9 @@ const TERMS: VerifiedLongTailQuote = {
   },
 };
 
-function sheet(paid?: string): string {
+function sheet(paid?: string, payout?: string): string {
   const quote = mapQuoteResponse(quoteWire() as unknown as QuoteResponseWire);
+  if (payout) Object.assign(quote, { delivery: "at_least", toAmount: payout });
   const intent: IntentView = {
     status: "quoted",
     error: null,
@@ -154,7 +155,10 @@ describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667",
     [304, "1,000,000"],
     [344, "1,000,000,000"],
   ] as const)("keeps every paid digit inside the %i px dialog", async (width, whole) => {
-    const page = await browser.newPage({ viewport: { width, height: 545 }, reducedMotion: "reduce" });
+    const page = await browser.newPage({
+      viewport: { width, height: 545 },
+      reducedMotion: "reduce",
+    });
     await page.route("https://widget.test/assets/fonts/**", (route) =>
       route.fulfill({ path: resolve(SRC, "." + new URL(route.request().url()).pathname) }),
     );
@@ -183,6 +187,37 @@ describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667",
         };
       });
       expect(result).toEqual({ loaded: true, lines, inside: true, scroll: 0 });
+    }
+    await page.close();
+  });
+
+  it.each([288, 304, 344])("keeps the payout with its icon at %i px", async (width) => {
+    const page = await browser.newPage({
+      viewport: { width, height: 545 },
+      reducedMotion: "reduce",
+    });
+    for (const whole of ["848", "73419280654321"]) {
+      const review = sheet("1000000000000000000000001", whole + "920200000000000000");
+      await page.setContent(`<!doctype html><style>${css}</style>${review}`);
+      const amount = page.locator(".tx-preview-amount-value").last();
+      expect(await amount.innerText()).toBe(whole === "848" ? "848.9202" : "73,419,280,654,321.92");
+      const fits = await amount.evaluate((el) => {
+        const modal = el.closest<HTMLElement>(".swap-flow-modal")!;
+        const icon = el.nextElementSibling!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const box = modal.getBoundingClientRect();
+        return (
+          modal.scrollWidth === modal.clientWidth &&
+          icon.right <= box.right &&
+          Array.from(range.getClientRects()).every(
+            (r) => r.left >= box.left && r.right <= icon.left,
+          ) &&
+          el.getBoundingClientRect().top < icon.bottom &&
+          el.getBoundingClientRect().bottom > icon.top
+        );
+      });
+      expect(fits).toBe(true);
     }
     await page.close();
   });

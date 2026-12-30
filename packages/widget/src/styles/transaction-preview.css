@@ -22,15 +22,14 @@
   }
 }
 
-/* Transaction rows: a single horizontal line -- direction icon, then the
-   amount, then the description and USD pushed to the right. Compact height,
-   full width, so the token logo always sits inline with the amount. */
+.tx-preview-payout {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
 
-/* "You get at least" may wrap on a narrow sheet; the number and symbol are
-   one unit and never split across lines. */
-
-.tx-preview-amount-value {
-  white-space: nowrap;
+.tx-preview-payout > .tx-preview-amount-value {
+  overflow-wrap: anywhere;
 }
 
 /* Let the exact debit use the trailing body padding before wrapping. */
