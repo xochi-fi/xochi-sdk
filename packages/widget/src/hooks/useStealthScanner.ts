@@ -18,7 +18,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { getAccount, getPublicClient, watchAccount } from "wagmi/actions";
-import type { Hex } from "viem";
+import { sha256, stringToBytes, type Hex } from "viem";
 import { z } from "zod";
 import {
   stealthFactoryFor,
@@ -40,7 +40,12 @@ import {
   type ScannedStealthPayment,
 } from "../lib/stealth.js";
 import { readStealthHistory, type StealthHistoryRange } from "../lib/stealthHistory.js";
-import { clearStealthSettled, readStealthSettled, settledScheme } from "../lib/stealthSettled.js";
+import {
+  announcementMarkId,
+  clearStealthSettled,
+  readStealthSettled,
+  settledScheme,
+} from "../lib/stealthSettled.js";
 import { scanRestealth, type HeldPayment } from "../lib/restealth.js";
 import { apiGet } from "../lib/api.js";
 import { debugLog } from "../lib/debug.js";
@@ -146,6 +151,10 @@ export interface UseStealthScannerReturn {
   clearPayments: () => void;
   /** Opaque, in-memory scope; never persisted or supplied by the backend. */
   authority: object;
+  /** Check a late result without retaining its payment and spending key. */
+  isCurrentAuthority: () => boolean;
+  /** Mark ids whose transaction had exactly one announcement in a complete scan. */
+  soleAnnouncements: ReadonlySet<string>;
   /** Rejects payments not discovered by this scanner's current unlocked scope. */
   isPaymentAuthorized: (payment: ChainStealthPayment) => boolean;
   getPaymentKeys: (payment: ChainStealthPayment) => StealthKeys | null;
@@ -166,6 +175,8 @@ interface ScanAuthority {
   historicalKeys: StealthKeys | null;
   requireIndexedFinality: boolean;
   historical: Set<string>;
+  /** Only matched transactions. A second log permanently rules out a sole match. */
+  fills: Map<Hex, { logIndex: number; verifiedMark?: string } | "ambiguous">;
   owners: WeakMap<ChainStealthPayment, StealthKeys>;
   heldOwners: WeakMap<HeldPayment, StealthKeys>;
   token: string | null;
@@ -179,6 +190,43 @@ function revokeAuthority(authority: ScanAuthority): void {
   for (const payment of authority.payments) payment.stealthPrivKey?.fill(0);
   authority.payments.clear();
   authority.historical.clear();
+  authority.fills.clear();
+}
+
+// A swap has no log index. Check every raw row, including those filtered out
+// before claims. Only keep a transaction digest and log evidence for our matches.
+function recordFillEvidence(
+  authority: ScanAuthority,
+  chainId: number,
+  rows: readonly StealthAnnouncement[],
+  matched: ReadonlySet<StealthAnnouncement>,
+  payments: readonly ChainStealthPayment[],
+  complete: boolean,
+): void {
+  const key = (tx: string) => sha256(stringToBytes(`${chainId}:${tx.toLowerCase()}`));
+  for (const row of matched) {
+    const tx = key(row.txHash);
+    if (!authority.fills.has(tx)) authority.fills.set(tx, { logIndex: row.logIndex });
+  }
+  for (const row of rows) {
+    const tx = key(row.txHash);
+    const prior = authority.fills.get(tx);
+    if (!prior || prior === "ambiguous") continue;
+    if (prior.logIndex !== row.logIndex) authority.fills.set(tx, "ambiguous");
+    else if (!complete) authority.fills.set(tx, { logIndex: row.logIndex });
+  }
+  if (!complete) return;
+  for (const payment of payments) {
+    const { announcement, accountScheme } = payment;
+    const owner = authority.owners.get(payment);
+    const tx = key(announcement.txHash);
+    const prior = authority.fills.get(tx);
+    if (!prior || prior === "ambiguous" || !owner || !accountScheme) continue;
+    authority.fills.set(tx, {
+      logIndex: announcement.logIndex,
+      verifiedMark: announcementMarkId(owner.viewingKey, chainId, announcement, accountScheme),
+    });
+  }
 }
 
 export function useStealthScanner({
@@ -235,6 +283,7 @@ export function useStealthScanner({
       historicalKeys,
       requireIndexedFinality,
       historical: new Set(),
+      fills: new Map(),
       owners: new WeakMap(),
       heldOwners: new WeakMap(),
       token,
@@ -481,6 +530,7 @@ export function useStealthScanner({
             incomplete ??= new Error("The announcement index returned a limited range.");
           }
         }
+        const matchedAnnouncements = new Set<StealthAnnouncement>();
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
         const arriving: Arrival[] = [];
@@ -504,6 +554,7 @@ export function useStealthScanner({
                 standardPayouts: true,
                 sources,
                 onEmpty: (row) => empty.add(eventId(chainId, row)),
+                matchedAnnouncements,
                 settled,
                 ignoreSettled: history !== undefined,
                 disproved,
@@ -547,7 +598,7 @@ export function useStealthScanner({
                 publicClient,
                 factories,
                 chainId,
-                { standardPayouts: true },
+                { standardPayouts: true, matchedAnnouncements },
               );
             } catch (err) {
               pendingMatches = err instanceof StealthScanIncompleteError ? err.payments : [];
@@ -570,6 +621,14 @@ export function useStealthScanner({
           revokeAuthority(authority);
           throw new Error("Stealth scan authority changed");
         }
+        recordFillEvidence(
+          authority,
+          chainId,
+          [...announcements, ...pendingRows],
+          matchedAnnouncements,
+          payments,
+          incomplete === undefined,
+        );
         return {
           chainId,
           payments,
@@ -790,6 +849,12 @@ export function useStealthScanner({
     scanHistory,
     clearPayments,
     authority,
+    isCurrentAuthority,
+    soleAnnouncements: new Set(
+      Array.from(authority.fills.values()).flatMap((fill) =>
+        fill !== "ambiguous" && fill.verifiedMark ? [fill.verifiedMark] : [],
+      ),
+    ),
     isPaymentAuthorized,
     getPaymentKeys,
     getHeldKeys,
