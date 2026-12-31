@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { atomic } from "@xochi/client";
 import { STORAGE_KEYS } from "../../constants.js";
 import { openRampPicker } from "../../test/openRampPicker.js";
@@ -89,11 +89,9 @@ async function deploy(staging: boolean) {
     },
   };
 }
-let modern: Awaited<ReturnType<typeof deploy>>, production: typeof modern;
-beforeAll(async () => {
-  modern = await deploy(true);
-  production = await deploy(false);
-});
+// Collect both harness copies here so their RainbowKit teardown hooks belong to this suite.
+const modern = await deploy(true);
+const production = await deploy(false);
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
