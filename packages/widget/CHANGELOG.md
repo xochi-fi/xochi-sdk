@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-31
+
+Pins `@xochi/signer` 0.19.0, `@xochi/client` 0.16.0 and `@xochi/widget-lib` 0.19.0.
+
 ### Added
 
 - Ramp shows a still dot while a payment needs attention. In classic it points to Trade, then to Buy or Cash out inside. A screen reader announces the first issue. Returning with the same wallet restores saved unconfirmed payments without changing stored receipts.
