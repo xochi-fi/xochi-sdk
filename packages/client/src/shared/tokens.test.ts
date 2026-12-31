@@ -9,6 +9,7 @@ import {
   TRON_CHAIN_ID,
   TRON_USDT,
   USDC_ADDRESSES,
+  USDC_E_ADDRESSES,
   WETH_ADDRESSES,
   advertisedRoute,
   findTokenByAddress,
@@ -186,11 +187,27 @@ describe("tradedToken", () => {
   const ETH = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
   const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
-  // Everything that trades without a `TOKENS`, Tron or Canton row. A venue must hold the same four values.
-  it.each([
+  const bridgedUsdc = [
     [10, "0x7F5c764cBc14f9669B88837ca1490cCa17c31607", "USDC_E", 6],
     [137, "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", "USDC_E", 6],
     [42161, "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8", "USDC_E", 6],
+  ] satisfies [keyof typeof USDC_E_ADDRESSES, string, string, number][];
+
+  it("exports only the bridged USDC contracts and keeps them outside the registry", () => {
+    expect(Object.isFrozen(USDC_E_ADDRESSES)).toBe(true);
+    expect(Object.keys(USDC_E_ADDRESSES)).toEqual(["10", "137", "42161"]);
+    for (const [chainId, address, symbol] of bridgedUsdc) {
+      expect(USDC_E_ADDRESSES[chainId]).toBe(address);
+      expect(USDC_ADDRESSES[chainId]).toBeDefined();
+      expect(USDC_ADDRESSES[chainId]).not.toBe(address);
+      expect(findTokenBySymbol(chainId, symbol)).toBeUndefined();
+      expect(findTokenByAddress(chainId, address)).toBeUndefined();
+    }
+  });
+
+  // Everything that trades without a `TOKENS`, Tron or Canton row. A venue must hold the same four values.
+  it.each([
+    ...bridgedUsdc,
     [1, ETH, "ETH", 18],
     [10, ETH, "ETH", 18],
     [8453, ETH, "ETH", 18],

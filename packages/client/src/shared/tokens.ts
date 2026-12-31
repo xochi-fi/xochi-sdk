@@ -311,6 +311,13 @@ export const WETH_ADDRESSES = addressesBySymbol("WETH");
 /** Native USDC addresses on chains where the registry knows a USDC deployment. */
 export const USDC_ADDRESSES = addressesBySymbol("USDC");
 
+/** Bridged USDC (USDC.e) contracts recognized by {@link tradedToken} outside {@link TOKENS}. */
+export const USDC_E_ADDRESSES = Object.freeze({
+  10: "0x7F5c764cBc14f9669B88837ca1490cCa17c31607",
+  137: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+  42161: "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8",
+} as const);
+
 /** USDG addresses on chains where the registry knows a USDG deployment. */
 export const USDG_ADDRESSES = addressesBySymbol("USDG");
 
@@ -385,9 +392,9 @@ const bridgedUsdc = (address: string): ListedToken => ({ address, symbol: "USDC_
  * (`USDC_E` on the wire, `USDC` on its contract), and the payouts no registry chain lists.
  */
 const UNREGISTERED_TOKENS: readonly (readonly [chainId: number, token: ListedToken])[] = [
-  [10, bridgedUsdc("0x7F5c764cBc14f9669B88837ca1490cCa17c31607")],
-  [137, bridgedUsdc("0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174")],
-  [42161, bridgedUsdc("0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8")],
+  [10, bridgedUsdc(USDC_E_ADDRESSES[10])],
+  [137, bridgedUsdc(USDC_E_ADDRESSES[137])],
+  [42161, bridgedUsdc(USDC_E_ADDRESSES[42161])],
   ...SUPPORTED_CHAIN_IDS.filter((id) => CHAIN_NATIVE_CURRENCY[id] === "ETH").map(
     (id) => [id, { address: NATIVE_ETH_ASSET_ID, symbol: "ETH", decimals: 18 }] as const,
   ),
