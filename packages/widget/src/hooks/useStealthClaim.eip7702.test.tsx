@@ -28,10 +28,15 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { SIMPLE_7702_ACCOUNT } from "@xochi/client";
+import { claimEvent } from "../test/claimEvent.js";
+import { readStealthSettled, SETTLED_CONFIRMATIONS } from "../lib/stealthSettled.js";
 import { STORAGE_KEYS } from "../constants.js";
 import { clearWalletSession } from "../lib/walletSession.js";
 import {
   apiStub,
+  harnessChain,
+  harnessReceipts,
+  harnessReceiptLogs,
   makeTestConfig,
   signAsTestAccount,
   TEST_ACCOUNT,
@@ -178,6 +183,9 @@ async function renderClaims(fetch: FetchStub) {
 
 afterEach(() => {
   cleanup();
+  harnessReceipts.clear();
+  harnessReceiptLogs.clear();
+  harnessChain.head = 1n;
   localStorage.clear();
   clearWalletSession();
   vi.unstubAllGlobals();
@@ -220,6 +228,13 @@ describe("eip7702 stealth claim", () => {
       await act(() => result.current.claim.scan());
       const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
       expect(payment.accountScheme).toBe("eip7702");
+      const tx = `0x${"34".repeat(32)}`;
+      harnessChain.head = SETTLED_CONFIRMATIONS;
+      harnessReceipts.set(tx, "success");
+      // The submit response names a different operation. Only the local hash counts.
+      harnessReceiptLogs.set(tx, [
+        claimEvent(preparedClaim(TEST_ACCOUNT, SIMPLE_7702_ACCOUNT).userOpHash as Hex),
+      ]);
 
       let outcome!: ClaimResult;
       await act(async () => {
@@ -255,6 +270,9 @@ describe("eip7702 stealth claim", () => {
         signature: { r: auth.r as Hex, s: auth.s as Hex, yParity: Number(auth.yParity) },
       });
       expect(signer.toLowerCase()).toBe(P);
+      await waitFor(() => expect(readStealthSettled().size).toBe(1));
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(false);
     },
   );
 

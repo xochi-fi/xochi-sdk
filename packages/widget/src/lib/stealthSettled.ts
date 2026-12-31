@@ -1,14 +1,15 @@
 /**
  * What this browser knows about settled Stealth payments, so scans stop repeating
- * work for them. Two kinds of mark, each a hash; neither ever hides funds the
- * chain says are still there.
+ * work for them. All marks are opaque hashes.
  *
  * - Announcement mark: this browser's claim of the payment was mined and is
- *   {@link SETTLED_CONFIRMATIONS} blocks deep with a successful receipt (the
+ *   {@link SETTLED_CONFIRMATIONS} blocks deep with a successful UserOperationEvent (the
  *   verified op pays the full announced amount). A scan skips the announcement
  *   before the match: no factory `getAddress`, no balance read, never listed, so
  *   never prepared. Written only by {@link markSettledWhenFinal}; an unconfirmed,
  *   pending, refused or failed claim writes nothing.
+ * - Legacy v1 announcements proved only bundle success. Recheck them in the
+ *   ordinary scan. Cache a confirmed zero separately from operation proof.
  * - Address mark: the service answered prepare with `already_claimed`. That is
  *   evidence about the stealth ADDRESS (prepare sends only the address), so it is
  *   keyed by address, and it skips nothing: the scan still reads the balance, and
@@ -38,12 +39,15 @@ import {
   type TransactionReceipt,
 } from "viem";
 import type { StealthAnnouncement, StealthPayment } from "@xochi/signer";
+import { claimLanded } from "./claimReceipts.js";
 import { STORAGE_KEYS } from "../constants.js";
 
 type AccountScheme = NonNullable<StealthPayment["accountScheme"]>;
 
 const SCHEMES: readonly AccountScheme[] = ["eip7702", "simple_account"];
-const ANNOUNCEMENT_DOMAIN = stringToBytes("xochi-stealth-settled:v1");
+const LEGACY_DOMAIN = stringToBytes("xochi-stealth-settled:v1");
+const ANNOUNCEMENT_DOMAIN = stringToBytes("xochi-stealth-settled:v2");
+const EMPTY_DOMAIN = stringToBytes("xochi-stealth-checked-empty:v1");
 const ADDRESS_DOMAIN = stringToBytes("xochi-stealth-claimed-address:v1");
 const HEX32 = /^0x[0-9a-f]{64}$/;
 export const MAX_ENTRIES = 1000;
@@ -92,8 +96,32 @@ export function announcementMarkId(
   announcement: Pick<StealthAnnouncement, "txHash" | "logIndex">,
   scheme: AccountScheme,
 ): Hex {
+  return announcementId(ANNOUNCEMENT_DOMAIN, viewingKey, chainId, announcement, scheme);
+}
+
+function announcementId(
+  domain: Uint8Array,
+  viewingKey: Uint8Array,
+  chainId: number,
+  announcement: Pick<StealthAnnouncement, "txHash" | "logIndex">,
+  scheme: AccountScheme,
+): Hex {
   const row = `${chainId}:${announcement.txHash.toLowerCase()}:${announcement.logIndex}:${scheme}`;
-  return sha256(concat([ANNOUNCEMENT_DOMAIN, viewingKey, stringToBytes(row)]));
+  return sha256(concat([domain, viewingKey, stringToBytes(row)]));
+}
+
+/** A cached zero applies only to the same account and metadata we actually read. */
+export function legacyBalanceMarks(
+  ids: ReadonlySet<Hex>,
+  viewingKey: Uint8Array,
+  chainId: number,
+  announcement: StealthAnnouncement,
+  scheme: AccountScheme,
+) {
+  const legacy = announcementId(LEGACY_DOMAIN, viewingKey, chainId, announcement, scheme);
+  const target = `${announcement.stealthAddress}:${announcement.metadata}`.toLowerCase();
+  const empty = sha256(concat([EMPTY_DOMAIN, viewingKey, legacy, stringToBytes(target)]));
+  return { legacy, empty, needsCheck: ids.has(legacy), checkedEmpty: ids.has(empty) };
 }
 
 /** The address mark id: the service said this stealth address's payout is claimed. */
@@ -156,12 +184,14 @@ export interface FinalityOptions {
   now?: () => number;
   /** Stops the wait, writing nothing (the wallet or keys changed, or the panel closed). */
   signal?: AbortSignal;
+  /** A scanner can lose authority before React runs effect cleanup. */
+  isCurrent?: () => boolean;
   /** Observe the final receipt without another RPC or changing scan eligibility. */
   onFinal?: (receipt: TransactionReceipt) => void;
 }
 
 /**
- * Write `id` once `txHash` has a successful receipt {@link SETTLED_CONFIRMATIONS}
+ * Write `id` only for the verified operation in a successful receipt {@link SETTLED_CONFIRMATIONS}
  * blocks deep. Gives up, writing nothing, on a reverted receipt or after
  * `timeoutMs`, or when `signal` aborts; a claim dropped by a reorg never finalizes,
  * so its announcement is scanned as before. True when the mark was written.
@@ -169,6 +199,7 @@ export interface FinalityOptions {
 export async function markSettledWhenFinal(
   client: Pick<PublicClient, "getTransactionReceipt" | "getBlockNumber">,
   txHash: Hex,
+  opHash: string,
   id: Hex,
   {
     confirmations = SETTLED_CONFIRMATIONS,
@@ -177,24 +208,31 @@ export async function markSettledWhenFinal(
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now = Date.now,
     signal,
+    isCurrent,
     onFinal,
   }: FinalityOptions = {},
 ): Promise<boolean> {
   const deadline = now() + timeoutMs;
   for (;;) {
-    if (signal?.aborted) return false;
+    if (signal?.aborted || isCurrent?.() === false) return false;
     let final: TransactionReceipt | undefined;
     try {
       const receipt = await client.getTransactionReceipt({ hash: txHash });
-      if (receipt.status !== "success") return false;
+      if (
+        receipt.status !== "success" ||
+        typeof receipt.blockNumber !== "bigint" ||
+        receipt.blockNumber < 0n
+      )
+        return false;
       const head = await client.getBlockNumber({ cacheTime: 0 });
       if (head - receipt.blockNumber + 1n >= confirmations) final = receipt;
     } catch (err) {
       // Not mined yet, or a transient RPC failure: keep waiting until the deadline.
       console.debug("[stealthSettled] Claim receipt not final yet", err);
     }
-    if (signal?.aborted) return false;
+    if (signal?.aborted || isCurrent?.() === false) return false;
     if (final) {
+      if (!claimLanded(final, txHash, opHash)) return false;
       markStealthSettled(id);
       onFinal?.(final);
       return true;

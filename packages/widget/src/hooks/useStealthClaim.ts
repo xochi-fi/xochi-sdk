@@ -60,7 +60,7 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { TRUSTED_7702_DELEGATES, type ClaimErrorCategory } from "@xochi/client";
-import { claimLanded, fillKey, type ClaimReceipt } from "../lib/claimReceipts.js";
+import { fillKey, type ClaimReceipt } from "../lib/claimReceipts.js";
 import { formatTokenAmount } from "../utils/format.js";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { bytesToHex, erc20Abi, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
@@ -851,16 +851,10 @@ export function useStealthClaim(): UseStealthClaimReturn {
           payout.announcedAmount.toString(),
         ),
       };
-      void markSettledWhenFinal(client, txHash, id, {
+      void markSettledWhenFinal(client, txHash, opHash, id, {
         signal,
-        onFinal: (mined) => {
-          if (
-            signal.aborted ||
-            currentAuthorityRef.current !== authority ||
-            !scanner.isCurrentAuthority() ||
-            !claimLanded(mined, txHash, opHash)
-          )
-            return;
+        isCurrent: () => currentAuthorityRef.current === authority && scanner.isCurrentAuthority(),
+        onFinal: () => {
           setClaimState((prev) =>
             prev.authority !== authority || prev.receipts.some((row) => row.id === id)
               ? prev

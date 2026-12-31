@@ -18,13 +18,31 @@ export interface ClaimReceipt {
 export function claimLanded(receipt: TransactionReceipt, txHash: string, opHash: string): boolean {
   if (
     receipt.status !== "success" ||
+    !/^0x[0-9a-f]{64}$/i.test(txHash) ||
+    !/^0x[0-9a-f]{64}$/i.test(opHash) ||
+    !Array.isArray(receipt.logs) ||
+    typeof receipt.transactionHash !== "string" ||
     receipt.transactionHash.toLowerCase() !== txHash.toLowerCase()
   )
     return false;
   return parseEventLogs({
     abi: entryPoint08Abi,
     eventName: "UserOperationEvent",
-    logs: receipt.logs.filter((log) => log.address.toLowerCase() === ENTRYPOINT_V08_ADDRESS),
+    // Reject removed, cross-transaction and noncanonical event encodings before decoding.
+    logs: receipt.logs.filter(
+      (log) =>
+        typeof log?.address === "string" &&
+        log.address.toLowerCase() === ENTRYPOINT_V08_ADDRESS &&
+        !log.removed &&
+        (log.transactionHash == null ||
+          (typeof log.transactionHash === "string" &&
+            log.transactionHash.toLowerCase() === txHash.toLowerCase())) &&
+        Array.isArray(log.topics) &&
+        log.topics.length === 4 &&
+        log.topics.every((topic) => typeof topic === "string" && /^0x[0-9a-f]{64}$/i.test(topic)) &&
+        typeof log.data === "string" &&
+        /^0x[0-9a-f]{256}$/i.test(log.data),
+    ),
   }).some(({ args }) => args.success && args.userOpHash.toLowerCase() === opHash.toLowerCase());
 }
 

@@ -34,7 +34,13 @@ import {
   type StealthPayment,
 } from "@xochi/signer";
 import { SIMPLE_ACCOUNT_FACTORY, isTrustedStealthFactory } from "@xochi/client";
-import { addressMarkId, announcementMarkId, settledScheme } from "./stealthSettled.js";
+import {
+  addressMarkId,
+  announcementMarkId,
+  legacyBalanceMarks,
+  markStealthSettled,
+  settledScheme,
+} from "./stealthSettled.js";
 
 // getAddress(owner, salt) -> counterfactual SimpleAccount address.
 // Riddler derives the same value via an on-chain eth_call to this method
@@ -181,6 +187,8 @@ export interface StealthScanOptions {
   ignoreSettled?: boolean;
   /** Collects marks a live balance at or above the announced amount disproves. */
   disproved?: Hex[];
+  /** Guard legacy cache updates across an asynchronous balance read. */
+  isCurrent?: () => boolean;
 }
 
 /** A scanned payment, with what the service said about its address. */
@@ -390,7 +398,29 @@ export async function scanAnnouncements(
       });
     }
 
+    const marks =
+      options.settled?.size && payment.accountScheme
+        ? legacyBalanceMarks(
+            options.settled,
+            viewingPrivKey,
+            chainId,
+            announcement,
+            payment.accountScheme,
+          )
+        : undefined;
+    if (marks?.checkedEmpty && !options.ignoreSettled) {
+      payment.stealthPrivKey.fill(0);
+      options.onEmpty?.(announcement);
+      continue;
+    }
     const balance = await readSettledBalance(payment, client);
+    if (marks && balance && options.isCurrent?.() !== false) {
+      if (marks.needsCheck) {
+        options.disproved?.push(marks.legacy);
+        if (balance.balance === 0n) markStealthSettled(marks.empty);
+      }
+      if (marks.checkedEmpty && balance.balance > 0n) options.disproved?.push(marks.empty);
+    }
     if (!balance && payout) {
       failure ??= { cause: new Error("Some Stealth balances could not be checked.") };
     }

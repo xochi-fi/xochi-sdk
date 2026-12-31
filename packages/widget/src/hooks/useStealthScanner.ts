@@ -575,6 +575,7 @@ export function useStealthScanner({
                 settled,
                 ignoreSettled: history !== undefined,
                 disproved,
+                isCurrent: isCurrentAuthority,
               },
             );
           } catch (err) {
