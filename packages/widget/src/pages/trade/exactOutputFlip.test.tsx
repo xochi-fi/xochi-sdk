@@ -156,7 +156,8 @@ describe("receive amount on an exact-output route", () => {
       await renderTrade(<SwapPanel />, { connected: true });
       await waitFor(() => expect(receiveField().readOnly).toBe(false), WAIT);
 
-      fireEvent.change(receiveField(), { target: { value: "1000" } });
+      // Typed over a payout that read "<0.000001".
+      fireEvent.change(receiveField(), { target: { value: "<1000" } });
       await waitFor(() => expect(payField().value).toBe("1,002.004009"), WAIT);
       expect(receiveField().value).toBe("1000");
       const last = requested.at(-1);
@@ -285,6 +286,21 @@ it("removes only the failed chain's funding choices after a refresh error", asyn
   });
   await screen.findByRole("button", arb, WAIT);
   expect(port.signed).toEqual([]);
+});
+
+it("states a small balance as <0.01 among Cash out's funding choices", async () => {
+  recordQuotes(EXACT_OUTPUT_CAPABILITIES);
+  const port = memoryOfframpPort({ account: TEST_ACCOUNT, makerRails: ["wise"] });
+  port.spendable = async () => 0n;
+  await renderTrade(
+    <OfframpPortContext value={port}>
+      <Trade look={FULL_LOOK} embed={{ initialMode: "offramp" }} />
+    </OfframpPortContext>,
+    { connected: true, tokenBalance: 4_000n },
+  );
+  fireEvent.change(screen.getByLabelText("USDC to cash out"), { target: { value: "5" } });
+  const choice = { name: "Use <0.01 USDC on Arbitrum" };
+  expect((await screen.findByRole("button", choice, WAIT)).textContent).toContain("<0.01");
 });
 
 it.each([true, false])(

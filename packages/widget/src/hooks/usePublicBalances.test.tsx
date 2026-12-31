@@ -218,14 +218,13 @@ describe("public wallet balance consumers", () => {
     expect(screen.queryByText("No balances")).toBeNull();
   });
 
-  it("keeps the unwrap balance unknown and prevents Max or submission when WETH was not read", async () => {
+  it("keeps the unwrap balance unknown and prevents picking or submission when WETH was not read", async () => {
     await renderBalances({ failAll: true });
     fireEvent.click(screen.getByRole("button", { name: "Toggle holdings detail" }));
     fireEvent.click(screen.getByRole("button", { name: "Unwrap WETH" }));
     const dialog = screen.getByRole("dialog", { name: "Unwrap WETH" });
-    const balance = within(dialog).getByRole("button", { name: "-- WETH" }) as HTMLButtonElement;
-    expect(balance.disabled).toBe(true);
-    fireEvent.click(balance);
+    expect(within(dialog).getByText("-- WETH")).toBeTruthy();
+    expect(within(dialog).queryByRole("slider")).toBeNull();
     const amount = within(dialog).getByLabelText("Unwrap amount") as HTMLInputElement;
     expect(amount.value).toBe("");
     fireEvent.change(amount, { target: { value: "1" } });

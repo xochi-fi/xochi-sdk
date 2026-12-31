@@ -63,11 +63,38 @@ describe("usePreferencesSource", () => {
   it("ignores a tampered saved entry field by field", () => {
     localStorage.setItem(
       PREFERENCES_STORAGE_KEY,
-      JSON.stringify({ country: "KP", locale: "nope", currency: "GBP" }),
+      JSON.stringify({ country: "KP", locale: "nope", currency: "SEK" }),
     );
     const { result } = renderHook(() => usePreferencesSource(null));
     expect(result.current.preferences.locale).toBe("fr");
     expect(result.current.preferences.country).not.toBe("KP");
+    expect(result.current.preferences.currency).not.toBe("SEK");
+  });
+
+  it("standalone in the UK: GBP by default; the reader's saved choice and the URL win", () => {
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...real.call(this), timeZone: "Europe/London" };
+    });
+    const currency = (bridge: HostConnection | null = null) => {
+      const { result, unmount } = renderHook(() => usePreferencesSource(bridge));
+      const { preferences } = result.current;
+      unmount();
+      return preferences.currency;
+    };
+    expect(currency()).toBe("GBP");
+    window.history.replaceState(null, "", "/embed?fiatCurrency=EUR");
+    expect(currency()).toBe("EUR");
+    // Framed by a host that sets none, the default holds; one it sets wins.
+    expect(currency(fakeHost(null).bridge)).toBe("EUR");
+    window.history.replaceState(null, "", "/embed");
+    expect(currency(fakeHost(null).bridge)).toBe("GBP");
+    const host = fakeHost({ country: "GB", locale: "en-GB", currency: "USD" });
+    expect(currency(host.bridge)).toBe("USD");
+    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ currency: "CHF" }));
+    expect(currency()).toBe("CHF");
   });
 
   it("framed: follows the host's URL, then its live message, and offers no picker", () => {

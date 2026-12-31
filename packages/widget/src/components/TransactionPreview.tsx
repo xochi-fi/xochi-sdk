@@ -16,13 +16,8 @@ import type {
   OriginApproval,
 } from "../types/intent.js";
 import { PAYMENT_METHODS, paysNoGas, resolvePaymentMethod } from "../types/intent.js";
-import {
-  checkedAddress,
-  formatTokenAmount,
-  payoutDisplayDecimals,
-  safeBigInt,
-} from "../utils/format.js";
-import { extractPullAmount } from "@xochi/client";
+import { checkedAddress, formatTokenAmount, formatPayout, safeBigInt } from "../utils/format.js";
+import { tokenLabel, extractPullAmount } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
 import { servedFees } from "../lib/feesLabel.js";
 import { convertedFiat } from "../lib/fiatDisplay.js";
@@ -75,8 +70,8 @@ interface TransactionPreviewProps {
   unlimitedApproval: boolean;
   setUnlimitedApproval: (enabled: boolean) => void;
   /**
-   * Seconds until the quote hard-expires. The modal pauses auto-refresh, so
-   * this counts down to expiry; at 0 the modal's expired notice takes over.
+   * Seconds until the quote hard-expires. A silent refresh normally replaces
+   * the quote first; at 0 the modal's expired notice takes over.
    */
   quoteExpiresIn?: number | null;
   /** A firm long-tail quote's verified terms (`intent.longTailTerms`). */
@@ -123,7 +118,8 @@ export function TransactionPreview({
   const fiat = (usd: number | null): string =>
     usd == null ? "--" : (convertedFiat(usd, currency, livePrices) ?? usdLabel(usd));
 
-  // The modal pauses auto-refresh, so this counts to hard expiry (no buffer).
+  // Counts to hard expiry (no buffer). A silent refresh replaces the quote before
+  // then, and its numbers; when none lands, the count reaches 0.
   // Hidden while signing; at 0 the modal's expired notice takes over.
   const secondsLeft =
     !isLoading && quoteExpiresIn != null && quoteExpiresIn > 0 ? quoteExpiresIn : null;
@@ -133,14 +129,10 @@ export function TransactionPreview({
   const toAmount = safeBigInt(quote.toAmount);
 
   // Format values
-  const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, 6);
+  const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, fromDecimals);
   const toFormatted = formatTokenAmount(toAmount, toDecimals, 6);
   // The payout as the panel headline prints it, so the two never differ.
-  const toLabel = formatTokenAmount(
-    toAmount,
-    toDecimals,
-    payoutDisplayDecimals(toAmount, toDecimals),
-  );
+  const toLabel = formatPayout(toAmount, toDecimals);
 
   // Origin-pull transparency (#170): the signed pull authorizes the solver to
   // collect exactly the input. Since it always matches, restating it ("Authorized
@@ -207,9 +199,9 @@ export function TransactionPreview({
   const isDepositRoute = !!quote.depositAddress;
   // What the confirm button starts, and what it costs.
   const nextStep = isDepositRoute
-    ? `Next: a ${fromSymbol} deposit address. Nothing to sign.`
+    ? `Next: a ${tokenLabel(fromSymbol)} deposit address. Nothing to sign.`
     : approvalFirst === "required"
-      ? `Next: approve ${fromSymbol} (gas), sign ${signCount}.`
+      ? `Next: approve ${tokenLabel(fromSymbol)} (gas), sign ${signCount}.`
       : approvalFirst === "unknown"
         ? `Next: sign ${signCount}. May need an approval (gas).`
         : paysNoGas(paymentMethod, approval)
@@ -232,15 +224,17 @@ export function TransactionPreview({
           <FlowArrow />
           <span className="sr-only">You get</span>
           {quote.delivery === "at_least" && <span className="flow-line__word">at least</span>}
-          <b className="tx-preview-amount-value">{toLabel}</b>
-          <TokenMark
-            symbol={toSymbol}
-            chainId={
-              destination.recipientTag !== undefined || destination.type === "aztec"
-                ? "zkmoney"
-                : toChainId
-            }
-          />
+          <span className="tx-preview-payout">
+            <b className="tx-preview-amount-value">{toLabel}</b>
+            <TokenMark
+              symbol={toSymbol}
+              chainId={
+                destination.recipientTag !== undefined || destination.type === "aztec"
+                  ? "zkmoney"
+                  : toChainId
+              }
+            />
+          </span>
           <ModeTag mode={mode} />
         </div>
         {(payeeName || recipientValue) && (
@@ -264,7 +258,7 @@ export function TransactionPreview({
                 <div className="tx-preview-fee-row">
                   <span>Authorized to collect</span>
                   <span>
-                    {pullAmountFormatted} {fromSymbol}
+                    {pullAmountFormatted} {tokenLabel(fromSymbol)}
                   </span>
                 </div>
               )}
@@ -327,7 +321,7 @@ export function TransactionPreview({
                 {approval === "covered"
                   ? "Already approved. Any unlimited approval stays active."
                   : unlimitedApproval
-                    ? `Unlimited ${fromSymbol} approval to Permit2 stays active. Each ${action} still needs your signature.`
+                    ? `Unlimited ${tokenLabel(fromSymbol)} approval to Permit2 stays active. Each ${action} still needs your signature.`
                     : "Approves this amount only. Later ones need gas again."}
               </p>
               {approval !== "covered" && (

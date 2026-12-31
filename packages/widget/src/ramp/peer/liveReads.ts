@@ -24,7 +24,7 @@ import type {
   PeerMakerIO,
 } from "./offramp.js";
 import { readMarketRate } from "./marketRate.js";
-import { IDENTITY_RAILS, paysOut } from "./payouts.js";
+import { IDENTITY_RAILS, paysOut, SMALLEST_PURCHASE } from "./payouts.js";
 import type { MakerExecutionTerms } from "./sdkMaker.js";
 import type { ProtectedMakerMapping } from "./protectedMapping.js";
 import type { PeerDiscoveryOptions } from "./types.js";
@@ -112,8 +112,6 @@ const zero = "0x0000000000000000000000000000000000000000";
 function broken(): never {
   throw new Error("capability_unavailable");
 }
-/** The least one buyer may take, in USDC atomic units: 1 USDC. */
-const SMALLEST_PURCHASE = 1_000_000n;
 const DEPOSIT_QUERY = `query MakerDeposit($id: String!) {
  Deposit_by_pk(id: $id) { depositId chainId escrowAddress depositor token remainingDeposits outstandingIntentAmount totalAmountTaken totalWithdrawn blockNumber status }
  Intent(where: {depositId: {_eq: $id}}, limit: 1001) { intentHash amount status releasedAmount orchestratorAddress paymentAmount paymentCurrency }

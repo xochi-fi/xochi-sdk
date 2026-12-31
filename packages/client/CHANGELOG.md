@@ -6,10 +6,20 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ### Added
 
+- `USDC_E_ADDRESSES` exposes the read-only bridged USDC contract addresses for Optimism, Polygon and Arbitrum One without adding them to `TOKENS`.
+
+## [0.16.0] - 2026-12-31
+
+Pins `@xochi/signer` 0.19.0 for signing-domain validation and route limits.
+
+### Added
+
+- `tokenLabel` displays bridged USDC as `USDC.e` and leaves other token symbols unchanged.
 - The route model offers a firm long-tail sale paid in WETH, public or Stealth (item 664), under `expandedRoutes.longTail` alone; ETH payouts and WETH bought any other way still need `expandedRoutes.eth`. `RouteModelOptions` takes the machine's `longTailSellers` and `longTailDeployment`.
 
 - MAGIC on Arbitrum One is in the token registry (fee class volatile). `TokenInfo.longTail` marks a token that trades only as a long-tail sale; a host that lists `TOKENS` hides marked tokens unless it offers those sales.
 - `ExpandedRoutePolicy` carries the row's `settlement` and the chain's advertised `sellers` on a firm long-tail sale, so a change in either withdraws a held quote.
+- An available route from the route model carries `maxOrderUsd`, its row's own limit on one order (`max_order_usd`), when the row states one. Needs the `@xochi/signer` release that parses it.
 
 ### Fixed
 
@@ -26,7 +36,9 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ### Changed
 
-- A long-tail sale is listed only for a token the registry has under that address and symbol; a preview may also name one the registry has under neither. A new long-tail token needs a registry entry before a firm sale of it is offered.
+- A token trades, on either side and in a preview too, only when the matrix states the chain, address, symbol and decimals this client holds for it (`tradedToken`); any other token is dropped with its routes. Besides the registry that is bridged USDC on Optimism, Polygon and Arbitrum, native ETH where it is the chain's own asset, BTC, SOL, and USDC on Solana. A new token needs a client release before it is offered.
+- An expanded quote request (`expandedQuote`) for a token this client does not hold at the stated chain and address is refused before it is sent, a hand-built one included: `validateSwapParams` answers, and `getQuote` rejects, with "This route is not available right now." An ordinary request is not affected.
+- A quote whose signing domain is missing, or not on its origin chain, is refused when it arrives. Needs the `@xochi/signer` release that checks it.
 - With `expandedRoutes.longTail` off, a token the registry marks `longTail` is listed nowhere, whatever class the matrix gives it.
 - A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
 - A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.

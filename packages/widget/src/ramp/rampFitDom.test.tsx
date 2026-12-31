@@ -102,6 +102,8 @@ function check(state: State, root: Element = document.body): void {
 const PAYEE = "synthetic-own-handle-42";
 
 async function cashOut(port: ReturnType<typeof memoryOfframpPort>) {
+  // With a balance, as nearly everyone cashing out: the slider is on every step.
+  port.spendable = async () => 100_000_000n;
   await renderTrade(
     <OfframpPortContext value={port}>
       <Trade look={FULL_LOOK} />

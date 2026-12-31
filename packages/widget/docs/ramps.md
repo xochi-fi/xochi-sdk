@@ -14,9 +14,9 @@ restriction.
 
 The full layout (`layout=full`) reads it once on mount and narrows what it
 renders (`src/pages/trade/embedNarrowing.ts`): a tab, mode or destination the
-host leaves out is hidden. Trade opens on Swap by default and offers Swap, Buy and Cash out. Send offers Wallet
+host leaves out is hidden. Trade opens on Swap by default and offers Swap, Buy and Cash out. Transfer offers Wallet
 address and Stealth. Narrowing `rampProviders` to exclude `peer` hides Buy and
-Cash out. Stealth send depends on Swap for settlement. Trade and Send are hidden
+Cash out. Stealth send depends on Swap for settlement. Trade and Transfer are hidden
 when their respective lists have no supported options. `initialTab` and
 `initialMode` pick among what remains, else Trade and Swap. `layout=swap` ignores
 these parameters.
@@ -39,7 +39,7 @@ Trade/Buy (`onramp`) and Trade/Cash out (`offramp`) show live Peer rails
 through `fetchPeerCapabilities` (`src/ramp/availability/`). The critical facts
 (public Base settlement, what the fiat counterparty sees, the Peer/TEE
 dependency) are shown before any rail on Buy. Cash out shows them, with the
-Peer escrow's address, behind one (i) on every step, beside `Max`; its setup
+Peer escrow's address, behind one (i) on every step, beside the amount slider; its setup
 step says the account must be the user's own, and shows what the app pays
 (`indicative`: read once, never on a timer, and never an estimate to hold). Only an offer that
 `checkRampOffer` accepts at the current clock is a radio; every other state (`setup_required`, `temporarily_unavailable`
@@ -67,7 +67,10 @@ readiness on live Peer offers, and drives the lifecycle through S4's
    (`offrampCanaryCapAtomic`) shows its reason and reads no rails.
 2. Review, on the line the amount is typed in: the app, an approximate payout
    (never a locked rate or an ETA) and its currency; under it the minimum, the
-   estimate's expiry and `Max`, the payee, and the hold.
+   estimate's expiry, the payee, and the hold. With a known balance a slider picks
+   the amount, from 1 USDC to the smaller of the balance and the canary cap
+   (no read: Peer sets no most, and the same least for every app). A move is an amount change like typing: nothing is read while it is held,
+   and once on release.
    The payee must be the user's own account; it is masked once entered and is
    passed only to the provider-private `setOwnAccount`. An estimate past
    `expires_at` cannot be confirmed.

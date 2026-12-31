@@ -71,7 +71,7 @@ export function ctx(over: Partial<Context> = {}, wallet: Partial<Context["wallet
 /** A full XochiIntent v3 message for the default `ctx()` trade. */
 export function intentTypedData(over: Record<string, unknown> = {}): Eip712TypedData {
   return {
-    domain: { name: "Xochi", version: "3", chainId: 8453 },
+    domain: { name: "Xochi", version: "3", chainId: Number(over.fromChainId ?? 8453) },
     types: XOCHI_TYPES,
     primaryType: "XochiIntent",
     message: {

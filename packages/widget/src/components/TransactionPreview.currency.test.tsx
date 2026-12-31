@@ -2,8 +2,8 @@
 
 /**
  * The confirm sheet's values in the display currency (review item 7): with
- * EUR chosen and a live EURe print, the transfer rows and the fee row read in
- * euros; in USD they keep their USD wording.
+ * EUR or GBP chosen and a live EURe or tGBP print, the transfer rows and the fee
+ * row read in it; in USD they keep their USD wording.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +20,11 @@ vi.mock("../hooks/usePrices.js", () => ({
     prices: { DAI: 1 },
     isLive: true,
     isLoading: false,
-    livePrices: { DAI: { price: 1, updatedAt: 1 }, EURe: { price: 1.25, updatedAt: 1 } },
+    livePrices: {
+      DAI: { price: 1, updatedAt: 1 },
+      EURe: { price: 1.25, updatedAt: 1 },
+      tGBP: { price: 1.28, updatedAt: 1 },
+    },
     estimateUsd: (amount: number | string, symbol: string) =>
       symbol === "DAI" ? Number(amount) : null,
   }),
@@ -73,6 +77,11 @@ describe("confirm sheet display currency", () => {
     expect(show("EUR")).toBe("€0.80 to €0.80");
     const fee = screen.getByText(/^Fee /).textContent ?? "";
     expect(fee).toMatch(/^Fee ~€0\.08 \(/);
+  });
+
+  it("reads them in pounds when GBP is chosen", () => {
+    expect(show("GBP")).toBe("£0.78 to £0.78");
+    expect(screen.getByText(/^Fee /).textContent).toMatch(/^Fee ~£0\.08 \(/);
   });
 
   it("keeps the USD wording in USD", () => {

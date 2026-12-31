@@ -115,7 +115,7 @@ describe("frame locks", () => {
     expect(enabledControls(sendRow())).toEqual([]);
     expect(screen.queryByRole("button", { name: /^USDT - Change token$/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^On Optimism - Change network$/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Use max balance/ })).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
     // The flip would move the route off the lock.
     const flip = screen.getByRole("button", { name: /swap direction/i });
     expect((flip as HTMLButtonElement).disabled).toBe(true);

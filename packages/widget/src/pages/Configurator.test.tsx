@@ -99,7 +99,7 @@ function renderConfigurator() {
 
 /** Drill into a section from the settings list. */
 type SectionName =
-  | "Tabs, Trade and Send"
+  | "Tabs, Trade and Transfer"
   | "Route"
   | "Allowed assets"
   | "Privacy"
@@ -646,7 +646,7 @@ describe("get code and shared configuration", () => {
   it("previews and exports Cash out as a Trade mode", async () => {
     renderConfigurator();
     await liveMatrix();
-    openSection("Tabs, Trade and Send");
+    openSection("Tabs, Trade and Transfer");
 
     const modes = within(screen.getByRole("group", { name: "Trade modes" }));
     expect(

@@ -49,6 +49,7 @@ import {
   type QuoteRequest,
   type QuoteResponse,
 } from "../machine/wire.js";
+import { validateTradedTokens } from "../machine/validateRequest.js";
 import {
   parseJsonObject,
   readCappedBytes,
@@ -1297,6 +1298,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       ) {
         throw new Error("Invalid high-fee acknowledgement token");
       }
+      const [refusal] = validateTradedTokens(request);
+      if (refusal) throw new Error(refusal);
       const signal = opts?.signal;
       if (signal?.aborted) throw abortReason(signal);
       const authority = {

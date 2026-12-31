@@ -2,17 +2,15 @@
    `components/TokenPicker.tsx`). A sub-page over the widget: the page colour
    behind one frame like the swap card's (up to 440 px, 10 px padding, 8 px
    radius), holding:
-   - the head: Back (44 px) and "Select Token · From" / "Select Network · To";
-   - Popular: one-tap chips, the token's logo with its network's badge, 44 px;
-   - the search ("Token symbol, name, or address" / "Name or chain ID") in the
-     well, 44 px;
-   - the listbox: 52 px rows (logo, symbol over name or the reason it can't be
-     picked, the networks' badges and the balance), the chosen one lit
-     (--cd-sel-bg with its hairline), the focused one ringed; a row that can't
-     be picked keeps t1 text and a dashed edge, never colour alone. The list
-     scrolls inside the frame; the page never scrolls sideways. Under 320 px
-     of frame, a row's badges and balance go under its name, the balance
-     wraps, and the word "Balance" gives way (the option's name keeps it).
+   - the search and Close, over the network chips; on the network step Back,
+     the token's logo and symbol, and the search, on one line;
+   - the rows, at least 52 px: the logo, the symbol over its networks'
+     badges (a lone network's address beside its badge) or the reason it can't
+     be picked, the balance over its value, then an arrow or a copy button;
+     the chosen one lit (--cd-sel-bg with its hairline), the focused one
+     ringed; a row that can't be picked keeps t1 text and a dashed edge, never
+     colour alone. The list scrolls inside the frame; the page never scrolls
+     sideways.
    - One status line when the wallet's balances are loading or failed.
    - "Transfer possible" on the receive side: info icon and words in the link
      colour. */
@@ -24,7 +22,6 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  box-sizing: border-box;
   padding: 12px max(8px, env(safe-area-inset-right, 0px)) 12px
     max(8px, env(safe-area-inset-left, 0px));
   overflow: hidden;
@@ -36,7 +33,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-sizing: border-box;
   width: 100%;
   max-width: 440px;
   max-height: 100%;
@@ -48,7 +44,6 @@
   border: 1px solid var(--cd-edge);
   border-radius: 8px;
   box-shadow: var(--shadow-md);
-  container: cd-picker / inline-size;
 }
 
 :root[data-look="candidate-d"] .cd-picker__head {
@@ -58,12 +53,11 @@
   min-width: 0;
 }
 
-:root[data-look="candidate-d"] .cd-picker__back {
+:root[data-look="candidate-d"] :is(.cd-picker__back, .cd-picker__close) {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
   width: 44px;
   height: 44px;
   padding: 0;
@@ -74,7 +68,11 @@
   cursor: pointer;
 }
 
-:root[data-look="candidate-d"] .cd-picker__back:hover {
+:root[data-look="candidate-d"] .cd-picker__close {
+  border-color: transparent;
+}
+
+:root[data-look="candidate-d"] :is(.cd-picker__back, .cd-picker__close):hover {
   background: var(--cd-sel-bg);
   border-color: var(--cd-sel-bd);
 }
@@ -97,8 +95,7 @@
   color: var(--cd-t2);
 }
 
-/* The token step's head: one search field (a symbol, a name or a pasted
-   address) and Close beside it. */
+/* Each step's head: the search with Close, or Back, the token and the search. */
 :root[data-look="candidate-d"] .cd-picker__searchline {
   display: flex;
   align-items: center;
@@ -109,26 +106,6 @@
 :root[data-look="candidate-d"] .cd-picker__searchline > .cd-picker__search {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-:root[data-look="candidate-d"] .cd-picker__close {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  color: var(--cd-t4);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-:root[data-look="candidate-d"] .cd-picker__close:hover {
-  background: var(--cd-sel-bg);
-  border-color: var(--cd-sel-bd);
 }
 
 /* Networks: All, a square chip per network's mark, More. One row; More
@@ -149,7 +126,6 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
   min-width: 44px;
   height: 44px;
   padding: 0 10px;
@@ -199,19 +175,11 @@
   }
 }
 
-/* A token's logo, with its network's badge. */
-
 :root[data-look="candidate-d"] .cd-picker__icon {
-  position: relative;
   display: inline-flex;
   flex-shrink: 0;
   width: 28px;
   height: 28px;
-}
-
-:root[data-look="candidate-d"] .cd-picker__icon--small {
-  width: 22px;
-  height: 22px;
 }
 
 :root[data-look="candidate-d"] .cd-picker__logo {
@@ -221,17 +189,9 @@
   border-radius: 50%;
 }
 
-:root[data-look="candidate-d"] .cd-picker__badge {
-  position: absolute;
-  right: -3px;
-  bottom: -2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-}
-
 :root[data-look="candidate-d"] .cd-picker__chosen {
   display: flex;
+  flex-shrink: 0;
   margin: 0;
   align-items: center;
   gap: 8px;
@@ -253,7 +213,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  box-sizing: border-box;
   /* 44 px inside its 1 px edge: the field itself is the 44 px target. */
   min-height: 46px;
   padding: 0 12px 0 10px;
@@ -274,7 +233,6 @@
   align-items: center;
   justify-content: flex-start;
   flex-shrink: 0;
-  box-sizing: border-box;
   width: 22px;
   height: 24px;
   color: var(--cd-t2);
@@ -311,7 +269,7 @@
   }
 }
 
-/* The listbox */
+/* The rows */
 :root[data-look="candidate-d"] .cd-picker__list {
   display: flex;
   flex-direction: column;
@@ -324,12 +282,16 @@
   overscroll-behavior: contain;
 }
 
+:root[data-look="candidate-d"] .cd-picker__item {
+  position: relative;
+  flex-shrink: 0;
+}
+
 :root[data-look="candidate-d"] .cd-picker__row {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
-  box-sizing: border-box;
   width: 100%;
   min-height: 52px;
   padding: 6px 8px;
@@ -340,6 +302,29 @@
   border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
+}
+
+/* A symbol or a network's name is never cut: a figure with no room beside it
+   goes under it (a 360 px widget at 125 %). Reserve the short contract as well as the name. */
+:root[data-look="candidate-d"] .cd-picker__item > .cd-picker__row {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__item .cd-picker__text {
+  min-width: min-content;
+}
+
+:root[data-look="candidate-d"] .cd-picker__item .cd-picker__text > .cd-picker__muted {
+  width: 0;
+  min-width: 100%;
+}
+
+:root[data-look="candidate-d"]
+  .cd-picker__row:not(:last-child)
+  .cd-picker__text
+  > .cd-picker__muted {
+  width: max-content;
 }
 
 :root[data-look="candidate-d"] .cd-picker__row:hover:not([aria-disabled="true"]) {
@@ -379,6 +364,19 @@
   color: var(--cd-t4);
 }
 
+/* The name beside its symbol, when the search found it by name: it is cut, the symbol never. */
+:root[data-look="candidate-d"] .cd-picker__symbol:has(> .cd-picker__muted) {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+:root[data-look="candidate-d"] .cd-picker__symbol > .cd-picker__muted {
+  flex: 1;
+  width: 0;
+  font-weight: 400;
+}
+
 :root[data-look="candidate-d"] .cd-picker__muted {
   overflow: hidden;
   font-size: 11px;
@@ -394,7 +392,10 @@
 }
 
 /* Why a row can't be picked is the point of the line: it wraps, never cut. */
-:root[data-look="candidate-d"] .cd-picker__row[aria-disabled="true"] .cd-picker__muted {
+:root[data-look="candidate-d"]
+  .cd-picker__row[aria-disabled="true"]
+  .cd-picker__text
+  > .cd-picker__muted {
   white-space: normal;
 }
 
@@ -402,18 +403,99 @@
   color: var(--cd-t2);
 }
 
-:root[data-look="candidate-d"] .cd-picker__end {
+:root[data-look="candidate-d"] .cd-picker__holding {
   display: flex;
   flex-shrink: 0;
+  margin-inline-start: auto;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--cd-t2);
+}
+
+:root[data-look="candidate-d"] .cd-picker__amount {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--cd-t4);
+}
+
+/* The row's 44 px end: an arrow, a copy button over the row, or nothing beside
+   an amount, so amounts line up. */
+:root[data-look="candidate-d"] .cd-picker__chevron {
+  position: absolute;
+  inset-inline-end: 15px;
+  rotate: -90deg;
+  color: var(--cd-t2);
+}
+
+/* Below a 304 px frame, make room for a four-digit CHF value beside the
+   short address. Keep the arrow and copy columns aligned. */
+@container cd-picker-viewport (max-width: 287px) {
+  :root[data-look="candidate-d"] .cd-picker__row {
+    padding-inline-start: 4px;
+    column-gap: 5px;
+  }
+}
+
+:root[data-look="candidate-d"]
+  .cd-picker__item
+  > .cd-picker__row:is(:not(:last-child), :has(> .cd-picker__chevron)) {
+  padding-inline-end: 44px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__row:last-child > .cd-picker__holding:last-child {
+  margin-inline-end: 36px;
+}
+
+:root[data-look="candidate-d"] .cd-picker__copy {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+}
+
+:root[data-look="candidate-d"] .cd-picker__copy > .icon-btn {
+  height: 100%;
+  color: var(--cd-t2);
+}
+
+/* A refused copy: the whole address, selected, between the row's logo and its
+   copy button, in place of what the row says there. The row keeps its box. */
+:root[data-look="candidate-d"] .cd-picker__whole {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 47px 44px;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  overflow-wrap: anywhere;
+  color: var(--cd-t4);
+  cursor: text;
+  user-select: text;
+}
+
+:root[data-look="candidate-d"]
+  .cd-picker__item:has(> .cd-picker__whole)
+  :is(.cd-picker__text, .cd-picker__holding) {
+  visibility: hidden;
 }
 
 :root[data-look="candidate-d"] .cd-picker__badges {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* A lone network's address: with no room beside the mark it goes whole, never cut. */
+:root[data-look="candidate-d"] .cd-picker__badges:has(> .cd-picker__muted) {
+  flex-wrap: wrap;
+  height: 16px;
+  overflow: hidden;
 }
 
 /* Network marks sit side by side, 16 px with a 4 px gap: an overlapped stack
@@ -427,19 +509,6 @@
 :root[data-look="candidate-d"] .cd-picker__more {
   font-size: 11px;
   color: var(--cd-t2);
-}
-
-:root[data-look="candidate-d"] .cd-picker__balance {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  white-space: nowrap;
-  color: var(--cd-t2);
-}
-
-:root[data-look="candidate-d"] .cd-picker__balance > svg {
-  flex-shrink: 0;
 }
 
 :root[data-look="candidate-d"] .cd-picker__transfer {
@@ -466,35 +535,4 @@
   padding: 16px 8px;
   font-size: 12px;
   color: var(--cd-t2);
-}
-
-/* A narrow frame (a 360 px widget at 125 %): the balance and badges go under
-   the name, so neither a symbol nor a network name is ever cut. */
-@container cd-picker (max-width: 320px) {
-  :root[data-look="candidate-d"] .cd-picker__row {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-
-  :root[data-look="candidate-d"] .cd-picker__end {
-    flex-basis: 100%;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 4px 10px;
-    min-width: 0;
-    padding-left: 38px;
-  }
-
-  /* The figure and symbol carry it; the option's name still says "balance". */
-  :root[data-look="candidate-d"] .cd-picker__balance-word {
-    display: none;
-  }
-
-  :root[data-look="candidate-d"] .cd-picker__balance {
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }

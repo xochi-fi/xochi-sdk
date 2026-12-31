@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatTokenAmount, payoutFieldDecimals, safeBigInt } from "./format.js";
+import { formatPayout, formatTokenAmount, payoutFieldDecimals, safeBigInt } from "./format.js";
 
 // Regression: a USD-formatted estimatedGasCost ("0.05") reached a wei BigInt()
 // call in QuoteDetails/TransactionPreview and white-screened the trade view.
@@ -24,6 +24,19 @@ describe("safeBigInt", () => {
   it("honors a custom fallback", () => {
     expect(safeBigInt("0.05", 7n)).toBe(7n);
     expect(safeBigInt(undefined, 42n)).toBe(42n);
+  });
+});
+
+describe("formatPayout", () => {
+  it.each([
+    [0n, "0"],
+    [1n, "<0.000001"],
+    [999_999_999_999n, "<0.000001"],
+    [1_000_000_000_000n, "0.000001"],
+    [2_100_000_000_000_000n, "0.0021"],
+    [1_234_567_890_000_000_000_000n, "1,234.56"],
+  ])("prints %s wei as %s", (raw, text) => {
+    expect(formatPayout(raw, 18)).toBe(text);
   });
 });
 

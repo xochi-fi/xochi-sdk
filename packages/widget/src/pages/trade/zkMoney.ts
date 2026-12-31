@@ -8,6 +8,8 @@
  * the tag, taking a fixed fee on arrival, so the figure shown is approximate.
  */
 
+import type { QuoteResponse } from "@xochi/client";
+
 /** Where a credited deposit shows up. */
 export const ZKMONEY_ACTIVITY_URL = "https://wallet.zk.money/activity";
 
@@ -21,6 +23,14 @@ export const ZKMONEY_ARRIVAL_NOTE = "zk.money takes about $0.40";
 /** Delivered DAI the Worker accepts per send, inclusive. */
 export const ZKMONEY_FLOOR_DAI = 1;
 export const ZKMONEY_CAP_DAI = 4900;
+
+/** The venue's limit refuses first; at the tag's cap or over it, the cap is what binds. */
+export function overCap(quote: QuoteResponse | null): boolean {
+  if (quote?.errorCategory !== "amount_too_large") return false;
+  const { maxOrderUsd = Infinity, maxToAmount = Infinity } = quote;
+  const limit = Math.min(maxOrderUsd, Number(maxToAmount) / 1e18);
+  return limit >= ZKMONEY_CAP_DAI && limit < Infinity;
+}
 
 /** The Worker's spelling of a tag: lowercase, no `@`, DNS-label characters. */
 const TAG_PATTERN = /^[a-z0-9-]{1,63}$/;

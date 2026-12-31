@@ -630,7 +630,7 @@ describe("runtime preferences", () => {
       { type: "xochi:preferences", preferences: null },
       { type: "xochi:preferences", preferences: { ...FR, country: "KP" } },
       { type: "xochi:preferences", preferences: { ...FR, locale: "zh-Hant" } },
-      { type: "xochi:preferences", preferences: { ...FR, currency: "GBP" } },
+      { type: "xochi:preferences", preferences: { ...FR, currency: "SEK" } },
       { type: "xochi:preferences", preferences: { ...FR, extra: 1 } },
       { type: "xochi:preferences", preferences: FR, extra: true },
     ]) {
@@ -643,7 +643,10 @@ describe("runtime preferences", () => {
     frame.receive({ type: "xochi:preferences", preferences: { ...FR } });
     expect(connection.preferences()).toEqual(FR);
     frame.receive({ type: "xochi:preferences", preferences: { ...FR, locale: "zh" } });
-    expect(seen.mock.calls).toEqual([[FR], [{ ...FR, locale: "zh" }]]);
+    const GB = { country: "GB", locale: "en-GB", currency: "GBP" };
+    frame.receive({ type: "xochi:preferences", preferences: GB });
+    expect(connection.preferences()).toEqual(GB);
+    expect(seen.mock.calls).toEqual([[FR], [{ ...FR, locale: "zh" }], [GB]]);
   });
 });
 

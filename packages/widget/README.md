@@ -6,6 +6,8 @@ The complete Xochi trading widget and configurator, extracted from the hosted im
 
 ## Install
 
+Browser floor: Chrome 120, Safari 17.4.
+
 ```bash
 npm install @xochi/widget react react-dom
 ```

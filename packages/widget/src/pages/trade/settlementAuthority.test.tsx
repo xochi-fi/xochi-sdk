@@ -223,7 +223,7 @@ let revokeFlowAuthority = noop;
 
 const flowIntent = (
   status: "quoted" | "signing" | "executing",
-  sign: () => void,
+  sign: UseIntentReturn["sign"],
   reset: () => void,
 ): UseIntentReturn => ({
   status,
@@ -278,6 +278,7 @@ const flowIntent = (
   acknowledgeHighFee: noop,
   signInForHighFeeReview: async () => false,
   dismissHighFeeReview: noop,
+  holdQuotes: () => undefined,
   allocateDepositRoute: () => Promise.resolve(false),
   sign,
   cancelSign: () => false,
@@ -302,7 +303,7 @@ function FlowAuthorityProbe({
   hostRecipientCurrent = true,
   cancelSign = () => false,
 }: {
-  sign: () => void;
+  sign: UseIntentReturn["sign"];
   reset: () => void;
   status?: "quoted" | "signing" | "executing";
   heldQuote?: UseIntentReturn["quote"];
@@ -332,15 +333,22 @@ function FlowAuthorityProbe({
     fromToken: TOKENS[BASE][0],
     toToken,
     routeCheck: { status: "supported" },
+    snapshotRoute: vi.fn(),
     applyRoute: noop,
     amount: "5",
     amountBigInt,
+    sliding: false,
+    slideAsks: false,
     insufficientBalance: false,
     currentBalance: 5_000_000n,
+    balanceFills: true,
+    routeMaxOffered: false,
     excessiveSlippage: false,
+    lossCopy: { title: "", line: "", reason: "", cause: "rate" },
     orderOutOfBounds: false,
     setAmount: noop,
     anchorReceive: noop,
+    selectedSettlement: "public",
     settlement: "public",
     settlementFix: authorized ? null : "route",
     destination:
@@ -405,6 +413,7 @@ describe("confirmation dispatch boundary", () => {
         amountBigInt={6_000_000n}
         sign={() => {
           signs += 1;
+          return true;
         }}
         reset={() => {
           resets += 1;
@@ -427,6 +436,7 @@ describe("confirmation dispatch boundary", () => {
       <FlowAuthorityProbe
         sign={() => {
           signs += 1;
+          return true;
         }}
         reset={() => {
           resets += 1;
@@ -456,7 +466,7 @@ describe("confirmation dispatch boundary", () => {
 
   it("binds the accepted tag through funding and persistence, not later form edits", async () => {
     const heldQuote = acceptedTagQuote();
-    const sign = vi.fn();
+    const sign = vi.fn(() => true);
     const reset = vi.fn();
     vi.stubGlobal("fetch", apiStub({}));
     let advance = noop;
@@ -485,6 +495,35 @@ describe("confirmation dispatch boundary", () => {
     expect(
       listLocalSwaps(TEST_ACCOUNT).find((order) => order.id === "xi_authority")?.data.recipientTag,
     ).toBe("alice");
+  });
+
+  it("hands over the quote it drew, and keeps no start time or destination unless signing began", async () => {
+    const heldQuote = acceptedTagQuote();
+    const sign = vi.fn(() => false);
+    vi.stubGlobal("fetch", apiStub({}));
+    let edit = noop;
+    function RefreshedProbe() {
+      const [tag, setTag] = useState("alice");
+      edit = () => setTag("bob");
+      return (
+        <FlowAuthorityProbe
+          sign={sign}
+          reset={noop}
+          heldQuote={tag === "alice" ? heldQuote : null}
+          recipientTag={tag}
+        />
+      );
+    }
+    await renderTrade(<RefreshedProbe />, { connected: true });
+    await act(async () => latestFlow?.handleMarketSubmit());
+    act(() => latestFlow?.handleConfirmSwap());
+    expect(sign.mock.calls).toEqual([[heldQuote]]);
+    expect(latestFlow?.executionStartTime).toBeNull();
+    sign.mockReturnValue(true);
+    act(() => latestFlow?.handleConfirmSwap());
+    expect(latestFlow?.executionStartTime).not.toBeNull();
+    act(() => edit());
+    expect(latestFlow?.flowDestination.recipientTag).toBe("alice");
   });
 
   it.each([false, true])("refuses a stale tag quote with review open: %s", async (reviewOpen) => {
@@ -519,7 +558,7 @@ describe("confirmation dispatch boundary", () => {
     await renderTrade(
       <FlowAuthorityProbe
         status="executing"
-        sign={noop}
+        sign={() => true}
         reset={() => {
           resets += 1;
         }}

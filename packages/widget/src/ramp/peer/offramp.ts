@@ -1122,7 +1122,8 @@ export function createPeerOfframpProvider(options: {
     },
     async recordWalletRejection(id) {
       await access(store, async (entries) => {
-        const e = entry(entries, id);
+        // Commit the release only after the mapping write succeeds so a failure is retryable.
+        const e = { ...entry(entries, id) };
         if (!e.claimed || e.hash) fail();
         delete e.claimed;
         delete e.plan;
@@ -1132,6 +1133,7 @@ export function createPeerOfframpProvider(options: {
           ["interact", "check_status"],
           "approval_rejected",
         );
+        entries.set(id, e);
       });
     },
     async acceptEstimate(id, capabilityRevision) {

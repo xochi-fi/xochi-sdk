@@ -20,6 +20,7 @@ import { getAddress } from "viem";
 import type { ResolvedRecipient } from "../../lib/recipient/index.js";
 import type { SettlementType } from "../../types/index.js";
 import { RecipientSheet } from "./RecipientSheet.js";
+import { WAIT } from "../../test/waitBudget.js";
 
 afterEach(cleanup);
 vi.setConfig({ testTimeout: 20_000 });
@@ -31,9 +32,11 @@ const ADDRESS = getAddress("0x00000000000000000000000000000000000000aa");
 const REGISTRY = "0x6538e6bf4b0ebd30a8ea093027ac2422ce5d6538";
 /** ABI-encoded empty `bytes`: no stealth keys registered. */
 const EMPTY_BYTES = `0x${"20".padStart(64, "0")}${"0".repeat(64)}`;
+/** ABI-encoded `0xdead`: registered, and no meta-address. */
+const UNREADABLE = `0x${"20".padStart(64, "0")}${"2".padStart(64, "0")}${"dead".padEnd(64, "0")}`;
 
 /** A mainnet that answers the registry and reverts the reverse-name call. */
-function chain(calls: string[]) {
+function chain(calls: string[], registration = EMPTY_BYTES) {
   return createConfig({
     chains: [mainnet],
     // One eth_call per read (no Multicall3 batching), so each is answered on
@@ -47,7 +50,7 @@ function chain(calls: string[]) {
             const [call] = params as [{ to?: string }];
             const to = call.to?.toLowerCase() ?? "";
             calls.push(to === REGISTRY ? "registry" : "reverse");
-            if (to === REGISTRY) return EMPTY_BYTES;
+            if (to === REGISTRY) return registration;
             throw Object.assign(new Error("execution reverted"), { code: 3, data: "0x" });
           }
           throw new Error(`unexpected ${method}`);
@@ -57,12 +60,12 @@ function chain(calls: string[]) {
   });
 }
 
-function sheet(mode: SettlementType, calls: string[] = []) {
+function sheet(mode: SettlementType, calls: string[] = [], registration?: string) {
   const picks: (ResolvedRecipient | null)[] = [];
   let closed = 0;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(
-    <WagmiProvider config={chain(calls)}>
+    <WagmiProvider config={chain(calls, registration)}>
       <QueryClientProvider client={client}>
         <RecipientSheet
           selected={null}
@@ -120,6 +123,23 @@ describe("Candidate D recipient sub-page", () => {
     expect(calls).toContain("registry");
     fireEvent.click(done());
     expect(picks).toEqual([{ kind: "address", input: ADDRESS, address: ADDRESS }]);
+  });
+
+  it.each([
+    ["public", "Name or address"],
+    ["stealth", "Stealth address or name"],
+  ] as const)("refuses an unreadable Stealth registration on %s", async (mode, name) => {
+    const { picks } = sheet(mode, [], UNREADABLE);
+    fireEvent.change(within(page()).getByLabelText(name), {
+      target: { value: ADDRESS.toLowerCase() },
+    });
+    const refusal = await within(page()).findByText("Can't pay this address.", {}, WAIT);
+    // The line names nobody, so the address stands beside it.
+    expect(within(page()).getByText("0x00000000…000000AA")).toBeTruthy();
+    expect(refusal.textContent).not.toMatch(/can't receive Stealth/);
+    expect(done().disabled).toBe(true);
+    fireEvent.submit(done().form!);
+    expect(picks).toEqual([]);
   });
 
   it("keeps Done off for a recipient the mode can't pay", async () => {

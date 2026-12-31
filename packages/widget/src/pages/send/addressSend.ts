@@ -12,7 +12,13 @@
  */
 
 import { getAddress, type Address } from "viem";
-import { CHAIN_NAMES, TOKENS as CLIENT_TOKENS, validateAddressForVm } from "@xochi/client";
+import {
+  tokenLabel,
+  CHAIN_NAMES,
+  TOKENS as CLIENT_TOKENS,
+  validateAddressForVm,
+  type SelectableChainId,
+} from "@xochi/client";
 import { parseTokenAmount } from "../../utils/format.js";
 import type { Token } from "../../types/intent.js";
 
@@ -41,8 +47,8 @@ export function defaultSendToken(chainId: number): Token | undefined {
 }
 
 /** Of the wallet's configured chains, those a send can execute on, in that order. */
-export function sendChainIds(configured: readonly number[]): number[] {
-  return configured.filter((id) => sendTokens(id).length > 0);
+export function sendChainIds(configured: readonly number[]): SelectableChainId[] {
+  return configured.filter((id): id is SelectableChainId => sendTokens(id).length > 0);
 }
 
 export function chainName(chainId: number): string {
@@ -99,7 +105,7 @@ export function checkSendAmount(
   }
   if (amount <= 0n) return { error: "Enter an amount above zero" } as const;
   if (balance !== null && amount > balance) {
-    return { error: `More than your ${token.symbol} balance` } as const;
+    return { error: `More than your ${tokenLabel(token.symbol)} balance` } as const;
   }
   return { amount } as const;
 }
@@ -116,7 +122,7 @@ function recipientError(draft: AddressSendDraft, token: Token) {
   const recipient = getAddress(trimmed);
   // Tokens sent to their own contract are unrecoverable on most ERC-20s.
   if (recipient === getAddress(token.address)) {
-    return { error: `That is the ${token.symbol} contract, not a wallet` } as const;
+    return { error: `That is the ${tokenLabel(token.symbol)} contract, not a wallet` } as const;
   }
   return { recipient } as const;
 }

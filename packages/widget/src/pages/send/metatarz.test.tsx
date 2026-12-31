@@ -12,6 +12,8 @@ vi.mock("../../config.js", () => ({
   get METATARZ_NETWORK() {
     return flag.network;
   },
+  EMBED_PRESENTATIONS: [],
+  WIDGET_LOOK: "classic",
 }));
 vi.mock("./SendForm.js", () => ({
   SendForm: () => <p>Existing Send form</p>,

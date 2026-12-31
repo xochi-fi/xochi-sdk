@@ -1,3 +1,4 @@
+import { tokenLabel } from "@xochi/client";
 import { formatUnits } from "viem";
 import type { ArrivingPayment, ChainStealthPayment } from "../../../hooks/useStealthScanner.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
@@ -19,7 +20,9 @@ export type SendableRow =
   | (RowBase & { kind: "held"; held: HeldPayment })
   | (RowBase & { kind: "payout"; payment: ChainStealthPayment });
 
-export type StealthRow = SendableRow | (RowBase & { kind: "arriving" });
+export type StealthRow =
+  | SendableRow
+  | { id: string; kind: "arriving"; arrival: ArrivingPayment; info?: TokenInfo };
 
 export interface RowSources {
   held: readonly HeldPayment[];
@@ -37,7 +40,7 @@ export const heldId = ({ chainId, address, token }: HeldPayment) =>
 
 /** The whole amount, every digit. */
 export const formatFull = (amount: bigint, info: TokenInfo) =>
-  `${formatUnits(amount, info.decimals)} ${info.symbol}`;
+  `${formatUnits(amount, info.decimals)} ${tokenLabel(info.symbol)}`;
 
 const SIGNIFICANT = 6;
 
@@ -54,7 +57,7 @@ export function shortUnits(amount: bigint, decimals: number): string {
 
 /** The amount as shown: shortened to 6 significant digits (see {@link formatFull}). */
 export const formatAmount = (amount: bigint, info: TokenInfo) =>
-  `${shortUnits(amount, info.decimals)} ${info.symbol}`;
+  `${shortUnits(amount, info.decimals)} ${tokenLabel(info.symbol)}`;
 
 export function stealthRows(sources: RowSources): StealthRow[] {
   const known = (token: string | undefined, chainId: number, amount: bigint) => {
@@ -70,13 +73,11 @@ export function stealthRows(sources: RowSources): StealthRow[] {
     const base = known(payment.tokenAddress, payment.chainId, BigInt(payment.amount));
     return base ? [{ ...base, kind: "payout" as const, id: payoutId(payment), payment }] : [];
   });
-  const arriving = sources.arriving.flatMap((row, index) => {
-    const base = known(
-      row.token,
-      row.chainId,
-      /^\d{1,78}$/.test(row.amount ?? "") ? BigInt(row.amount ?? 0) : 0n,
-    );
-    return base ? [{ ...base, kind: "arriving" as const, id: `arriving:${index}` }] : [];
-  });
+  const arriving = sources.arriving.map((arrival) => ({
+    kind: "arriving" as const,
+    id: arrival.id,
+    arrival,
+    info: arrival.token ? sources.tokenInfo(arrival.token, arrival.chainId) : undefined,
+  }));
   return [...held, ...payouts, ...arriving];
 }

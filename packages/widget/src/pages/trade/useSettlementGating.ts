@@ -35,6 +35,7 @@ import type { HostCantonRecipient } from "@xochi/widget-lib";
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useMemo,
   useRef,
@@ -124,6 +125,7 @@ export interface UseSettlementGatingParams {
   enableHighFeeAcknowledgement?: boolean;
   quotesSuspended?: boolean;
   holdStealthQuote?: boolean;
+  swapVisible: boolean;
   /** Do not persist a provisional route's automatic mode before URL hydration. */
   openingSettled: boolean;
   /** Referral and promo codes from the frame URL (embedParams.ts), sent on every quote. */
@@ -135,6 +137,9 @@ export interface UseSettlementGatingParams {
 export interface UseSettlementGatingResult {
   intent: UseIntentReturn;
   settlement: SettlementType;
+  pendingStealthDefault: boolean;
+  selectedSettlement: SettlementType | null;
+  publicSwitched: boolean;
   handleSettlementChange: (next: SettlementType) => void;
   /** Derive this wallet's Stealth keys (one wallet signature); true once a payee meta-address exists. */
   setupStealth: () => Promise<boolean>;
@@ -192,7 +197,7 @@ export interface UseSettlementGatingResult {
   /** Put the shielded line down; the composition wires it to trade edits. */
   dismissShieldedNotice: () => void;
   /** Restore a mode from a record (retry prefill), bypassing the tap decision. */
-  restoreSettlement: (next: SettlementType) => void;
+  restoreSettlement: (next: SettlementType | null) => void;
   /** Drop the recipient: any destination change invalidates it. */
   clearRecipient: () => void;
   /** Drop the refund address: it is origin-chain-VM-shaped. */
@@ -231,6 +236,7 @@ export function useSettlementGating({
   enableHighFeeAcknowledgement,
   quotesSuspended,
   holdStealthQuote,
+  swapVisible,
   openingSettled,
   codes,
   diagnostics,
@@ -358,6 +364,31 @@ export function useSettlementGating({
       setSettlement((selected) => defaultSettlementSelection(selected, stealthEligible));
     }
   }, [openingSettled, preferStealthByDefault, stealthEligible, zkMoneyDestination]);
+
+  // Keep the preview through the transient seed route. Leaving Swap forgets
+  // the comparison so neither the ring nor a hidden change replays on return.
+  // Transfer's explicit mode can still be mounted for the first render back.
+  const shown =
+    swapVisible && preferStealthByDefault && selectedSettlement === null && !zkMoneyDestination
+      ? settlement
+      : null;
+  const previous = useRef<SettlementType | null>(null);
+  const [publicSwitched, setPublicSwitched] = useState(false);
+  useLayoutEffect(() => {
+    if (shown && !openingSettled) {
+      if (capabilitiesLoading) previous.current = shown;
+      return;
+    }
+    const automatic = previous.current === "stealth";
+    previous.current = shown;
+    if (!automatic || shown !== "public") {
+      setPublicSwitched(false);
+      return;
+    }
+    setPublicSwitched(true);
+    const timer = setTimeout(() => setPublicSwitched(false), 1000);
+    return () => clearTimeout(timer);
+  }, [capabilitiesLoading, openingSettled, shown]);
 
   const recipientMode = zkMoneyDestination ? "shielded" : settlement;
   const swapRecipientIssue =
@@ -671,6 +702,15 @@ export function useSettlementGating({
   return {
     intent,
     settlement,
+    selectedSettlement,
+    publicSwitched,
+    // Layout only. An explicit Public choice never defaults to Stealth.
+    pendingStealthDefault:
+      capabilitiesLoading &&
+      selectedSettlement === null &&
+      !privateRailsOff &&
+      isConnected &&
+      STEALTH_SETTLEMENT_LIVE,
     handleSettlementChange,
     setupStealth,
     stealthSetupLoading: stealth.isLoading,

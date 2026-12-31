@@ -216,7 +216,7 @@
 }
 
 .input-row:focus-within,
-.send-input:has(> input:focus-visible) {
+.send-input:has(> input:focus-visible, .send-to > input:focus-visible) {
   outline: 2px solid var(--trade-field-focus-color);
   outline-offset: 2px;
 }
@@ -337,7 +337,7 @@
   outline-offset: 2px;
 }
 
-/* Max: the one action on the send side's balance, visible as a word. */
+/* Max on a held token (the token picker), visible as a word. */
 .balance-max {
   margin-left: 0.4rem;
   padding: 0.1rem 0.4rem;
@@ -404,6 +404,36 @@
   gap: 0.75rem;
   padding: 0.5rem 0;
   position: relative;
+}
+
+/* The amount slider's 44 px row comes out of the gaps around it, so what
+   fitted without it still does: its touch row reaches over the empty foot of the
+   amount's box, short of the token button. */
+.input-group > .amount-slider {
+  margin-top: -7px;
+}
+
+.input-group:has(> .amount-slider) {
+  margin-bottom: 0;
+}
+
+/* 4 px: the flip button's touch box. */
+.input-group:has(> .amount-slider) + .swap-divider {
+  padding: 4px 0 0;
+}
+
+.input-group:has(> .amount-slider) ~ .input-group {
+  margin-bottom: -5px;
+}
+
+:is(.input-group:has(> .amount-slider), .input-group:has(> .amount-slider) ~ .input-group)
+  > .input-header {
+  margin-bottom: 4px;
+}
+
+/* The rest of it, up to 11 px, comes out of the card's empty foot. */
+.trade-card:has(.input-group > .amount-slider) .trade-card__actions {
+  margin-bottom: -11px;
 }
 
 .swap-btn {
@@ -702,11 +732,11 @@
   transition: left 0.4s ease;
 }
 
-.submit-btn:hover:not(:disabled)::before {
+.submit-btn:hover:not(:disabled, [aria-disabled="true"])::before {
   left: 100%;
 }
 
-.submit-btn:hover:not(:disabled) {
+.submit-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: linear-gradient(
     135deg,
     var(--coral-30) 0%,
@@ -721,12 +751,18 @@
   color: #fff;
 }
 
-.submit-btn:active:not(:disabled) {
+/* Classic, light theme: that white is unreadable on cream. */
+:root[data-theme="light"]:not([data-look])
+  .submit-btn:hover:not(:disabled, [aria-disabled="true"]) {
+  color: var(--pearl-cream);
+}
+
+.submit-btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: translateY(0) scale(0.98);
   box-shadow: 0 2px 8px rgba(168, 154, 128, 0.1);
 }
 
-.submit-btn:disabled {
+.submit-btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -803,6 +839,11 @@
   opacity: 0.55;
   pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease-smooth);
+}
+
+/* Under the amount slider the old quote's timer hides, and keeps its place. */
+.trade-card__receipt--outslid .quote-countdown {
+  visibility: hidden;
 }
 
 /* Below-the-minimum decline guidance (Phase 3): a headline, the served
@@ -1152,47 +1193,14 @@
   color: var(--text-faint);
 }
 
+/* A balance is a statement, not a control: no pointer and no hover feedback. */
 .balance-display {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
-  cursor: pointer;
-  padding: 0.15rem 0.35rem;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  border: none;
-  transition:
-    color var(--duration-fast) var(--ease-smooth),
-    background var(--duration-fast) var(--ease-smooth);
-}
-
-.balance-display:hover {
-  color: var(--muted-gold);
-  background: var(--muted-gold-subtle);
-}
-
-/* A balance as a statement, not an affordance: both trade legs show theirs in
-   the same slot and the same type, and neither is pressable. The send side's
-   one action is its own Max button (.balance-max), so the balance text takes no
-   pointer and no hover feedback -- text that looks pressable and does nothing
-   is a worse answer than plain text. */
-.balance-display--static {
   cursor: default;
-}
-
-.balance-display--static:hover {
-  color: var(--text-muted);
-  background: transparent;
-}
-
-/* The send side's balance hosts Max. No vertical padding and the button
-   centred, so the host is exactly Max's 30px and Max's edges are the header's
-   (see the .balance-max strip arithmetic in tap-targets.css). */
-.balance-display--with-max {
-  display: inline-flex;
-  align-items: center;
-  padding-block: 0;
+  padding: 0.15rem 0.35rem;
 }
 
 /* Recipient address field (non-EVM destinations, e.g. Tron) */
@@ -1427,6 +1435,11 @@
 
 .stealth-receive-link {
   margin-bottom: 0.75rem;
+}
+
+/* Reserve the connected default's row without offering a pending route. */
+.stealth-receive-link:disabled {
+  visibility: hidden;
 }
 
 .swap-recipient-sheet {

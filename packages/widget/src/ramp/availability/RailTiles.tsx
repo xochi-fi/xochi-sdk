@@ -18,7 +18,7 @@ import { RailMark } from "../../components/Marks.js";
 import { RailLogo } from "../../components/RailLogo.js";
 import { railLogo } from "../../assets/rails/index.js";
 import { RAIL_NAMES, type RailCard } from "./model.js";
-import { WIDGET_LOOK } from "../../config.js";
+import { useLook } from "../../hooks/useLook.js";
 
 const PREVIEW_GAP = 6;
 const PREVIEW_CLOSE_DELAY_MS = 300;
@@ -39,8 +39,13 @@ interface RailPickerProps {
   disabled?: boolean;
   /** Cash out: the chosen app's logo alone, inline, and a sheet of logos over names. */
   compact?: boolean;
+  /** The app just changed by itself: the compact trigger is ringed. */
+  switched?: boolean;
   onOpen?: () => void;
 }
+
+const compactClass = (switched?: boolean): string =>
+  switched ? "cash-line__app cash-line--switched" : "cash-line__app";
 
 /** The compact trigger: the app's logo (its name without one), or the title before a choice. */
 function CompactValue({ title, selected }: Pick<RailPickerProps, "title" | "selected">) {
@@ -84,7 +89,7 @@ export function RailTileContent({
 }
 
 export function RailPicker(props: RailPickerProps) {
-  return WIDGET_LOOK === "candidate-d" ? (
+  return useLook() === "candidate-d" ? (
     <CandidateDRailPicker {...props} />
   ) : (
     <ClassicRailPicker {...props} />
@@ -101,6 +106,7 @@ function ClassicRailPicker({
   choices,
   disabled,
   compact,
+  switched,
   onOpen,
 }: RailPickerProps) {
   const [open, setOpen] = useState(false);
@@ -128,7 +134,7 @@ function ClassicRailPicker({
     <>
       <button
         type="button"
-        className={compact ? "cash-line__app" : "prefs-row ramp-picker__trigger"}
+        className={compact ? compactClass(switched) : "prefs-row ramp-picker__trigger"}
         aria-label={selected ? `${title} ${selected.name}` : title}
         aria-haspopup="dialog"
         aria-expanded={open && canOpen}
@@ -214,6 +220,7 @@ function CandidateDRailPicker({
   choices,
   disabled,
   compact,
+  switched,
   onOpen,
 }: RailPickerProps) {
   const catalog = apps.map((id) => ({ id, name: RAIL_NAMES[id] }));
@@ -300,7 +307,7 @@ function CandidateDRailPicker({
         type="button"
         className={
           compact
-            ? "cash-line__app"
+            ? compactClass(switched)
             : "prefs-row ramp-picker__trigger ramp-picker__trigger--providers"
         }
         aria-label={
@@ -400,6 +407,7 @@ function RailPickerSheet({
   catalog?: { id: string; name: string }[];
   catalogStatus?: string;
 }) {
+  const look = useLook();
   const trap = useFocusTrap<HTMLDivElement>(open);
   const sheet = useRef<HTMLDivElement>(null);
   useOverlayFrameExtent(open, trap, sheet);
@@ -485,7 +493,7 @@ function RailPickerSheet({
             // frame-sized sheet scroll. Classic is unchanged.
             <details
               className="ramp-picker__unavailable"
-              open={(WIDGET_LOOK !== "candidate-d" && !choices && !setup) || undefined}
+              open={(look !== "candidate-d" && !choices && !setup) || undefined}
             >
               <summary>Not available yet</summary>
               <UnavailableRails cards={unavailable} />

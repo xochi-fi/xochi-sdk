@@ -15,11 +15,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { usePublicBalances } from "../hooks/usePublicBalances.js";
-import { usePrices } from "../hooks/usePrices.js";
+import { totalUsd as sumUsd, usePrices } from "../hooks/usePrices.js";
 import { useSettlements } from "../hooks/useSettlements.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { Chevron } from "./Chevron.js";
-import { CHAIN_NAMES, type ChainId } from "@xochi/client";
+import { tokenLabel, CHAIN_NAMES, type ChainId } from "@xochi/client";
 import { formatSupportedTokens } from "../utils/format.js";
 import { formatHolding, pricingSymbol } from "../lib/balances.js";
 import { formatUsdIn } from "../lib/fiatDisplay.js";
@@ -58,7 +58,7 @@ export function AssetsStrip({
     hasUnread,
     isLoading: balancesLoading,
   } = usePublicBalances();
-  const { estimateUsd, livePrices } = usePrices();
+  const { estimateUsd, isLive, livePrices } = usePrices();
   const { currency } = usePreferences().preferences;
   const formatUsd = (usd: number | null) => formatUsdIn(usd, currency, livePrices);
   const { claimableCount: serverClaimableCount } = useSettlements();
@@ -79,8 +79,8 @@ export function AssetsStrip({
     [rawHoldings, estimateUsd],
   );
 
-  const totalUsd = useMemo(() => holdings.reduce((sum, h) => sum + (h.usd ?? 0), 0), [holdings]);
   const nonZero = useMemo(() => holdings.filter((h) => h.amount > 0), [holdings]);
+  const totalUsd = sumUsd(nonZero, isLive);
   const incomplete = hasUnread || balancesLoading || balancesError;
 
   // Trade.tsx already gates the mount on a connected wallet; this guard keeps
@@ -100,7 +100,7 @@ export function AssetsStrip({
         <span className="assets-strip__total">
           <span
             className="assets-strip__label"
-            title={`Tokens Xochi can send: ${formatSupportedTokens(originTokens)}.`}
+            title={`Tokens Xochi can send: ${formatSupportedTokens(originTokens.map(tokenLabel))}.`}
           >
             Transferable
           </span>
@@ -111,7 +111,7 @@ export function AssetsStrip({
         <span className="assets-strip__chips">
           {chips.map((h) => (
             <TokenChip key={h.symbol} symbol={h.symbol}>
-              {formatHolding(h.amount)} {h.symbol}
+              {formatHolding(h.amount)} {tokenLabel(h.symbol)}
             </TokenChip>
           ))}
           {claimableCount > 0 && (
@@ -150,7 +150,7 @@ export function AssetsStrip({
                   <div key={`${h.symbol}-${pc.chainId}`} className="assets-strip__row">
                     <span className="assets-strip__sym">
                       <TokenIcon symbol={h.symbol} className="inline-token-icon" />
-                      {h.symbol}
+                      {tokenLabel(h.symbol)}
                       <span className="assets-strip__chain">
                         {CHAIN_NAMES[pc.chainId as ChainId] ?? pc.chainId}
                       </span>

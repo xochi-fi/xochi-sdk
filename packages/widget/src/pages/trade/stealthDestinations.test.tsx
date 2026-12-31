@@ -217,9 +217,9 @@ describe("live Stealth receive choices", () => {
       expect(document.activeElement).toBe(trigger);
       fireEvent.click(trigger);
       const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
-      fireEvent.click(within(tokens).getByRole("option", { name: /^USDT, / }));
+      fireEvent.click(within(tokens).getByRole("gridcell", { name: /^USDT, / }));
       const step = screen.queryByRole("dialog", { name: /^Select Network, / });
-      if (step) fireEvent.click(within(step).getByRole("option", { name: /^Base, / }));
+      if (step) fireEvent.click(within(step).getByRole("gridcell", { name: /^Base, / }));
       await waitFor(() => expect(unit(receiveRow())).toBe("USDT on Base"), WAIT);
       expect(unit(sendRow())).toBe("USDC on Base");
       expect(payAmount().value).toBe("");
@@ -349,7 +349,7 @@ describe("live Stealth receive choices", () => {
       expect(await liveDeployments(receiveRow())).toEqual(["USDT on Base"]);
       fireEvent.click(within(receiveRow()).getByRole("button", { name: / - Change token$/ }));
       const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
-      fireEvent.click(within(tokens).getByRole("option", { name: /^USDT, / }));
+      fireEvent.click(within(tokens).getByRole("gridcell", { name: /^USDT, / }));
     } else {
       fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
       const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);
@@ -454,9 +454,9 @@ describe("live Stealth receive choices", () => {
     if (candidateD()) {
       fireEvent.click(within(receiveRow()).getByRole("button", { name: / - Change token$/ }));
       const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
-      fireEvent.click(within(tokens).getByRole("option", { name: /^DAI, / }));
+      fireEvent.click(within(tokens).getByRole("gridcell", { name: /^DAI, / }));
       const step = screen.queryByRole("dialog", { name: /^Select Network, / });
-      if (step) fireEvent.click(within(step).getByRole("option", { name: /^Ethereum, / }));
+      if (step) fireEvent.click(within(step).getByRole("gridcell", { name: /^Ethereum, / }));
     } else {
       fireEvent.click(within(receiveRow()).getByRole("button", { name: "USDC - Change token" }));
       const tokens = await screen.findByRole("dialog", { name: "Select token" }, WAIT);

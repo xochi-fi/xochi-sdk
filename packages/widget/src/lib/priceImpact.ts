@@ -3,7 +3,36 @@
  * pre-execution safety guard (SwapPanel).
  */
 
-import { isStableSymbol } from "@xochi/client";
+import { tokenLabel, MAX_PRICE_IMPACT_PERCENT, isStableSymbol } from "@xochi/client";
+import { decimalRatio } from "./declineGuidance.js";
+
+type QuoteValues = { paid: bigint; received: bigint };
+
+/** Put both amounts on the same scale without dividing or rounding either one. */
+export function quoteValues(
+  from: string,
+  to: string,
+  fromDecimals: number,
+  toDecimals: number,
+  fromPrice: number | undefined,
+  toPrice: number | undefined,
+): QuoteValues | null {
+  if (!/^\d+$/.test(from) || !/^\d+$/.test(to) || !BigInt(from)) return null;
+  if (!fromPrice || fromPrice <= 0 || !Number.isFinite(fromPrice)) return null;
+  if (!toPrice || toPrice <= 0 || !Number.isFinite(toPrice)) return null;
+  const [a, b] = decimalRatio(fromPrice);
+  const [c, d] = decimalRatio(toPrice);
+  return {
+    paid: BigInt(from) * 10n ** BigInt(toDecimals) * a * d,
+    received: BigInt(to) * 10n ** BigInt(fromDecimals) * c * b,
+  };
+}
+
+export function excessiveLoss(values: QuoteValues | null): boolean {
+  return (
+    values !== null && 100n * values.received < BigInt(100 - MAX_PRICE_IMPACT_PERCENT) * values.paid
+  );
+}
 
 /**
  * All-in cost of a quote as a percentage below the live market rate. Positive =
@@ -121,7 +150,7 @@ export function formatMarketRate(
 ): string | null {
   if (rate === null || !Number.isFinite(rate) || rate <= 0) return null;
   const value = formatRateValue(rate);
-  return `1 ${fromSymbol} \u2248 ${value} ${toSymbol}`;
+  return `1 ${tokenLabel(fromSymbol)} \u2248 ${value} ${tokenLabel(toSymbol)}`;
 }
 
 /**
@@ -136,7 +165,7 @@ export function formatGapPct(pct: number): string {
 /**
  * Age of a reference price for the spot-price row: "40s ago", "12m ago". A
  * print timestamped ahead of this device's clock reads "0s ago", never a
- * negative age. Live prints are at most PRICE_MAX_AGE_SECONDS (30 minutes) old,
+ * negative age. Live prints are at most PRICE_MAX_AGE_SECONDS (45 minutes) old,
  * so minutes are the coarsest unit needed (xochi#568).
  */
 export function formatPriceAge(ageSeconds: number): string {
@@ -190,8 +219,8 @@ export function formatImpliedRate(
   if (!Number.isFinite(rate) || rate <= 0) return null;
   const value = formatRateValue(rate);
   return fromSymbol === toSymbol
-    ? `1 ${fromSymbol} on ${fromChainName} = ${value} ${toSymbol} on ${toChainName}`
-    : `1 ${fromSymbol} = ${value} ${toSymbol}`;
+    ? `1 ${tokenLabel(fromSymbol)} on ${fromChainName} = ${value} ${tokenLabel(toSymbol)} on ${toChainName}`
+    : `1 ${tokenLabel(fromSymbol)} = ${value} ${tokenLabel(toSymbol)}`;
 }
 
 /**
@@ -307,4 +336,44 @@ export function stablePairShortfallPct(
   const rate = impliedRate(fromAmount, toAmount, fromDecimals, toDecimals);
   if (rate <= 0) return null;
   return Math.max(0, (1 - rate) * 100);
+}
+
+/** What the panel says when the excessiveSlippage guard refuses a quote. */
+export interface LossCopy {
+  /** The notice's title and the main button. */
+  title: string;
+  /** The line under the title: the reason, and what to do about it. */
+  line: string;
+  /** The reason alone. */
+  reason: string;
+  cause: "costs" | "rate";
+}
+
+/** The served fee is a share of the input. A tie does not explain most of a loss. */
+export function feesAreMajority(
+  values: QuoteValues | null,
+  costBps: number | null | undefined,
+): boolean {
+  if (!values || !costBps || costBps <= 0 || !Number.isFinite(costBps)) return false;
+  const { paid, received } = values;
+  if (received >= paid) return false;
+  const [n, scale] = decimalRatio(costBps);
+  return 2n * n * paid > 10_000n * scale * (paid - received);
+}
+
+export function excessiveLossCopy(
+  values: QuoteValues | null,
+  costBps: number | undefined,
+): LossCopy {
+  if (feesAreMajority(values, costBps)) {
+    const reason = `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs.`;
+    return {
+      title: "Amount too small",
+      line: `${reason} Increase the amount.`,
+      reason,
+      cause: "costs",
+    };
+  }
+  const reason = `Over ${MAX_PRICE_IMPACT_PERCENT}% below market.`;
+  return { title: "Rate too low", line: reason, reason, cause: "rate" };
 }

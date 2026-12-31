@@ -65,6 +65,19 @@ describe("typed capability routes", () => {
     expect(flags).toEqual([true, false, false, false, false]);
   });
 
+  it("reads a row's own max_order_usd as a positive number, or as no limit", () => {
+    const row = (max_order_usd: unknown) => ({
+      origin: { chain_id: 8453, token: "USDC" },
+      destination: { kind: "zk_money", token: "DAI" },
+      privacy_modes: ["public"],
+      max_order_usd,
+    });
+    const limits = [500, "500", undefined, null, 0, -1, "x"].map(
+      (max) => parseCapabilities({ routes: [row(max)] })?.routes?.[0]?.maxOrderUsd,
+    );
+    expect(limits).toEqual([500, 500, ...Array(5).fill(undefined)]);
+  });
+
   it("drops malformed entries atomically while ignoring additive keys", () => {
     const capabilities = parseCapabilities({
       routes: [
