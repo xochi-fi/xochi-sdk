@@ -14,9 +14,14 @@ import {
   type PublicClient,
 } from "viem";
 import { z } from "zod";
+import { wrappedCreation } from "./depositRecovery.js";
+import { approvalEvidence } from "./approvalRecovery.js";
 import { normalizePeerMakerEvidence } from "./maker.js";
 import { boundedPeerRead, checkPeerAbort, peerConfiguration } from "./discovery.js";
 import type {
+  ApprovalAttempt,
+  CreationBlock,
+  DepositAttempt,
   MakerDepositFacts,
   MakerPreparedTransaction,
   MakerReadiness,
@@ -31,18 +36,33 @@ import type { PeerDiscoveryOptions } from "./types.js";
 import { peerCuratorOrigin } from "./environment.js";
 import { PEER_ENVIRONMENT } from "../../config.js";
 
-export interface MakerChainTransaction {
+interface Mined {
+  blockHash?: Hex | null;
+  blockNumber?: bigint | null;
+  transactionIndex?: number | null;
+}
+export interface MakerChainTransaction extends Mined {
+  hash?: Hex;
   chainId?: number;
   from: string;
   to: string | null;
   input: Hex;
   value: bigint;
 }
-export interface MakerChainReceipt {
+export interface MakerChainReceipt extends Mined {
+  from?: string;
+  to?: string | null;
   status: "success" | "reverted";
   blockNumber: bigint;
   transactionHash: Hex;
-  logs: readonly { address: string; topics: readonly Hex[]; data: Hex }[];
+  logs: readonly (Mined & {
+    address: string;
+    topics: readonly Hex[];
+    data: Hex;
+    removed?: boolean;
+    transactionHash?: Hex | null;
+    logIndex?: number | null;
+  })[];
 }
 interface MakerRPCTransport {
   type?: string;
@@ -66,6 +86,12 @@ export type MakerPublicClient = {
   /** Custom transports must bind cancellation to their underlying requests. */
   withSignal?(signal: AbortSignal): MakerPublicClient;
   transport?: MakerRPCTransport;
+  getBlock?(input: { blockNumber: bigint }): Promise<{
+    hash: Hex | null;
+    number: bigint | null;
+    timestamp: bigint;
+    transactions?: readonly Hex[];
+  }>;
 } & Pick<PublicClient, "getChainId" | "getBlockNumber" | "readContract" | "call"> & {
     getTransaction(input: { hash: Hex }): Promise<MakerChainTransaction>;
     getTransactionReceipt(input: { hash: Hex }): Promise<MakerChainReceipt>;
@@ -341,20 +367,59 @@ export function createDefaultMakerReads(options: {
       broken();
     }
   }
-  async function receipt(hash: string, owner: string, expected?: MakerPreparedTransaction) {
+  async function receipt(
+    hash: string,
+    owner: string,
+    expected?: MakerPreparedTransaction,
+    approval?: ApprovalAttempt,
+    deposit?: DepositAttempt,
+  ) {
     const height = await block();
     const [tx, result] = await Promise.all([
       client.getTransaction({ hash: hash as Hex }),
       client.getTransactionReceipt({ hash: hash as Hex }),
     ]);
     if (
-      !same(tx.from, owner) ||
       !tx.to ||
       tx.chainId !== 8453 ||
       result.blockNumber > height ||
       result.transactionHash.toLowerCase() !== hash.toLowerCase()
     )
       broken();
+    if (deposit && !same(tx.to, escrow)) {
+      if (!same(owner, options.wallet)) broken();
+      const creation = await wrappedCreation(
+        client,
+        hash,
+        tx,
+        result,
+        owner as Address,
+        deposit,
+        now(),
+        options.environment,
+        expected,
+      );
+      if (!creation) broken();
+      return { tx, result, creation, kind: undefined };
+    }
+    if (!approval && !same(tx.from, owner)) broken();
+    if (approval && expected) {
+      if (!same(owner, options.wallet)) broken();
+      const kind = await approvalEvidence(
+        client,
+        hash,
+        tx,
+        result,
+        expected,
+        approval,
+        owner as Address,
+        config.settlement.asset_id as Address,
+        escrow,
+        now(),
+      );
+      if (!kind) broken();
+      return { tx, result, kind };
+    }
     if (
       expected &&
       (!same(tx.to, expected.to) ||
@@ -363,7 +428,7 @@ export function createDefaultMakerReads(options: {
         expected.chainId !== 8453)
     )
       broken();
-    return { tx, result };
+    return { tx, result, kind: undefined };
   }
   function creationId(
     logs: Awaited<ReturnType<MakerPublicClient["getTransactionReceipt"]>>["logs"],
@@ -452,10 +517,43 @@ export function createDefaultMakerReads(options: {
         broken();
       }
     },
-    async reconcile(hash, action, owner, expected): Promise<MakerReconciliation> {
+    async reconcile(
+      hash,
+      action,
+      owner,
+      expected,
+      _signal,
+      approval,
+      deposit,
+    ): Promise<MakerReconciliation> {
       try {
-        const { result } = await receipt(hash, owner, expected);
+        if (action === "approve_usdc" && !approval) broken();
+        const { result, kind, creation } = await receipt(
+          hash,
+          owner,
+          expected,
+          action === "approve_usdc" ? approval : undefined,
+          action === "create_deposit" ? deposit : undefined,
+        );
+        if (creation) {
+          if (!expected) broken();
+          return { state: "confirmed", ...creation };
+        }
         if (result.status === "reverted") return { state: "reverted" };
+        if (result.status !== "success") broken();
+        if (kind) {
+          const height = await client.getBlockNumber({ cacheTime: 0 });
+          if (height < result.blockNumber || (await client.getChainId()) !== 8453) broken();
+          const allowance = await read(
+            config.settlement.asset_id as Address,
+            erc20Abi,
+            "allowance",
+            [owner, escrow],
+            height,
+          );
+          if (typeof allowance !== "bigint" || allowance < BigInt(approval!.amount)) broken();
+          if (kind === "wrapped") return { state: "confirmed", wrappedApproval: true };
+        }
         return action === "create_deposit"
           ? { state: "confirmed", ...creationId(result.logs, owner) }
           : { state: "confirmed" };
@@ -464,7 +562,7 @@ export function createDefaultMakerReads(options: {
         return { state: "pending" };
       }
     },
-    async deposit(depositId, owner): Promise<MakerDepositFacts> {
+    async deposit(depositId, owner, _signal, creationBlock): Promise<MakerDepositFacts> {
       try {
         const id = atomic(depositId),
           height = await block();
@@ -640,6 +738,16 @@ export function createDefaultMakerReads(options: {
             atomic: atomic(receiptAmount),
           };
         }
+        if (creationBlock) {
+          const canonical = await client.getBlock?.({ blockNumber: creationBlock.number });
+          if (
+            height < creationBlock.number ||
+            !canonical?.hash ||
+            canonical.number !== creationBlock.number ||
+            !same(canonical.hash, creationBlock.hash)
+          )
+            broken();
+        }
         return {
           remaining: atomic(remaining + outstanding),
           ...(deliveredFiat ? { deliveredFiat } : {}),
@@ -702,7 +810,12 @@ export function createDefaultMakerReads(options: {
         capabilityRevision: offer.capability_revision,
       };
     },
-    async rebuild(mapping: ProtectedMakerMapping, pendingWithdrawalHash?: string) {
+    async rebuild(
+      mapping: ProtectedMakerMapping,
+      pendingWithdrawalHash?: string,
+      _signal?: AbortSignal,
+      deposit?: DepositAttempt,
+    ): ReturnType<NonNullable<PeerMakerIO["rebuild"]>> {
       if (!mapping.creationTxHash) return { state: "pending" as const };
       if (mapping.depositId !== null && BigInt(mapping.legRevision) % 2n === 1n) {
         if (!pendingWithdrawalHash) return { state: "pending" as const };
@@ -728,7 +841,19 @@ export function createDefaultMakerReads(options: {
         }
       }
       try {
-        const { tx, result } = await receipt(mapping.creationTxHash, options.wallet);
+        if (!same(mapping.escrowAddress, escrow)) broken();
+        const {
+          tx,
+          result,
+          creation: wrapped,
+        } = await receipt(mapping.creationTxHash, options.wallet, undefined, undefined, deposit);
+        if (wrapped) {
+          if (mapping.depositId !== null && mapping.depositId !== wrapped.depositId) broken();
+          // A legacy reference may have been pasted. Neither its origin nor
+          // the private terms survive. Do not recover a new ID from it.
+          if (mapping.depositId === null) return { state: "escrow_observed" as const };
+          return { state: "confirmed" as const, ...wrapped };
+        }
         if (!tx.to || !same(tx.to, escrow) || tx.value !== 0n || result.status !== "success")
           return { state: "pending" as const };
         const call = decodeFunctionData({ abi: escrowAbi, data: tx.input });
@@ -755,9 +880,14 @@ export function createDefaultMakerReads(options: {
         owner: string,
         expected: MakerPreparedTransaction,
         signal?: AbortSignal,
-      ) => scoped(signal, (s) => s.reads.reconcile(hash, action, owner, expected)),
-      deposit: (id: string, owner: string, signal?: AbortSignal) =>
-        scoped(signal, (s) => s.reads.deposit(id, owner)),
+        approval?: ApprovalAttempt,
+        deposit?: DepositAttempt,
+      ) =>
+        scoped(signal, (s) =>
+          s.reads.reconcile(hash, action, owner, expected, undefined, approval, deposit),
+        ),
+      deposit: (id: string, owner: string, signal?: AbortSignal, creationBlock?: CreationBlock) =>
+        scoped(signal, (s) => s.reads.deposit(id, owner, undefined, creationBlock)),
     },
     executionTerms: (intent: RampIntent, rail: string, signal?: AbortSignal) =>
       scoped(signal, (s) => s.executionTerms(intent, rail)),
@@ -771,7 +901,8 @@ export function createDefaultMakerReads(options: {
       mapping: ProtectedMakerMapping,
       hash?: string,
       signal?: AbortSignal,
+      deposit?: DepositAttempt,
     ): ReturnType<NonNullable<PeerMakerIO["rebuild"]>> =>
-      scoped(signal, (s) => s.rebuild(mapping, hash)),
+      scoped(signal, (s) => s.rebuild(mapping, hash, undefined, deposit)),
   };
 }

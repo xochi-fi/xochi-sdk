@@ -4,6 +4,11 @@
 
 Pins `@xochi/client` 0.17.0 for the read-only `USDC_E_ADDRESSES` export.
 
+### Fixed
+
+- Cash out checks Base Ambire escrow receipts. If the original order cannot be verified after reload, the receipt is read-only. Check status never resends it.
+- Cash out can verify supported Base smart-wallet USDC approvals. Check status reuses the saved transaction hash. Recovered approvals wait for an explicit deposit click.
+
 ## [0.22.0] - 2026-12-31
 
 Pins `@xochi/signer` 0.19.0, `@xochi/client` 0.16.0 and `@xochi/widget-lib` 0.19.0.

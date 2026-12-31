@@ -289,11 +289,20 @@ The trusted UI/wallet sequence is:
    figures after the user confirms (another pending estimate is refused). The next step is then prepared on them. An estimate that lapses
    before approval still fails `quote_expired`, because the review redoes it.
 4. Report the public transaction hash with `recordSubmission`, then reconcile
-   `check_status`. A confirmed allowance requests another `interact` for deposit
-   creation: the widget chains it after the same hold that approved the allowance
-   (the deposit's preparation simulates against the confirmed allowance, so the two
-   cannot be one batch), until the wallet declines a prompt; a resumed order never
-   prompts unasked. If the wallet definitively rejected before broadcast, call
+   `check_status`. Only an uninterrupted direct approval continues automatically
+   to deposit preparation. A recovered or smart-wallet approval waits for a new
+   click. The estimate and allowance are checked again before preparing a deposit.
+   On Base the smart-wallet path requires a single successful EntryPoint v0.7
+   operation, exact USDC approval and sufficient current allowance. It recognizes
+   a single `execute` or Ambire `executeBySender` with an optional smaller USDC
+   transfer to Ambire's fee collector under its pinned paymaster. Other calls
+   stay unconfirmed. Approval inclusion must fall within 30 minutes of wallet
+   handoff, even if the status check happens later.
+   A pending approval survives hiding the mounted panel with the same wallet.
+   When the reply was lost, "Resume approval" reopens the form without
+   replaying its attention alert on tab return or prompting the wallet.
+   Reloading loses the private approval context. A hash alone cannot restore it.
+   If the wallet definitively rejected before broadcast, call
    `recordWalletRejection`; a missing hash alone is never evidence of rejection.
 5. Poll `orderStatus` to rebuild `awaiting_buyer`, `matched`, `delivering`,
    `delivered`, or `returned`. Pending phases map to `processing`, verified complete
@@ -311,8 +320,26 @@ module-private memory with no public mapping accessors. The live factory also us
 a dedicated browser localStorage key scoped to wallet + Base chain + escrow,
 separate from public activity. Its strict allowlist persists **only** operation
 reference, escrow address, deposit ID, creation transaction hash and leg revision.
-A pending creation may have null ID/hash; it remains `in_doubt` after reload until
-the known wallet hash can be attached. No intent, preview, payee/account/hash,
+An Ambire deposit is recoverable on Base from one successful EntryPoint v0.7
+operation with the exact escrow call, matching creation, payment method and
+currency events, full USDC escrow movement and a separate verified wallet fee.
+EUR and GBP use the same pinned Chainlink adapter. The call encodes the
+feed address and inversion as two ABI words. The event packs the feed
+address, decimals and inversion into 22 bytes. Both must match independently.
+Mining must fall within 30 minutes of the original handoff. A later check does
+not expire the evidence. Reconciliation, including after reload, only reads.
+The normal indexer and escrow checks still gate status and withdrawal.
+
+The current session checks the private plan and payee hash. Reload needs the
+original protected transaction hash and matching open Activity row in the same
+wallet and storage context. If a wrapped creation was still unverified at
+reload, even an exact escrow observation cannot prove the original payee or
+quote. The provider returns only an in-doubt snapshot with Check status and
+an ephemeral `escrowObserved` flag. It creates no command entry, stores no
+derived deposit ID and infers no buyer, payout or withdrawal rights. Existing
+verified IDs still require a matching creation and normal status checks.
+A missing hash can be attached for a wrapped deposit only while the original
+plan is live. Direct deposit recovery still supports attachment after reload. No intent, preview, payee/account/hash,
 identity, credential, proof, wallet signature or raw response enters storage.
 Entries are removed on confirmed final delivery/withdrawal. Corrupt or inaccessible
 storage fails closed; the live factory requires durable storage.

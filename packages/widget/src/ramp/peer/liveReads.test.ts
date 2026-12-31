@@ -600,6 +600,15 @@ describe("default public maker reads", () => {
       expect(settled).not.toHaveProperty("deliveredFiat");
     }
   });
+  it("keeps a recovered deposit in doubt after the creation block is replaced", async () => {
+    const s = setup();
+    const creation = { number: 90n, hash: intentHash };
+    s.chain.client.getBlock = async () => ({ ...creation, timestamp: 1n });
+    const read = () => s.defaults.reads.deposit("123", wallet, undefined, creation);
+    expect((await read()).unmatched).toBe("25000000");
+    s.chain.client.getBlock = async () => ({ ...creation, hash: txHash, timestamp: 1n });
+    await expect(read()).rejects.toThrow("peer_in_doubt");
+  });
   it("refuses incoherent or unverified indexer facts", async () => {
     const s = setup();
     s.indexer.remaining = "1";

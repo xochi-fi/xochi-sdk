@@ -19,6 +19,8 @@
  *     summary, the protected mapping beyond its allowlist, or Activity.
  */
 
+import { pad } from "viem";
+import { ProtectedMakerMappings } from "../peer/protectedMapping.js";
 import { useState } from "react";
 import { openRampPicker } from "../../test/openRampPicker.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +37,9 @@ import {
   SYNTHETIC_DEPOSIT_ID,
   type TestOfframpPort,
 } from "../../test/offrampPort.js";
+import { depositFixture } from "../../test/depositFixture.js";
+import { approvalFixture } from "../../test/approvalFixture.js";
+import type { PeerMakerIO } from "../peer/offramp.js";
 import { DEPOSIT_NOT_SENT } from "./useOfframp.js";
 import { PaymentAppSend } from "./PaymentAppSend.js";
 import { OfframpPortContext } from "./port.js";
@@ -2358,6 +2363,144 @@ describe("deposit receipt guard", () => {
 });
 
 describe("wallet approvals and order progress", () => {
+  it.each(["known", "lost"])(
+    "keeps a %s approval in the same mounted panel without resending on return",
+    async (reply) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.autoConfirm = false;
+      if (reply === "lost") port.walletAnswer = "lost";
+      let show!: (active: boolean) => void;
+      function Panel() {
+        const [active, setActive] = useState(true);
+        show = setActive;
+        return (
+          <OfframpPortContext value={port}>
+            <PaymentAppSend active={active} />
+          </OfframpPortContext>
+        );
+      }
+      await renderTrade(<Panel />, { connected: true });
+      await chooseRail();
+      await confirmReview();
+      await screen.findByText(
+        reply === "lost" ? "Approval unconfirmed" : "Hash saved. Check status.",
+        {},
+        WAIT,
+      );
+      await act(async () => show(false));
+      port.maker.confirm(port.lastHash!, "approve_usdc");
+      await act(async () => show(true));
+      if (reply === "lost") {
+        expect(screen.queryByLabelText(/^Transaction hash/)).toBeNull();
+        expect(screen.queryByLabelText("USDC to cash out")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Resume approval" }));
+        const form = within(screen.getByRole("form", { name: "Attach transaction" }));
+        fireEvent.change(form.getByLabelText(/^Transaction hash/), {
+          target: { value: port.lastHash },
+        });
+        fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
+      } else fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+      await screen.findByRole("button", { name: "Deposit in wallet" }, WAIT);
+      expect(port.signed).toHaveLength(1);
+      expect(port.maker.depositPlans).toBe(0);
+    },
+  );
+  it("keeps a pending pasted approval read-only through rechecks and drops private context on reload", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.walletAnswer = "lost";
+    port.autoConfirm = false;
+    await mount(port);
+    await chooseRail();
+    await confirmReview();
+    const form = within(await screen.findByRole("form", { name: "Attach transaction" }, WAIT));
+    fireEvent.change(form.getByLabelText(/^Transaction hash/), {
+      target: { value: port.lastHash },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
+    await screen.findByText("Hash saved. Check status.", {}, WAIT);
+    expect(screen.queryByRole("form", { name: "Attach transaction" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole<HTMLButtonElement>("button", { name: "Check status" }).disabled,
+        ).toBe(false),
+      WAIT,
+    );
+    expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([]);
+    expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(
+      port.lastHash,
+    );
+    expect(port.storage.values.size).toBe(0);
+    cleanup();
+    port.reload();
+    await mount(port);
+    await screen.findByLabelText("USDC to cash out", {}, WAIT);
+    expect(port.signed).toHaveLength(1);
+    expect(port.maker.depositPlans).toBe(0);
+  });
+  it("never asks for another approval if allowance disappeared before manual continuation", async () => {
+    const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+    port.walletAnswer = "lost";
+    await mount(port);
+    await chooseRail();
+    await confirmReview();
+    const form = within(await screen.findByRole("form", { name: "Attach transaction" }, WAIT));
+    fireEvent.change(form.getByLabelText(/^Transaction hash/), {
+      target: { value: port.lastHash },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
+    const button = await screen.findByRole("button", { name: "Deposit in wallet" }, WAIT);
+    port.maker.hasAllowance = false;
+    port.walletAnswer = "approve";
+    fireEvent.click(button);
+    await screen.findByText("Not deposited", {}, WAIT);
+    expect(port.signed).toHaveLength(1);
+    expect(port.maker.depositPlans).toBe(0);
+  });
+  it.each(["saved", "lost", "immediate"])(
+    "requires review after recovery of a %s smart wallet approval",
+    async (mode) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.walletAnswer = mode === "lost" ? "lost" : "approve";
+      const original = port.maker.reconcile.bind(port.maker);
+      const io: PeerMakerIO = port.maker;
+      io.prepareApproval = async () => approvalFixture(TEST_ACCOUNT, "0xab").plan;
+      let available = mode !== "saved";
+      io.reconcile = async (...args) => {
+        if (args[1] !== "approve_usdc") return original(args[0]);
+        if (!available) return { state: "pending" };
+        return approvalFixture(TEST_ACCOUNT, port.lastHash!, port.now()).reads.reconcile(...args);
+      };
+      await mount(port);
+      await chooseRail();
+      await confirmReview();
+      if (mode !== "immediate") await screen.findByText("Approval unconfirmed", {}, WAIT);
+      port.walletAnswer = "approve";
+      available = true;
+      if (mode === "saved") {
+        expect(screen.queryByRole("form", { name: "Attach transaction" })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+      } else if (mode === "lost") {
+        const form = within(screen.getByRole("form", { name: "Attach transaction" }));
+        const attach = (value: string) => {
+          fireEvent.change(form.getByLabelText(/^Transaction hash/), { target: { value } });
+          fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
+        };
+        attach("0xdead");
+        await screen.findByText("Paste the full 0x hash", {}, WAIT);
+        attach(port.lastHash!);
+      }
+      const button = await screen.findByRole("button", { name: "Deposit in wallet" }, WAIT);
+      expect(port.signed).toHaveLength(1);
+      expect(port.maker.depositPlans).toBe(0);
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await screen.findByText("Finding a buyer", {}, WAIT);
+      expect(port.signed.map((s) => s.action)).toEqual(["approve_usdc", "create_deposit"]);
+      expect(port.maker.depositPlans).toBe(1);
+    },
+  );
   it("ends an order Peer refuses before its deposit, with no word of one", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     vi.spyOn(port.maker, "prepareDeposit").mockRejectedValue(new Error("provider_declined"));
@@ -2639,6 +2782,157 @@ describe("withdrawal", () => {
 });
 
 describe("reload", () => {
+  it.each(["legacy paste", "wallet"])(
+    "observes a wrapped %s after reload without authorizing the order",
+    async (source) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.maker.hasAllowance = true;
+      const io: PeerMakerIO = port.maker;
+      const pasted = source === "legacy paste";
+      if (pasted) port.walletAnswer = "lost";
+      const original = depositFixture(TEST_ACCOUNT, pad("0xaa"), port.now());
+      io.prepareDeposit = async () => {
+        port.maker.preparedAmount = "25000000";
+        return original.plan;
+      };
+      io.registerOwnPayee = async () => original.payee;
+      const fixture = () =>
+        depositFixture(
+          TEST_ACCOUNT,
+          port.lastHash!,
+          port.now(),
+          undefined,
+          "USD",
+          pasted ? { payee: pad("0xdd") } : {},
+        );
+      let available = false;
+      io.reconcile = async (...args) =>
+        available ? fixture().reads.reconcile(...args) : { state: "pending" };
+      io.rebuild = async (...args) =>
+        available ? fixture().rebuild(...args) : { state: "pending" };
+      await mount(port);
+      await chooseRail();
+      await confirmReview();
+      await screen.findByText("Deposit unconfirmed", {}, WAIT);
+      const row = listLocalOfframps(TEST_ACCOUNT)[0];
+      const mappings = new ProtectedMakerMappings(port.storage, TEST_ACCOUNT, original.escrow);
+      available = true;
+      if (pasted) {
+        const { provider } = await port.runtime(TEST_ACCOUNT);
+        await expect(
+          provider.recordSubmission(row.id, "create_deposit", port.lastHash!, "attachment"),
+        ).rejects.toThrow("peer_in_doubt");
+        // Older versions persisted an attached reference without first proving the plan.
+        mappings.put({ ...mappings.get(row.id)!, creationTxHash: port.lastHash! });
+      }
+      const before = mappings.get(row.id)!;
+      expect(before.depositId).toBeNull();
+      for (let i = 0; i < 2; i++) {
+        cleanup();
+        port.reload();
+        await mount(port);
+        const { provider } = await port.runtime(TEST_ACCOUNT);
+        const { snapshot } = await provider.orderStatus(row.id);
+        const context = {
+          expected_revision: snapshot.revision,
+          idempotency_key: crypto.randomUUID(),
+        };
+        await expect(provider.prepareWithdrawal(row.id, "25000000", context)).rejects.toThrow();
+        expect(snapshot.allowed_actions).toEqual(["check_status"]);
+        await expect(provider.takeUnsignedPlan(row.id)).rejects.toThrow();
+        await expect(provider.recover(row.id, "requote", context)).rejects.toThrow();
+        await provider.recordSubmission(row.id, "create_deposit", port.lastHash!);
+        await screen.findByText("Escrow deposit observed", {}, WAIT);
+        await check();
+        expect(screen.getByText(/Order and payout unverified/)).toBeTruthy();
+        expect(
+          screen.queryByRole("button", { name: /Withdraw|New cash-out|Deposit in wallet/ }),
+        ).toBeNull();
+        expect(mappings.get(row.id)).toEqual(before);
+        expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([row]);
+        available = false;
+        await check();
+        expect(screen.queryByText("Escrow deposit observed")).toBeNull();
+        expect(mappings.get(row.id)).toEqual(before);
+        expect(listLocalOfframps(TEST_ACCOUNT)).toEqual([row]);
+        available = true;
+      }
+      expect(port.signed).toHaveLength(1);
+      expect(port.maker.withdrawalPlans).toEqual([]);
+    },
+  );
+  it.each(["check", "reload", "repeat", "lost", "missing", "resume", "conflict"])(
+    "recovers a wrapped deposit without another request on %s",
+    async (mode) => {
+      const port = memoryOfframpPort({ account: TEST_ACCOUNT });
+      port.maker.hasAllowance = true;
+      const io: PeerMakerIO = port.maker;
+      const lost = mode === "lost" || mode === "missing";
+      if (lost) port.walletAnswer = "lost";
+      const fixture = () => depositFixture(TEST_ACCOUNT, port.lastHash ?? "0x12", port.now());
+      io.prepareDeposit = async () => {
+        port.maker.depositPlans++;
+        port.maker.preparedAmount = "25000000";
+        return fixture().plan;
+      };
+      io.registerOwnPayee = async () => fixture().payee;
+      let available = false;
+      io.reconcile = async (...args) =>
+        available ? fixture().reads.reconcile(...args) : { state: "pending" };
+      io.rebuild = async (...args) =>
+        available ? fixture().rebuild(...args) : { state: "pending" };
+      await mount(port);
+      await chooseRail();
+      await confirmReview();
+      await screen.findByText("Deposit unconfirmed", {}, WAIT);
+      const row = listLocalOfframps(TEST_ACCOUNT)[0];
+      expect(row.pendingAction).toBe("create_deposit");
+      expect(port.signed.map((s) => s.action)).toEqual(["create_deposit"]);
+      expect(!!screen.queryByRole("form", { name: "Attach transaction" })).toBe(lost);
+      expect(port.maker.withdrawalPlans).toEqual([]);
+      if (mode !== "check" && mode !== "lost") {
+        cleanup();
+        port.reload();
+        if (mode === "resume") available = true;
+        await mount(port);
+        if (mode === "resume") await screen.findByText("Escrow deposit observed", {}, WAIT);
+        else await screen.findByText("Deposit unconfirmed", {}, WAIT);
+        expect(!!screen.queryByRole("form", { name: "Attach transaction" })).toBe(lost);
+      }
+      if (mode === "conflict") {
+        const { provider } = await port.runtime(TEST_ACCOUNT);
+        await expect(
+          provider.recordSubmission(row.id, "create_deposit", "0x" + "cd".repeat(32)),
+        ).rejects.toThrow("session_conflict");
+      }
+      if (mode === "repeat") {
+        const { provider } = await port.runtime(TEST_ACCOUNT);
+        await provider.recordSubmission(row.id, "create_deposit", port.lastHash!);
+      }
+      available = true;
+      if (lost) {
+        const form = within(screen.getByRole("form", { name: "Attach transaction" }));
+        fireEvent.change(form.getByLabelText(/^Transaction hash/), {
+          target: { value: port.lastHash },
+        });
+        fireEvent.click(form.getByRole("button", { name: "Attach and check" }));
+        if (mode === "missing") {
+          await screen.findByText("Can’t verify this hash.", {}, WAIT);
+          await check();
+          expect(screen.getByText("Deposit unconfirmed")).toBeTruthy();
+        } else await screen.findByText("Finding a buyer", {}, WAIT);
+      } else if (mode !== "resume") await check();
+      const live = mode === "check" || mode === "lost";
+      expect(!!screen.queryByText("Finding a buyer")).toBe(live);
+      expect(!!screen.queryByText("Escrow deposit observed")).toBe(!live && mode !== "missing");
+      expect(port.maker.withdrawalPlans).toEqual([]);
+      expect(listLocalOfframps(TEST_ACCOUNT)).toHaveLength(1);
+      expect(listLocalOfframps(TEST_ACCOUNT)[0].id).toBe(row.id);
+      expect(port.signed).toHaveLength(1);
+      expect(port.maker.depositPlans).toBe(1);
+    },
+  );
+
   it("resumes the open order from the protected mapping and never deposits again", async () => {
     const port = memoryOfframpPort({ account: TEST_ACCOUNT });
     await deposited(port);
