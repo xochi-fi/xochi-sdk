@@ -338,6 +338,40 @@ describe.skipIf(!available)("Candidate D picker", () => {
       expect(result.transfer).toEqual({ icon: true, text: "Transfer possible" });
   });
 
+  it.each(["from-token", "from-network"] as const)(
+    "keeps the arrow beside a CHF balance and the address suffix intact at 288 px (%s)",
+    async (step) => {
+      const html = picker(step).replaceAll(
+        'cd-picker__value">--',
+        'cd-picker__value">CHF 2,028.82',
+      );
+      const { tab, context } = await open(288, 507, "light", html);
+      // The shipped digits are wider than Chromium's fallback monospace.
+      const font = readFileSync(resolve(SRC, "assets/fonts/MonaspaceArgon-Regular.woff2"));
+      await tab.addStyleTag({
+        content: `@font-face { font-family: "Monaspace Argon"; src: url(data:font/woff2;base64,${font.toString("base64")}); }`,
+      });
+      await tab.evaluate(() => document.fonts.ready);
+      const row = tab.locator(
+        step === "from-token"
+          ? '.cd-picker__row[aria-label^="USDC,"]'
+          : '.cd-picker__row[aria-label^="Base,"]',
+      );
+      expect(await row.locator(".cd-picker__value").innerText()).toContain("2,028.82");
+      expect((await row.boundingBox())?.height).toBe(52);
+      if (step === "from-token") {
+        const arrow = await row.locator(".cd-picker__chevron").boundingBox();
+        const value = await row.locator(".cd-picker__holding").boundingBox();
+        expect(arrow!.x).toBeGreaterThan(value!.x + value!.width);
+      } else {
+        const address = row.locator(".cd-picker__muted");
+        expect(await address.innerText()).toBe("0x8335…2913");
+        expect(await address.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+      }
+      await context.close();
+    },
+  );
+
   it.each([440, 402, 374, 344, 288])(
     "shows a refused copy's whole address in its row and moves none (%i px)",
     async (width) => {

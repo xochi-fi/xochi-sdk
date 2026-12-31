@@ -423,6 +423,19 @@
   color: var(--cd-t2);
 }
 
+/* Below a 304 px frame, make room for a four-digit CHF value beside the
+   short address. Keep the arrow and copy columns aligned. */
+@container cd-picker-viewport (max-width: 287px) {
+  :root[data-look="candidate-d"] .cd-picker__row {
+    padding-inline-start: 4px;
+    column-gap: 5px;
+  }
+
+  :root[data-look="candidate-d"] .cd-picker__chevron {
+    margin-inline-start: 10px;
+  }
+}
+
 :root[data-look="candidate-d"] .cd-picker__item > .cd-picker__row:not(:last-child) {
   padding-inline-end: 44px;
 }
