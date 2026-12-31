@@ -747,7 +747,13 @@ describe.skipIf(!available)("Candidate D sweep", () => {
             // A long list scrolls inside its own box: bring the control into view.
             element.scrollIntoView({ block: "center", inline: "center" });
             const r = box(element);
-            const cx = r.left + r.width / 2;
+            // On refusal the selected address owns the middle of the row.
+            // Test the exposed pick target beside it, and the address and
+            // copy button as separate targets, all at the same 44 px floor.
+            const address = element.matches(".cd-picker__row")
+              ? element.parentElement?.querySelector(".cd-picker__whole")
+              : null;
+            const cx = (r.left + (address ? box(address).left : r.right)) / 2;
             const cy = r.top + r.height / 2;
             const tall = run(element, cx, cy, 0, 1);
             const wide = run(element, cx, cy, 1, 0);
