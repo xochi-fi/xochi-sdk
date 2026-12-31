@@ -229,7 +229,7 @@ it("matches a quoted MAGIC sale", async () => {
   });
   fireEvent.click(document.querySelector<HTMLButtonElement>("button.cd-token")!);
   const picker = await screen.findByRole("dialog", { name: /^Select Token/ }, WAIT);
-  fireEvent.click(await within(picker).findByRole("option", { name: /^MAGIC, / }, WAIT));
+  fireEvent.click(await within(picker).findByRole("gridcell", { name: /^MAGIC, / }, WAIT));
   fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "100" } });
   await screen.findByRole("timer", { name: /^New quote/ }, WAIT);
   await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);

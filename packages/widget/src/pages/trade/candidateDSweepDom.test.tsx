@@ -235,8 +235,8 @@ const tab = async (name: string): Promise<void> => {
 /** Send's own picker: USDC, then its network. */
 const pickUsdcOn = (network: string): void => {
   fireEvent.click(screen.getByRole("button", { name: "USDC on Base - Change token" }));
-  fireEvent.click(screen.getByRole("option", { name: /^USDC, / }));
-  fireEvent.click(screen.getByRole("option", { name: new RegExp(`^${network}, `) }));
+  fireEvent.click(screen.getByRole("gridcell", { name: /^USDC, / }));
+  fireEvent.click(screen.getByRole("gridcell", { name: new RegExp(`^${network}, `) }));
 };
 
 const quoted = (toAmount = "19900000") =>
@@ -493,8 +493,8 @@ describe("Candidate D sweep pages", () => {
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
     const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-    fireEvent.click(within(picker).getByRole("option", { name: /^USDT,/ }));
-    const arbitrum = await within(picker).findByRole("option", { name: /^Arbitrum/ }, WAIT);
+    fireEvent.click(within(picker).getByRole("gridcell", { name: /^USDT,/ }));
+    const arbitrum = await within(picker).findByRole("gridcell", { name: /^Arbitrum/ }, WAIT);
     fireEvent.click(arbitrum);
     const pay = document.querySelector<HTMLInputElement>("#swap-pay-amount");
     expect(pay).not.toBeNull();

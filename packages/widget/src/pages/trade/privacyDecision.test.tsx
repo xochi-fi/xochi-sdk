@@ -650,7 +650,7 @@ describe("the selection is never switched for the user", () => {
       const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
       expect(
         within(tokens)
-          .getByRole("option", { name: /^USDC, / })
+          .getByRole("gridcell", { name: /^USDC, / })
           .getAttribute("aria-label"),
       ).not.toMatch(/Arbitrum/);
       fireEvent.keyDown(tokens, { key: "Escape" });

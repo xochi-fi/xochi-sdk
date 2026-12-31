@@ -575,10 +575,9 @@
     }
   }
 
-  /* Nor does a dollar value with no room beside the token (thirteen digits). */
+  /* A display value wider than the gap beside the token gets the line below. */
   :root[data-look="candidate-d"] .cd-field--notes-below .cd-note--usd.cd-note--usd {
-    position: absolute;
-    clip-path: inset(50%);
+    grid-row: 4;
   }
 
   :root[data-look="candidate-d"] .cd-field--notes-below:has(> .zkmoney-recipient) {

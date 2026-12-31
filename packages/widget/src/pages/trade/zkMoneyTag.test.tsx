@@ -1111,7 +1111,7 @@ describe("zk.money destination", () => {
         // take would stay, disabled, with its reason).
         const picker = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
         const offered = within(picker)
-          .getAllByRole("option")
+          .getAllByRole("gridcell", { name: /, on / })
           .filter((row) => row.getAttribute("aria-disabled") !== "true")
           .map((row) => row.getAttribute("aria-label") ?? "");
         expect(offered.length).toBeGreaterThan(0);

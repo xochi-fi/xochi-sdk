@@ -18,6 +18,12 @@
 
 ### Changed
 
+- Candidate D: the value under each amount on Trade is in the display currency ("≈ €3,200.00"), as in the token picker; it was always dollars. When the value would round to zero both read "<€0.01". With no live rate both are in dollars. Limits and minimums stay in dollars.
+- Candidate D: a row of the token picker shows the balance over its value in the display currency, "--" without a live price, in place of "Balance 2,349 USDC". The networks' marks are under the symbol, in place of the token's full name (still searched and read out). A token on one network shows its short address there, and every address, there and on the network step, has a button that copies it whole. Rows start at 52 px and grow when the balance needs another line. Left and Right move between a row and its copy button. The arrow keys keep their row when balances arrive and the rows move.
+- Candidate D: searching the token picker by a token's name shows that name beside the symbol ("ZCHF Frankencoin"). Searching by symbol or address does not.
+- Candidate D: hovering a copy button in the token picker shows the whole address it copies.
+- Candidate D: the token picker's network step has Back, the token and the search on one line, leaving more room for network rows. "Select Network · From" and the token's full name are gone from it. The step is still read out as "Select Network, From".
+- Candidate D: when the browser refuses a copy in the token picker, the whole address shows in that row, selected, ready to copy by hand. It stays until the next press elsewhere. A refused copy used to show nothing.
 - In short classic embeds, Wallet preferences sits beside the tabs as a wallet icon.
 
 - Transfer groups Wallet and Stealth funds beside Send and Receive. Below 424 px Wallet uses its icon alone. Its accessible name stays the same.

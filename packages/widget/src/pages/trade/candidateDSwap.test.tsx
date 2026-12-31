@@ -26,7 +26,7 @@ import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { SwapPanelD } from "../../test/SwapPanelD.js";
-import { SettlementSegments } from "./CandidateDSwap.js";
+import { SettlementSegments, UsdNote } from "./CandidateDSwap.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
@@ -542,7 +542,7 @@ describe("Candidate D swap card", () => {
     fireEvent.click(from);
     const picker = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
     expect(document.querySelector(".token-search-modal")).toBeNull();
-    expect(within(picker).getByRole("listbox", { name: "Tokens" })).toBeTruthy();
+    expect(within(picker).getByRole("grid", { name: "Tokens" })).toBeTruthy();
     fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(from);
@@ -560,8 +560,8 @@ describe("Candidate D swap card", () => {
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
     const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-    fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
-    const base = within(picker).getByRole("option", { name: /^Base, Transfer possible/ });
+    fireEvent.click(within(picker).getByRole("gridcell", { name: /^USDC,/ }));
+    const base = within(picker).getByRole("gridcell", { name: /^Base, Transfer possible/ });
     expect(base.querySelector(".cd-picker__transfer svg")).not.toBeNull();
     fireEvent.click(base);
     expect(onTransfer).toHaveBeenCalledTimes(1);
@@ -574,8 +574,8 @@ describe("Candidate D swap card", () => {
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
     const plain = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-    fireEvent.click(within(plain).getByRole("option", { name: /^USDC,/ }));
-    expect(within(plain).queryByRole("option", { name: /Transfer possible/ })).toBeNull();
+    fireEvent.click(within(plain).getByRole("gridcell", { name: /^USDC,/ }));
+    expect(within(plain).queryByRole("gridcell", { name: /Transfer possible/ })).toBeNull();
   });
 
   it("keeps classic on its own token modal", async () => {
@@ -609,5 +609,15 @@ describe("Candidate D swap card", () => {
     expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
       "true",
     );
+  });
+
+  it("says a value that would round to zero is under one cent, as the token picker does, and none for no value", () => {
+    const note = (value: number | null) => {
+      const { container, unmount } = render(<UsdNote value={value} livePrices={{}} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect([0.001, 0.01, 0, -1, null].map(note)).toEqual(["<$0.01", "≈ $0.01", "", "", ""]);
   });
 });

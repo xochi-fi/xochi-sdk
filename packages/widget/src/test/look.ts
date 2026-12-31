@@ -99,7 +99,7 @@ export async function changeNetwork(
     const tokens = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
     // Options wait for the capability read that narrows them.
     fireEvent.click(
-      await within(tokens).findByRole("option", { name: new RegExp(`^${symbol}, `) }, WAIT),
+      await within(tokens).findByRole("gridcell", { name: new RegExp(`^${symbol}, `) }, WAIT),
     );
     // Either the network step opens, or the row picked at once and the leg moved.
     const picked = new RegExp(` on ${next} - Change (token|network)$`);
@@ -112,7 +112,7 @@ export async function changeNetwork(
   }
   const networks = await screen.findByRole("dialog", { name: /^Select Network, / }, WAIT);
   fireEvent.click(
-    await within(networks).findByRole("option", { name: new RegExp(`^${next}, `) }, WAIT),
+    await within(networks).findByRole("gridcell", { name: new RegExp(`^${next}, `) }, WAIT),
   );
 }
 
@@ -185,7 +185,7 @@ export async function liveDeployments(row: HTMLElement): Promise<string[]> {
   const choices: string[] = [];
   const enabled = (dialog: HTMLElement): HTMLElement[] =>
     within(dialog)
-      .queryAllByRole("option")
+      .queryAllByRole("gridcell", { name: /, (on|Chain ID) / })
       .filter((option) => option.getAttribute("aria-disabled") !== "true")
       .filter((option) => !/Transfer possible/.test(option.getAttribute("aria-label") ?? ""));
   const labels = enabled(picker).map((option) => option.getAttribute("aria-label") ?? "");
@@ -196,7 +196,7 @@ export async function liveDeployments(row: HTMLElement): Promise<string[]> {
       continue;
     }
     const tokens = screen.getByRole("dialog", { name: /^Select Token, / });
-    fireEvent.click(within(tokens).getByRole("option", { name: label }));
+    fireEvent.click(within(tokens).getByRole("gridcell", { name: label }));
     const step = await screen.findByRole("dialog", { name: /^Select Network, / }, WAIT);
     for (const option of enabled(step))
       choices.push(`${name} on ${(option.getAttribute("aria-label") ?? "").split(", ")[0]}`);

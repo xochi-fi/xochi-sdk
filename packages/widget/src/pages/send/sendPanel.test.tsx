@@ -251,7 +251,7 @@ const currentChain = (): string =>
 const currentSymbol = (): string => tokenTrigger().getAttribute("aria-label")?.split(" ")[0] ?? "";
 
 const option = (dialog: HTMLElement, name: string): HTMLElement =>
-  within(dialog).getByRole("option", { name: new RegExp(`^${name}, `) });
+  within(dialog).getByRole("gridcell", { name: new RegExp(`^${name}, `) });
 
 /** Classic: a token's row, under "Your tokens" when the wallet holds it, else in the list. */
 function assetRow(dialog: HTMLElement, symbol: string, chain: string): HTMLElement {
@@ -368,7 +368,7 @@ describe("send to an address", () => {
     const offered = order.flatMap((chain) => sendTokens(chain));
     if (candidateD()) {
       const symbols = within(assets)
-        .getAllByRole("option")
+        .getAllByRole("gridcell", { name: /, on / })
         .map((row) => row.getAttribute("aria-label")?.split(", ")[0]);
       expect(new Set(symbols)).toEqual(new Set(offered.map((token) => token.symbol)));
     } else {
@@ -394,7 +394,7 @@ describe("send to an address", () => {
     const networks = screen.getByRole("dialog", { name: networkDialogName() });
     const usdcChains = order.filter((chain) => sendTokens(chain).some((t) => t.symbol === "USDC"));
     if (candidateD()) {
-      const rows = within(networks).getAllByRole("option");
+      const rows = within(networks).getAllByRole("gridcell", { name: /, Chain ID / });
       expect(rows.map((row) => row.getAttribute("aria-label")?.split(", ")[0]).sort()).toEqual(
         usdcChains.map(chainName).sort(),
       );

@@ -23,6 +23,9 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { WalletSheet, type WalletSheetStep } from "./WalletSheet.js";
 import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
+import { usePreferences } from "../../hooks/usePreferences.js";
+import type { LivePrice } from "../../hooks/usePrices.js";
+import { formatValueIn } from "../../lib/fiatDisplay.js";
 
 export { SETTLEMENT_ICONS };
 
@@ -305,13 +308,19 @@ export const FIELD_NOTE_TEXT: Record<Exclude<FieldNoteKind, "timer">, string> = 
   balance: "Exceeds balance",
 };
 
-/** An amount's value in dollars, under it (`≈ $99.78`); nothing when no live price. */
-export function UsdNote({ value }: { value: number | null }) {
+/** An amount's value in the display currency, under it (`≈ $99.78`); nothing when no live price. */
+export function UsdNote({
+  value,
+  livePrices,
+}: {
+  value: number | null;
+  livePrices: Readonly<Record<string, LivePrice>>;
+}) {
+  const { currency } = usePreferences().preferences;
   if (value === null || !(value > 0)) return null;
+  const worth = formatValueIn(value, currency, livePrices);
   return (
-    <span className="cd-note cd-note--usd">
-      {`≈ $${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-    </span>
+    <span className="cd-note cd-note--usd">{worth.startsWith("<") ? worth : `≈ ${worth}`}</span>
   );
 }
 

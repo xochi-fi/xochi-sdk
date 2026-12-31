@@ -295,8 +295,8 @@ describe("Candidate D look", () => {
       // The receive picker offers Transfer on the send token's own network.
       fireEvent.click(screen.getByRole("button", { name: "USDC on Arbitrum - Change token" }));
       const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-      fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
-      fireEvent.click(within(picker).getByRole("option", { name: /^Base, Transfer possible/ }));
+      fireEvent.click(within(picker).getByRole("gridcell", { name: /^USDC,/ }));
+      fireEvent.click(within(picker).getByRole("gridcell", { name: /^Base, Transfer possible/ }));
       expect(chosen()).toBe("Transfer");
       // Focus lands on the chosen section, not the body.
       await waitFor(() => expect(document.activeElement).toBe(entry("Transfer")), WAIT);
