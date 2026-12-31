@@ -21,7 +21,7 @@
  * address, the button that copies it whole. A refused clipboard puts the whole
  * address in the row itself, selected, and moves nothing. Up, Down, Home and End move by
  * row, Left and Right between the cells (Tab reaches the active row's copy
- * too), Enter or Space acts, and ArrowDown in the search goes to the first
+ * too), Enter or Space acts, and ArrowDown in the search goes to the active
  * row. Back (or Escape) leaves the network step for the token step, or closes;
  * closing returns focus to the opener (TokenSelector).
  *
@@ -36,6 +36,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -305,7 +306,7 @@ interface Copy {
   address: string;
   done: boolean;
   refused: number | null;
-  onCopy: () => void;
+  onCopy: (button: HTMLButtonElement) => void;
 }
 
 /** The whole address selected, ready for the visitor to copy. */
@@ -402,7 +403,7 @@ function PickerRow({
             onClick={(event) => {
               // Safari focuses no pressed button; focus moving later would drop the selection.
               event.currentTarget.focus();
-              copy.onCopy();
+              copy.onCopy(event.currentTarget);
             }}
           >
             {copy.done ? <CheckIcon /> : <CopyIcon />}
@@ -448,6 +449,13 @@ export function TokenPicker({
   const [allChainsShown, setAllChainsShown] = useState(false);
   // How the last copy went; `count` remounts what it shows and says, so a second one is read out too.
   const [copied, setCopied] = useState<{ token: Token; ok: boolean; count: number } | null>(null);
+  // A submitted write cannot be cancelled. Only its original, still focused
+  // button may present the result, and only until another action supersedes it.
+  const attempt = useRef<{ button: HTMLButtonElement; address: string } | null>(null);
+  const dismissCopy = (): void => {
+    attempt.current = null;
+    setCopied(null);
+  };
   const trapRef = useFocusTrap<HTMLDivElement>(open);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -563,11 +571,30 @@ export function TokenPicker({
   const active = activeIndex === -1 ? Math.max(0, selectedIndex) : activeIndex;
   useEffect(() => {
     setActiveKey(null);
-    setCopied(null);
   }, [open, step, query]);
-  // A refused copy's address stays, untimed, until the next press or move elsewhere.
-  const dropRefused = (): void => setCopied((last) => (last?.ok ? last : null));
-
+  useLayoutEffect(dismissCopy, [
+    open,
+    mode,
+    side,
+    symbol,
+    query,
+    chainFilter,
+    restrictChainId,
+    chosenChainId,
+    selectedToken?.address,
+    selectedToken?.symbol,
+  ]);
+  useLayoutEffect(() => {
+    const current = attempt.current;
+    if (current && (!current.button.isConnected || current.button.title !== current.address))
+      dismissCopy();
+  });
+  // A late balance can move the active row without resizing the list.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const focused = list?.ownerDocument.activeElement;
+    if (list && focused && list.contains(focused)) revealOption(list, focused);
+  }, [activeIndex]);
   // Focus stays in the picker (focus outside, or on the body, comes back).
   useFocusKeeper(open, trapRef, searchRef);
 
@@ -594,13 +621,17 @@ export function TokenPicker({
       label: `Copy address, ${tokenLabel(token.symbol)} ${chainName(token.chainId)}`,
       done: last?.ok === true,
       refused: last?.ok === false ? last.count : null,
-      onCopy: async () => {
+      onCopy: async (button) => {
+        const current = { button, address };
+        attempt.current = current;
+        setCopied(null);
         let ok = true;
         try {
           await navigator.clipboard.writeText(address);
         } catch {
           ok = false;
         }
+        if (attempt.current !== current || button.ownerDocument.activeElement !== button) return;
         setCopied((before) => ({ token, ok, count: (before?.count ?? 0) + 1 }));
       },
     };
@@ -689,7 +720,7 @@ export function TokenPicker({
   };
 
   const onDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (/^(Arrow|Home|End|Tab)/.test(event.key)) dropRefused();
+    if (/^(Arrow|Home|End|Tab)/.test(event.key)) dismissCopy();
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -721,7 +752,8 @@ export function TokenPicker({
       aria-modal="true"
       aria-label={`${title}, ${side}`}
       onKeyDown={onDialogKeyDown}
-      onPointerDown={dropRefused}
+      onPointerDown={dismissCopy}
+      onBlur={dismissCopy}
     >
       <div className="cd-picker__panel">
         <div className="cd-picker__searchline">

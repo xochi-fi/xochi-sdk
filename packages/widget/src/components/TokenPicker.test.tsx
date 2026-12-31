@@ -6,7 +6,7 @@
  *     pickable ones first; networks matched by name or chain ID;
  *   - a focus-trapped dialog named "Select Token, From" with the search
  *     focused; the rows a grid that arrows, Home and End move through
- *     (ArrowDown from the search to the first row), Left and Right to a row's
+ *     (ArrowDown from the search to the active row), Left and Right to a row's
  *     copy button, which copies the whole address and says so;
  *   - a balance over its value in the display currency, "--" without a price;
  *   - a symbol on one network picked at once, on several the network step
@@ -499,6 +499,94 @@ describe("TokenPicker", () => {
     rerender(<TokenPicker {...props()} />);
     expect(screen.queryByText("Copied")).toBeNull();
     expect(copy("DAI Ethereum").innerHTML).toBe(idle);
+  });
+
+  describe("pending clipboard writes", () => {
+    const start = () => {
+      const finish: ((ok: boolean) => void)[] = [];
+      clipboard(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            finish.push((ok) => (ok ? resolve() : reject(new Error("denied"))));
+          }),
+      );
+      const view = render(<TokenPicker {...props()} />);
+      fireEvent.click(options()[0]!);
+      fireEvent.click(copy("USDC Base"));
+      return {
+        ...view,
+        complete: (index: number, ok: boolean) =>
+          act(async () => {
+            finish[index]!(ok);
+          }),
+      };
+    };
+    const feedback = () => document.querySelector(".cd-picker [aria-live]")?.textContent;
+    it.each([
+      [false, false, true],
+      [true, false, true],
+      [false, true, true],
+      [false, true, false],
+      [true, false, false],
+    ])(
+      "keeps only the latest result (first ok %s, second ok %s, second finishes first %s)",
+      async (first, second, reversed) => {
+        const { complete } = start();
+        const last = copy("USDC Arbitrum");
+        fireEvent.click(last);
+        if (!reversed) {
+          await complete(0, first);
+          expect(feedback()).toBe("");
+          expect(document.querySelector("code")).toBeNull();
+        }
+        await complete(1, second);
+        if (reversed) await complete(0, first);
+        expect(document.activeElement).toBe(last);
+        expect(feedback()).toBe(
+          second ? "Copied" : "Copy failed. The full value is shown and selected.",
+        );
+        expect(window.getSelection()?.toString()).toBe(second ? "" : last.title);
+      },
+    );
+
+    it.each(["filter", "removed", "step", "reopen", "selection", "keyboard", "press"])(
+      "retires both success and refusal on %s",
+      async (action) => {
+        for (const ok of [true, false]) {
+          const { rerender, complete, unmount } = start();
+          const button = copy("USDC Base");
+          switch (action) {
+            case "filter":
+              fireEvent.change(search(), { target: { value: "42161" } });
+              break;
+            case "removed":
+              rerender(<TokenPicker {...props({ chainIds: [ETHEREUM, ARBITRUM] })} />);
+              break;
+            case "step":
+              fireEvent.keyDown(button, { key: "Escape" });
+              break;
+            case "reopen":
+              rerender(<TokenPicker {...props({ open: false })} />);
+              rerender(<TokenPicker {...props()} />);
+              fireEvent.click(options()[0]!);
+              break;
+            case "selection":
+              rerender(<TokenPicker {...props({ selectedToken: token(1, "USDC") })} />);
+              break;
+            case "keyboard":
+              fireEvent.keyDown(button, { key: "ArrowDown" });
+              break;
+            case "press":
+              fireEvent.pointerDown(search());
+              break;
+          }
+          await complete(0, ok);
+          expect(feedback()).toBe("");
+          expect(document.querySelector(".cd-picker__whole")).toBeNull();
+          unmount();
+        }
+      },
+    );
   });
 
   describe("a copy the browser refused", () => {
