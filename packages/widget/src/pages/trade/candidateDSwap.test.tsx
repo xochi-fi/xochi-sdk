@@ -611,7 +611,7 @@ describe("Candidate D swap card", () => {
     );
   });
 
-  it("says a value under one cent is under it, as the token picker does, and none for no value", () => {
+  it("says a value that would round to zero is under one cent, as the token picker does, and none for no value", () => {
     const note = (value: number | null) => {
       const { container, unmount } = render(<UsdNote value={value} livePrices={{}} />);
       const text = container.textContent;

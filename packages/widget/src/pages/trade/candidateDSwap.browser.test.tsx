@@ -299,6 +299,31 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(note.icon).toBeGreaterThanOrEqual(12);
   });
 
+  it("keeps wide CHF values clear of the balance and visible below To at 288 px", async () => {
+    // The fold classes for a quote where neither note fits beside its token.
+    const html = form("quoted")
+      .replace('class="cd-field"', 'class="cd-field cd-field--above-flip"')
+      .replace("cd-field--folds", "cd-field--folds cd-field--balance-below cd-field--notes-below")
+      .replaceAll("125.43", "88,888,888")
+      .replaceAll(
+        '<span class="cd-field__notes">',
+        '<span class="cd-field__notes"><span class="cd-note cd-note--usd">≈ CHF 74,074,073.33</span>',
+      );
+    const { tab, context } = await open(288, "light", html);
+    const notes = tab.locator(".cd-note--usd");
+    expect(await notes.count()).toBe(2);
+    const from = (await notes.first().boundingBox())!;
+    const coin = (await tab
+      .locator(".amount-slider + .cd-field__foot .cd-balance svg")
+      .boundingBox())!;
+    expect(coin.x - (from.x + from.width)).toBeGreaterThanOrEqual(4);
+    const to = notes.last();
+    expect(await to.evaluate((e) => getComputedStyle(e).clipPath)).toBe("none");
+    const token = (await tab.locator(".cd-field--folds .cd-token").boundingBox())!;
+    expect((await to.boundingBox())!.y).toBeGreaterThanOrEqual(token.y + token.height);
+    await context.close();
+  });
+
   // The To card's last row: folded into the rows above it on a phone.
   it.each([
     ["quoted", 344, true],

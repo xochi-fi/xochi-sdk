@@ -92,7 +92,8 @@ const picker = (state: (typeof STATES)[number]): string =>
 
 const TARGETS = [
   ".cd-picker__back",
-  ".cd-picker__chip",
+  ".cd-picker__chain",
+  ".cd-picker__close",
   ".cd-picker__search",
   ".cd-picker__row",
   ".cd-picker__copy button",
@@ -199,7 +200,8 @@ describe.skipIf(!available)("Candidate D picker", () => {
       const box = (element: Element) => element.getBoundingClientRect();
       const panel = document.querySelector(".cd-picker__panel") as HTMLElement;
       const list = document.querySelector(".cd-picker__list") as HTMLElement;
-      const small = Array.from(document.querySelectorAll(selector))
+      const targets = Array.from(document.querySelectorAll(selector));
+      const small = targets
         .filter((element) => box(element).width < 44 || box(element).height < 44)
         .map(
           (element) =>
@@ -299,6 +301,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
         badgeFaults,
         rowFaults,
         amountEdges,
+        controls: targets.map((target) => target.classList[0]),
         panelWidth: box(panel).width,
         panelInside: box(panel).left >= 0 && box(panel).right <= window.innerWidth,
         pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -323,6 +326,13 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.panelInside).toBe(true);
     expect(result.pageOverflow).toBeLessThanOrEqual(0);
     expect(result.listOverflow).toBeLessThanOrEqual(0);
+    const tokenStep = ["from-token", "one-network", "long-token"].includes(state);
+    expect(result.controls).toContain("cd-picker__search");
+    expect(result.controls).toContain("cd-picker__row");
+    expect(result.controls).toContain(tokenStep ? "cd-picker__close" : "cd-picker__back");
+    if (tokenStep) expect(result.controls).toContain("cd-picker__chain");
+    if (!["from-token", "long-token", "chain"].includes(state))
+      expect(result.controls).toContain("icon-btn");
     expect(result.small).toEqual([]);
     expect(result.clipped).toEqual([]);
     expect(result.tiny).toEqual([]);
@@ -331,8 +341,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.spilled).toEqual([]);
     expect(result.badgeFaults).toEqual([]);
     expect(result.rowFaults).toEqual([]);
-    // Under that a long figure drops below the name, and the arrow below it.
-    if (width >= 320) expect(result.amountEdges).toBeLessThanOrEqual(1);
+    expect(result.amountEdges).toBeLessThanOrEqual(1);
     if (state === "chain") expect(result.disabled.length).toBeGreaterThan(0);
     if (state === "to-network")
       expect(result.transfer).toEqual({ icon: true, text: "Transfer possible" });
@@ -367,6 +376,24 @@ describe.skipIf(!available)("Candidate D picker", () => {
         const address = row.locator(".cd-picker__muted");
         expect(await address.innerText()).toBe("0x8335…2913");
         expect(await address.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+      }
+      await row.locator(".cd-picker__value").evaluate((value, token) => {
+        value.textContent = token ? "CHF 148,148,146.67" : "CHF 74,073.33";
+      }, step === "from-token");
+      for (const width of [288, 303, 304, 305]) {
+        await tab.setViewportSize({ width, height: 507 });
+        const bounds = (await row.boundingBox())!;
+        const holding = (await row.locator(".cd-picker__holding").boundingBox())!;
+        expect(holding.x + holding.width).toBeLessThanOrEqual(bounds.x + bounds.width - 44);
+        if (step === "from-token") {
+          const arrow = (await row.locator(".cd-picker__chevron").boundingBox())!;
+          expect(arrow.x).toBeGreaterThan(holding.x + holding.width);
+          expect(arrow.y + arrow.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
+        } else {
+          expect(
+            await row.locator(".cd-picker__muted").evaluate((e) => e.scrollWidth - e.clientWidth),
+          ).toBe(0);
+        }
       }
       await context.close();
     },

@@ -4,7 +4,7 @@
    radius), holding:
    - the search and Close, over the network chips; on the network step Back,
      the token's logo and symbol, and the search, on one line;
-   - the rows, 52 px at every width: the logo, the symbol over its networks'
+   - the rows, at least 52 px: the logo, the symbol over its networks'
      badges (a lone network's address beside its badge) or the reason it can't
      be picked, the balance over its value, then an arrow or a copy button;
      the chosen one lit (--cd-sel-bg with its hairline), the focused one
@@ -305,9 +305,10 @@
 }
 
 /* A symbol or a network's name is never cut: a figure with no room beside it
-   goes under it (a 360 px widget at 125 %). Only the name holds that room. */
+   goes under it (a 360 px widget at 125 %). Reserve the short contract as well as the name. */
 :root[data-look="candidate-d"] .cd-picker__item > .cd-picker__row {
   flex-wrap: wrap;
+  row-gap: 2px;
 }
 
 :root[data-look="candidate-d"] .cd-picker__item .cd-picker__text {
@@ -317,6 +318,13 @@
 :root[data-look="candidate-d"] .cd-picker__item .cd-picker__text > .cd-picker__muted {
   width: 0;
   min-width: 100%;
+}
+
+:root[data-look="candidate-d"]
+  .cd-picker__row:not(:last-child)
+  .cd-picker__text
+  > .cd-picker__muted {
+  width: max-content;
 }
 
 :root[data-look="candidate-d"] .cd-picker__row:hover:not([aria-disabled="true"]) {
@@ -418,7 +426,8 @@
 /* The row's 44 px end: an arrow, a copy button over the row, or nothing beside
    an amount, so amounts line up. */
 :root[data-look="candidate-d"] .cd-picker__chevron {
-  margin-inline: 5px 13px;
+  position: absolute;
+  inset-inline-end: 15px;
   rotate: -90deg;
   color: var(--cd-t2);
 }
@@ -430,13 +439,11 @@
     padding-inline-start: 4px;
     column-gap: 5px;
   }
-
-  :root[data-look="candidate-d"] .cd-picker__chevron {
-    margin-inline-start: 10px;
-  }
 }
 
-:root[data-look="candidate-d"] .cd-picker__item > .cd-picker__row:not(:last-child) {
+:root[data-look="candidate-d"]
+  .cd-picker__item
+  > .cd-picker__row:is(:not(:last-child), :has(> .cd-picker__chevron)) {
   padding-inline-end: 44px;
 }
 

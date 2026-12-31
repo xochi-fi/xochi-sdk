@@ -41,8 +41,8 @@ const besideToken = (card: Element): number => {
 
 /**
  * To: the balance goes up beside the recipient, the notes under the amount.
- * A balance or a dollar value with no room there is read out and not shown,
- * and the timer goes up in that balance's place (phone.css).
+ * A balance with no room is read out and the timer takes its place. A wide
+ * value gets its own line below the token (phone.css).
  */
 export function toFold(card: Element): string {
   const digits = box(card, ".cd-balance__digits").width;
