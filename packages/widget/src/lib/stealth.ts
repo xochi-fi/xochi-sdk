@@ -34,7 +34,14 @@ import {
   type StealthPayment,
 } from "@xochi/signer";
 import { SIMPLE_ACCOUNT_FACTORY, isTrustedStealthFactory } from "@xochi/client";
-import { addressMarkId, announcementMarkId, settledScheme } from "./stealthSettled.js";
+import {
+  addressMarkId,
+  announcementMarkId,
+  checkedEmptyScheme,
+  legacyBalanceMarks,
+  markStealthSettled,
+  settledScheme,
+} from "./stealthSettled.js";
 
 // getAddress(owner, salt) -> counterfactual SimpleAccount address.
 // Riddler derives the same value via an on-chain eth_call to this method
@@ -179,8 +186,10 @@ export interface StealthScanOptions {
    * reset path. A mark the balance disproves goes to `disproved`.
    */
   ignoreSettled?: boolean;
-  /** Collects marks a live balance at or above the announced amount disproves. */
+  /** Collects superseded legacy ids and marks disproved by a live balance. */
   disproved?: Hex[];
+  /** Guard legacy cache updates across an asynchronous balance read. */
+  isCurrent?: () => boolean;
 }
 
 /** A scanned payment, with what the service said about its address. */
@@ -346,7 +355,14 @@ export async function scanAnnouncements(
       options.settled && !options.ignoreSettled
         ? settledScheme(options.settled, viewingPrivKey, chainId, announcement)
         : null;
-    if (settled) {
+    // A prior zero also avoids a factory lookup, but is never operation proof.
+    const skippedScheme =
+      settled ??
+      (options.settled && !options.ignoreSettled
+        ? checkedEmptyScheme(options.settled, viewingPrivKey, chainId, announcement)
+        : null);
+    if (skippedScheme) {
+      if (!settled) options.onEmpty?.(announcement);
       options.matchedAnnouncements?.add(announcement);
       const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
         announcement,
@@ -354,7 +370,7 @@ export async function scanAnnouncements(
         viewingPrivKey,
       );
       stealthPrivKey.fill(0);
-      const payout = announcedPayout({ announcement, accountScheme: settled });
+      const payout = announcedPayout({ announcement, accountScheme: skippedScheme });
       if (options.sources && payout) {
         options.sources.push({ owner: stealthEOA as Hex, token: payout.token });
       }
@@ -390,7 +406,24 @@ export async function scanAnnouncements(
       });
     }
 
+    const marks =
+      options.settled?.size && payment.accountScheme
+        ? legacyBalanceMarks(
+            options.settled,
+            viewingPrivKey,
+            chainId,
+            announcement,
+            payment.accountScheme,
+          )
+        : undefined;
     const balance = await readSettledBalance(payment, client);
+    if (marks && balance && options.isCurrent?.() !== false) {
+      if (marks.needsCheck) {
+        options.disproved?.push(marks.legacy);
+        if (balance.balance === 0n) markStealthSettled(marks.empty);
+      }
+      if (marks.checkedEmpty && balance.balance > 0n) options.disproved?.push(marks.empty);
+    }
     if (!balance && payout) {
       failure ??= { cause: new Error("Some Stealth balances could not be checked.") };
     }

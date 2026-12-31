@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { concat, sha256, stringToBytes } from "viem";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -7,7 +8,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { connect } from "wagmi/actions";
 import { STORAGE_KEYS } from "../constants.js";
-import { announcementMarkId, markStealthSettled } from "../lib/stealthSettled.js";
+import {
+  announcementMarkId,
+  markStealthSettled,
+  readStealthSettled,
+  resetStealthSettledMemory,
+} from "../lib/stealthSettled.js";
 import { clearWalletSession } from "../lib/walletSession.js";
 import {
   computeMetaAddressFromKeys,
@@ -119,6 +125,31 @@ describe.each([
   { version: 1, v2: false },
   { version: 2, v2: true },
 ])("indexed finality v$version", ({ v2 }) => {
+  it("only rechecks an old eip7702 mark on an eligible row, retrying unreadable funds", async () => {
+    const scan = await renderScanner(v2);
+    const final = addressedToUs(contract.final);
+    const row = final.announcements[0];
+    const legacy = sha256(
+      concat([
+        stringToBytes("xochi-stealth-settled:v1"),
+        keys.viewingKey,
+        stringToBytes(`${row.chainId}:${row.txHash.toLowerCase()}:${row.logIndex}:eip7702`),
+      ]),
+    );
+    markStealthSettled(legacy);
+    resetStealthSettledMemory();
+    const waiting = await scan(addressedToUs(contract.pending));
+    expect(waiting.payments).toEqual([]);
+    expect([...readStealthSettled()]).toEqual([legacy]);
+    const unread = await scan(final, { failFirstBalance: true });
+    expect(actionableClaims(unread.payments, unread)).toEqual([]);
+    expect([...readStealthSettled()]).toEqual([legacy]);
+    resetStealthSettledMemory();
+    const funded = await scan(final);
+    expect(actionableClaims(funded.payments, funded)).toHaveLength(1);
+    expect(readStealthSettled().size).toBe(0);
+  });
+
   it("reads the unchanged worker responses without granting an unrelated payment", async () => {
     const scan = await renderScanner(v2);
     for (const body of [

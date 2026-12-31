@@ -10,9 +10,6 @@ import { base } from "wagmi/chains";
 import {
   bytesToHex,
   encodeFunctionData,
-  encodeAbiParameters,
-  encodeEventTopics,
-  parseAbiParameters,
   getAddress,
   isHex,
   keccak256,
@@ -22,7 +19,7 @@ import {
   zeroAddress,
   type Hex,
 } from "viem";
-import { entryPoint08Abi } from "viem/account-abstraction";
+import { claimEvent } from "../test/claimEvent.js";
 import { privateKeyToAddress } from "viem/accounts";
 import {
   computeMetaAddressFromKeys,
@@ -1408,22 +1405,7 @@ describe("settled marks from a claim", () => {
   function bundle(success: boolean, hash = preparedClaim(TEST_ACCOUNT).userOpHash) {
     harnessReceipts.set(CLAIM_TX, "success");
     if (!isHex(hash)) throw new Error("Missing synthetic operation hash");
-    harnessReceiptLogs.set(CLAIM_TX, [
-      {
-        address: ENTRYPOINT_V08_ADDRESS,
-        topics: encodeEventTopics({
-          abi: entryPoint08Abi,
-          eventName: "UserOperationEvent",
-          args: { userOpHash: hash, sender: zeroAddress, paymaster: zeroAddress },
-        }),
-        data: encodeAbiParameters(parseAbiParameters("uint256, bool, uint256, uint256"), [
-          0n,
-          success,
-          1n,
-          1n,
-        ]),
-      },
-    ]);
+    harnessReceiptLogs.set(CLAIM_TX, [claimEvent(hash, success)]);
   }
 
   it.each(["disconnect", "switch", "session"])(
@@ -1486,6 +1468,11 @@ describe("settled marks from a claim", () => {
         });
       }
       expect(result.current.claim.receipts).toEqual([]);
+      expect(readStealthSettled().size).toBe(0);
+      if (kind !== "late finality") {
+        await act(() => result.current.claim.scan());
+        expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(true);
+      }
     },
   );
 
@@ -1676,10 +1663,11 @@ describe("settled marks from a claim", () => {
     await waitFor(() =>
       expect(result.current.claim.receipts.map((row) => row.chainId)).toEqual([1]),
     );
+    expect(readStealthSettled().size).toBe(1);
   });
 
   it("writes the announcement mark once the claim is final, and the next scan skips it", async () => {
-    harnessReceipts.set(CLAIM_TX, "success");
+    bundle(true);
     harnessChain.head = SETTLED_CONFIRMATIONS;
     const { fetch } = submitAnswering(() =>
       json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
@@ -1702,7 +1690,7 @@ describe("settled marks from a claim", () => {
   });
 
   it("writes nothing while the claim is shallower than the confirmation depth", async () => {
-    harnessReceipts.set(CLAIM_TX, "success");
+    bundle(true);
     const { fetch } = submitAnswering(() =>
       json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
     );
