@@ -185,7 +185,7 @@ describe("v1 announcement marks across reloads", () => {
       readStealthSettled().has(announcementMarkId(VIEWING, BASE, announcement, "simple_account")),
     ).toBe(false);
     expect(await reload(client)).toEqual([]);
-    expect(calls.filter((call) => call === "balanceOf")).toHaveLength(1);
+    expect(calls).toEqual(["getAddress", "balanceOf"]);
     const funded = countingClient(1n);
     expect(await reload(funded.client, true)).toHaveLength(1);
     expect(await reload(funded.client)).toHaveLength(1);
@@ -302,6 +302,7 @@ describe("finality: a claim marks only once it is deep enough", () => {
     const client = chain([{ status: "reverted", blockNumber: 100n }], [200n]);
     expect(await markSettledWhenFinal(client, TX, OP, ID, noWait)).toBe(false);
     expect(readStealthSettled().size).toBe(0);
+    expect(await scan(countingClient(1_983_259n).client)).toHaveLength(1);
   });
 
   it("writes nothing when the claim never gets deep enough before the deadline", async () => {
@@ -314,6 +315,7 @@ describe("finality: a claim marks only once it is deep enough", () => {
     });
     expect(result).toBe(false);
     expect(readStealthSettled().size).toBe(0);
+    expect(await scan(countingClient(1_983_259n).client)).toHaveLength(1);
   });
 
   it("writes nothing once aborted", async () => {
@@ -327,6 +329,7 @@ describe("finality: a claim marks only once it is deep enough", () => {
       await markSettledWhenFinal(client, TX, OP, ID, { ...noWait, signal: controller.signal }),
     ).toBe(false);
     expect(readStealthSettled().size).toBe(0);
+    expect(await scan(countingClient(1_983_259n).client)).toHaveLength(1);
   });
 });
 

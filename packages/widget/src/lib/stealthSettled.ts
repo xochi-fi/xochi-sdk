@@ -119,9 +119,25 @@ export function legacyBalanceMarks(
   scheme: AccountScheme,
 ) {
   const legacy = announcementId(LEGACY_DOMAIN, viewingKey, chainId, announcement, scheme);
-  const target = `${announcement.stealthAddress}:${announcement.metadata}`.toLowerCase();
+  const target =
+    `${announcement.ephemeralPubKey}:${announcement.stealthAddress}:${announcement.metadata}`.toLowerCase();
   const empty = sha256(concat([EMPTY_DOMAIN, viewingKey, legacy, stringToBytes(target)]));
   return { legacy, empty, needsCheck: ids.has(legacy), checkedEmpty: ids.has(empty) };
+}
+
+/** Only a full scan row can match a prior zero. Arrival ids alone cannot prove it. */
+export function checkedEmptyScheme(
+  ids: ReadonlySet<Hex>,
+  viewingKey: Uint8Array,
+  chainId: number,
+  announcement: StealthAnnouncement,
+): AccountScheme | null {
+  if (!ids.size) return null;
+  return (
+    SCHEMES.find(
+      (scheme) => legacyBalanceMarks(ids, viewingKey, chainId, announcement, scheme).checkedEmpty,
+    ) ?? null
+  );
 }
 
 /** The address mark id: the service said this stealth address's payout is claimed. */
@@ -226,9 +242,9 @@ export async function markSettledWhenFinal(
         return false;
       const head = await client.getBlockNumber({ cacheTime: 0 });
       if (head - receipt.blockNumber + 1n >= confirmations) final = receipt;
-    } catch (err) {
+    } catch {
       // Not mined yet, or a transient RPC failure: keep waiting until the deadline.
-      console.debug("[stealthSettled] Claim receipt not final yet", err);
+      console.debug("[stealthSettled] Claim receipt not final yet");
     }
     if (signal?.aborted || isCurrent?.() === false) return false;
     if (final) {

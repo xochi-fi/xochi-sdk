@@ -37,6 +37,7 @@ import { SIMPLE_ACCOUNT_FACTORY, isTrustedStealthFactory } from "@xochi/client";
 import {
   addressMarkId,
   announcementMarkId,
+  checkedEmptyScheme,
   legacyBalanceMarks,
   markStealthSettled,
   settledScheme,
@@ -185,7 +186,7 @@ export interface StealthScanOptions {
    * reset path. A mark the balance disproves goes to `disproved`.
    */
   ignoreSettled?: boolean;
-  /** Collects marks a live balance at or above the announced amount disproves. */
+  /** Collects superseded legacy ids and marks disproved by a live balance. */
   disproved?: Hex[];
   /** Guard legacy cache updates across an asynchronous balance read. */
   isCurrent?: () => boolean;
@@ -354,7 +355,14 @@ export async function scanAnnouncements(
       options.settled && !options.ignoreSettled
         ? settledScheme(options.settled, viewingPrivKey, chainId, announcement)
         : null;
-    if (settled) {
+    // A prior zero also avoids a factory lookup, but is never operation proof.
+    const skippedScheme =
+      settled ??
+      (options.settled && !options.ignoreSettled
+        ? checkedEmptyScheme(options.settled, viewingPrivKey, chainId, announcement)
+        : null);
+    if (skippedScheme) {
+      if (!settled) options.onEmpty?.(announcement);
       options.matchedAnnouncements?.add(announcement);
       const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
         announcement,
@@ -362,7 +370,7 @@ export async function scanAnnouncements(
         viewingPrivKey,
       );
       stealthPrivKey.fill(0);
-      const payout = announcedPayout({ announcement, accountScheme: settled });
+      const payout = announcedPayout({ announcement, accountScheme: skippedScheme });
       if (options.sources && payout) {
         options.sources.push({ owner: stealthEOA as Hex, token: payout.token });
       }
@@ -408,11 +416,6 @@ export async function scanAnnouncements(
             payment.accountScheme,
           )
         : undefined;
-    if (marks?.checkedEmpty && !options.ignoreSettled) {
-      payment.stealthPrivKey.fill(0);
-      options.onEmpty?.(announcement);
-      continue;
-    }
     const balance = await readSettledBalance(payment, client);
     if (marks && balance && options.isCurrent?.() !== false) {
       if (marks.needsCheck) {

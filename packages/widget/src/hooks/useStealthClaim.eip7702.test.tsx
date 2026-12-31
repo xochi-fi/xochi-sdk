@@ -276,6 +276,27 @@ describe("eip7702 stealth claim", () => {
     },
   );
 
+  it("does not settle reviewed Send on an event for the submit response hash alone", async () => {
+    const { result } = await renderClaims(routes([], [], SIMPLE_7702_ACCOUNT));
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    const tx = `0x${"34".repeat(32)}`;
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    harnessReceipts.set(tx, "success");
+    harnessReceiptLogs.set(tx, [claimEvent(`0x${"56".repeat(32)}`)]);
+    await act(async () => {
+      const prepared = await result.current.claim.preparePayout(payment, TEST_ACCOUNT);
+      if (!prepared.success) throw new Error(prepared.error);
+      expect(
+        (await result.current.claim.confirmPayout(prepared.data, payment, TEST_ACCOUNT)).success,
+      ).toBe(true);
+    });
+    await act(() => result.current.claim.scan());
+    expect(result.current.claim.receipts).toEqual([]);
+    expect(readStealthSettled().size).toBe(0);
+    expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(true);
+  });
+
   it("refuses to sign an authorization to an unpinned delegate", async () => {
     const submitted: Submitted[] = [];
     const { result } = await renderClaims(routes(submitted, [], `0x${"66".repeat(20)}`));
