@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
+Pins `@xochi/signer` 0.19.0 for signing-domain validation and route limits.
+
 ### Added
 
 - `tokenLabel` displays bridged USDC as `USDC.e` and leaves other token symbols unchanged.

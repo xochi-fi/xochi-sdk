@@ -4,6 +4,8 @@ All notable changes to `@xochi/signer` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
 Breaking: `assertIntentMatchesRequest` and `assertEscrowQuoteMatchesRequest` check the signing domain; see Migration.
 
 ### Migration
