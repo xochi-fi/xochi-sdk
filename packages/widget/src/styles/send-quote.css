@@ -1,0 +1,628 @@
+:root:not([data-look]) .launch-screen:has(.send-quote:not([hidden])) {
+  padding-bottom: 0;
+}
+/* Let Report rise above the bar, and Back reach into the card's padding. */
+:root:not([data-look]) .send-bar:has(> .send-bar__back) {
+  z-index: auto;
+}
+:root:not([data-look]) .send-bar > .send-bar__back {
+  z-index: 5;
+}
+:root:not([data-look]) .send-bar__back-rest {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:root:not([data-look]) .send-quote .trade-card {
+  padding: 8px 12px 0;
+  max-width: 520px;
+  z-index: 4;
+}
+:root:not([data-look]) .send-quote .widget-report {
+  position: absolute;
+  top: -37px;
+  right: 10px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  justify-items: end;
+}
+:root:not([data-look]) .send-quote .report__link {
+  font: 12px/16px var(--font-mono);
+  padding: 0 4px;
+  color: var(--text-secondary);
+}
+:root:not([data-look]) .send-quote .report__panel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(280px, 80vw);
+}
+:root:not([data-look]) .send-quote .trade-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 9px;
+  min-width: 0;
+}
+:root:not([data-look])
+  .send-quote
+  :is(.trade-card__form, .trade-card__receipt, .trade-card__actions) {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:root:not([data-look]) .send-quote .trade-card__form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+:root:not([data-look])
+  .send-quote
+  :is(
+    .input-header:not(:has(.amount-reveal)),
+    .input-label,
+    .balance-display,
+    .type-btn__meta,
+    .error-icon,
+    .settlement-caption:empty
+  ) {
+  display: none;
+}
+:root:not([data-look]) .send-quote .stealth-payee-note {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 0 0 4px;
+  margin: 0;
+  background: none;
+  border: none;
+  font: inherit;
+}
+:root:not([data-look]) .send-quote .send-recipient {
+  grid-column: 1/-1;
+  gap: 7px;
+  line-height: 16px;
+  font-size: 13px;
+}
+:root:not([data-look]) .send-quote .send-recipient > span:last-child {
+  min-width: 0;
+}
+:root:not([data-look]) .send-quote .send-recipient strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 16px;
+  white-space: normal;
+}
+:root:not([data-look]) .send-quote .send-recipient small {
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+:root:not([data-look]) .send-quote .stealth-payee-note > strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+:root:not([data-look]) .send-quote .stealth-payee-note > p {
+  grid-column: 1/-1;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+  margin: 0;
+  text-wrap: balance;
+}
+:root:not([data-look]) .send-quote .stealth-payee-note > .send-route {
+  grid-column: 2;
+  text-align: right;
+}
+.send-review-name {
+  display: grid;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+.send-review-name:has(.send-identity) {
+  min-height: 44px;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.send-review-name > strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+.send-identity {
+  position: absolute;
+  inset: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.send-identity::before {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+:root:not([data-look]) .send-quote .trade-card:has(.send-identity) .trade-card__body {
+  padding-bottom: 3px;
+}
+:root:not([data-look]) .send-quote .stealth-payee-note:has(.send-identity) {
+  row-gap: 0;
+  padding-bottom: 0;
+}
+.send-identity-dialog {
+  color: var(--pearl-cream);
+  background: var(--obsidian);
+  width: min(85vw, 360px);
+  padding: 16px;
+  overflow-wrap: anywhere;
+  font: 13px/18px var(--font-mono);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+.send-identity-dialog::backdrop {
+  background: #000b;
+}
+.send-identity-dialog > span {
+  display: block;
+  margin-top: 8px;
+}
+.send-identity-dialog button {
+  display: block;
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+  background: none;
+  border: 0;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+:root:not([data-look]) .send-quote .trade-card .input-group {
+  margin: 0;
+  min-width: 0;
+  display: block;
+  border-block: 1px solid var(--panel-border);
+  padding: 4px 0;
+}
+:root:not([data-look]) .send-quote .amount-reveal {
+  min-height: 44px;
+}
+:root:not([data-look]) .send-quote .trade-card .input-row--expanded {
+  flex-direction: row;
+  height: auto;
+}
+:root:not([data-look]) .send-quote .input-row {
+  border: 0;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 1px;
+  padding: 3px 0;
+  margin: 0;
+  height: 51px;
+  min-height: 0;
+  overflow: visible;
+}
+:root:not([data-look]) .send-quote .input-row :is(.amount-input, .amount-fit) {
+  font-size: 18px;
+  line-height: 22px;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  margin: 0;
+  color: var(--pearl-cream);
+  font-weight: 600;
+  opacity: 1;
+  letter-spacing: -0.04em;
+  width: 100%;
+  max-width: 100%;
+}
+:root:not([data-look]) .send-quote .input-row .token-symbol {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+  order: -1;
+  letter-spacing: -0.03em;
+}
+:root:not([data-look]) .send-quote .token-symbol > :first-child {
+  width: 17px;
+  height: 17px;
+}
+:root:not([data-look]) .send-quote .trade-card:not([data-stacked]) .input-group:has(.output) {
+  position: relative;
+  padding-left: 16px;
+}
+:root:not([data-look])
+  .send-quote
+  .trade-card:not([data-stacked])
+  .input-group:has(.output)::before {
+  position: absolute;
+  content: "→" / "";
+  left: -6px;
+  top: 17px;
+  color: var(--muted-gold);
+}
+:root:not([data-look])
+  .send-quote
+  :is(.trade-card[data-stacked], .trade-card[data-hide-payout])
+  .trade-card__form {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root:not([data-look]) .send-quote .trade-card[data-stacked] .input-group {
+  padding: 0;
+}
+:root:not([data-look]) .send-quote [data-stacked] .input-row:not(.input-row--expanded) {
+  height: 29px;
+  align-items: center;
+  flex-direction: row-reverse;
+  gap: 2px;
+}
+:root:not([data-look]) .send-quote [data-stacked] .input-row .amount-input {
+  font-size: 15px;
+  letter-spacing: -0.05em;
+}
+:root:not([data-look])
+  .send-quote
+  [data-stacked]
+  .input-group:has(.output)
+  .token-symbol
+  > :first-child {
+  display: none;
+}
+:root:not([data-look]) .send-quote .trade-card[data-hide-payout] .input-group:has(.output),
+:root:not([data-look]) .send-quote .trade-card:has(.quote-details[data-summary]) .input-group {
+  display: none;
+}
+
+:root:not([data-look])
+  .send-quote
+  :is(.quote-details, .quote-headline, .quote-fee-layers, .quote-fee-split) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:root:not([data-look]) .send-quote :is(.quote-details, .quote-headline) {
+  align-items: center;
+  justify-content: space-between;
+  background: none;
+}
+:root:not([data-look]) .send-quote .quote-details {
+  flex-flow: row wrap;
+  gap: 2px 6px;
+  min-width: 0;
+  box-shadow: none;
+}
+:root:not([data-look])
+  .send-quote
+  .quote-details
+  :is(
+    p,
+    .quote-countdown,
+    .quote-row,
+    .quote-row-label,
+    .quote-row-value,
+    .quote-fee-toggle__label,
+    small
+  ) {
+  font-size: 12px;
+  line-height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+:root:not([data-look]) .send-quote .quote-headline {
+  width: 100%;
+  display: flex;
+  gap: 4px;
+}
+:root:not([data-look]) .send-quote .quote-headline__main {
+  flex: 1;
+  text-align: left;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--pearl-cream);
+}
+.send-payin {
+  display: block;
+}
+:root:not([data-look]) .send-quote .quote-headline__main span,
+:root:not([data-look]) .send-quote .quote-countdown {
+  white-space: nowrap;
+}
+:root:not([data-look]) .send-quote .quote-payment,
+:root:not([data-look]) .send-review--transfer .send-note,
+:root:not([data-look]) .send-form--recipient .send-note:not(.send-invite, [role]) {
+  color: var(--text-secondary);
+}
+:root:not([data-look]) .send-quote .quote-details .quote-fee-toggle {
+  width: 100%;
+  min-height: 44px;
+  font-weight: 600;
+  align-items: center;
+  border-top: 1px solid var(--panel-border);
+  border-radius: 0;
+  color: var(--pearl-cream);
+  gap: 5px;
+  letter-spacing: -0.025em;
+}
+:root:not([data-look]) .send-quote .quote-fee-toggle__label {
+  max-width: 48%;
+  text-align: left;
+  text-wrap: balance;
+}
+:root:not([data-look]) .send-quote .quote-fee-toggle__more {
+  margin: 0 5px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+.send-fee {
+  margin-left: auto;
+  text-align: right;
+  text-wrap: balance;
+}
+:root:not([data-look]) .send-quote .trade-card:has(.quote-details[data-summary]) .trade-card__body {
+  gap: 2px;
+  padding-bottom: 6px;
+}
+:root:not([data-look]) .send-quote .trade-card:has(.quote-details[data-summary]) .send-route,
+:root:not([data-look])
+  .send-quote
+  .quote-details:has([aria-expanded="true"])
+  > .quote-gap:not(.warning, .severe) {
+  display: none;
+}
+:root:not([data-look])
+  .send-quote
+  .trade-card:has(.quote-details[data-summary])
+  [data-shielded]
+  > .send-recipient {
+  grid-column: 1;
+}
+:root:not([data-look]) .send-quote .quote-details[data-summary] {
+  row-gap: 0;
+}
+:root:not([data-look]) .send-quote .quote-fee-layers:not([hidden]) {
+  width: 100%;
+  display: grid;
+  gap: 0;
+  padding-bottom: 2px;
+  letter-spacing: -0.035em;
+}
+:root:not([data-look]) .send-quote .quote-fee-split {
+  gap: 0;
+}
+:root:not([data-look]) .send-quote .quote-fee-layers .quote-row {
+  min-height: 16px;
+  gap: 3px;
+  justify-content: space-between;
+}
+:root:not([data-look]) .send-quote .quote-fee-layers .quote-row-value {
+  max-width: none;
+  flex: none;
+  white-space: nowrap;
+}
+:root:not([data-look]) .send-quote .quote-fee-layers .quote-row-label {
+  min-width: 0;
+}
+
+/* Keep the button's full amount and mode, even on a narrow phone. */
+:root:not([data-look]) .send-quote .trade-card__actions .submit-btn {
+  margin: 0;
+  min-height: 44px;
+  padding: 6px 5px;
+  font-size: 13px;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-transform: none;
+  white-space: normal;
+  text-wrap: balance;
+}
+:root:not([data-look]) .send-quote .error-display {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  min-height: 0;
+}
+:root:not([data-look])
+  .send-quote
+  .error-display
+  :is(.error-content, .error-title, .error-text, .error-suggestion, .error-retry-btn) {
+  margin: 0;
+  padding: 0;
+  line-height: 16px;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not([data-look]) .send-quote .error-retry-btn {
+  min-height: 44px;
+}
+:root:not([data-look]) .send-quote .decline-guidance:has(.high-fee-review__terms) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  margin: 0;
+  padding: 5px 0;
+  border: none;
+  background: none;
+}
+:root:not([data-look])
+  .send-quote
+  .decline-guidance:has(.high-fee-review__terms)
+  > p[role="status"] {
+  grid-column: 1/-1;
+  margin: 0;
+}
+:root:not([data-look]) .send-quote .decline-guidance__title {
+  grid-column: 1/-1;
+  margin: 0;
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root:not([data-look]) .send-quote .high-fee-review__terms {
+  display: flex;
+  grid-column: 1/-1;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin: 0;
+  letter-spacing: -0.025em;
+}
+:root:not([data-look]) .send-quote .high-fee-review__terms > * {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+:root:not([data-look]) .send-quote .high-fee-review__terms dd {
+  margin-right: 6px;
+}
+:root:not([data-look]) .send-quote .high-fee-review__action {
+  text-transform: none;
+  width: auto;
+  padding: 3px 6px;
+  font-size: 12px;
+  letter-spacing: 0;
+  margin: 0;
+  min-height: 44px;
+}
+:root:not([data-look])
+  .launch-screen:has(.send-quote:not([hidden]), .send-review--transfer)
+  .connect-wallet-btn.connected {
+  font-size: 12px;
+  line-height: 14px;
+  letter-spacing: 0;
+  padding-inline: 5px;
+  width: 120px;
+  justify-content: center;
+  transition: none;
+}
+
+.send-review-name:has(.send-identity) + .address-value {
+  margin-top: 2px;
+}
+:root:not([data-look]) .send-review--transfer .send-recipient {
+  padding-block: 3px;
+  order: 0;
+}
+:root:not([data-look]) .send-review--transfer .send-summary {
+  order: 0;
+  gap: 0;
+  background: var(--inset-bg);
+  border-radius: 8px;
+  padding: 4px 10px;
+}
+:root:not([data-look]) .send-review--transfer .send-review__actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+:root:not([data-look]) .send-review__actions .send-secondary {
+  width: auto;
+  min-width: 52px;
+}
+:root:not([data-look]) .send-review__actions .send-cta {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Keep the chip in tab order. Only the full sign-in header shares its row with preferences. */
+@media (max-height: 629px) {
+  :root:not([data-look])
+    .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
+      :has([data-sign-in]):has(> .widget-bar:not(.widget-bar--compact))
+    )
+    > .widget-bar:has(> .account-chip) {
+    position: relative;
+    z-index: 6;
+  }
+
+  :root:not([data-look])
+    .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
+      :has([data-sign-in]):has(> .widget-bar:not(.widget-bar--compact))
+    )
+    > .widget-bar
+    > .account-chip {
+    position: absolute;
+    top: calc(100% + 12px);
+    left: calc(50% - 14px);
+    transform: translateX(-50%);
+    margin: 0;
+  }
+
+  :root:not([data-look])
+    .launch-screen:has(> .widget-panel:not([hidden]) > .send-quote:not([hidden])):not(
+      :has([data-sign-in]):has(> .widget-bar:not(.widget-bar--compact))
+    )
+    > .widget-bar
+    > .account-chip::after {
+    content: "";
+    position: absolute;
+    inset: -8px 0 auto;
+    height: 47px;
+  }
+
+  /* Give the amounts the full line, with the timer beside the refund. */
+  :root:not([data-look]) .send-quote .quote-headline:has(.send-payin) {
+    position: relative;
+  }
+  :root:not([data-look]) .send-quote .quote-headline:has(.send-payin) .quote-countdown {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+  }
+  :root:not([data-look]) .send-quote .send-payin {
+    display: inline-block;
+    margin-right: 0.5ch;
+  }
+  :root:not([data-look]) .send-quote .send-payin ~ span:last-child {
+    display: block;
+  }
+  :root:not([data-look]) .send-quote .quote-fee-toggle:focus-visible {
+    box-shadow: none;
+    outline: 2px solid var(--pearl-cream);
+    outline-offset: -2px;
+  }
+}
+
+@media (max-width: 350px) and (max-height: 629px) {
+  :root:not([data-look])
+    .send-quote
+    .trade-card:has([data-shielded]):has(.quote-details[data-summary])
+    .trade-card__body {
+    padding-bottom: 2px;
+    gap: 0;
+  }
+  :root:not([data-look])
+    .send-quote
+    .trade-card:has([data-shielded]):has(.quote-details[data-summary])
+    :is(.stealth-payee-note, .quote-fee-layers:not([hidden])) {
+    padding-bottom: 0;
+  }
+}

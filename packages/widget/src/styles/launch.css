@@ -138,6 +138,34 @@
   display: none;
 }
 
+/* Anchor to the centred word. The tab itself owns its touch target and corners. */
+.widget-tabs__attention {
+  position: relative;
+}
+
+.widget-tabs__attention::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset-inline-start: calc(100% + 3px);
+  inset-block-start: calc(50% - 8.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cd-warn, var(--muted-gold));
+}
+
+:root[data-theme="light"]:not([data-look]) .trade-modes .active .widget-tabs__attention::after {
+  background: var(--pearl-cream);
+}
+
+@media (forced-colors: active) {
+  .widget-tabs__attention::after {
+    forced-color-adjust: none;
+    background: ButtonText !important;
+  }
+}
+
 /* A frame without tabs (`layout=swap`) leaves the row to the account chip,
    which renders nothing while disconnected: the empty row takes no gap. */
 .widget-bar:empty {
@@ -838,4 +866,40 @@ html:has(.launch-screen--fixed) .modal-content {
 
 .activity-strip__stat {
   margin-inline-end: auto;
+}
+
+/* Only a full set of tabs needs the reserved width in short classic frames. */
+.launch-screen > .widget-bar--compact {
+  column-gap: 4px;
+}
+/* Let adjacent controls take the overlap beyond the 4px gap. On a
+   wrapped row the chip keeps its full 6px strip on both open sides. */
+.launch-screen > .widget-bar--compact:has(> .account-chip) > :is(.widget-tabs, .prefs-pill) {
+  z-index: 1;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs {
+  gap: 0;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs:has(> .widget-tabs__tab:nth-child(4)) {
+  flex: 1 0 272px;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs > .widget-tabs__tab {
+  font-size: 12px;
+  letter-spacing: 0;
+  gap: 2px;
+  padding-inline: 1px;
+}
+.launch-screen > .widget-bar--compact > .widget-tabs > .widget-tabs__tab:first-child {
+  min-width: 60px;
+}
+.widget-bar--compact > .prefs-pill {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+}
+.launch-screen > .widget-bar--compact :is(.widget-tabs__tab, .prefs-pill):focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
 }

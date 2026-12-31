@@ -8,7 +8,7 @@
  */
 
 import { formatSupportedTokens } from "../utils/format.js";
-import { classifyFailure, type Failure, type StructuredError } from "@xochi/client";
+import { tokenLabel, classifyFailure, type Failure, type StructuredError } from "@xochi/client";
 import { FALLBACK_ORIGIN_TOKENS } from "./displayFallbacks.js";
 import { STATUS_GLYPH } from "./glyphs.js";
 
@@ -19,7 +19,7 @@ import { STATUS_GLYPH } from "./glyphs.js";
 export function supportedOriginCopy(
   originTokens: readonly string[] = FALLBACK_ORIGIN_TOKENS,
 ): string {
-  return `Only ${formatSupportedTokens(originTokens)} can be sent to a different chain.`;
+  return `Only ${formatSupportedTokens(originTokens.map(tokenLabel))} can be sent to a different chain.`;
 }
 
 export interface ErrorInfo {

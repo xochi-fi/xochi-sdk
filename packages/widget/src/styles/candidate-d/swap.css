@@ -192,6 +192,30 @@
   border-color: var(--cd-sel-bd);
 }
 
+/* Inside the button, clear of the keyboard outline. Match Cash out's ring. */
+:root[data-look="candidate-d"] .cd-segment[data-public-switch] {
+  position: relative;
+}
+
+:root[data-look="candidate-d"] .cd-segment[data-public-switch]::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  border: 2px solid var(--cd-ring);
+  border-radius: inherit;
+}
+
+:root[data-look="candidate-d"][data-theme="light"] .cd-segment[data-public-switch]::after {
+  border-color: #806f50;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-look="candidate-d"] .cd-segment[data-public-switch]::after {
+    animation: switched-fade 1s var(--ease-in-out) forwards;
+  }
+}
+
 :root[data-look="candidate-d"] .cd-segment:disabled {
   cursor: not-allowed;
   border-color: var(--cd-hairline);
@@ -901,12 +925,16 @@
   margin-block: 0;
 }
 
+/* A refused amount's box, the high-fee review included. */
+:root[data-look="candidate-d"] .decline-guidance {
+  gap: 4px;
+  padding: 3px 8px;
+}
+
 /* The high-fee review: its two figures on one line, its two buttons on another. */
 :root[data-look="candidate-d"] .high-fee-review {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px;
-  padding: 4px 8px;
 }
 
 :root[data-look="candidate-d"] .high-fee-review > :not(.high-fee-review__action) {

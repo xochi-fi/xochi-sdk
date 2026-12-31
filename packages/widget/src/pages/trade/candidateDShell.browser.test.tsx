@@ -119,6 +119,178 @@ describe.skipIf(!available)("Candidate D shell", () => {
     return tab;
   };
 
+  it("removes the high-fee recipient gap only for short Transfer reviews with the widget wallet", async () => {
+    const page = await open(
+      344,
+      '<section class="send-quote"><div class="trade-card trade-card--own-wallet">' +
+        '<section class="stealth-payee-note">Recipient</section><div class="high-fee-review">' +
+        '<p class="decline-guidance__title">High fee for this small transfer</p></div></div></section>',
+    );
+    try {
+      const gap = () =>
+        page.locator(".stealth-payee-note").evaluate((el) => getComputedStyle(el).marginTop);
+      expect(await gap()).toBe("0px");
+      await page.locator("p").evaluate((el) => {
+        el.classList.add("high-fee-review__failed");
+        el.textContent = "Sign-in failed. Try again.";
+      });
+      expect(await gap()).toBe("0px");
+      await page.setViewportSize({ width: 344, height: 630 });
+      expect(await gap()).toBe("8px");
+      await page.setViewportSize({ width: 344, height: 542 });
+      await page
+        .locator(".trade-card")
+        .evaluate((el) => el.classList.remove("trade-card--own-wallet"));
+      expect(await gap()).toBe("8px");
+      await page.locator(".trade-card").evaluate((el) => {
+        el.classList.add("trade-card--own-wallet");
+        el.querySelector(".high-fee-review")!.remove();
+      });
+      expect(await gap()).toBe("8px");
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it("fits a wallet icon and counted tabs with full keyboard and tap targets", async () => {
+    const page = await open(
+      344,
+      renderToStaticMarkup(
+        <main className="launch-screen launch-screen--full">
+          <div className="widget-bar widget-bar--compact">
+            <WidgetTabs
+              baseId="w"
+              tabs={[...classicTabs]}
+              active="trade"
+              onSelect={() => undefined}
+            />
+            <button className="prefs-pill prefs-pill--compact" aria-label="Wallet preferences" />
+            <button className="account-chip connect-wallet-btn connected">0xFCAd…377c</button>
+          </div>
+        </main>,
+      ),
+      "",
+    );
+    try {
+      await page.keyboard.press("Tab");
+      for (const count of [3, 99, 999, 9999]) {
+        const ok = await page.evaluate((n) => {
+          document.querySelector(".claims-nudge__count")!.textContent = String(n);
+          return [...document.querySelectorAll<HTMLElement>('[role="tab"],.prefs-pill')].every(
+            (el, i) => {
+              el.focus();
+              const r = el.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              return (
+                r.width >= (i === 0 ? 60 : 44) &&
+                r.height >= 44 &&
+                el.scrollWidth <= el.clientWidth &&
+                parseFloat(style.outlineOffset) <= -2 &&
+                parseFloat(style.outlineWidth) >= 2 &&
+                Array.from({ length: 44 }, (_, j) =>
+                  el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + j + 0.5)),
+                ).every(Boolean)
+              );
+            },
+          );
+        }, count);
+        expect(ok, String(count)).toBe(true);
+      }
+      const bar = page.locator(".widget-bar");
+      for (const tab of classicTabs) {
+        for (const preferences of [true, false]) {
+          const markup = renderToStaticMarkup(
+            <>
+              <WidgetTabs baseId="w" tabs={[tab]} active={tab.id} onSelect={() => undefined} />
+              {preferences && <button className="prefs-pill prefs-pill--compact" />}
+              <button className="account-chip connect-wallet-btn connected">0xFCAd…377c</button>
+            </>,
+          );
+          await bar.evaluate((el, html) => {
+            el.innerHTML = html;
+          }, markup);
+          const neighbour = bar.locator(preferences ? ".prefs-pill" : "[role=tab]");
+          for (const wrapped of [false, true]) {
+            if (wrapped)
+              await bar.locator(".widget-tabs").evaluate((el) => (el.style.flexBasis = "100%"));
+            const box = (await neighbour.boundingBox())!;
+            const chip = (await bar.locator(".account-chip").boundingBox())!;
+            expect(
+              chip.y >= box.y + box.height || (preferences && box.y > (await bar.boundingBox())!.y),
+            ).toBe(wrapped);
+            await neighbour.evaluate((el) =>
+              el.addEventListener("click", () => el.setAttribute("data-hit", "yes"), {
+                once: true,
+              }),
+            );
+            await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2);
+            expect(await neighbour.getAttribute("data-hit")).toBe("yes");
+            await neighbour.evaluate((el) => el.removeAttribute("data-hit"));
+            const account = bar.locator(".account-chip");
+            const openEdges = [chip.x + chip.width + 3];
+            if (chip.y >= box.y + box.height) openEdges.push(chip.x - 3);
+            for (const x of openEdges) {
+              await account.evaluate((el) =>
+                el.addEventListener("click", () => el.setAttribute("data-hit", "yes"), {
+                  once: true,
+                }),
+              );
+              await page.mouse.click(x, chip.y + chip.height / 2);
+              expect(await account.getAttribute("data-hit")).toBe("yes");
+              await account.evaluate((el) => el.removeAttribute("data-hit"));
+            }
+          }
+        }
+      }
+      for (const width of [344, 401]) {
+        await page.setViewportSize({ width, height: 542 });
+        for (const preferences of [false, true]) {
+          for (const count of [0, 3, 9999]) {
+            const tabs = [
+              ...(width === 401 ? [{ ...classicTabs[0], attention: true }] : []),
+              classicTabs[1],
+              { ...classicTabs[3], count },
+            ];
+            for (const subset of width === 344 ? [[classicTabs[1]], tabs] : [tabs]) {
+              const markup = renderToStaticMarkup(
+                <>
+                  <WidgetTabs baseId="w" tabs={subset} active="send" onSelect={() => undefined} />
+                  {preferences && <button className="prefs-pill prefs-pill--compact" />}
+                  <button className="account-chip connect-wallet-btn connected">0xFCAd…377c</button>
+                </>,
+              );
+              const result = await bar.evaluate((el, html) => {
+                el.innerHTML = html;
+                const chip = el.querySelector(".account-chip")!.getBoundingClientRect();
+                const top = el.getBoundingClientRect().top;
+                const fit = [...el.querySelectorAll('[role="tab"],.prefs-pill')].every((item) => {
+                  const r = item.getBoundingClientRect();
+                  const badge = item.querySelector(".claims-nudge__count")?.getBoundingClientRect();
+                  return (
+                    r.top === top &&
+                    r.width >= 44 &&
+                    item.scrollWidth <= item.clientWidth &&
+                    (!badge || badge.right <= r.right) &&
+                    Array.from({ length: 44 }, (_, j) =>
+                      item.contains(document.elementFromPoint(r.left + r.width / 2, top + j + 0.5)),
+                    ).every(Boolean)
+                  );
+                });
+                return { fit, beside: chip.top < top + 44 };
+              }, markup);
+              expect(result.fit).toBe(true);
+              if (!preferences || count < 9999 || subset.length === 1) {
+                expect(result.beside).toBe(true);
+              }
+            }
+          }
+        }
+      }
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it.each([
     ["beside Wallet preferences in a 460 px frame", 460, 0, true],
     ["in a 344 px frame with 3 claims", 344, 3, false],

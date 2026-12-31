@@ -5,10 +5,12 @@
  */
 
 import { useState, useCallback, useEffect, useId, useMemo } from "react";
+import { claimedSwaps, type ClaimReceipt } from "../lib/claimReceipts.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { isReportableSwapStatus, isRetryableSwapStatus } from "../types/activity.js";
 import { formatSmallAmount, formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
+  tokenLabel,
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
   isCantonDestinationChainId,
@@ -258,11 +260,13 @@ function SwapRow({
       ? "Shielded"
       : data.settlementType === "stealth"
         ? "Stealth"
-        : "Public");
+        : data.settlementType === "public"
+          ? "Public"
+          : undefined);
   const toZkMoney =
     recipientTag !== null || data.destinationType === "aztec" || data.settlementType === "shielded";
-  const received = toAmount && `${toAmount} ${toSymbol}`;
-  const exact = `${fromAmount} ${fromSymbol}`;
+  const received = toAmount && `${toAmount} ${tokenLabel(toSymbol)}`;
+  const exact = `${fromAmount} ${tokenLabel(fromSymbol)}`;
   // The line above already shows the amount, unless it had to shorten it.
   const shortened = amountShortened(fromAmount);
   const toSomeone = !!payee || data.stealthPayee === "other";
@@ -447,6 +451,7 @@ function SummaryPreview({ item }: { item: SwapActivityItem }) {
 // ============================================================
 
 interface LocalHistory {
+  claims?: readonly ClaimReceipt[];
   sends: readonly SendActivityItem[];
   purchases: readonly RampOperationSummary[];
   cashOuts: readonly OfframpActivityItem[];
@@ -462,6 +467,32 @@ const SEND_STATUS: Record<SendActivityItem["status"], RowStatus> = {
   completed: "Done",
   failed: "Failed",
 };
+
+function ClaimRow({ receipt }: { receipt: ClaimReceipt }) {
+  // Drop expansion with the receipt. The feed can outlive a wallet session.
+  const [expanded, setExpanded] = useState(false);
+  const { chainId, amount, symbol, timestamp } = receipt;
+  const chain = chainId as SelectableChainId;
+  return (
+    <ActivityRow
+      isExpanded={expanded}
+      onToggle={() => setExpanded((open) => !open)}
+      from={<span>Claim</span>}
+      to={symbol ? <TokenMark symbol={symbol} chainId={chain} /> : <span>Stealth</span>}
+      amount={amount}
+      amountAfter="to"
+      status="Done"
+      timestamp={timestamp}
+      mode="Stealth"
+      type="Claim"
+    >
+      <p>
+        {symbol ? `${amount} ${symbol} claimed` : "Payment claimed"} on{" "}
+        {EXTENDED_CHAIN_NAMES[chain] ?? `chain ${chain}`}
+      </p>
+    </ActivityRow>
+  );
+}
 
 function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
   const { data, status } = item;
@@ -480,7 +511,7 @@ function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
       type="Send"
       icons={explorer && <IconLink label="View transaction" href={explorer} />}
     >
-      {amountShortened(amount) && <p>{`${amount} ${data.symbol}`}</p>}
+      {amountShortened(amount) && <p>{`${amount} ${tokenLabel(data.symbol)}`}</p>}
       <AddressValue value={data.recipient} label="Recipient" />
     </ActivityRow>
   );
@@ -488,7 +519,7 @@ function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
 
 const moneyText = ({ asset, atomic }: RampOperationSummary["pay"]): string =>
   `${formatTokenAmount(BigInt(atomic), asset.decimals, asset.decimals)} ${
-    asset.kind === "crypto" ? asset.symbol : asset.currency
+    asset.kind === "crypto" ? tokenLabel(asset.symbol) : asset.currency
   }`;
 
 function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; result?: string } {
@@ -506,7 +537,10 @@ function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; resul
   }
   switch (purchase.state) {
     case "completed":
-      return { status: "Done", result: `${moneyText(purchase.pay)} paid` };
+      return {
+        status: purchase.terminal ? "Done" : "Pending",
+        result: `${moneyText(purchase.pay)} paid`,
+      };
     case "in_doubt":
       return { status: "Unconfirmed", result: "Don’t pay again." };
     case "failed":
@@ -800,8 +834,18 @@ export function ActivityFeed({
     isExpanded: expandedIds.has(key),
     onToggle: () => toggleExpanded(key),
   });
+  const claims =
+    isConnected && connectedWallet && connectedWallet.toLowerCase() === sessionWallet?.toLowerCase()
+      ? (localHistory?.claims ?? [])
+      : [];
+  const claimed = claimedSwaps(activities, claims, connectedWallet);
   const historyRows = localHistory
     ? [
+        ...claims.map((receipt) => ({
+          key: `claim:${receipt.id}`,
+          timestamp: receipt.timestamp,
+          content: <ClaimRow receipt={receipt} />,
+        })),
         ...localHistory.sends.map((item) => ({
           key: `send:${item.id}`,
           timestamp: item.timestamp,
@@ -840,7 +884,7 @@ export function ActivityFeed({
               reportable
               wallet={connectedWallet}
               onRetry={onRetrySwap}
-              onClaimNudge={onClaimNudge}
+              onClaimNudge={claimed.has(item.id) ? undefined : onClaimNudge}
               linksSignIn={linksSignInFor(item)}
             />
           ),

@@ -7,6 +7,8 @@
  */
 
 import { createContext, createElement, useContext, type ReactNode } from "react";
+import { RampAttentionContext } from "../hooks/useRampAttention.js";
+import type { ObserveRamp } from "../lib/rampLifecycle.js";
 import { LookContext } from "../hooks/useLook.js";
 import type { WidgetLook } from "../look.js";
 
@@ -42,6 +44,7 @@ export function WidgetPlaces(props: {
   look: WidgetLook;
   tabsShown: boolean;
   openClaim: () => void;
+  observeRamp: ObserveRamp;
   children: ReactNode;
 }) {
   return createElement(
@@ -50,7 +53,11 @@ export function WidgetPlaces(props: {
     createElement(
       OpenClaimContext,
       { value: props.openClaim },
-      createElement(LookContext, { value: props.look }, props.children),
+      createElement(
+        LookContext,
+        { value: props.look },
+        createElement(RampAttentionContext, { value: props.observeRamp }, props.children),
+      ),
     ),
   );
 }

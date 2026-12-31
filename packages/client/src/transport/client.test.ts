@@ -1989,6 +1989,44 @@ describe("quote previews carry no intent or quote ID", () => {
     expect(served).not.toHaveProperty("intentId");
   });
 
+  describe("a refusal to a typed quote request", () => {
+    const ids = { intent_id: "xi_test", quote_id: "xq_test", expiry: "x" };
+    const refused = {
+      success: true,
+      can_solve: false,
+      error_category: "no_liquidity",
+      expiry: "x",
+    };
+
+    it.each([
+      ["firm, kind left out", false, { ...ids, ...refused }],
+      ["firm, kind stated", false, { ...ids, ...refused, quote_kind: "firm" }],
+      ["firm, unsuccessful", false, { ...ids, ...refused, success: false }],
+      ["preview, kind left out", true, { ...refused, preview: true }],
+      ["preview, kind stated", true, { ...refused, quote_kind: "preview" }],
+    ])("keeps its reason: %s", async (_, preview, body) => {
+      const { c, calls } = client(() => json(body));
+      expect(await c.getQuote({ ...expandedReq, preview })).toMatchObject({
+        canSolve: false,
+        errorCategory: "no_liquidity",
+        error: "Not enough liquidity for this route.",
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it.each([
+      ["another kind", { ...ids, ...refused, quote_kind: "preview" }],
+      ["an unreadable kind", { ...ids, ...refused, quote_kind: null }],
+      ["no can_solve", { ...ids, success: true, error_category: "no_liquidity" }],
+      ["no quote id", { ...refused, intent_id: "xi_test" }],
+      ["a quote it calls solvable", { ...ids, ...refused, can_solve: true }],
+      ["an unsuccessful but solvable quote", { ...ids, success: false, can_solve: true }],
+    ])("is not read from a reply with %s", async (_, body) => {
+      const { c } = client(() => json(body), { retry: { maxAttempts: 1, baseDelayMs: 0 } });
+      await expect(c.getQuote(expandedReq)).rejects.toThrow("Invalid response format");
+    });
+  });
+
   it("refuses a negotiated preview carrying firm-only fields", () => {
     const expires = Math.floor(Date.now() / 1000) + 60;
     const offer = {

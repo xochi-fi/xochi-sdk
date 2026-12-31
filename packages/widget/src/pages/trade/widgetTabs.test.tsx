@@ -355,6 +355,35 @@ describe("tablist", () => {
     expect(visiblePanel().querySelector(".trade-card")).toBeTruthy();
   });
 
+  it("keeps the wallet settings sheet and keyboard order across short-frame changes", async () => {
+    stubApi();
+    let height = 629;
+    const change = new EventTarget();
+    vi.stubGlobal("matchMedia", (query: string) =>
+      Object.assign(change, {
+        matches: height <= 629 && query === "(max-height: 629px)",
+      }),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} enableHighFeeAcknowledgement />, { connected: true });
+    const settings = screen.getByRole("button", { name: "Wallet preferences" });
+    expect(settings.closest(".widget-bar")?.classList.contains("widget-bar--compact")).toBe(true);
+    expect(settings.querySelector("svg")).toBeTruthy();
+    expect(settings.nextElementSibling?.classList.contains("account-chip")).toBe(true);
+    settings.focus();
+    fireEvent.click(settings);
+    const sheet = await screen.findByRole("dialog", { name: "Preferences" });
+    height = 630;
+    act(() => {
+      change.dispatchEvent(new Event("change"));
+    });
+    expect(settings.closest(".widget-bar")?.classList.contains("widget-bar--compact")).toBe(false);
+    expect(settings.previousElementSibling?.classList.contains("account-chip")).toBe(true);
+    expect(settings.textContent).toBe("Wallet preferences");
+    expect(sheet.isConnected).toBe(true);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(settings);
+  });
+
   it("moves with the arrow keys, wraps, and jumps with Home/End", async () => {
     stubApi();
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true });

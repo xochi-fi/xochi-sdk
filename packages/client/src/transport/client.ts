@@ -1230,11 +1230,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           )
             return false;
         }
-        return (
-          !request.expandedQuote ||
-          ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm")) ||
-          executableReview
-        );
+        if (!request.expandedQuote) return true;
+        // A stated kind is always the one asked for. A refusal may leave it out:
+        // it offers nothing to sign, and the user is owed its reason.
+        const kind = "quote_kind" in value ? value.quote_kind : undefined;
+        return kind === undefined
+          ? !value.can_solve
+          : kind === (request.preview ? "preview" : "firm");
       },
       timeouts.requestTimeoutMs,
       request.highFeeAcknowledgementToken === undefined ? retry.maxAttempts : 1,

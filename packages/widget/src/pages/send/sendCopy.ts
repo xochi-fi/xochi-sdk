@@ -1,5 +1,8 @@
 export { SHIELDED_DESCRIPTION } from "../trade/settlementCopy.js";
 
+/** The mode line on Send, beside "Shielded": the deposit into zk.money is an open payment. */
+export const SHIELDED_SEND_LINE = "Recipient hidden, entry visible";
+
 export interface SendRecipientDisplay {
   mode: "Stealth" | "Shielded";
   label: string;

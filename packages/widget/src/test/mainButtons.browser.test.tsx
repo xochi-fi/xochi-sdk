@@ -44,13 +44,14 @@ describe.skipIf(!available)("classic main buttons", () => {
     const tab = await browser.newPage({ viewport: { width: 360, height: 900 } });
     const attr = theme === "dim" ? "" : ` data-theme="${theme}"`;
     const measured: { name: string; ratio: number }[] = [];
+    const hovered: typeof measured = [];
     for (const body of screens) {
       await tab.setContent(
         `<!doctype html><html${attr}><head><style>${css}</style><style>*{transition:none!important}</style>` +
           `</head><body style="margin:0">${body}</body></html>`,
       );
-      measured.push(
-        ...(await tab.evaluate(() => {
+      const read = (selector: string) =>
+        tab.evaluate((selector) => {
           type Rgba = [number, number, number, number];
           const colours = (value: string): Rgba[] =>
             Array.from(value.matchAll(/(rgba?|color)\(([^)]*)\)/g), ([, kind, inner]) => {
@@ -82,11 +83,7 @@ describe.skipIf(!available)("classic main buttons", () => {
             const under = fills(element.parentElement);
             return layers.flatMap((layer) => under.map((below) => over(layer, below)));
           };
-          return Array.from(
-            document.querySelectorAll<HTMLButtonElement>(
-              ".submit-btn, .activity-main-btn, .report__send, .modal-btn--confirm",
-            ),
-          )
+          return Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
             .filter((button) => !button.disabled && button.checkVisibility())
             .map((button) => {
               const ink = colours(getComputedStyle(button).color)[0]!;
@@ -96,10 +93,19 @@ describe.skipIf(!available)("classic main buttons", () => {
               });
               return { name: button.textContent?.trim() ?? "", ratio: Math.min(...ratios) };
             });
-        })),
+        }, selector);
+      measured.push(
+        ...(await read(".submit-btn, .activity-main-btn, .report__send, .modal-btn--confirm")),
       );
+      // Send's under the mouse too.
+      for (const button of await tab.locator(".send-cta:enabled:visible").all()) {
+        await button.hover();
+        hovered.push(...(await read(".send-cta:hover")));
+      }
     }
     await tab.close();
+    expect(hovered.length).toBeGreaterThan(5);
+    expect(hovered.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
     expect(measured.length).toBeGreaterThan(20);
     expect(measured.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
   });

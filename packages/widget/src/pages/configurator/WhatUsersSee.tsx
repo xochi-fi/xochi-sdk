@@ -22,7 +22,7 @@ import type { SettlementType } from "../../types/index.js";
 import { Chevron } from "../../components/Chevron.js";
 import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
 import { formatSmallAmount, safeBigInt } from "../../utils/format.js";
-import { isSettlementAvailable, type StructuredError } from "@xochi/client";
+import { tokenLabel, isSettlementAvailable, type StructuredError } from "@xochi/client";
 import { quoteCost } from "../../lib/quoteCost.js";
 import { amountTooSmallGuidance, truncateServedReason } from "../../lib/declineGuidance.js";
 import {
@@ -144,7 +144,7 @@ export function WhatUsersSee({ config }: WhatUsersSeeProps) {
 }
 
 function amountLabel(amount: PricedAmount, symbol: string): string {
-  return `${amount.text} ${symbol}`;
+  return `${amount.text} ${tokenLabel(symbol)}`;
 }
 
 interface FeeBodyProps {
@@ -254,6 +254,7 @@ function FeeBody({ fee, config, prices, retry, retryingRoutes, trustEconomicsLiv
       const guidance = amountTooSmallGuidance({
         quote: fee.quote,
         fromSymbol: fromToken.symbol,
+        fromDecimals: fromToken.decimals,
         fromPriceUsd: prices[fromToken.symbol],
       });
       return (
@@ -280,7 +281,7 @@ function FeeBody({ fee, config, prices, retry, retryingRoutes, trustEconomicsLiv
         trustScore: VISITOR_TRUST_SCORE,
         fromPriceUsd: prices[fromToken.symbol],
       });
-      const receives = `${formatSmallAmount(safeBigInt(fee.quote.toAmount), toToken.decimals, 6)} ${toToken.symbol}`;
+      const receives = `${formatSmallAmount(safeBigInt(fee.quote.toAmount), toToken.decimals, 6)} ${tokenLabel(toToken.symbol)}`;
       return (
         <>
           <dl className="config-sees__rows" aria-live="polite">

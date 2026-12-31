@@ -746,6 +746,16 @@ describe("zk.money destination", () => {
     await waitFor(() => expect(main()).toBe("Adjust amount"), WAIT);
   });
 
+  it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {
+    const long = "a-very-long-zk-money-tag-of-many-characters";
+    await quoteToTag(unresolved, true, 200, `@${long}`);
+    await waitFor(() => expect(tagAnswer()).not.toBeNull(), WAIT);
+    expect(tagAnswer()?.textContent).toBe(
+      `@${candidateD() ? "a-very-lon…ters" : long} not found. Check the spelling.`,
+    );
+    expect(tagField().value).toBe(`@${long}`);
+  });
+
   it("says zk.money's most per send, in place of a wrong reason", async () => {
     await quoteToTag(
       quoteWire({
@@ -764,6 +774,7 @@ describe("zk.money destination", () => {
       WAIT,
     );
     expect(document.body.textContent).not.toContain("Quote expired");
+    expect(document.querySelector(".error-retry-btn")).toBeNull();
   });
 
   const cap = "4900000000000000000000";
@@ -820,16 +831,6 @@ describe("zk.money destination", () => {
     if (!offered[0]) return;
     fireEvent.click(offered[0]);
     expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe(retry);
-  });
-
-  it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {
-    const long = "a-very-long-zk-money-tag-of-many-characters";
-    await quoteToTag(unresolved, true, 200, `@${long}`);
-    await waitFor(() => expect(tagAnswer()).not.toBeNull(), WAIT);
-    expect(tagAnswer()?.textContent).toBe(
-      `@${candidateD() ? "a-very-lon…ters" : long} not found. Check the spelling.`,
-    );
-    expect(tagField().value).toBe(`@${long}`);
   });
 
   it("guides an invalid tag without requesting a quote", async () => {

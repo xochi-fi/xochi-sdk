@@ -19,8 +19,14 @@ import {
   isStableSymbol,
   tradedToken,
   parseCapabilities,
+  tokenLabel,
   type ChainId,
 } from "../index.js";
+
+it("labels only bridged USDC for display", () => {
+  expect(tokenLabel("USDC_E")).toBe("USDC.e");
+  for (const symbol of ["USDC", "USDG", "OTHER_E"]) expect(tokenLabel(symbol)).toBe(symbol);
+});
 
 const DAI_BY_CHAIN = [
   [1, "0x6B175474E89094C44Da98b954EedeAC495271d0F"],

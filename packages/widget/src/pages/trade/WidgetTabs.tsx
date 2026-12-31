@@ -35,6 +35,7 @@ export interface WidgetTab<Id extends string = WidgetTabId> {
   panel?: string;
   /** Count shown beside the label (e.g. claimable payments); hidden at 0. */
   count?: number;
+  attention?: boolean;
   /** Spoken after the count, e.g. "ready to claim". */
   countLabel?: string;
 }
@@ -134,13 +135,18 @@ export function WidgetTabs<Id extends string = WidgetTabId>({
             type="button"
             role="tab"
             id={ids.tab}
+            aria-label={tab.attention ? `${tab.label}, payment needs attention` : undefined}
             aria-selected={selected}
             aria-controls={panel}
             tabIndex={selected ? 0 : -1}
             className={`type-btn widget-tabs__tab ${selected ? "active" : ""}`}
             onClick={() => onSelect(tab.id)}
           >
-            {tab.label}
+            {tab.attention ? (
+              <span className="widget-tabs__attention">{tab.label}</span>
+            ) : (
+              tab.label
+            )}
             {count > 0 && (
               <>
                 <span className="claims-nudge__count" aria-hidden="true">

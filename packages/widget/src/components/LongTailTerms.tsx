@@ -9,6 +9,7 @@
  */
 
 import type { VerifiedLongTailQuote } from "@xochi/signer";
+import { tokenLabel } from "@xochi/client";
 import { formatPayout, formatSmallAmount, safeBigInt } from "../utils/format.js";
 import { AddressValue } from "./AddressValue.js";
 
@@ -29,14 +30,14 @@ export function LongTailTerms({ terms }: { terms: VerifiedLongTailQuote }) {
         <span>{LONG_TAIL_COPY.sale}</span>
         <span>
           {LONG_TAIL_COPY.atLeast}
-          {minOut} {proceedsFloor.symbol}
+          {minOut} {tokenLabel(proceedsFloor.symbol)}
         </span>
       </div>
       {atomicSale && payout !== null && (
         <div className="tx-preview-fee-row">
           <span>{LONG_TAIL_COPY.paidInSale}</span>
           <span>
-            {formatPayout(payout, proceedsFloor.payoutDecimals)} {proceedsFloor.symbol}
+            {formatPayout(payout, proceedsFloor.payoutDecimals)} {tokenLabel(proceedsFloor.symbol)}
             {LONG_TAIL_COPY.to}
             <AddressValue value={atomicSale.recipient} label="Sale recipient" copy={false} />
           </span>

@@ -163,6 +163,9 @@ describe.skipIf(!available)("Candidate D fits a phone's /trade page", () => {
           }
           for (const chip of document.querySelectorAll(".account-chip, .connect-wallet-btn"))
             chip.remove();
+          // On Transfer's quote page the widget's own wallet is on the From line.
+          for (const card of document.querySelectorAll(".trade-card--own-wallet"))
+            card.classList.remove("trade-card--own-wallet");
           for (const overlay of document.querySelectorAll(".prefs-overlay")) overlay.remove();
           // An open (i) panel stays inside the frame and off the main button below it.
           const panel = Array.from(

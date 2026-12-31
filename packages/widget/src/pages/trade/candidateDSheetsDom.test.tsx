@@ -22,7 +22,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
+import { renderAfterPublicSwitch, renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { RecipientSheet } from "./RecipientSheet.js";
 import { RecipientMenu } from "./RecipientMenu.js";
@@ -92,11 +92,14 @@ const check = (state: State, element: Element | null): void => {
 
 const panel = async ({ receive = false }: { receive?: boolean } = {}): Promise<void> => {
   vi.stubGlobal("fetch", apiStub({}));
-  await renderTrade(<SwapPanelD onStealthReceive={receive ? () => undefined : undefined} />, {
-    connected: true,
-    walletChainId: 8453,
-    tokenBalance: 125_430_000n,
-  });
+  await renderAfterPublicSwitch(
+    <SwapPanelD onStealthReceive={receive ? () => undefined : undefined} />,
+    {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    },
+  );
   await screen.findAllByText(
     // The balance line's word is its own span (a phone shows the coin and the amount).
     (_, el) =>

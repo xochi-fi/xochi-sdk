@@ -36,6 +36,7 @@ import {
 import { Trade } from "../Trade.js";
 import { CHAIN_ICONS } from "../../assets/chains/index.js";
 import { chainName, sendTokens } from "./addressSend.js";
+import { checkedAddress } from "../../utils/format.js";
 import { FULL_LOOK } from "../trade/embedParams.js";
 import { findTokenBySymbol } from "../trade/config.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -97,6 +98,13 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
         return {
           status: "resolved",
           recipient: { kind: "ens", input, name: input, address: `0x${"0".repeat(40)}` },
+        };
+      }
+      if (input === "other.eth" || input === "plain.eth") {
+        return {
+          status: "resolved",
+          recipient: { kind: "ens", input, name: input, address: RECIPIENT },
+          ...(input === "other.eth" ? { networkMismatch: true } : {}),
         };
       }
       if (input === "moves.eth") {
@@ -164,6 +172,12 @@ function stubWallet(
   return calls;
 }
 
+const refusePaste = () =>
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    clipboard: { readText: () => Promise.reject(new Error("refused")) },
+  });
+
 const prompts = (calls: readonly WalletCall[]): string[] =>
   calls
     .map((c) => c.method)
@@ -198,9 +212,15 @@ async function openSend(
     tokenBalance?: Parameters<typeof makeTestConfig>[0];
     hostWallet?: boolean;
     walletChainId?: number;
+    /** What the host lets Send pay; both by default. */
+    only?: "address" | "stealth";
   } = {},
 ) {
-  await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, ...options });
+  const { only, ...render } = options;
+  await renderTrade(
+    <Trade look={FULL_LOOK} embed={only ? { sendDestinations: [only] } : undefined} />,
+    { connected: true, ...render },
+  );
   fireEvent.click(topTab("Transfer"));
   await screen.findByRole("form", { name: "Send" }, WAIT);
 }
@@ -318,6 +338,20 @@ afterEach(() => {
 });
 
 describe("send to an address", () => {
+  it("switches funding sources and guards against restoring Pay with in the new look", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    const group = within(screen.getByRole("group", { name: "Funding source" }));
+    if (candidateD()) expect(group.queryByText("Pay with")).toBeNull();
+    const source = (name: string, pressed: boolean) => group.getByRole("button", { name, pressed });
+    source("Wallet", true);
+    fireEvent.click(source("Stealth funds", false));
+    source("Stealth funds", true);
+    fireEvent.click(source("Wallet", false));
+    source("Wallet", true);
+    source("Stealth funds", false);
+  });
+
   it("picks the token and its network with Swap's selector: every one Send offers, Esc closing", async () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
@@ -455,41 +489,133 @@ describe("send to an address", () => {
     });
   });
 
-  it("shows Stealth help for an empty To field and hides it when a recipient resolves", async () => {
+  it.each([
+    [undefined, "USDC", "ENS .wei .gwei zk.money Stealth address"],
+    [undefined, "WETH", "ENS .wei .gwei Stealth address"],
+    ["address", "USDC", "ENS .wei .gwei zk.money"],
+    ["stealth", "USDC", "ENS .wei .gwei Stealth address"],
+  ] as const)("marks what To takes, on a host for %s, paying %s", async (only, symbol, names) => {
     stubWallet();
-    await openSend({ tokenBalance: 10_000_000n });
-    const form = sendForm();
-    const help = candidateD()
-      ? "Paste a Stealth address or name."
-      : "Address, name or Stealth address";
-    expect(form.getByRole("textbox", { name: "To", description: help })).toBeTruthy();
+    await openSend({ tokenBalance: 10n ** 19n, only });
+    if (symbol !== "USDC") pickAsset(symbol);
+    // Each name once, and read with the field: the marks are no tab stop of their own.
+    const field = sendForm().getByRole("textbox", { name: "To" });
+    const read = () => document.getElementById(field.getAttribute("aria-describedby")!);
+    await waitFor(() => expect(read()?.textContent?.replace(/\s+/g, " ").trim()).toBe(names), WAIT);
+    const marks = document.querySelector(".send-names")!;
+    expect(marks.querySelectorAll(":scope > [data-kind]")).toHaveLength(
+      marks.querySelectorAll(".send-names__note [data-kind]").length,
+    );
+    expect(marks.querySelector("button, a, [tabindex]")).toBeNull();
 
-    await fillAddressForm("1", RECIPIENT);
-    await form.findByText("Public", {}, WAIT);
-    expect(form.queryByText(help)).toBeNull();
+    fireEvent.change(field, { target: { value: RECIPIENT } });
+    expect(document.querySelector(".send-names")).toBeNull();
+    expect(field.getAttribute("aria-describedby")).toBeNull();
   });
 
-  it("says a refused paste on the To line, and under the field once a recipient has that line", async () => {
+  it("says a refused paste on the To line, alone, and keeps the recipient", async () => {
     stubWallet();
-    vi.stubGlobal("navigator", {
-      ...navigator,
-      clipboard: { readText: () => Promise.reject(new Error("refused")) },
-    });
+    refusePaste();
     await openSend({ tokenBalance: 10_000_000n });
     const line = () => sendForm().getByText("To").parentElement!;
-    fireEvent.click(sendForm().getByRole("button", { name: "Paste" }));
-    const refusal = await sendForm().findByText("Paste into To directly", {}, WAIT);
-    expect(line().contains(refusal)).toBe(true);
-
+    const paste = async () => {
+      fireEvent.click(sendForm().getByRole("button", { name: "Paste" }));
+      const refusal = await sendForm().findByText("Paste into To directly", {}, WAIT);
+      expect(refusal.getAttribute("role")).toBe("status");
+      expect(line().textContent).toBe("ToPaste into To directly");
+    };
+    await paste();
     await fillAddressForm("1", RECIPIENT);
-    await sendForm().findByText("Public", {}, WAIT);
     expect(sendForm().queryByText("Paste into To directly")).toBeNull();
-    fireEvent.click(sendForm().getByRole("button", { name: "Paste" }));
-    const beside = await sendForm().findByText("Paste into To directly", {}, WAIT);
-    expect(beside.getAttribute("role")).toBe("status");
-    expect(line().contains(beside)).toBe(false);
-    // The recipient stands: nothing was pasted over it.
+    await sendForm().findByText("Public", {}, WAIT);
+    await paste();
     expect(sendForm().getByText("Public")).toBeTruthy();
+  });
+
+  // Every way to miss it on the form. Public has a review; with Stealth none follows.
+  it.each([
+    ["Enter in To", undefined, "plain.eth", ["enter"]],
+    ["a refused Paste, then Send", undefined, "plain.eth", ["paste", "send"]],
+    ["amount, To, then Send", undefined, "plain.eth", ["send"]],
+    ["Send with Stealth, back in To, Enter", undefined, "published.gwei", ["stealth", "enter"]],
+    ["Send with Stealth, back in To, Send", undefined, "published.gwei", ["stealth", "to", "send"]],
+    [
+      "Send with Stealth, a refused Paste",
+      undefined,
+      "published.gwei",
+      ["stealth", "paste", "send"],
+    ],
+    ["a Stealth-only host, Enter in To", "stealth", "published.gwei", ["enter"]],
+    ["a Stealth-only host, then Send", "stealth", "published.gwei", ["send"]],
+  ] as const)("says a first send before the wallet asks: %s", async (_, only, name, steps) => {
+    const calls = stubWallet();
+    refusePaste();
+    await openSend({ tokenBalance: 10_000_000n, only });
+    await fillAddressForm("1", name);
+    const form = sendForm();
+    form.getByLabelText("To").focus();
+    for (const step of steps) {
+      if (step === "stealth")
+        fireEvent.click(form.getByRole("button", { name: "Send with Stealth" }));
+      if (step === "to") form.getByLabelText("To").focus();
+      if (step === "paste") {
+        fireEvent.click(form.getByRole("button", { name: "Paste" }));
+        await form.findByText("Paste into To directly", {}, WAIT);
+      }
+      if (step === "enter" || step === "send") {
+        // With Stealth: under the mode, where neither typing nor a refusal takes its place.
+        if (name === "published.gwei")
+          expect(form.getByText("First time sending here").closest(".send-details")).toBeTruthy();
+        if (step === "send") fireEvent.click(await enabledSend());
+        else fireEvent.submit(screen.getByRole("form", { name: "Send" }));
+      }
+    }
+    if (name === "plain.eth") {
+      const review = within(screen.getByRole("region", { name: "Review send" }));
+      expect(review.getByText("First time sending here")).toBeTruthy();
+    } else expect(screen.getByRole("region", { name: "Send quote" })).toBeTruthy();
+    expect(prompts(calls)).toEqual([]);
+  });
+
+  it("no longer says it after a send there", async () => {
+    stubWallet({ eth_sendTransaction: TX_HASH });
+    harnessReceipts.set(TX_HASH, "success");
+    await openSend({ tokenBalance: 10_000_000n });
+    payFrom("Ethereum");
+    await fillAddressForm("1", "plain.eth");
+    expect(sendForm().getByText("First time sending here")).toBeTruthy();
+    fireEvent.click(await enabledSend());
+    fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New send" }, WAIT));
+    await fillAddressForm("1", "plain.eth");
+    expect(sendForm().queryByText("First time sending here")).toBeNull();
+    fireEvent.click(await enabledSend());
+    expect(screen.getByRole("region", { name: "Review send" })).toBeTruthy();
+    expect(screen.queryByText("First time sending here")).toBeNull();
+  });
+
+  it.each([
+    ["zero.eth", undefined, "The zero address cannot receive funds"],
+    ["zero.eth", "stealth", "The zero address cannot receive funds"],
+    ["sealed.eth", undefined, "Can't pay this address."],
+    ["other.eth", undefined, "This name has a different address on Base"],
+    ["other.eth", "stealth", "Unavailable here. Try another recipient."],
+    ["plain.eth", "stealth", "Unavailable here. Try another recipient."],
+  ] as const)("gives %s on a host for %s one reason alone", async (name, only, reason) => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n, only });
+    await fillAddressForm("1", name);
+    const form = sendForm();
+    await form.findByText(reason, {}, WAIT);
+    const reasons = document.querySelectorAll(".send-form .send-field__error");
+    expect([...reasons].map((said) => said.textContent)).toEqual([reason]);
+    expect(form.queryByText("First time sending here")).toBeNull();
+    expect(form.queryByText(/^Arrives on/)).toBeNull();
+    // The one thing that helps on a host for Stealth alone; elsewhere it waits for the reason to clear.
+    const invites = only === "stealth" ? 1 : 0;
+    expect(form.queryAllByRole("button", { name: "Invite a friend" })).toHaveLength(invites);
+    expect(form.queryAllByText("Can't receive Stealth yet")).toHaveLength(invites);
+    expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
   });
 
   it("keeps an address invalid for the chain out of review, asking the wallet nothing", async () => {
@@ -533,7 +659,8 @@ describe("send to an address", () => {
     await fillAddressForm("1", input);
     const said = await sendForm().findByText(refusal, {}, WAIT);
     const announced = said.closest('[aria-live="polite"]');
-    expect(announced?.querySelector(`[title="${address}"]`)).toBeTruthy();
+    expect(announced?.textContent).toContain(checkedAddress(getAddress(address)));
+    expect(announced?.getAttribute("aria-atomic")).toBe("true");
   });
 
   it("never sends in public to a name whose Stealth address can't be read", async () => {
@@ -1109,6 +1236,7 @@ describe("send with Stealth to someone else", () => {
               can_solve: false,
               error: "No fill",
               error_category: refusal,
+              ...(refusal === "amount_too_small" ? { minimum_amount_usd: 6 } : {}),
               ...fields,
             });
           },
@@ -1193,7 +1321,7 @@ describe("send with Stealth to someone else", () => {
     expect(within(note).getByTitle(META)).toBeTruthy();
     // Candidate D says the mode and the route on one line ("Stealth · Base to Ethereum").
     expect(
-      within(note).getByText(candidateD() ? /Base to Ethereum/ : "From Base to Ethereum"),
+      within(note).getByText(candidateD() ? /Base to Ethereum/ : "· Base to Ethereum"),
     ).toBeTruthy();
     // What the mode hides: on the card, or behind Candidate D's (i) (a portaled tip).
     if (candidateD()) fireEvent.click(within(note).getByRole("button", { name: "About Stealth" }));
@@ -1234,7 +1362,13 @@ describe("send with Stealth to someone else", () => {
       expect(panel.queryByRole("button", { name: "Send publicly instead" })).toBeNull();
     }
     expect(panel.getByText(mode).closest('[aria-live="polite"]')).toBeTruthy();
-    expect(panel.getByText("Arrives on Ethereum")).toBeTruthy();
+    // Shielded always arrives there; its one line says the deposit is seen.
+    expect(panel.queryAllByText("Arrives on Ethereum")).toHaveLength(mode === "Stealth" ? 1 : 0);
+    expect(panel.getByText(mode).parentElement?.textContent).toBe(
+      mode === "Stealth"
+        ? "Stealth Recipient hidden, amount visible"
+        : "Shielded Recipient hidden, entry visible",
+    );
     expect(panel.queryByLabelText("Destination network")).toBeNull();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const card = within(screen.getByRole("region", { name: "Send quote" }));
@@ -1252,7 +1386,7 @@ describe("send with Stealth to someone else", () => {
     expect(prompts(calls)).toEqual([]);
 
     fireEvent.click(within(modal).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(card.getByRole("button", { name: "Back to Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
     fireEvent.click(topTab("Trade"));
     fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "5" } });
 
@@ -1281,6 +1415,21 @@ describe("send with Stealth to someone else", () => {
       expect(form.getByLabelText("Amount")).toHaveProperty("value", "5");
       expect(form.getByText("Stealth", { exact: true })).toBeTruthy();
     }
+  });
+
+  it("names the Stealth address, never the public one, once Stealth is chosen", async () => {
+    const { panel } = await openOther();
+    await fillAddressForm("5", "published.gwei");
+    const field = () => document.querySelector(".send-to")!;
+    const short = checkedAddress(RECIPIENT);
+    expect(field().textContent).toContain(short);
+    fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
+    expect(field().textContent).toContain(checkedAddress(META));
+    expect(screen.getByRole("form", { name: "Send" }).textContent).not.toContain(short);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const payee = await screen.findByRole("region", { name: "Stealth recipient" }, WAIT);
+    expect(payee.textContent).toContain(checkedAddress(META));
+    expect(payee.textContent).not.toContain(short);
   });
 
   it("shows no mode or arrival when it refuses a retried Stealth send", async () => {
@@ -1332,7 +1481,12 @@ describe("send with Stealth to someone else", () => {
     expect(within(card).queryByRole("button", { name: "Pay me instead" })).toBeNull();
     expect(within(card).queryByRole("button", { name: /change network|change token/i })).toBeNull();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Back to Send" }));
+    // A step of Send: the way back stands where the switch did.
+    expect(screen.queryByRole("group", { name: "Send or receive" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
+    const choice = within(screen.getByRole("group", { name: "Send or receive" }));
+    expect(choice.getByRole("button", { name: "Send", pressed: true })).toBeTruthy();
+    expect(choice.getByRole("button", { name: "Receive", pressed: false })).toBeTruthy();
     expect(panel.getByLabelText<HTMLInputElement>("To").value).toBe(META);
     expect(panel.getByLabelText<HTMLInputElement>("Amount").value).toBe("5");
     expect(panel.getByText("Stealth")).toBeTruthy();
@@ -1347,7 +1501,7 @@ describe("send with Stealth to someone else", () => {
     const card = screen.getByRole("region", { name: "Send quote" });
     const payee = within(card).getByRole("region", { name: "Shielded recipient" });
     await within(payee).findByText(
-      candidateD() ? /Base to Ethereum/ : "From Base to Ethereum",
+      candidateD() ? /Base to Ethereum/ : "· Base to Ethereum",
       {},
       WAIT,
     );
@@ -1372,8 +1526,35 @@ describe("send with Stealth to someone else", () => {
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(() => expect(card.querySelector(".error-title")?.textContent).toBe(words), WAIT);
+    if (!candidateD()) expect(card.querySelector(".send-recipient")).toBeNull();
     const retry = within(card).queryAllByRole("button", { name: "Retry lookup" });
     expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
+  });
+
+  it("shows the widget's own wallet once on the quote page, above the tabs before it", async () => {
+    const { panel } = await openOther();
+    const chip = () => document.querySelectorAll(".account-chip").length;
+    expect(chip()).toBe(1);
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await within(card).findByRole("region", { name: "Stealth recipient" }, WAIT);
+    expect(chip()).toBe(candidateD() ? 0 : 1);
+    if (candidateD())
+      expect(card.querySelectorAll(".trade-card--own-wallet .cd-wallet-group")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
+    expect(chip()).toBe(1);
+  });
+
+  it("never says the site sets an amount the user typed", async () => {
+    const { panel } = await openOther("USDC", false, "amount_too_small");
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(card.querySelector(".decline-guidance")?.textContent).toBe(
+      "Amount too small for this route.",
+    );
   });
 
   it.each([
@@ -1404,9 +1585,21 @@ describe("send with Stealth to someone else", () => {
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(() => expect(card.querySelector(".quote-details")).not.toBeNull(), WAIT);
-    expect(card.querySelector(".quote-details")?.textContent).toContain(
-      "Amounts and participants hidden inside zk.money.",
-    );
+    if (candidateD()) {
+      expect(card.querySelector(".quote-details")?.textContent).toContain(
+        "Amounts and participants hidden inside zk.money.",
+      );
+    } else {
+      expect(
+        within(card).getByText("Amounts and participants hidden inside zk.money."),
+      ).toBeTruthy();
+      expect(within(card).getByText("Deposit is public on Ethereum.")).toBeTruthy();
+      expect(card.querySelector(".quote-details")?.textContent).not.toContain(
+        "Entry visible on Ethereum.",
+      );
+      expect(card.querySelector(".send-recipient small")).toBeNull();
+      expect(card.querySelector("button")?.textContent).toBe("Report a bug");
+    }
   });
 });
 
@@ -1485,18 +1678,8 @@ describe("recipient input", () => {
 
   it("omits Stealth guidance and actions in an address-only embed", async () => {
     const calls = stubWallet();
-    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["address"] }} />, {
-      connected: true,
-      tokenBalance: 10_000_000n,
-    });
-    fireEvent.click(topTab("Transfer"));
+    await openSend({ tokenBalance: 10_000_000n, only: "address" });
     const panel = sendForm();
-    expect(
-      panel.getByRole("textbox", {
-        name: "To",
-        description: "Address, ENS, .wei or .gwei",
-      }),
-    ).toBeTruthy();
     await fillAddressForm("3", REGISTERED_RECIPIENT);
     expect(panel.getByText("Public", { exact: true })).toBeTruthy();
     expect(panel.queryByRole("button", { name: "Send with Stealth" })).toBeNull();
@@ -1505,19 +1688,7 @@ describe("recipient input", () => {
 
   it("keeps a registry recipient in Stealth in a Stealth-only embed", async () => {
     const calls = stubWallet();
-    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["stealth"] }} />, {
-      connected: true,
-      tokenBalance: 10_000_000n,
-    });
-    fireEvent.click(topTab("Transfer"));
-    expect(
-      sendForm().getByRole("textbox", {
-        name: "To",
-        description: candidateD()
-          ? "Paste a Stealth address or name."
-          : "Stealth address, or a wallet set up for Stealth",
-      }),
-    ).toBeTruthy();
+    await openSend({ tokenBalance: 10_000_000n, only: "stealth" });
     await fillAddressForm("3", "published.gwei");
     const panel = sendForm();
     expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();

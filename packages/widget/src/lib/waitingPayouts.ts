@@ -7,7 +7,7 @@
  * rows do not carry). Nothing here is sent anywhere.
  */
 
-import { CHAIN_NAMES, TOKENS, type ChainId } from "@xochi/client";
+import { tokenLabel, CHAIN_NAMES, TOKENS, type ChainId } from "@xochi/client";
 import { listedTokenInfo } from "./tokenInfo.js";
 import { formatTokenAmount } from "../utils/format.js";
 
@@ -53,7 +53,7 @@ export function waitingPayouts(
     if (!info || !chainName) return { kind: "unknown" };
     return {
       kind: "known",
-      amount: `${formatTokenAmount(BigInt(row.amount), info.decimals, info.decimals)} ${info.symbol}`,
+      amount: `${formatTokenAmount(BigInt(row.amount), info.decimals, info.decimals)} ${tokenLabel(info.symbol)}`,
       chainName,
     };
   });

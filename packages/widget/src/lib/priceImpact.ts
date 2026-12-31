@@ -3,7 +3,36 @@
  * pre-execution safety guard (SwapPanel).
  */
 
-import { MAX_PRICE_IMPACT_PERCENT, isStableSymbol } from "@xochi/client";
+import { tokenLabel, MAX_PRICE_IMPACT_PERCENT, isStableSymbol } from "@xochi/client";
+import { decimalRatio } from "./declineGuidance.js";
+
+type QuoteValues = { paid: bigint; received: bigint };
+
+/** Put both amounts on the same scale without dividing or rounding either one. */
+export function quoteValues(
+  from: string,
+  to: string,
+  fromDecimals: number,
+  toDecimals: number,
+  fromPrice: number | undefined,
+  toPrice: number | undefined,
+): QuoteValues | null {
+  if (!/^\d+$/.test(from) || !/^\d+$/.test(to) || !BigInt(from)) return null;
+  if (!fromPrice || fromPrice <= 0 || !Number.isFinite(fromPrice)) return null;
+  if (!toPrice || toPrice <= 0 || !Number.isFinite(toPrice)) return null;
+  const [a, b] = decimalRatio(fromPrice);
+  const [c, d] = decimalRatio(toPrice);
+  return {
+    paid: BigInt(from) * 10n ** BigInt(toDecimals) * a * d,
+    received: BigInt(to) * 10n ** BigInt(fromDecimals) * c * b,
+  };
+}
+
+export function excessiveLoss(values: QuoteValues | null): boolean {
+  return (
+    values !== null && 100n * values.received < BigInt(100 - MAX_PRICE_IMPACT_PERCENT) * values.paid
+  );
+}
 
 /**
  * All-in cost of a quote as a percentage below the live market rate. Positive =
@@ -121,7 +150,7 @@ export function formatMarketRate(
 ): string | null {
   if (rate === null || !Number.isFinite(rate) || rate <= 0) return null;
   const value = formatRateValue(rate);
-  return `1 ${fromSymbol} \u2248 ${value} ${toSymbol}`;
+  return `1 ${tokenLabel(fromSymbol)} \u2248 ${value} ${tokenLabel(toSymbol)}`;
 }
 
 /**
@@ -190,8 +219,8 @@ export function formatImpliedRate(
   if (!Number.isFinite(rate) || rate <= 0) return null;
   const value = formatRateValue(rate);
   return fromSymbol === toSymbol
-    ? `1 ${fromSymbol} on ${fromChainName} = ${value} ${toSymbol} on ${toChainName}`
-    : `1 ${fromSymbol} = ${value} ${toSymbol}`;
+    ? `1 ${tokenLabel(fromSymbol)} on ${fromChainName} = ${value} ${tokenLabel(toSymbol)} on ${toChainName}`
+    : `1 ${tokenLabel(fromSymbol)} = ${value} ${tokenLabel(toSymbol)}`;
 }
 
 /**
@@ -320,16 +349,23 @@ export interface LossCopy {
   cause: "costs" | "rate";
 }
 
-/**
- * The words for a loss of `lossPct` against the market: would the trade pass
- * without the served fees (`cost_bps`, a share of the input)? What is left of
- * the input after them buys the payout, so the rate alone loses
- * 1 - (1 - loss) / (1 - fees). At most 50%: a larger amount can pass, costs are
- * the cause. Otherwise, or with no served fees, the rate is.
- */
-export function excessiveLossCopy(lossPct: number, costBps: number | undefined): LossCopy {
-  const inputLeftPct = 100 - (costBps ?? 0) / 100;
-  if (100 - lossPct >= inputLeftPct * (1 - MAX_PRICE_IMPACT_PERCENT / 100)) {
+/** The served fee is a share of the input. A tie does not explain most of a loss. */
+export function feesAreMajority(
+  values: QuoteValues | null,
+  costBps: number | null | undefined,
+): boolean {
+  if (!values || !costBps || costBps <= 0 || !Number.isFinite(costBps)) return false;
+  const { paid, received } = values;
+  if (received >= paid) return false;
+  const [n, scale] = decimalRatio(costBps);
+  return 2n * n * paid > 10_000n * scale * (paid - received);
+}
+
+export function excessiveLossCopy(
+  values: QuoteValues | null,
+  costBps: number | undefined,
+): LossCopy {
+  if (feesAreMajority(values, costBps)) {
     const reason = `Over ${MAX_PRICE_IMPACT_PERCENT}% would go to costs.`;
     return {
       title: "Amount too small",

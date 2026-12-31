@@ -3,6 +3,7 @@ import { useAccount } from "wagmi";
 import { preferencesBadge } from "@xochi/widget-lib";
 import { flagFor } from "../../assets/countries/index.js";
 import { usePreferences } from "../../hooks/usePreferences.js";
+import { WalletIcon } from "../Icons.js";
 import { CountryMark } from "./CountryMark.js";
 import { PreferencesSheet } from "./PreferencesSheet.js";
 import { countryName } from "./labels.js";
@@ -14,7 +15,10 @@ import { ResetHighFee } from "./ResetHighFee.js";
  * reset; Candidate D keeps that in the wallet sheet instead, so a host-owned
  * frame shows no pill at all.
  */
-export function PreferencesChip({ walletSettings = false }: { walletSettings?: boolean } = {}) {
+export function PreferencesChip({
+  walletSettings = false,
+  compact = false,
+}: { walletSettings?: boolean; compact?: boolean } = {}) {
   const { address } = useAccount();
   const { preferences, save } = usePreferences();
   const [open, setOpen] = useState(false);
@@ -33,9 +37,13 @@ export function PreferencesChip({ walletSettings = false }: { walletSettings?: b
         }
       >
         {save && <CountryMark country={preferences.country} flag={flagFor(preferences.country)} />}
-        <span className={save ? "prefs-pill-text" : undefined}>
-          {save ? badge : "Wallet preferences"}
-        </span>
+        {compact && !save ? (
+          <WalletIcon />
+        ) : (
+          <span className={save ? "prefs-pill-text" : undefined}>
+            {save ? badge : "Wallet preferences"}
+          </span>
+        )}
       </button>
       {open && (
         <PreferencesSheet
