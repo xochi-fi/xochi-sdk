@@ -697,6 +697,29 @@ describe("TokenPicker", () => {
     expect([symbol?.textContent, name?.textContent]).toEqual(first);
   });
 
+  it("finds bridged USDC by either spelling or name and selects its own contract", () => {
+    const bridged = {
+      ...token(42161, "USDC"),
+      address: "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8",
+      symbol: "USDC_E",
+      name: "Bridged USDC",
+    };
+    const tokensByChain = new Map(TOKENS);
+    tokensByChain.set(ARBITRUM, [token(42161, "USDC"), bridged]);
+    const onSelect = vi.fn();
+    render(<TokenPicker {...props({ tokensByChain, onSelect })} />);
+    for (const query of ["USDC_E", "usdc.e", "bridged"]) {
+      fireEvent.change(search(), { target: { value: query } });
+      expect(options()).toHaveLength(1);
+      expect(options()[0]!.querySelector(".cd-picker__symbol")!.textContent).toBe(
+        query === "bridged" ? "USDC.eBridged USDC" : "USDC.e",
+      );
+      expect(copy("USDC.e Arbitrum").title).toBe(bridged.address);
+    }
+    fireEvent.click(options()[0]!);
+    expect(onSelect).toHaveBeenCalledWith(bridged);
+  });
+
   it("says when nothing matches, outside the grid", () => {
     render(<TokenPicker {...props()} />);
     fireEvent.change(search(), { target: { value: "zzz" } });

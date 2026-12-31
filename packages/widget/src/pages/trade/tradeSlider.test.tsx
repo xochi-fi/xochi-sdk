@@ -864,7 +864,7 @@ describe("one Max at a time, for an amount over the balance and the route's most
     fireEvent.click(screen.getAllByRole("button", { name: / - Change token$/ })[0]);
     if (candidateD()) {
       // Only classic offers Max inside the picker.
-      await until(() => screen.getByRole("option", { name: /^WETH, Wrapped Ether, on Base/ }));
+      await until(() => screen.getByRole("gridcell", { name: /^WETH, Wrapped Ether, on Base/ }));
       expect(screen.queryByRole("button", { name: /^Use max balance:/ })).toBeNull();
       return;
     }
