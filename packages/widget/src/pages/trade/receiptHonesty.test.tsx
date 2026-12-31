@@ -699,6 +699,7 @@ describe("amount-too-small guidance (R7)", () => {
       fireEvent.change(payAmount(), { target: { value: "1" } });
       await screen.findByText("Amount too small for this route.", {}, WAIT);
       const button = screen.queryByRole("button", { name: /^Increase to at least/ });
+      expect(screen.queryByText("Live minimum: about $1.50.") !== null).toBe(price === 1);
       if (price === 1) {
         expect(button?.textContent).toBe("Increase to at least $100.00");
         fireEvent.click(button!);
@@ -775,6 +776,7 @@ describe("amount-too-small guidance (R7)", () => {
     await renderTrade(<SwapPanel />, wallet);
     fireEvent.change(payAmount(), { target: { value: "20" } });
     await waitFor(() => expect(document.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(screen.getByText("Live minimum: about $10.07.")).toBeTruthy();
     const words = "Increase to at least $672.00";
     if (candidateD() && where === "main") {
       expect(inBox()).toBeUndefined();
@@ -789,6 +791,7 @@ describe("amount-too-small guidance (R7)", () => {
 
   it.each([
     ["no figure", "USDC", {}],
+    ["only the floor", "USDC", { min_fillable_usd: 2.84 }],
     // Dollars cannot be turned into an amount of it.
     ["a token without a price", "EURe", { minimum_amount_usd: 672, min_fillable_usd: 10.07 }],
   ])("offers no increase with %s", async (_, symbol, figures) => {
@@ -833,7 +836,7 @@ describe("amount-too-small guidance (R7)", () => {
     });
     fireEvent.change(payAmount(), { target: { value: "20" } });
     await waitFor(() => expect(document.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
-    expect(document.body.textContent?.includes("Live minimum")).toBe(symbol === "EURe");
+    expect(document.body.textContent?.includes("Live minimum")).toBe("min_fillable_usd" in figures);
     expect(screen.queryByRole("button", { name: /^Increase/ })).toBeNull();
     expect(main().textContent).toBe("Quote failed");
   });
@@ -843,6 +846,7 @@ describe("amount-too-small guidance (R7)", () => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
     await renderTrade(<SwapPanel />);
     await screen.findByText("This site sets the amount.", {}, WAIT);
+    expect(screen.getByText("Live minimum: about $10.07.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Increase to at least/ })).toBeNull();
   });
 });

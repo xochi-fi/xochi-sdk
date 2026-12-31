@@ -668,6 +668,7 @@ it.each([
           error: sentence,
           error_category: "amount_too_small",
           minimum_amount_usd: 190,
+          min_fillable_usd: 2.84,
           settlement_options: [],
         }) as unknown as ReturnType<typeof firm>,
       undefined,
@@ -676,6 +677,7 @@ it.each([
     );
     fireEvent.change(pay(), { target: { value: "20" } });
     await waitFor(() => expect(screen.getByText(sentence)).toBeTruthy(), WAIT);
+    expect(screen.queryAllByText("Live minimum: about $2.84.")).toHaveLength(offered);
     expect(screen.queryAllByRole("button", { name: "Increase to at least $190.00" })).toHaveLength(
       offered,
     );

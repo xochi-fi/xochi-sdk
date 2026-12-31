@@ -1557,6 +1557,19 @@ describe("send with Stealth to someone else", () => {
     );
   });
 
+  it("keeps the solver floor on Transfer even above a retry limit", async () => {
+    const { panel } = await openOther("USDC", false, "amount_too_small", {
+      minimum_amount_usd: 190,
+      min_fillable_usd: 2.84,
+      max_order_usd: 100,
+    });
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = within(screen.getByRole("region", { name: "Send quote" }));
+    await card.findByText("Live minimum: about $2.84.", {}, WAIT);
+    expect(card.queryByRole("button", { name: /^Increase/ })).toBeNull();
+  });
+
   it.each([
     [{ leg: "destination", max_to_amount: "4900000000000000000000" }, true],
     [{ leg: "destination", max_order_usd: 4900 }, true],

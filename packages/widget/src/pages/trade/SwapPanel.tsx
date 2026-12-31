@@ -2297,11 +2297,12 @@ export function SwapPanel({
                     {increaseLabel}
                   </button>
                 ) : null}
-                {amountGuidance.fineprintUsd !== null && (
-                  <p className="decline-guidance__fineprint">
-                    Live minimum: about ${amountGuidance.fineprintUsd.toFixed(2)}.
-                  </p>
-                )}
+                {amountGuidance.fineprintUsd !== null &&
+                  (sendRecipient || !amountGuidance.exceedsMaximum) && (
+                    <p className="decline-guidance__fineprint">
+                      Live minimum: about ${amountGuidance.fineprintUsd.toFixed(2)}.
+                    </p>
+                  )}
               </div>
             )}
 

@@ -43,6 +43,8 @@ export interface AmountTooSmallGuidance {
    * must stay figure-less, or the minimum is over what the route takes.
    */
   prefillAmount: string | null;
+  /** The suggested dollars or the rounded pay amount exceed an advertised limit. */
+  exceedsMaximum: boolean;
   /** Solver floor for the fine-print line, transparency only. */
   fineprintUsd: number | null;
 }
@@ -75,7 +77,7 @@ export function amountTooSmallGuidance(input: {
   return {
     minimumUsd,
     increaseUsd: cents === null ? null : fieldAmount(cents, 2),
-    prefillAmount: cents === null ? null : usdToPayAmount(cents, input, maximumUsd),
+    ...payPreset(cents, input, maximumUsd),
     fineprintUsd,
   };
 }
@@ -118,18 +120,27 @@ function minimumCents(minimumUsd: number): bigint {
   return ceilDiv(amount * 100n, scale);
 }
 
-function usdToPayAmount(
-  cents: bigint,
+function payPreset(
+  cents: bigint | null,
   input: { fromSymbol: string; fromDecimals: number; fromPriceUsd: number | undefined },
   maximumUsd: number,
-): string | null {
+): Pick<AmountTooSmallGuidance, "prefillAmount" | "exceedsMaximum"> {
+  if (cents === null) return { prefillAmount: null, exceedsMaximum: false };
+  const exceeds = (amount: bigint, scale: bigint) => {
+    if (!Number.isFinite(maximumUsd)) return false;
+    const [cap, capScale] = decimalRatio(maximumUsd);
+    return amount * capScale > cap * scale;
+  };
   const price =
     input.fromPriceUsd && input.fromPriceUsd > 0
       ? input.fromPriceUsd
       : isStableSymbol(input.fromSymbol)
         ? 1
         : null;
-  if (price === null || !Number.isFinite(price)) return null;
+  // Without a conversion price the dollar suggestion can still prove a breach.
+  if (price === null || !Number.isFinite(price)) {
+    return { prefillAmount: null, exceedsMaximum: exceeds(cents, 100n) };
+  }
 
   // The first field step worth at least the cents printed on the button.
   const places = Math.min(input.fromDecimals, PRESET_DECIMALS);
@@ -138,11 +149,8 @@ function usdToPayAmount(
   const units = ceilDiv(cents * denominator, 100n * value);
 
   // Rounding up to a field step can take even an exact USD minimum over the cap.
-  if (Number.isFinite(maximumUsd)) {
-    const [cap, capScale] = decimalRatio(maximumUsd);
-    if (units * value * capScale > cap * denominator) return null;
-  }
-  return fieldAmount(units, places);
+  const exceedsMaximum = exceeds(units * value, denominator);
+  return { prefillAmount: exceedsMaximum ? null : fieldAmount(units, places), exceedsMaximum };
 }
 
 // Trim trailing zeros, keeping two places where the token allows them.

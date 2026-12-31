@@ -50,6 +50,7 @@ describe("amountTooSmallGuidance", () => {
       increaseUsd: "12.50",
       prefillAmount: "12.50",
       fineprintUsd: 4.2,
+      exceedsMaximum: false,
     });
   });
 
@@ -159,6 +160,7 @@ describe("amountTooSmallGuidance", () => {
       increaseUsd: null,
       prefillAmount: null,
       fineprintUsd: null,
+      exceedsMaximum: false,
     });
   });
 
@@ -195,6 +197,7 @@ describe("amountTooSmallGuidance", () => {
       increaseUsd: null,
       prefillAmount: null,
       fineprintUsd: 4.2,
+      exceedsMaximum: false,
     });
   });
 
@@ -215,7 +218,7 @@ describe("amountTooSmallGuidance", () => {
         fromDecimals: 6,
         ...route,
       }),
-    ).toMatchObject({ prefillAmount, fineprintUsd: 4.2 });
+    ).toMatchObject({ prefillAmount, fineprintUsd: 4.2, exceedsMaximum: prefillAmount === null });
   });
 
   it.each([
@@ -231,8 +234,27 @@ describe("amountTooSmallGuidance", () => {
           fromSymbol,
           fromDecimals,
           fromPriceUsd,
-        })?.prefillAmount,
-      ).toBe(prefillAmount);
+        }),
+      ).toMatchObject({ prefillAmount, exceedsMaximum: prefillAmount === null });
+    },
+  );
+
+  it.each([
+    [100, true],
+    [190, false],
+    [undefined, false],
+  ] as const)(
+    "without a price, only the USD suggestion can exceed the cap (%s)",
+    (maximumUsd, exceedsMaximum) => {
+      expect(
+        amountTooSmallGuidance({
+          quote: declined({ minimumAmountUsd: 190 }),
+          fromSymbol: "WETH",
+          fromDecimals: 18,
+          fromPriceUsd: undefined,
+          maximumUsd,
+        }),
+      ).toMatchObject({ prefillAmount: null, exceedsMaximum });
     },
   );
 
