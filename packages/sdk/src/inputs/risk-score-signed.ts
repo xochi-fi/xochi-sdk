@@ -1,16 +1,12 @@
 /**
- * Input builder for the RISK_SCORE_SIGNED circuit.
+ * RISK_SCORE_SIGNED (0x08). Use `signSignals({ proofType: 0x08, ... })`. The digest binds
+ * `signedTimestamp` to the public `timestamp`. The Oracle rejects proofs
+ * older than `MAX_PROOF_AGE` (1 hour).
+ * A COMPLIANCE_SIGNED signature fails in-circuit verification.
  *
- * Mirrors `buildRiskScoreInputs` but adds the fields the signed variant
- * requires:
- *   - private: signature [u8; 64], pubkey_x [u8; 32], pubkey_y [u8; 32]
- *   - public:  timestamp Field, signer_pubkey_hash Field, chain_id, oracle_address
- *
- * `timestamp` is the time the provider signed (`signedTimestamp`; RISK_SCORE
- * has no counterpart). The digest commits to it, and the Oracle accepts the
- * proof only while it is at most `MAX_PROOF_AGE` (1 hour) old. The bundle MUST
- * have been signed for RISK_SCORE_SIGNED (`signSignals({ proofType: 0x08 })`):
- * a COMPLIANCE_SIGNED signature fails in-circuit verification.
+ * The signature (64 bytes) and public key coordinates (32 bytes each) are
+ * private witnesses. The circuit exposes `signer_pubkey_hash`, `chain_id`
+ * and `oracle_address` alongside the unsigned circuit's public inputs.
  */
 
 import type { Address } from "viem";
@@ -127,7 +123,6 @@ export function buildRiskScoreSignedInputs(
     };
   }
 
-  // range
   if (opts.lowerBound >= opts.upperBound) {
     throw new Error(
       `Invalid range: lowerBound (${String(opts.lowerBound)}) must be < upperBound (${String(opts.upperBound)})`,

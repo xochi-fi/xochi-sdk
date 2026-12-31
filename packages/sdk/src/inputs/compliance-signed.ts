@@ -1,15 +1,11 @@
 /**
- * Input builder for the COMPLIANCE_SIGNED circuit.
+ * COMPLIANCE_SIGNED (0x07). Pass the result of `signSignals({ proofType: 0x07, ... })`
+ * as `signedBundle` with the exact `timestamp` signed. Decode daemon hex first.
+ * A RISK_SCORE_SIGNED signature fails in-circuit verification.
  *
- * Mirrors `buildComplianceInputs` but adds the four extra fields the signed
- * variant requires:
- *   - private: signature [u8; 64], pubkey_x [u8; 32], pubkey_y [u8; 32]
- *   - public:  signer_pubkey_hash Field
- *
- * Caller is expected to obtain `signSignals({ proofType: 0x07, ... })` output
- * from the provider's signing daemon and pass the relevant pieces in via
- * `signedBundle`. A bundle signed for RISK_SCORE_SIGNED (0x08) fails in-circuit
- * signature verification.
+ * The signature (64 bytes) and public key coordinates (32 bytes each) are
+ * private witnesses. The circuit exposes `signer_pubkey_hash`, `chain_id`
+ * and `oracle_address` alongside the unsigned circuit's public inputs.
  */
 
 import type { Address } from "viem";
@@ -75,7 +71,6 @@ export function buildComplianceSignedInputs(
   }
 
   const p = resolveProviders(opts);
-  // Score must be below the jurisdiction threshold (same constraint as unsigned).
   const scoreBps = computeScoreBps(p);
   if (scoreBps >= threshold) {
     throw new Error(

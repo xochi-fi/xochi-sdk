@@ -1,6 +1,6 @@
 /**
  * ERC-8262 deployment config: the per-chain address files ERC-8262 publishes as
- * `deployments/<chainId>.json` (schema version 1, ERC-8262 `deployments/README.md`).
+ * `deployments/<chainId>.json` (schemas 1 and 2, ERC-8262 `deployments/README.md`).
  *
  * Every chain ID and contract address the SDK binds a proof to comes from one of
  * these files, never from a literal: `parseDeployment` validates one (zod), and
