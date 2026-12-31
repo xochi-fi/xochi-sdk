@@ -44,6 +44,12 @@ export class ProtectedMakerMappings {
   get(operationRef: string): ProtectedMakerMapping | undefined {
     return this.#read().find((v) => v.operationRef === operationRef);
   }
+  hasOtherCreation(operationRef: string, hash: string) {
+    return this.#read().some(
+      (v) =>
+        v.operationRef !== operationRef && v.creationTxHash?.toLowerCase() === hash.toLowerCase(),
+    );
+  }
   put(value: ProtectedMakerMapping): void {
     try {
       const safe = mapping.parse(value);

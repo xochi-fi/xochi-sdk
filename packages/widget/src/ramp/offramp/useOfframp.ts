@@ -85,6 +85,8 @@ export interface OfframpOrder {
   snapshot: RampSnapshot;
   amounts?: MakerOrderAmounts;
   depositTransaction?: string;
+  hasSavedDeposit?: boolean;
+  escrowObserved?: boolean;
   estimatedPayout?: RampPreview["receive"];
   phase?: MakerPhase;
   reason?: MakerReason;
@@ -106,6 +108,7 @@ export interface OfframpOrder {
    * the wallet declines one. Memory only; a resumed order never prompts unasked.
    */
   autoWallet?: boolean;
+  reviewDeposit?: boolean;
 }
 
 export type OfframpView =
@@ -155,7 +158,7 @@ const NOTICE_REPORTS: ReadonlyMap<string, DiagReport> = new Map<string, DiagRepo
   [DECLINED, { flow: "cashout", stage: "pay", code: "wallet_rejected" }],
   [UNCONFIRMED, { flow: "cashout", stage: "pay", code: "in_doubt" }],
   ["Peer error. Check status.", { flow: "cashout", stage: "pay", code: "provider_error" }],
-  ["Hash doesn’t match", { flow: "cashout", stage: "pay", code: "verification_unavailable" }],
+  ["Conflicting hash.", { flow: "cashout", stage: "pay", code: "verification_unavailable" }],
 ]);
 
 function context(revision: string): RampCommandContext {
@@ -215,8 +218,39 @@ export function useOfframp(
   const orderRef = useRef<OfframpOrder | undefined>(undefined);
   orderRef.current = view.kind === "order" ? view.order : undefined;
 
-  // One runtime per wallet. A wallet change drops every in-flight view.
+  // Keep the existing private context only while this panel stays mounted
+  // with the same wallet and port. Never reconstruct a plan from Activity.
+  const [approvalHidden, setApprovalHidden] = useState(false);
+  const session = useRef({ account, port });
+  useEffect(
+    () => () => {
+      rampRef.current = undefined;
+      orderRef.current = undefined;
+    },
+    [],
+  );
   useEffect(() => {
+    const sameSession = session.current.account === account && session.current.port === port;
+    session.current = { account, port };
+    const current = orderRef.current;
+    if (
+      sameSession &&
+      runtime &&
+      current?.stage === "before_deposit" &&
+      !current.autoWallet &&
+      (current.pendingAction === "approve_usdc" || current.reviewDeposit) &&
+      (busy === false || busy === "checking") &&
+      (!active || !resumableOfframp(listLocalOfframps(account)))
+    ) {
+      // A lost reply has no saved receipt. Forget the live alert on hide,
+      // but retain the same in-memory attempt for explicit recovery.
+      if (!active && current.pendingAction === "approve_usdc" && !current.approveTransaction) {
+        setApprovalHidden(true);
+        setNotice(undefined);
+      }
+      return;
+    }
+    setApprovalHidden(false);
     abandon();
     setRuntime(undefined);
     setRuntimeFailed(false);
@@ -236,7 +270,7 @@ export function useOfframp(
     return () => {
       stale = true;
     };
-    // `active` only gates the first read; a hidden panel keeps its runtime.
+    // Re-evaluate only on panel or wallet transitions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port, account, active && account !== undefined]);
 
@@ -267,7 +301,7 @@ export function useOfframp(
   const observe = useContext(RampAttentionContext);
   // A live-only mark belongs to the displayed order, even when a pending
   // wallet action prevents the host from treating that order as abandoned.
-  const displayed = active && view.kind === "order" ? view.order : undefined;
+  const displayed = active && !approvalHidden && view.kind === "order" ? view.order : undefined;
   useEffect(() => {
     if (!displayed) return;
     const { ref, snapshot } = displayed;
@@ -295,7 +329,16 @@ export function useOfframp(
 
   const showOrder = useCallback(
     (order: OfframpOrder) => {
-      save(order);
+      // A resumed unverified creation has no new order facts. Even an RPC
+      // failure must not overwrite Activity updated by another tab.
+      if (
+        !(
+          order.resumed &&
+          order.pendingAction === "create_deposit" &&
+          order.snapshot.peer.state === "in_doubt"
+        )
+      )
+        save(order);
       emit(order.snapshot);
       setView({ kind: "order", order });
     },
@@ -314,6 +357,28 @@ export function useOfframp(
       try {
         const status = await runtime.provider.orderStatus(order.ref, signal);
         const settled = status.snapshot.peer.state !== "in_doubt";
+        const approved =
+          order.pendingAction === "approve_usdc" &&
+          status.snapshot.peer.state === "action_required";
+        // Keep the command client in sync when a later provider read settles
+        // an earlier in-doubt result. This command can only read status.
+        const previous = s4.current;
+        if (
+          approved &&
+          previous?.operation_id === order.ref &&
+          previous.peer.state === "in_doubt"
+        ) {
+          const checked = await runtime.client.recover(
+            order.ref,
+            "peer",
+            "check_status",
+            context(previous.revision),
+          );
+          if (previous !== s4.current) throw new Error("unconfirmed");
+          bump(previous.revision);
+          s4.current = checked;
+          if (checked.peer.state !== "action_required") throw new Error("unconfirmed");
+        }
         const { estimate: _previous, ...rest } = order;
         return {
           ...rest,
@@ -321,13 +386,27 @@ export function useOfframp(
           snapshot: status.snapshot,
           amounts: status.amounts,
           depositTransaction: status.depositTransaction,
+          hasSavedDeposit: status.hasSavedDeposit,
+          escrowObserved: status.escrowObserved,
           phase: status.phase ?? order.phase,
           reason: status.reason,
           ...(status.phase ? { stage: "deposit" as const } : {}),
           pendingAction: settled ? undefined : order.pendingAction,
+          ...(approved
+            ? {
+                nextAction: "create_deposit" as const,
+                reviewDeposit: status.reviewDeposit || !order.autoWallet,
+              }
+            : {}),
+          ...(!settled || status.reviewDeposit ? { autoWallet: false } : {}),
         };
       } catch {
-        return { ...order, snapshot: unreadable(order.ref, port.now()) };
+        return {
+          ...order,
+          escrowObserved: undefined,
+          autoWallet: false,
+          snapshot: unreadable(order.ref, port.now()),
+        };
       }
     },
     [runtime, port],
@@ -639,6 +718,7 @@ export function useOfframp(
         // No prepared plan (for example after a decline): prepare the next one first.
         if (order.resumed || !s4.current) throw new Error("no_plan");
         const prepared = await client.interact(order.ref, {}, context(s4.current.revision));
+        if (rampRef.current !== hostRef || !s4.current) return;
         bump(s4.current.revision);
         s4.current = prepared;
         order = { ...order, snapshot: prepared };
@@ -649,6 +729,20 @@ export function useOfframp(
         plan = await provider.takeUnsignedPlan(order.ref);
       }
       if (recoveryOnly && plan.action !== "withdraw_unmatched") throw new Error("no_plan");
+      if (rampRef.current !== hostRef || port.wallet.chainId() !== BASE_CHAIN_ID) {
+        await provider.recordWalletRejection(order.ref);
+        if (rampRef.current === hostRef) setNotice("Switch to Base");
+        return;
+      }
+      if (
+        current.reviewDeposit &&
+        current.nextAction === "create_deposit" &&
+        plan.action !== "create_deposit"
+      ) {
+        await provider.recordWalletRejection(order.ref);
+        setNotice("USDC not confirmed. Check balance.");
+        return;
+      }
       if (plan.account.toLowerCase() !== account.toLowerCase()) {
         await provider.recordWalletRejection(order.ref);
         setNotice("Wrong wallet. Nothing sent.");
@@ -670,6 +764,7 @@ export function useOfframp(
           listLocalOfframps(account).find((row) => row.id === order.ref);
         if (
           !receipt ||
+          port.wallet.chainId() !== BASE_CHAIN_ID ||
           receipt.rampRef !== hostRef ||
           receipt.pendingAction !== plan.action ||
           receipt.data.amount !== order.amount ||
@@ -693,6 +788,7 @@ export function useOfframp(
       try {
         hash = await port.wallet.send(plan);
       } catch (error) {
+        if (rampRef.current !== hostRef) return;
         if (isUserRejection(error)) {
           await provider.recordWalletRejection(order.ref);
           setNotice(DECLINED);
@@ -705,11 +801,12 @@ export function useOfframp(
           });
         } else {
           setNotice(UNCONFIRMED);
-          showOrder({ ...order, snapshot: unreadable(order.ref, port.now()) });
+          showOrder({ ...order, autoWallet: false, snapshot: unreadable(order.ref, port.now()) });
         }
         return;
       }
       await provider.recordSubmission(order.ref, plan.action, hash);
+      if (rampRef.current !== hostRef) return;
       if (plan.action === "approve_usdc") order = { ...order, approveTransaction: hash };
       else if (plan.action === "create_deposit") order = { ...order, depositTransaction: hash };
       // The receipt shows while Base confirms (a view update; nothing new to emit).
@@ -717,8 +814,10 @@ export function useOfframp(
       try {
         await port.wallet.wait(hash);
       } catch {
+        order = { ...order, autoWallet: false };
         // A missing receipt keeps the order in doubt; status checks settle it.
       }
+      if (rampRef.current !== hostRef) return;
       if (plan.action !== "withdraw_unmatched" && !order.resumed && s4.current) {
         const checked = await client.recover(
           order.ref,
@@ -726,10 +825,13 @@ export function useOfframp(
           "check_status",
           context(s4.current.revision),
         );
+        if (rampRef.current !== hostRef || !s4.current) return;
+        if (checked.peer.state === "in_doubt") order = { ...order, autoWallet: false };
         bump(s4.current.revision);
         s4.current = checked;
       }
       order = await readOrder(order);
+      if (rampRef.current !== hostRef) return;
       order = {
         ...order,
         nextAction:
@@ -741,13 +843,15 @@ export function useOfframp(
       };
       showOrder(order);
     } catch (error) {
+      if (rampRef.current !== hostRef) return;
       if (unreleased.current === current.ref) {
         if (rampRef.current === hostRef) setNotice("Peer error. Check status.");
         return;
       }
       // Changed terms are not an error: the order shows them for one confirmation.
       if (!(error instanceof MakerEstimateChanged)) setNotice("Peer error. Check status.");
-      showOrder(await readOrder(order));
+      const next = await readOrder({ ...order, autoWallet: false });
+      if (rampRef.current === hostRef) showOrder(next);
     } finally {
       setBusy(false);
     }
@@ -790,7 +894,9 @@ export function useOfframp(
     if (!runtime || busy || !current) return;
     setBusy("checking");
     try {
-      showOrder(await readOrder(current));
+      setNotice(undefined);
+      const next = await readOrder({ ...current, autoWallet: false });
+      if (orderRef.current?.ref === current.ref) showOrder(next);
     } finally {
       setBusy(false);
     }
@@ -800,7 +906,8 @@ export function useOfframp(
   const attachHash = useCallback(
     async (hash: string) => {
       const current = orderRef.current;
-      if (!runtime || busy || !current) return;
+      if (!runtime || busy || !current?.pendingAction || current.snapshot.peer.state !== "in_doubt")
+        return;
       if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) {
         setNotice("Paste the full 0x hash");
         return;
@@ -810,14 +917,23 @@ export function useOfframp(
       try {
         await runtime.provider.recordSubmission(
           current.ref,
-          current.pendingAction ?? "create_deposit",
+          current.pendingAction,
           hash.trim(),
+          "attachment",
         );
-      } catch {
-        setNotice("Hash doesn’t match");
-      }
-      try {
-        showOrder(await readOrder(current));
+        const next = await readOrder({
+          ...current,
+          autoWallet: false,
+          ...(current.pendingAction === "approve_usdc" ? { approveTransaction: hash.trim() } : {}),
+        });
+        if (orderRef.current?.ref === current.ref) showOrder(next);
+      } catch (error) {
+        if (orderRef.current?.ref === current.ref)
+          setNotice(
+            error instanceof Error && error.message === "session_conflict"
+              ? "Conflicting hash."
+              : "Can’t verify this hash.",
+          );
       } finally {
         setBusy(false);
       }
@@ -872,6 +988,8 @@ export function useOfframp(
   return {
     runtime,
     runtimeFailed,
+    approvalHidden,
+    resumeApproval: () => setApprovalHidden(false),
     view,
     busy,
     notice,

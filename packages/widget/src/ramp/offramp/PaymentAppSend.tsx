@@ -262,9 +262,14 @@ function WalletPaymentAppSend({
           }}
         />
       )}
-      {flow.view.kind === "order" && (
-        <OrderStep flow={flow} order={flow.view.order} recoveryOnly={recoveryOnly} />
-      )}
+      {flow.view.kind === "order" &&
+        (flow.approvalHidden ? (
+          <button type="button" className="send-secondary" onClick={flow.resumeApproval}>
+            Resume approval
+          </button>
+        ) : (
+          <OrderStep flow={flow} order={flow.view.order} recoveryOnly={recoveryOnly} />
+        ))}
       {flow.notice && (
         <p className="send-field__error" role="alert">
           {flow.notice}
@@ -1534,7 +1539,15 @@ function OrderStep({
     !estimateDue &&
     leg.state === "action_required" &&
     (!recoveryOnly || order.nextAction === "withdraw_unmatched");
-  const needsHash = leg.state === "in_doubt" && order.pendingAction !== undefined;
+  const savedApproval = order.pendingAction === "approve_usdc" && !!order.approveTransaction;
+  const savedDeposit =
+    order.pendingAction === "create_deposit" &&
+    (!!order.depositTransaction || order.hasSavedDeposit);
+  const needsHash =
+    leg.state === "in_doubt" &&
+    order.pendingAction !== undefined &&
+    !savedApproval &&
+    !savedDeposit;
   // The hold already asked for the wallet steps: each prompt opens on its own,
   // approval then deposit, until the wallet declines (then a click resumes).
   /** One automatic wallet step at a time, whatever renders meanwhile. */
@@ -1566,6 +1579,21 @@ function OrderStep({
     ? `Check your ${order.railName}${order.payeeMask ? `: ${order.payeeMask}` : ""}`
     : order.payeeMask && `To ${order.payeeMask}`;
 
+  if (order.escrowObserved)
+    return (
+      <section className="send-review" aria-label="Cash-out order">
+        <h3>Escrow deposit observed</h3>
+        <p className="send-note">Order and payout unverified. Don’t deposit again.</p>
+        <button
+          type="button"
+          className="submit-btn send-cta"
+          disabled={flow.busy !== false}
+          onClick={() => void flow.check()}
+        >
+          {flow.busy === "checking" ? "Checking…" : "Check status"}
+        </button>
+      </section>
+    );
   return (
     <section className="send-review" aria-label="Cash-out order">
       <h3 className="sr-only">{`${formatUsdc(order.amount)} to your ${order.railName} account`}</h3>
@@ -1610,7 +1638,7 @@ function OrderStep({
       />
       {detail && (
         <p className="move-card__note" role="status">
-          {detail}
+          {savedApproval ? "Hash saved. Check status." : detail}
         </p>
       )}
       {(payee || receipt || checkable) && (
@@ -1672,7 +1700,11 @@ function OrderStep({
               disabled={flow.busy !== false}
               onClick={() => void flow.walletStep()}
             >
-              {flow.busy === "wallet" ? "Waiting for wallet…" : "Approve in wallet"}
+              {flow.busy === "wallet"
+                ? "Waiting for wallet…"
+                : order.nextAction === "create_deposit" && order.reviewDeposit
+                  ? "Deposit in wallet"
+                  : "Approve in wallet"}
             </button>
           )}
         </div>
