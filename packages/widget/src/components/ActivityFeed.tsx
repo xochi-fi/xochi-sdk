@@ -8,7 +8,7 @@ import { useState, useCallback, useEffect, useId, useMemo } from "react";
 import { claimedSwaps, type ClaimReceipt } from "../lib/claimReceipts.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { isReportableSwapStatus, isRetryableSwapStatus } from "../types/activity.js";
-import { formatTokenAmount, truncateAddress } from "../utils/format.js";
+import { formatSmallAmount, formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
   tokenLabel,
   EXTENDED_CHAIN_NAMES,
@@ -185,7 +185,7 @@ function SwapRow({
     : "--";
   const toAmount =
     data.toAmount && toToken
-      ? formatTokenAmount(BigInt(data.toAmount), toToken.decimals, 6)
+      ? formatSmallAmount(BigInt(data.toAmount), toToken.decimals, 6)
       : undefined;
   // Two legs, two explorers: the deposit hash on the source chain, the fill hash
   // on the destination chain. A same-chain swap has no fill link.

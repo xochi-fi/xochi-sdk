@@ -167,12 +167,11 @@ function assertDeadlineWithinWallClockBound(deadline: unknown): void {
  * unpredictable client-side; on `exact_output` it is what the caller asked for, so it is
  * checked there and only there.
  *
- * Two fields are exceptions, because the server's default is knowable client-side and
- * skipping them leaves the field that decides where funds go unchecked on the common
- * path. `recipient` falls back to `wallet` (`recipient_of/1`, `Xochi.EIP712`, no
- * settlement-mode special case, since a stealth intent names the wallet too), and
- * `--recipient-address` is omitted on every same-VM route. `settlementPreference` falls
- * back to `"public"`, mirroring `xochiQuote`.
+ * Three are checked whatever the caller supplied. The signing domain's chain must be the
+ * message's `fromChainId`. The other two have a server default knowable client-side:
+ * `recipient`, which decides where funds go and is omitted on every same-VM route, falls
+ * back to `wallet` (`recipient_of/1`, `Xochi.EIP712`, a stealth intent included), and
+ * `settlementPreference` to `"public"`, mirroring `xochiQuote`.
  */
 export function assertIntentMatchesRequest(
   params: QuoteRequestParams,
@@ -203,6 +202,12 @@ export function assertIntentMatchesRequest(
     if (want !== undefined && want !== null && !sameNumeric(message[field], want)) {
       fail(field, message[field], want);
     }
+  }
+
+  // SPEC §2.2: the domain's chain is the signed origin chain, whatever the order pays out to.
+  const domainChain = quote.eip712.domain?.chainId;
+  if (!sameNumeric(domainChain, message.fromChainId)) {
+    fail("domain.chainId", domainChain, message.fromChainId);
   }
 
   for (const [field, snake, camel] of [

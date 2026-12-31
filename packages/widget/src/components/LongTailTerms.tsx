@@ -10,7 +10,7 @@
 
 import type { VerifiedLongTailQuote } from "@xochi/signer";
 import { tokenLabel } from "@xochi/client";
-import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
+import { formatPayout, formatSmallAmount, safeBigInt } from "../utils/format.js";
 import { AddressValue } from "./AddressValue.js";
 
 export const LONG_TAIL_COPY = {
@@ -22,7 +22,7 @@ export const LONG_TAIL_COPY = {
 
 export function LongTailTerms({ terms }: { terms: VerifiedLongTailQuote }) {
   const { minSaleProceeds, proceedsFloor, atomicSale } = terms;
-  const minOut = formatTokenAmount(safeBigInt(minSaleProceeds.amount), minSaleProceeds.decimals, 6);
+  const minOut = formatSmallAmount(safeBigInt(minSaleProceeds.amount), minSaleProceeds.decimals, 6);
   const payout = atomicSale && atomicSale.payout !== "0" ? safeBigInt(atomicSale.payout) : null;
   return (
     <>
@@ -37,12 +37,7 @@ export function LongTailTerms({ terms }: { terms: VerifiedLongTailQuote }) {
         <div className="tx-preview-fee-row">
           <span>{LONG_TAIL_COPY.paidInSale}</span>
           <span>
-            {formatTokenAmount(
-              payout,
-              proceedsFloor.payoutDecimals,
-              payoutDisplayDecimals(payout, proceedsFloor.payoutDecimals),
-            )}{" "}
-            {tokenLabel(proceedsFloor.symbol)}
+            {formatPayout(payout, proceedsFloor.payoutDecimals)} {tokenLabel(proceedsFloor.symbol)}
             {LONG_TAIL_COPY.to}
             <AddressValue value={atomicSale.recipient} label="Sale recipient" copy={false} />
           </span>

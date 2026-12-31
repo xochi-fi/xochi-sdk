@@ -140,6 +140,14 @@ const req: QuoteRequest = {
   settlementPreference: "public",
 };
 
+/** The quote kind that is asked only for tokens the client holds: USDC, Base to Optimism. */
+const expandedReq: QuoteRequest = {
+  ...req,
+  fromToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  toToken: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+  expandedQuote: true,
+};
+
 const okQuote = (extra: Record<string, unknown> = {}) =>
   json({
     success: true,
@@ -338,7 +346,7 @@ describe("high-fee preference transport", () => {
       (call) => json(call === 1 ? review : { ...previewFields, preview: true, error: token }),
       { getAuthToken: () => "wallet-session" },
     );
-    expect(await c.getQuote({ ...req, expandedQuote: true })).toMatchObject({
+    expect(await c.getQuote(expandedReq)).toMatchObject({
       canSolve: false,
       highFeeAcknowledgementRequired: true,
       highFeeAcknowledgementToken: token,
@@ -1730,9 +1738,8 @@ describe("getQuote cache", () => {
           }),
     );
     const legacy = await c.getQuote(req);
-    const expanded = { ...req, expandedQuote: true as const };
-    const first = c.getQuote(expanded);
-    const second = c.getQuote(expanded);
+    const first = c.getQuote(expandedReq);
+    const second = c.getQuote(expandedReq);
     await first;
     await second;
     expect(calls).toHaveLength(3);
@@ -1999,7 +2006,7 @@ describe("quote previews carry no intent or quote ID", () => {
       ["preview, kind stated", true, { ...refused, quote_kind: "preview" }],
     ])("keeps its reason: %s", async (_, preview, body) => {
       const { c, calls } = client(() => json(body));
-      expect(await c.getQuote({ ...req, expandedQuote: true, preview })).toMatchObject({
+      expect(await c.getQuote({ ...expandedReq, preview })).toMatchObject({
         canSolve: false,
         errorCategory: "no_liquidity",
         error: "Not enough liquidity for this route.",
@@ -2016,9 +2023,7 @@ describe("quote previews carry no intent or quote ID", () => {
       ["an unsuccessful but solvable quote", { ...ids, success: false, can_solve: true }],
     ])("is not read from a reply with %s", async (_, body) => {
       const { c } = client(() => json(body), { retry: { maxAttempts: 1, baseDelayMs: 0 } });
-      await expect(c.getQuote({ ...req, expandedQuote: true })).rejects.toThrow(
-        "Invalid response format",
-      );
+      await expect(c.getQuote(expandedReq)).rejects.toThrow("Invalid response format");
     });
   });
 
@@ -2078,7 +2083,7 @@ describe("quote previews carry no intent or quote ID", () => {
       min_sale_proceeds: proceeds,
     };
     const { c } = client(() => okQuote(firm));
-    const served = await c.getQuote({ ...req, expandedQuote: true });
+    const served = await c.getQuote(expandedReq);
     expect(served).toMatchObject({ executionOrder: "atomic_sale", minSaleProceeds: proceeds });
     const wire = {
       success: true,
@@ -2096,11 +2101,27 @@ describe("quote previews carry no intent or quote ID", () => {
       expect(isQuoteResponseWire({ ...wire, ...changed })).toBe(false);
   });
 
+  it.each<[string, Partial<QuoteRequest>]>([
+    ["the origin address", { fromToken: req.fromToken }],
+    ["the origin chain", { fromChainId: 1 }],
+    ["the destination address", { toToken: req.toToken }],
+    ["the destination chain", { toChainId: 1 }],
+  ])("sends no expanded request when %s is not the token's", async (_, change) => {
+    const { c, calls } = client(() => okQuote());
+    for (const preview of [false, true])
+      await expect(c.getQuote({ ...expandedReq, ...change, preview })).rejects.toThrow(
+        /^This route is not available right now\.$/,
+      );
+    expect(calls).toHaveLength(0);
+    await c.getQuote({ ...expandedReq, ...change, expandedQuote: undefined });
+    expect(calls).toHaveLength(1);
+  });
+
   it.each([false, true])(
     "keeps the typed quote marker across retries with preview=%s",
     async (preview) => {
       const { c, calls } = client(() => okQuote(), { retry: { maxAttempts: 2, baseDelayMs: 0 } });
-      await expect(c.getQuote({ ...req, expandedQuote: true, preview })).rejects.toThrow(
+      await expect(c.getQuote({ ...expandedReq, preview })).rejects.toThrow(
         "Invalid response format",
       );
       expect(calls.map(({ url }) => new URL(url).search)).toEqual([

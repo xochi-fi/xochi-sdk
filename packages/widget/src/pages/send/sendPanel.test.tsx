@@ -1188,6 +1188,8 @@ describe("send with Stealth to someone else", () => {
     asset: "USDC" | "WETH" = "USDC",
     signable = false,
     refusal = "no_liquidity",
+    fields: Record<string, unknown> = {},
+    usdcBalance = 10_000_000n,
   ) {
     const bodies: Record<string, unknown>[] = [];
     const calls = stubWallet(
@@ -1235,13 +1237,14 @@ describe("send with Stealth to someone else", () => {
               error: "No fill",
               error_category: refusal,
               ...(refusal === "amount_too_small" ? { minimum_amount_usd: 6 } : {}),
+              ...fields,
             });
           },
         },
       },
     );
     await openSend({
-      tokenBalance: asset === "WETH" ? 10n ** 19n : 10_000_000n,
+      tokenBalance: asset === "WETH" ? 10n ** 19n : usdcBalance,
       walletChainId: 8453,
     });
     const panel = sendForm();
@@ -1552,6 +1555,41 @@ describe("send with Stealth to someone else", () => {
     expect(card.querySelector(".decline-guidance")?.textContent).toBe(
       "Amount too small for this route.",
     );
+  });
+
+  it("keeps the solver floor on Transfer even above a retry limit", async () => {
+    const { panel } = await openOther("USDC", false, "amount_too_small", {
+      minimum_amount_usd: 190,
+      min_fillable_usd: 2.84,
+      max_order_usd: 100,
+    });
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = within(screen.getByRole("region", { name: "Send quote" }));
+    await card.findByText("Live minimum: about $2.84.", {}, WAIT);
+    expect(card.queryByRole("button", { name: /^Increase/ })).toBeNull();
+  });
+
+  it.each([
+    [{ leg: "destination", max_to_amount: "4900000000000000000000" }, true],
+    [{ leg: "destination", max_order_usd: 4900 }, true],
+    [{ leg: "origin", max_order_usd: 1000 }, false],
+  ])("names the cap of a send to a tag over it: %j", async (fields, atCap) => {
+    const { panel } = await openOther("USDC", false, "amount_too_large", fields, 10n ** 12n);
+    await fillAddressForm("5000", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".error-title")).not.toBeNull(), WAIT);
+    expect(
+      [".error-title", ".error-suggestion"].map((part) => card.querySelector(part)?.textContent),
+    ).toEqual(
+      atCap
+        ? ["Maximum 4,900 DAI per send.", undefined]
+        : ["Amount too large for this route.", "Try a smaller amount."],
+    );
+    expect(
+      within(card).queryByRole("button", { name: /smaller amount|most this route/ }),
+    ).toBeNull();
   });
 
   it("keeps the privacy line on a Shielded quote", async () => {

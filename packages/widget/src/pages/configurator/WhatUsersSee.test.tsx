@@ -63,7 +63,7 @@ const LIVE_CAPABILITIES = {
     vm_type: chain_id === TRON_CHAIN_ID ? "tvm" : "evm",
     ...(chain_id === TRON_CHAIN_ID ? {} : { stealth_factory_address: SIMPLE_ACCOUNT_FACTORY }),
   })),
-  tokens: [capabilityToken("USDC"), capabilityToken("USDT")],
+  tokens: [capabilityToken("USDC"), capabilityToken("USDT"), capabilityToken("DAI")],
   conversion_pairs: [{ from: "USDT", to: "USDC" }],
   routes: CHAIN_IDS.flatMap((fromChainId) =>
     CHAIN_IDS.flatMap((toChainId) =>
@@ -72,6 +72,7 @@ const LIVE_CAPABILITIES = {
         : [
             { from: "USDC", to: "USDC" },
             { from: "USDT", to: "USDC" },
+            { from: "USDC", to: "DAI" },
           ]
             .filter(
               ({ from, to }) =>
@@ -224,6 +225,12 @@ function narrowViewport(): void {
 }
 
 describe("What users see", () => {
+  it("shows a payout under what it prints as less than", async () => {
+    answerQuote = () => json(quoteWire({ to_amount: "4000", min_to_amount: "3000" }));
+    renderPanel({ buySymbol: "DAI" });
+    await waitFor(() => expect(feeRow("They receive")).toBe("<0.000001 DAI"), WAIT);
+  });
+
   it("shows the fee from a live, anonymous, Public preview quote", async () => {
     renderPanel({});
     await waitFor(() => expect(feeRow(TOTAL)).toBe("~$0.22 (0.22%)"), WAIT);

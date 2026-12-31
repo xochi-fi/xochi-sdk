@@ -40,9 +40,11 @@ export interface AmountTooSmallGuidance {
   increaseUsd: string | null;
   /**
    * Pay-field pre-fill as a decimal string ("12.50"), or null when the CTA
-   * must stay figure-less.
+   * must stay figure-less, or the minimum is over what the route takes.
    */
   prefillAmount: string | null;
+  /** The suggested dollars or the rounded pay amount exceed an advertised limit. */
+  exceedsMaximum: boolean;
   /** Solver floor for the fine-print line, transparency only. */
   fineprintUsd: number | null;
 }
@@ -53,11 +55,16 @@ export interface AmountTooSmallGuidance {
  * error prose, per the wire contract.
  */
 export function amountTooSmallGuidance(input: {
-  quote: Pick<QuoteResponse, "errorCategory" | "minimumAmountUsd" | "minFillableUsd"> | null;
+  quote: Pick<
+    QuoteResponse,
+    "errorCategory" | "minimumAmountUsd" | "minFillableUsd" | "maxOrderUsd"
+  > | null;
   fromSymbol: string;
   fromDecimals: number;
   /** USD price of the pay token from the price feed; undefined when missing. */
   fromPriceUsd: number | undefined;
+  /** The most the matrix lets one order on this route be worth. */
+  maximumUsd?: number;
 }): AmountTooSmallGuidance | null {
   const quote = input.quote;
   if (!quote || quote.errorCategory !== "amount_too_small") return null;
@@ -65,11 +72,12 @@ export function amountTooSmallGuidance(input: {
   const minimumUsd = plausibleUsd(quote.minimumAmountUsd);
   const cents = minimumUsd === null ? null : minimumCents(minimumUsd);
   const fineprintUsd = plausibleUsd(quote.minFillableUsd);
+  const maximumUsd = Math.min(input.maximumUsd ?? Infinity, quote.maxOrderUsd ?? Infinity);
 
   return {
     minimumUsd,
     increaseUsd: cents === null ? null : fieldAmount(cents, 2),
-    prefillAmount: cents === null ? null : usdToPayAmount(cents, input),
+    ...payPreset(cents, input, maximumUsd),
     fineprintUsd,
   };
 }
@@ -112,23 +120,37 @@ function minimumCents(minimumUsd: number): bigint {
   return ceilDiv(amount * 100n, scale);
 }
 
-function usdToPayAmount(
-  cents: bigint,
+function payPreset(
+  cents: bigint | null,
   input: { fromSymbol: string; fromDecimals: number; fromPriceUsd: number | undefined },
-): string | null {
+  maximumUsd: number,
+): Pick<AmountTooSmallGuidance, "prefillAmount" | "exceedsMaximum"> {
+  if (cents === null) return { prefillAmount: null, exceedsMaximum: false };
+  const exceeds = (amount: bigint, scale: bigint) => {
+    if (!Number.isFinite(maximumUsd)) return false;
+    const [cap, capScale] = decimalRatio(maximumUsd);
+    return amount * capScale > cap * scale;
+  };
   const price =
     input.fromPriceUsd && input.fromPriceUsd > 0
       ? input.fromPriceUsd
       : isStableSymbol(input.fromSymbol)
         ? 1
         : null;
-  if (price === null || !Number.isFinite(price)) return null;
+  // Without a conversion price the dollar suggestion can still prove a breach.
+  if (price === null || !Number.isFinite(price)) {
+    return { prefillAmount: null, exceedsMaximum: exceeds(cents, 100n) };
+  }
 
   // The first field step worth at least the cents printed on the button.
   const places = Math.min(input.fromDecimals, PRESET_DECIMALS);
   const [value, scale] = decimalRatio(price);
-  const units = ceilDiv(cents * scale * 10n ** BigInt(places), 100n * value);
-  return fieldAmount(units, places);
+  const denominator = scale * 10n ** BigInt(places);
+  const units = ceilDiv(cents * denominator, 100n * value);
+
+  // Rounding up to a field step can take even an exact USD minimum over the cap.
+  const exceedsMaximum = exceeds(units * value, denominator);
+  return { prefillAmount: exceedsMaximum ? null : fieldAmount(units, places), exceedsMaximum };
 }
 
 // Trim trailing zeros, keeping two places where the token allows them.

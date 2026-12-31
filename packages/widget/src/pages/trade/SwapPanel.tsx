@@ -100,7 +100,7 @@ import { type EmbedLock } from "@xochi/widget-lib";
 import { ROUTE_LIST_UNAVAILABLE } from "./useSwapRoute.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
 import { AZTEC_ICON } from "../../assets/chains/index.js";
-import { normalizeZkMoneyTag, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
+import { normalizeZkMoneyTag, overCap, ZKMONEY_ACCOUNT_URL, zkMoneyRefusal } from "./zkMoney.js";
 import { CANTON_RECIPIENT_HINT, cantonDecline } from "./canton.js";
 import { ResetHighFee } from "../../components/preferences/ResetHighFee.js";
 import { trustOrderOf, type OrderQuote } from "../../credential/savings.js";
@@ -431,6 +431,7 @@ export function SwapPanel({
       (address !== undefined && hasStealthClaim(address)));
   const zkMoneyFieldId = useId();
   const quoteErrorCategory =
+    (zkMoneyDestination && overCap(intent.quote) && "amount_above_cap") ||
     intent.quote?.errorCategory ||
     (typeof intent.error === "object" ? intent.error?.errorCategory : undefined);
   // The field above holds the whole tag; a long one is shortened in the answer.
@@ -2296,11 +2297,12 @@ export function SwapPanel({
                     {increaseLabel}
                   </button>
                 ) : null}
-                {amountGuidance.fineprintUsd !== null && (
-                  <p className="decline-guidance__fineprint">
-                    Live minimum: about ${amountGuidance.fineprintUsd.toFixed(2)}.
-                  </p>
-                )}
+                {amountGuidance.fineprintUsd !== null &&
+                  (sendRecipient || !amountGuidance.exceedsMaximum) && (
+                    <p className="decline-guidance__fineprint">
+                      Live minimum: about ${amountGuidance.fineprintUsd.toFixed(2)}.
+                    </p>
+                  )}
               </div>
             )}
 

@@ -99,11 +99,15 @@
 - A capabilities refresh that leaves the open route unchanged keeps the confirm sheet, the quote and the wallet signature. They are dropped when the route is gone, or when its quote kind, execution, modes, assets, settlement or, on a long-tail sale, seller windows changed; the confirm sheet then closes.
 - A quote refused without a reason shows "This trade could not be quoted." without Retry; it used to show "Quote expired", "Request a new quote" and Retry. Needs the matching `@xochi/client` release.
 - A zk.money send over the limit reads "Maximum 4,900 DAI per send."; it read "Quote expired" with Retry. With an expanded route setting on, a route that needs a wallet reads "Connect a wallet to quote this route" without one, and has no Retry; it read "Quote expired" too. Both need the matching `@xochi/client` release.
+- Shielded says the same when the venue's own limit refuses the amount first, at that limit or over it; it said "Amount too large for this route." Trade never suggests an amount over it.
 - An unset `longTailSellers` no longer drops every seller pinned for `longTailDeployment`; `{}` still trusts none.
 - With an expanded route setting on, a quote from Tron works against a 0.15 matrix, and an ordinary route shows an indicative payout before a wallet connects. Both need the same `@xochi/client` release.
 - `Confirm` on a swap whose quote refreshed to a loss of over 50%, or to a payout of nothing, while its review was open signs nothing. The review closes and the page says why.
 - `Confirm` on a swap signs only the quote its review shows. A press in the instant between a newer quote's arrival and its drawing signs nothing; the next press signs the one shown.
 - In the candidate-d look on phones (400 px and narrower), the quote's rows are closer together, so a quoted long-tail sale fits 344x542 without scrolling unless a balance is very long. To make that room, every Stealth quote there, long-tail or not, no longer shows "Goes to your one-time stealth address." or "Goes to the recipient’s one-time stealth address."; screen readers still read them.
+- With `longTailOriginsLive` on, a host whose `sellTokens` names only a long-tail token is held to that list. The list was ignored, so any token could be sold.
+- "Increase to at least $190.00" is not offered when that is over what the route, or any order, may be worth. The refusal still shows. The amount is up to whole cents, the same on the button and in the field.
+- A payout too small to show reads "<0.000001" everywhere, as on the high-fee card. It read "0" in the receive field, the quote, the confirmation, the deposit screen and Activity.
 - A refused amount says "This site sets the amount." only where the site locks it. Every amount refused as too small on Transfer said so.
 - Cash out in EUR or GBP: `Minimum` names its currency ("24.50 EUR").
 - The classic look: a swap stopped for its rate no longer says that most of the loss is network cost.

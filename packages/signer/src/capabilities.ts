@@ -145,6 +145,8 @@ export interface CapabilityRoute {
    * literal `true` reads as false, so a producer that predates the flag offers none.
    */
   exactOutput?: boolean;
+  /** The row's own `max_order_usd` (SPEC.md §3.8), when it states a positive number. */
+  maxOrderUsd?: number;
   // Provisional item 328 fields. Keep malformed values distinguishable from absence.
   rollout?: {
     settlement: unknown;
@@ -540,10 +542,12 @@ function parseRoute(raw: unknown): CapabilityRoute | null {
     ["settlement", "quote", "execute"].some((key) => key in route) ||
     "asset_id" in origin ||
     "asset_id" in destination;
+  const maxOrderUsd = asNumber(route.max_order_usd) ?? 0;
   const fields = {
     origin: parsedOrigin,
     privacyModes,
     exactOutput: route.exact_output === true,
+    ...(maxOrderUsd > 0 ? { maxOrderUsd } : {}),
     ...(expanded
       ? {
           rollout: {

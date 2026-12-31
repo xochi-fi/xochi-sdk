@@ -2,11 +2,7 @@ import { useEffect, useState } from "react";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import type { QuoteResponse, Token } from "../../types/intent.js";
 import { tokenLabel } from "@xochi/client";
-import {
-  formatTokenAmount,
-  payoutDisplayDecimals,
-  payoutFieldDecimals,
-} from "../../utils/format.js";
+import { formatPayout, formatSmallAmount, payoutFieldDecimals } from "../../utils/format.js";
 
 export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: Token) {
   const { fromAmount, toAmount, minToAmount, estimatedGasCost } = quote;
@@ -19,16 +15,8 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
     !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(estimatedGasCost)
   )
     return null;
-  // Truncated to the same precision as the quote headline, so never overstated;
-  // a non-zero amount below that precision reads "<0.000001", never "0".
-  const display = (value: bigint, decimals: number, places: number) => {
-    const text = formatTokenAmount(value, decimals, places);
-    return value > 0n && text === "0" ? `<${(1 / 10 ** places).toFixed(places)}` : text;
-  };
-  const format = (amount: string, token: Token) => {
-    const value = BigInt(amount);
-    return `${display(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${tokenLabel(token.symbol)}`;
-  };
+  const format = (amount: string, token: Token) =>
+    `${formatPayout(BigInt(amount), token.decimals)} ${tokenLabel(token.symbol)}`;
   const payout = BigInt(toAmount);
   return {
     pay: format(fromAmount, origin),
@@ -36,7 +24,7 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
     receive: format(toAmount, destination),
     minimum: format(minToAmount, destination),
     /** The reviewed payout for the panel's receive field (payoutFieldDecimals). */
-    receiveField: display(
+    receiveField: formatSmallAmount(
       payout,
       destination.decimals,
       payoutFieldDecimals(payout, destination.decimals),

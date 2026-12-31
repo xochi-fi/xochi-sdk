@@ -21,7 +21,7 @@ import { useId, useState } from "react";
 import type { SettlementType } from "../../types/index.js";
 import { Chevron } from "../../components/Chevron.js";
 import { SETTLEMENT_ICONS } from "../../components/SettlementIcons.js";
-import { formatTokenAmount, safeBigInt } from "../../utils/format.js";
+import { formatSmallAmount, safeBigInt } from "../../utils/format.js";
 import { tokenLabel, isSettlementAvailable, type StructuredError } from "@xochi/client";
 import { quoteCost } from "../../lib/quoteCost.js";
 import { amountTooSmallGuidance, truncateServedReason } from "../../lib/declineGuidance.js";
@@ -281,7 +281,7 @@ function FeeBody({ fee, config, prices, retry, retryingRoutes, trustEconomicsLiv
         trustScore: VISITOR_TRUST_SCORE,
         fromPriceUsd: prices[fromToken.symbol],
       });
-      const receives = `${formatTokenAmount(safeBigInt(fee.quote.toAmount), toToken.decimals, 6)} ${tokenLabel(toToken.symbol)}`;
+      const receives = `${formatSmallAmount(safeBigInt(fee.quote.toAmount), toToken.decimals, 6)} ${tokenLabel(toToken.symbol)}`;
       return (
         <>
           <dl className="config-sees__rows" aria-live="polite">

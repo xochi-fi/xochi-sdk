@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  CANTON_INSTRUMENTS,
-  NATIVE_ETH_ASSET_ID,
-  isSolanaPublicKey,
   type AdvertisedRouteQuery,
   type CapabilityRoute,
   type RoutePrivacyMode as CapabilityRoutePrivacyMode,
@@ -15,19 +12,13 @@ import {
   isCantonDestinationChainId,
   isChainId,
   isProviderPayoutChainId,
-  BITCOIN_MAINNET_CHAIN_ID,
   TRON_CHAIN_ID,
   isSelectableChainId,
   type ExtendedChainId,
   type SelectableChainId,
 } from "./shared/chains.js";
 import { validateAddressForVm } from "./shared/vmValidation.js";
-import {
-  findTokenByAddress,
-  findTokenBySymbol,
-  getTokenInfoForChain,
-  type TokenInfo,
-} from "./shared/tokens.js";
+import { tradedToken, type TokenInfo } from "./shared/tokens.js";
 import { pinnedAdvertisedSellers, type LongTailSellerWindow } from "./shared/longTailSellers.js";
 import { sellerPins, type LongTailSellerConfig } from "./longTailPins.js";
 export interface RouteToken extends Omit<TokenInfo, "longTail"> {
@@ -96,6 +87,8 @@ export type ResolvedRouteAvailability =
        * Worker's flag on the exact row, never for zk.money or a long-tail sale.
        */
       exactOutput: boolean;
+      /** The most one order on this route may be worth, in USD, when its row states a limit. */
+      maxOrderUsd?: number;
     }
   | { status: "unavailable"; reason: string }
   | { status: "unknown"; reason: string };
@@ -116,6 +109,8 @@ type RouteRole = "origin" | "destination";
 type ValidatedTokens = ReadonlyMap<SelectableChainId, ReadonlyMap<string, RouteToken>>;
 
 const ETHEREUM_CHAIN_ID: SelectableChainId = 1;
+/** Native assets a solver pays out; each is served `native: true` (SPEC.md §3.8). */
+const NATIVE_PAYOUTS: readonly string[] = ["ETH", "BTC", "SOL"];
 const ROUTES_NOT_LOADED = "Routes could not be loaded";
 
 function tokenKey(chainId: number, symbol: string): string {
@@ -199,28 +194,6 @@ function presentationToken(
   );
 }
 
-/** The registry marks the token at `address`, or the one of that symbol, long-tail. */
-function markedLongTail(chainId: number, address: string | undefined, symbol: string): boolean {
-  return (
-    isChainId(chainId) &&
-    (findTokenBySymbol(chainId, symbol)?.longTail === true ||
-      (address !== undefined && findTokenByAddress(chainId, address)?.longTail === true))
-  );
-}
-
-/**
- * A long-tail origin is the token the registry has under that address and that
- * symbol. A preview signs nothing, so it may also name one the registry has under neither.
- */
-function longTailOriginNamed(origin: RouteToken, quote: ExpandedRoutePolicy["quote"]): boolean {
-  if (!isChainId(origin.chainId)) return false;
-  const registered = findTokenByAddress(origin.chainId, origin.address);
-  return (
-    registered === findTokenBySymbol(origin.chainId, origin.symbol) &&
-    (registered !== undefined || quote === "preview")
-  );
-}
-
 function validatedTokensByChain(
   chainIds: readonly SelectableChainId[],
   capabilities: SolverCapabilities,
@@ -247,41 +220,21 @@ function validatedTokensByChain(
       const address = Object.prototype.hasOwnProperty.call(capability.addresses, chainId)
         ? capability.addresses[chainId]
         : undefined;
-      const validAddress =
-        address !== undefined &&
-        (isProviderPayoutChainId(chainId)
-          ? (address === "native" &&
-              capability.native === true &&
-              capability.symbol === (chainId === BITCOIN_MAINNET_CHAIN_ID ? "BTC" : "SOL")) ||
-            (vm === "svm" && capability.native !== true && isSolanaPublicKey(address))
-          : validateAddressForVm(address, vm).valid);
-      const eth =
-        capability.symbol === "ETH" || address?.toLowerCase() === NATIVE_ETH_ASSET_ID.toLowerCase();
+      if (address === undefined) continue;
+      const listed = tradedToken(chainId, address, capability);
       if (
-        (eth &&
-          (role === "origin" ||
-            options.expandedRoutes?.eth !== true ||
-            capability.symbol !== "ETH" ||
-            capability.native !== true ||
-            address?.toLowerCase() !== NATIVE_ETH_ASSET_ID.toLowerCase())) ||
-        (capability.symbol === "WETH" && capability.native === true) ||
+        listed === undefined ||
+        (NATIVE_PAYOUTS.includes(listed.symbol) && capability.native !== true) ||
+        (listed.symbol === "ETH" && (role === "origin" || options.expandedRoutes?.eth !== true)) ||
+        (listed.symbol === "WETH" && capability.native === true) ||
         (options.expandedRoutes?.longTail !== true &&
-          ((capability.originClass === "long_tail" && role === "origin") ||
-            markedLongTail(chainId, address, capability.symbol))) ||
+          (listed.longTail === true ||
+            (capability.originClass === "long_tail" && role === "origin"))) ||
         symbolCounts.get(capability.symbol.toLowerCase()) !== 1 ||
         !capability.roles.includes(role) ||
-        (role === "destination" && capability.symbol === "USDC_E") ||
-        address === undefined ||
-        !validAddress ||
-        // A Canton leg names an instrument this SDK delivers there, verbatim.
-        (vm === "cvm" && !(CANTON_INSTRUMENTS[chainId] ?? []).includes(address)) ||
-        capability.decimals === null ||
-        !Number.isInteger(capability.decimals) ||
-        capability.decimals < 0 ||
-        capability.decimals > 255 ||
-        // The registry's precision is the one amounts are shown and signed in.
-        (getTokenInfoForChain(address, chainId)?.decimals ?? capability.decimals) !==
-          capability.decimals
+        (role === "destination" && listed.symbol === "USDC_E") ||
+        // The matrix must also serve the chain in its own VM.
+        (!isProviderPayoutChainId(chainId) && !validateAddressForVm(address, vm).valid)
       ) {
         continue;
       }
@@ -297,7 +250,7 @@ function validatedTokensByChain(
         address,
         symbol: capability.symbol,
         name: presentation?.name ?? capability.symbol,
-        decimals: capability.decimals,
+        decimals: listed.decimals,
         chainId,
         ...(presentation?.logoUri === undefined ? {} : { logoUri: presentation.logoUri }),
       });
@@ -518,7 +471,6 @@ function expandedRoutePolicy(
     (longTail &&
       (options.expandedRoutes?.longTail !== true ||
         (advertisedPull !== undefined && advertisedPull !== "permit2") ||
-        !longTailOriginNamed(origin, quote) ||
         sellers === null)) ||
     (newEthPayout && (options.expandedRoutes?.eth !== true || settlement !== "inventory")) ||
     !sameAssetId(origin.chainId, origin.address, fromAssetId) ||
@@ -648,9 +600,10 @@ function displayTokens(
 }
 
 /**
- * Resolve the complete trade surface from one capability snapshot. Capability
- * addresses, decimals, typed routes and privacy modes are authoritative. Static
- * token data supplies display metadata only and never grants an endpoint.
+ * Resolve the complete trade surface from one capability snapshot. Its typed
+ * routes and privacy modes are authoritative. A token is offered, on either side
+ * and in a preview too, only when it is `tradedToken` in all it states; being
+ * one never grants an endpoint.
  * Bridged USDC is accepted as payment, but never offered as a payout token.
  */
 export function resolveRouteModel(
@@ -747,6 +700,7 @@ export function resolveRouteModel(
         ? {}
         : { expanded }),
       exactOutput,
+      maxOrderUsd: exact.maxOrderUsd,
     };
   };
 

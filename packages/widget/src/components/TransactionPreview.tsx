@@ -16,12 +16,7 @@ import type {
   OriginApproval,
 } from "../types/intent.js";
 import { PAYMENT_METHODS, paysNoGas, resolvePaymentMethod } from "../types/intent.js";
-import {
-  checkedAddress,
-  formatTokenAmount,
-  payoutDisplayDecimals,
-  safeBigInt,
-} from "../utils/format.js";
+import { checkedAddress, formatTokenAmount, formatPayout, safeBigInt } from "../utils/format.js";
 import { tokenLabel, extractPullAmount } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
 import { servedFees } from "../lib/feesLabel.js";
@@ -136,12 +131,8 @@ export function TransactionPreview({
   // Format values
   const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, fromDecimals);
   const toFormatted = formatTokenAmount(toAmount, toDecimals, 6);
-  // Keep the headline's precision, but never label a positive payout zero.
-  const toLabel = formatTokenAmount(
-    toAmount,
-    toDecimals,
-    payoutDisplayDecimals(toAmount, toDecimals),
-  );
+  // The payout as the panel headline prints it, so the two never differ.
+  const toLabel = formatPayout(toAmount, toDecimals);
 
   // Origin-pull transparency (#170): the signed pull authorizes the solver to
   // collect exactly the input. Since it always matches, restating it ("Authorized
@@ -234,9 +225,7 @@ export function TransactionPreview({
           <span className="sr-only">You get</span>
           {quote.delivery === "at_least" && <span className="flow-line__word">at least</span>}
           <span className="tx-preview-payout">
-            <b className="tx-preview-amount-value">
-              {toAmount > 0n && toLabel === "0" ? "<0.000001" : toLabel}
-            </b>
+            <b className="tx-preview-amount-value">{toLabel}</b>
             <TokenMark
               symbol={toSymbol}
               chainId={

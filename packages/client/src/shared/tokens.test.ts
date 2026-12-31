@@ -1,6 +1,7 @@
 import { getAddress, isAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import {
+  CANTON_COIN,
   STABLE_SYMBOLS,
   SUPPORTED_CHAIN_IDS,
   TOKEN_DECIMALS,
@@ -16,6 +17,7 @@ import {
   getTokenInfoByAddress,
   getTokenInfoForChain,
   isStableSymbol,
+  tradedToken,
   parseCapabilities,
   tokenLabel,
   type ChainId,
@@ -146,6 +148,8 @@ describe("public token registry", () => {
     const ethereumEure = "0x39b8B6385416f4cA36a20319F70D28621895279D";
     expect(getTokenInfoForChain(ethereumEure, 8453)).toBeUndefined();
     expect(getTokenInfoForChain(ethereumEure, 31337)).toBeUndefined();
+    // An untyped caller may hold no address.
+    expect(getTokenInfoForChain(undefined as unknown as string, 1)).toBeUndefined();
   });
 
   it("does not expose inherited object properties as token metadata", () => {
@@ -175,5 +179,54 @@ describe("stable symbol vocabulary", () => {
     expect(isStableSymbol("DAI")).toBe(true);
     expect(isStableSymbol("EURe")).toBe(false);
     expect(isStableSymbol("usdc")).toBe(false);
+  });
+});
+
+describe("tradedToken", () => {
+  const ETH = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+  const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+  // Everything that trades without a `TOKENS`, Tron or Canton row. A venue must hold the same four values.
+  it.each([
+    [10, "0x7F5c764cBc14f9669B88837ca1490cCa17c31607", "USDC_E", 6],
+    [137, "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", "USDC_E", 6],
+    [42161, "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8", "USDC_E", 6],
+    [1, ETH, "ETH", 18],
+    [10, ETH, "ETH", 18],
+    [8453, ETH, "ETH", 18],
+    [42161, ETH, "ETH", 18],
+    [4663, ETH, "ETH", 18],
+    [8253038, "native", "BTC", 8],
+    [792703809, "native", "SOL", 9],
+    [792703809, SOLANA_USDC, "USDC", 6],
+  ])("holds %i %s to %s with %i decimals", (chainId, address, symbol, decimals) => {
+    expect(getTokenInfoForChain(address, chainId)).toBeUndefined();
+    expect(tradedToken(chainId, address)).toEqual({ address, symbol, decimals });
+    expect(tradedToken(chainId, address, { symbol, decimals })).toBeDefined();
+    expect(tradedToken(chainId, address, { symbol: "DAI", decimals })).toBeUndefined();
+    expect(tradedToken(chainId, address, { symbol, decimals: decimals + 1 })).toBeUndefined();
+    expect(tradedToken(chainId, address, { symbol, decimals: null })).toBeUndefined();
+    expect(tradedToken(chainId, `${address.slice(0, -1)}0`)).toBeUndefined();
+    // An EVM address in any case is that address; elsewhere the case is part of it.
+    const lower = tradedToken(chainId, address.toLowerCase());
+    expect(lower?.symbol).toBe(address === SOLANA_USDC ? undefined : symbol);
+    expect(tradedToken(100, address)).toBeUndefined();
+  });
+
+  it("answers a registry token by chain and address alone, in its chain's own spelling", () => {
+    const magic = "0x539bdE0d7Dbd336b79148AA742883198BBF60342";
+    expect(tradedToken(42161, magic.toLowerCase())).toMatchObject({
+      symbol: "MAGIC",
+      decimals: 18,
+    });
+    expect(tradedToken(8453, magic)).toBeUndefined();
+    expect(tradedToken(TRON_CHAIN_ID, TRON_USDT.address)).toBe(TRON_USDT);
+    expect(tradedToken(TRON_CHAIN_ID, TRON_USDT.address.toLowerCase())).toBeUndefined();
+    expect(tradedToken(792703809, SOLANA_USDC.toLowerCase())).toBeUndefined();
+    expect(tradedToken(253340876, CANTON_COIN.address)).toBe(CANTON_COIN);
+  });
+
+  it("has native ETH only where ETH is the chain's own asset", () => {
+    for (const chainId of [137, 5042, 100]) expect(tradedToken(chainId, ETH)).toBeUndefined();
   });
 });

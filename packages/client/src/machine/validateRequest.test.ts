@@ -175,3 +175,49 @@ describe("validateSwapParams: BTC and SOL payouts", () => {
     }
   });
 });
+
+describe("an expanded quote is asked only for tokens this client holds", () => {
+  const OTHER = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const USDC_ARBITRUM = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+  const request: Partial<QuoteRequest> = {
+    wallet: EVM_WALLET,
+    fromChainId: 8453,
+    toChainId: 42161,
+    fromToken: USDC_BASE,
+    toToken: USDC_ARBITRUM,
+    fromAmount: "1000000",
+    deadline: soon(),
+    slippageBps: 50,
+    settlementPreference: "public",
+  };
+  const errors = (change: Partial<QuoteRequest>) =>
+    validateSwapParams({ ...request, ...change }, Date.now()).errors;
+
+  it("accepts held tokens in either address case, bridged USDC and native ETH included", () => {
+    for (const toToken of [
+      USDC_ARBITRUM,
+      USDC_ARBITRUM.toLowerCase(),
+      "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8",
+      "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+    ])
+      expect(errors({ expandedQuote: true, toToken })).toEqual([]);
+  });
+
+  // A request states no symbol and no decimals, so chain and address are all it can get wrong.
+  it.each<[string, Partial<QuoteRequest>]>([
+    ["the origin address", { fromToken: OTHER }],
+    ["the origin chain", { fromChainId: 10 }],
+    ["the destination address", { toToken: OTHER }],
+    ["the destination chain", { toChainId: 10 }],
+  ])("refuses %s when it is not the token's, and leaves an ordinary request alone", (_, change) => {
+    for (const preview of [false, true])
+      expect(errors({ ...change, expandedQuote: true, preview })).toEqual([
+        "This route is not available right now.",
+      ]);
+    expect(errors(change)).toEqual([]);
+  });
+
+  it("names a missing token before it names the route", () => {
+    expect(errors({ expandedQuote: true, fromToken: "" })[0]).toBe("Source token is required");
+  });
+});

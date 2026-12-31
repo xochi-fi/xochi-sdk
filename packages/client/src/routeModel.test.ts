@@ -4,10 +4,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  BITCOIN_MAINNET_CHAIN_ID,
   CANTON_COIN_MAINNET,
   CANTON_MAINNET_CHAIN_ID,
   NATIVE_ETH_ASSET_ID,
   parseCapabilities,
+  SOLANA_MAINNET_CHAIN_ID,
   type SolverCapabilities,
 } from "@xochi/signer";
 import { longTailSellerPinsFor } from "./shared/longTailSellers.js";
@@ -146,29 +148,19 @@ function selectedRoute(
 describe("resolveRouteModel", () => {
   it("indexes and resolves every production-sized typed route generically", () => {
     const chainIds = [ETHEREUM, 10, POLYGON, ARBITRUM, BASE, 4663] as const;
-    const symbols = ["USDC", "USDT", "USDG", "RAXOL", "EURe", "ZCHF", "DAI"] as const;
-    const addresses = new Map<string, string>();
-    let addressIndex = 1;
-    for (const symbol of symbols) {
-      for (const chainId of chainIds) {
-        addresses.set(`${chainId}:${symbol}`, `0x${addressIndex.toString(16).padStart(40, "0")}`);
-        addressIndex += 1;
-      }
-    }
-    const tokens = symbols.map((symbol) => ({
-      symbol,
-      decimals: symbol === "USDC" || symbol === "USDT" || symbol === "USDG" ? 6 : 18,
-      roles: ["origin", "destination"],
-      addresses: Object.fromEntries(
-        chainIds.map((chainId) => [chainId, addresses.get(`${chainId}:${symbol}`)]),
+    const held = chainIds.flatMap((chainId) =>
+      (TOKENS[chainId] ?? []).flatMap(({ symbol }) =>
+        symbol === "MAGIC" ? [] : [{ chainId, symbol }],
       ),
-    }));
-    const allRoutes = chainIds.flatMap((fromChainId) =>
-      symbols.flatMap((from) =>
-        chainIds.flatMap((toChainId) =>
-          symbols.map((to) => chainRoute(fromChainId, from, toChainId, to)),
-        ),
+    );
+    const tokens = [...new Set(held.map(({ symbol }) => symbol))].map((symbol) =>
+      wireToken(
+        symbol,
+        held.filter((token) => token.symbol === symbol).map(({ chainId }) => chainId),
       ),
+    );
+    const allRoutes = held.flatMap((from) =>
+      held.map((to) => chainRoute(from.chainId, from.symbol, to.chainId, to.symbol)),
     );
     const routes = allRoutes.slice(0, 641);
     const model = resolveRouteModel(
@@ -753,26 +745,6 @@ describe("a long-tail sale paid in WETH", () => {
     });
   });
 
-  it("sells only the token the registry has under that address and symbol", () => {
-    const listed = (symbol: string, address: string, over: Record<string, unknown> = {}) => {
-      const token = { ...magic, symbol, addresses: { [ARBITRUM]: address } };
-      const usdc = address === configuredToken(ARBITRUM, "USDC").address;
-      const origin = { chain_id: ARBITRUM, token: symbol, asset_id: address };
-      return model(sale(ETHEREUM, { origin, ...over }), {}, undefined, {
-        ...token,
-        ...(usdc && { decimals: 6 }),
-      }).listedRoutes.length;
-    };
-    const unknown = "0x1234567890123456789012345678901234567890";
-    const usdc = configuredToken(ARBITRUM, "USDC").address;
-    expect([listed("MAGIC", MAGIC), listed("MAGIC", MAGIC, PREVIEW)]).toEqual([1, 1]);
-    expect([listed("MAGIC", unknown), listed("MAGIC", unknown, PREVIEW)]).toEqual([0, 0]);
-    expect([listed("MAGIC", usdc), listed("MAGIC", usdc, PREVIEW)]).toEqual([0, 0]);
-    expect([listed("OTHER", MAGIC), listed("OTHER", MAGIC, PREVIEW)]).toEqual([0, 0]);
-    // In the registry under neither: an indicative price, never a firm sale.
-    expect([listed("OTHER", unknown), listed("OTHER", unknown, PREVIEW)]).toEqual([0, 1]);
-  });
-
   it("lists a token the registry marks long-tail nowhere with the setting off", () => {
     const token = { ...magic, roles: ["origin", "destination"] };
     const row = sale(ETHEREUM, { settlement: "inventory" });
@@ -852,36 +824,34 @@ describe("a long-tail sale paid in WETH", () => {
     expect(model(sale(ETHEREUM, PREVIEW), {}, null).listedRoutes).toHaveLength(1);
   });
 
-  it("drops a token whose stated decimals are not the registry's", () => {
-    const usdcToWeth = {
-      ...sale(ETHEREUM, { settlement: "inventory" }),
-      origin: {
-        chain_id: ARBITRUM,
-        token: "USDC",
-        asset_id: configuredToken(ARBITRUM, "USDC").address,
-      },
-    };
-    const stated = (decimals: number) =>
-      resolveExecutableRouteModel(
-        parsed({
-          chains: chainIds.map(chainRow),
-          tokens: [wireToken("USDC", chainIds), { ...wireToken("WETH", chainIds), decimals }],
-          routes: [usdcToWeth],
-          spec_version: "0.15.0",
-        }),
-        "live",
+  it.each([{}, { execute: false }])("needs a Permit2 pull and pinned sellers (%o)", (over) => {
+    const row = sale(ETHEREUM, over);
+    const pulled = (method: string) =>
+      model(row, {}, undefined, { ...magic, pull_methods: { [ARBITRUM]: method } });
+    expect(pulled("permit2").listedRoutes).toHaveLength(1);
+    expect(pulled("erc3009").listedRoutes).toEqual([]);
+    const other = { ...PINNED, seller: "0x2222222222222222222222222222222222222222" };
+    expect(model(row, {}, { [ARBITRUM]: [other] }).listedRoutes).toEqual([]);
+  });
+
+  it("shows no token the matrix classes long-tail to pay with, setting off and routes unread", () => {
+    const pyusd = { ...wireToken("PYUSD", [ARBITRUM]), origin_class: "long_tail" };
+    const shown = (longTail: boolean) => {
+      const { originTokens, destinationTokens } = resolveExecutableRouteModel(
+        { ...parsed({ chains: [chainRow(ARBITRUM)], tokens: [pyusd], routes: [] }), routes: null },
+        "fallback",
         {
           chainEnabledForRole: () => true,
           presentationTokens: TOKENS,
-          requestedSpecVersion: "0.15",
-          expandedRoutes: { eth: true },
+          expandedRoutes: { longTail },
         },
       );
-    expect(stated(18).destinationTokens.get(ETHEREUM)).toEqual([
-      expect.objectContaining({ symbol: "WETH", decimals: 18 }),
+      return [originTokens.size, destinationTokens.size];
+    };
+    expect([shown(false), shown(true)]).toEqual([
+      [0, 1],
+      [1, 1],
     ]);
-    expect(stated(15).destinationTokens.get(ETHEREUM)).toBeUndefined();
-    expect(stated(15).listedRoutes).toEqual([]);
   });
 
   it("leaves ETH, and WETH bought any other way, behind the ETH setting", () => {
@@ -907,6 +877,120 @@ describe("a long-tail sale paid in WETH", () => {
     expect([listed(usdcToWeth, false), listed(usdcToWeth, true)]).toEqual([0, 1]);
     const ethPayout = { ...usdcToWeth, destination: ethSale.destination };
     expect([listed(ethPayout, false), listed(ethPayout, true)]).toEqual([0, 1]);
+  });
+});
+
+describe("a token that is not the listed one in all of chain, address, symbol and decimals", () => {
+  const weth = configuredToken(ARBITRUM, "WETH");
+  const dai = configuredToken(ETHEREUM, "DAI");
+  type StatedToken = {
+    symbol: string;
+    decimals: number;
+    address: string;
+    native?: boolean;
+    chainId?: SelectableChainId;
+  };
+  const right: StatedToken = { symbol: "WETH", decimals: 18, address: weth.address };
+  const wrong = [
+    ["decimals", { ...right, decimals: 6 }],
+    ["symbol", { ...right, symbol: "USDC" }],
+    ["symbol and decimals", { ...right, symbol: "USDC", decimals: 6 }],
+    ["address", { ...right, address: "0x1234567890123456789012345678901234567890" }],
+    ["chain", { ...right, address: configuredToken(ETHEREUM, "WETH").address }],
+    ["native mark", { ...right, native: true }],
+  ] as const;
+  const outcome = (
+    side: "origin" | "payout",
+    quote: "list" | "preview" | "firm",
+    { symbol, decimals, address, native, chainId = ARBITRUM }: StatedToken,
+  ) => {
+    const endpoint = (chain_id: number, name: string, asset_id: string) => ({
+      chain_id,
+      token: name,
+      ...(quote !== "list" && { asset_id }),
+    });
+    const token = endpoint(chainId, symbol, address);
+    const other = endpoint(ETHEREUM, "DAI", dai.address);
+    const [from, to] = side === "origin" ? [token, other] : [other, token];
+    const model = resolveExecutableRouteModel(
+      parsed({
+        chains: [
+          chainRow(ETHEREUM),
+          {
+            ...chainRow(chainId),
+            ...(symbol === "BTC" && { vm_type: "utxo", address_format: "bech32" }),
+            ...(symbol === "SOL" && { vm_type: "svm", address_format: "base58" }),
+          },
+        ],
+        tokens: [
+          {
+            symbol,
+            decimals,
+            native,
+            roles: ["origin", "destination"],
+            addresses: { [chainId]: address },
+          },
+          wireToken("DAI", [ETHEREUM]),
+        ],
+        routes: [
+          {
+            origin: from,
+            destination: { kind: "chain", ...to },
+            privacy_modes: ["public"],
+            ...(quote !== "list" && {
+              settlement: address === "native" ? "provider_route" : "inventory",
+              swap_kinds: ["exact_input"],
+              quote,
+              execute: quote === "firm",
+            }),
+          },
+        ],
+        ...(quote !== "list" && { spec_version: "0.15.0" }),
+      }),
+      "live",
+      {
+        chainEnabledForRole: () => true,
+        presentationTokens: TOKENS,
+        expandedRoutes: { eth: true, longTail: true, btcSol: true },
+      },
+    );
+    const leg: RouteLeg = {
+      chainId,
+      token: { symbol, decimals, address, name: symbol, chainId },
+    };
+    const daiLeg: RouteLeg = { chainId: ETHEREUM, token: dai };
+    const [origin, destination] = side === "origin" ? [leg, daiLeg] : [daiLeg, leg];
+    const shown = side === "origin" ? model.originTokens : model.destinationTokens;
+    return {
+      routes: model.listedRoutes.length,
+      shown: shown.get(chainId)?.length ?? 0,
+      status: model.resolve(origin, { kind: "chain", ...destination }).status,
+    };
+  };
+
+  for (const side of ["origin", "payout"] as const) {
+    for (const quote of ["list", "preview", "firm"] as const) {
+      it(`has no route as the ${side} (${quote})`, () => {
+        expect(outcome(side, quote, right)).toEqual({ routes: 1, shown: 1, status: "available" });
+        for (const [what, token] of wrong) {
+          expect(outcome(side, quote, token), `wrong ${what}`).toEqual({
+            routes: 0,
+            shown: 0,
+            status: "unavailable",
+          });
+        }
+      });
+    }
+  }
+
+  it.each<StatedToken>([
+    { symbol: "ETH", decimals: 18, address: NATIVE_ETH_ASSET_ID },
+    { symbol: "BTC", decimals: 8, address: "native", chainId: BITCOIN_MAINNET_CHAIN_ID },
+    { symbol: "SOL", decimals: 9, address: "native", chainId: SOLANA_MAINNET_CHAIN_ID },
+  ])("pays out $symbol only when marked native, and never sells it", (token) => {
+    expect(outcome("payout", "firm", { ...token, native: true }).status).toBe("available");
+    expect(outcome("payout", "firm", token).status).toBe("unavailable");
+    expect(outcome("origin", "firm", { ...token, native: true }).routes).toBe(0);
   });
 });
 
@@ -986,9 +1070,10 @@ describe("exact_output (item 404)", () => {
   // USDC, Public, says exact_output, and the published 0.6.0 resolved it as
   // { status, privacyModes } with no exactOutput, so the widget kept Receive
   // read-only. The whole path from the wire row must carry the flag.
-  it("carries a wire row's exact_output: true onto the resolved EVM route", () => {
+  it("carries a wire row's exact_output: true and own limit onto the resolved EVM route", () => {
+    const row = chainRoute(BASE, "USDC", ETHEREUM, "USDC");
     const model = resolveRouteModel(
-      capabilities([{ ...chainRoute(BASE, "USDC", ETHEREUM, "USDC"), exact_output: true }]),
+      capabilities([{ ...row, exact_output: true, max_order_usd: 500 }]),
       "live",
     );
     const { origin, destination } = selectedRoute(model, BASE, "USDC", ETHEREUM, "USDC");
@@ -996,6 +1081,7 @@ describe("exact_output (item 404)", () => {
       status: "available",
       privacyModes: ["public"],
       exactOutput: true,
+      maxOrderUsd: 500,
     });
   });
 });

@@ -43,7 +43,8 @@ import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import {
   formatTokenAmount,
   parseTokenAmount,
-  payoutDisplayDecimals,
+  formatPayout,
+  formatSmallAmount,
   payoutFieldDecimals,
 } from "../../utils/format.js";
 import { type Token, isChainId } from "../../types/intent.js";
@@ -54,6 +55,7 @@ import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
+import { ZKMONEY_CAP_DAI } from "./zkMoney.js";
 import {
   excessiveLoss,
   quoteValues,
@@ -115,6 +117,9 @@ export interface UseSwapAmountParams {
    * 404), so the receive field takes input. False everywhere else.
    */
   exactOutputAvailable?: boolean;
+  /** The selected route's own limit on one order, in USD. */
+  routeMaximumUsd?: number;
+  zkMoneyDestination: boolean;
 }
 
 /** The slider's half of the pay amount, in atomic units. */
@@ -235,6 +240,8 @@ export function useSwapAmount({
   initialAmount = "",
   amountLocked = false,
   exactOutputAvailable = false,
+  routeMaximumUsd,
+  zkMoneyDestination,
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
   const { estimateUsd, prices, livePrices, lossCheckPrices } = usePrices();
@@ -600,7 +607,7 @@ export function useSwapAmount({
     onAmountEdit?.();
     receiveFallback.current = null;
     setAnchor("receive");
-    setReceiveText(raw.replace(/[-+]/g, ""));
+    setReceiveText(raw.replace(/[-+<]/g, ""));
     setPayText("");
   };
 
@@ -694,12 +701,8 @@ export function useSwapAmount({
     try {
       const payout = BigInt(raw);
       return {
-        outputAmount: formatTokenAmount(
-          payout,
-          toToken.decimals,
-          payoutDisplayDecimals(payout, toToken.decimals),
-        ),
-        payoutField: formatTokenAmount(
+        outputAmount: formatPayout(payout, toToken.decimals),
+        payoutField: formatSmallAmount(
           payout,
           toToken.decimals,
           payoutFieldDecimals(payout, toToken.decimals),
@@ -734,9 +737,18 @@ export function useSwapAmount({
           fromSymbol: fromToken.symbol,
           fromDecimals: fromToken.decimals,
           fromPriceUsd: prices[fromToken.symbol],
+          maximumUsd: Math.min(orderBounds(capabilities).max, routeMaximumUsd ?? Infinity),
         })
       : null;
-  }, [intent.error, intent.quote, fromToken.symbol, fromToken.decimals, prices]);
+  }, [
+    intent.error,
+    intent.quote,
+    fromToken.symbol,
+    fromToken.decimals,
+    prices,
+    capabilities,
+    routeMaximumUsd,
+  ]);
 
   // One tap onto the served minimum: fills the pay field through the ordinary
   // input path, so the debounced re-quote and every validation run exactly as
@@ -759,7 +771,10 @@ export function useSwapAmount({
       return null;
     }
     const guidance = amountTooLargeGuidance({
-      quote: intent.quote,
+      quote:
+        zkMoneyDestination && intent.quote?.maxOrderUsd
+          ? { ...intent.quote, maxOrderUsd: Math.min(intent.quote.maxOrderUsd, ZKMONEY_CAP_DAI) }
+          : intent.quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
       // A live print only: an old price would size the retry wrong. USD
@@ -783,6 +798,7 @@ export function useSwapAmount({
     fromToken.decimals,
     fromLivePrice,
     currentBalance,
+    zkMoneyDestination,
   ]);
 
   const handleReduceToMaximum = (): void => {

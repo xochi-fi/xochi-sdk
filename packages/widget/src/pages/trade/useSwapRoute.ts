@@ -1,4 +1,3 @@
-import { expandedTradeRoutes, LONG_TAIL_DEPLOYMENT, LONG_TAIL_SELLERS } from "../../config.js";
 /**
  * useSwapRoute
  *
@@ -40,8 +39,7 @@ import {
   DEFAULT_TO_CHAIN_ID,
   DEFAULT_FROM_TOKEN,
   DEFAULT_TO_TOKEN,
-  chainEnabledForRole,
-  TOKENS,
+  hostRouteModel,
 } from "./config.js";
 import type { ExtendedChainId } from "./Selectors.js";
 import {
@@ -53,7 +51,6 @@ import {
 } from "./embedParams.js";
 import { CANTON_PUBLIC_ONLY_LINE } from "./canton.js";
 import {
-  resolveRouteModel,
   type CapabilityState,
   type ChainDestination,
   type ResolvedRouteAvailability,
@@ -332,6 +329,8 @@ export interface UseSwapRouteResult {
    * false); the leg checks here are defence in depth.
    */
   exactOutputAvailable: boolean;
+  /** The selected route's own limit on one order, in USD, when it states one. */
+  routeMaximumUsd?: number;
   expandedRoute?: ExpandedRoutePolicy;
   /** Destinations where this exact origin/token and receive token support stealth. */
   stealthDestinationChainIds: readonly SelectableChainId[];
@@ -409,15 +408,7 @@ export function useSwapRoute({
         ? "stale"
         : "fallback";
   const routeModel = useMemo(
-    () =>
-      resolveRouteModel(capabilities, capabilityState, {
-        chainEnabledForRole,
-        presentationTokens: TOKENS,
-        expandedRoutes: expandedTradeRoutes,
-        longTailSellers: LONG_TAIL_SELLERS,
-        longTailDeployment: LONG_TAIL_DEPLOYMENT,
-        requestedSpecVersion: Object.values(expandedTradeRoutes).some(Boolean) ? "0.15" : undefined,
-      }),
+    () => hostRouteModel(capabilities, capabilityState),
     [capabilities, capabilityState],
   );
 
@@ -1158,6 +1149,8 @@ export function useSwapRoute({
       !zkMoneyDestination &&
       !isNonEvmOrigin &&
       !isNonEvmDest,
+    routeMaximumUsd:
+      selectedAvailability.status === "available" ? selectedAvailability.maxOrderUsd : undefined,
     expandedRoute:
       selectedAvailability.status === "available" ? selectedAvailability.expanded : undefined,
     stealthDestinationChainIds,

@@ -50,6 +50,7 @@ describe("amountTooSmallGuidance", () => {
       increaseUsd: "12.50",
       prefillAmount: "12.50",
       fineprintUsd: 4.2,
+      exceedsMaximum: false,
     });
   });
 
@@ -159,6 +160,7 @@ describe("amountTooSmallGuidance", () => {
       increaseUsd: null,
       prefillAmount: null,
       fineprintUsd: null,
+      exceedsMaximum: false,
     });
   });
 
@@ -195,8 +197,66 @@ describe("amountTooSmallGuidance", () => {
       increaseUsd: null,
       prefillAmount: null,
       fineprintUsd: 4.2,
+      exceedsMaximum: false,
     });
   });
+
+  it.each([
+    [{ maximumUsd: 12.5 }, {}, "12.50"],
+    [{ maximumUsd: 12.49 }, {}, null],
+    [{}, { maxOrderUsd: 12.49 }, null],
+    // Up to cents first: the button would ask for 190.01, or for exactly 1.10.
+    [{ maximumUsd: 190.005 }, { minimumAmountUsd: 190.001 }, null],
+    [{ maximumUsd: 1.1 }, { minimumAmountUsd: 1.1 }, "1.10"],
+  ])("offers no minimum over what the route takes (%o, %o)", (route, served, prefillAmount) => {
+    const quote = declined(served);
+    expect(
+      amountTooSmallGuidance({
+        quote,
+        fromSymbol: "USDC",
+        fromPriceUsd: 1,
+        fromDecimals: 6,
+        ...route,
+      }),
+    ).toMatchObject({ prefillAmount, fineprintUsd: 4.2, exceedsMaximum: prefillAmount === null });
+  });
+
+  it.each([
+    ["USDC", 6, 1.0001, 100, null], // 99.990001 USDC is worth $100.0000000001.
+    ["WETH", 18, 3123.45, 250, null], // 0.08004 WETH is worth $250.000938.
+    ["WETH", 18, 3125, 250, "0.08"],
+  ] as const)(
+    "checks the rounded %s preset (%i decimals) at $%s against the cap",
+    (fromSymbol, fromDecimals, fromPriceUsd, minimumAmountUsd, prefillAmount) => {
+      expect(
+        amountTooSmallGuidance({
+          quote: declined({ minimumAmountUsd, maxOrderUsd: minimumAmountUsd }),
+          fromSymbol,
+          fromDecimals,
+          fromPriceUsd,
+        }),
+      ).toMatchObject({ prefillAmount, exceedsMaximum: prefillAmount === null });
+    },
+  );
+
+  it.each([
+    [100, true],
+    [190, false],
+    [undefined, false],
+  ] as const)(
+    "without a price, only the USD suggestion can exceed the cap (%s)",
+    (maximumUsd, exceedsMaximum) => {
+      expect(
+        amountTooSmallGuidance({
+          quote: declined({ minimumAmountUsd: 190 }),
+          fromSymbol: "WETH",
+          fromDecimals: 18,
+          fromPriceUsd: undefined,
+          maximumUsd,
+        }),
+      ).toMatchObject({ prefillAmount: null, exceedsMaximum });
+    },
+  );
 
   it("never promotes the solver floor into the CTA number", () => {
     const g = amountTooSmallGuidance({
