@@ -15,7 +15,7 @@
  */
 
 import { useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
-import { CHAIN_NAMES } from "@xochi/client";
+import { tokenLabel, CHAIN_NAMES } from "@xochi/client";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { announcedPayout, ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
@@ -279,7 +279,9 @@ function tokenInfo(token: string, chainId: number): TokenInfo | undefined {
 
 function tokenAmount(amount: bigint, token: string, chainId: number): string | null {
   const info = tokenInfo(token, chainId);
-  return info ? `${formatTokenAmount(amount, info.decimals, info.decimals)} ${info.symbol}` : null;
+  return info
+    ? `${formatTokenAmount(amount, info.decimals, info.decimals)} ${tokenLabel(info.symbol)}`
+    : null;
 }
 
 function networkName(chainId: number): string {
@@ -661,12 +663,12 @@ export function StealthClaims({
                 <section
                   key={groupId}
                   className="stealth-claim-group"
-                  aria-label={`${group.symbol} on ${network}`}
+                  aria-label={`${tokenLabel(group.symbol)} on ${network}`}
                 >
                   {!group.payments.every((payment) => arrivalRows.has(payment)) && (
                     <h3 className="assets-strip__sym stealth-claim-group-heading">
                       <TokenIcon symbol={group.symbol} className="inline-token-icon" />
-                      {group.symbol}
+                      {tokenLabel(group.symbol)}
                       <span className="assets-strip__chain">
                         {icon && <img src={icon} alt="" className="inline-chain-icon" />}
                         {network}
@@ -686,7 +688,7 @@ export function StealthClaims({
                     const balanceUnknown = payment.amount === undefined;
                     const amount =
                       payment.amount !== undefined && group.decimals !== undefined
-                        ? `${formatTokenAmount(BigInt(payment.amount), group.decimals, group.decimals)} ${group.symbol}`
+                        ? `${formatTokenAmount(BigInt(payment.amount), group.decimals, group.decimals)} ${tokenLabel(group.symbol)}`
                         : "Balance unavailable";
                     const line =
                       result && !result.success && !result.pending && !cliRequired && !terminal

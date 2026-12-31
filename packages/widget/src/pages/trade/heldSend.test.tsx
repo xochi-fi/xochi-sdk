@@ -75,13 +75,13 @@ it("opens the picked payment, once, and goes back to Claims", async () => {
   expect(await screen.findByRole("heading", { name: "Send 20 USDC, Base" }, WAIT)).toBeTruthy();
   expect(
     screen
-      .getByRole("tab", { name: new RegExp(`^${sectionName("Send")}`) })
+      .getByRole("tab", { name: new RegExp(`^${sectionName("Transfer")}`) })
       .getAttribute("aria-selected"),
   ).toBe("true");
   expect(screen.getByRole("button", { name: "Stealth funds", pressed: true })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${sectionName("Activity")}`) }));
-  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${sectionName("Send")}`) }));
+  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${sectionName("Transfer")}`) }));
   expect(screen.queryByRole("heading", { name: "Send 20 USDC, Base" })).toBeNull();
   expect(screen.getByRole("button", { name: "Send 20 USDC, Base" })).toBeTruthy();
 

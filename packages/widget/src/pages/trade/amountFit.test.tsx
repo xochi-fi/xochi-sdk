@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderTrade, apiStub } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
+import { quoteWire } from "../../test/intentHarness.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { candidateD } from "../../test/look.js";
 
@@ -95,5 +97,25 @@ describe("an amount truncated at the floor", () => {
     fireEvent.click(toggle);
     fireEvent.change(payAmount(), { target: { value: "" } });
     expect(document.querySelector("#swap-pay-row")?.className).not.toContain(expanded());
+  });
+
+  // Candidate D's phone folds To's last row into the rows above it (useCardFold.ts).
+  it("keeps To's card unfolded while its amount is open", async () => {
+    overflow(500, 100);
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { answer: () => quoteWire() } }));
+    await renderTrade(<SwapPanelD />, { connected: true });
+    fireEvent.change(payAmount(), { target: { value: "1000" } });
+    const toggle = await waitFor(() => {
+      const found = document.querySelector('[aria-controls="swap-receive-row"]');
+      if (!found) throw new Error("no Show all in To");
+      return found;
+    }, WAIT);
+    const folds = () =>
+      document.querySelector("#swap-receive-row")?.closest(".cd-field--folds") !== null;
+    expect(folds()).toBe(true);
+    fireEvent.click(toggle);
+    expect(folds()).toBe(false);
+    fireEvent.click(toggle);
+    expect(folds()).toBe(true);
   });
 });

@@ -10,9 +10,8 @@
    - From / To: one well each, 10 px padding, three rows 10 px apart: the
      label with the wallet (From) or recipient (To); the amount with the token
      button (icon, chain badge, symbol over network, 44 px); the notes with
-     Balance and All (From) or Max (To).
-   - Small actions (wallet, Disconnect, recipient, All, Max, Show all) are
-     24 px boxes, at least 44 px wide, with a 10 px strip above
+     Balance.
+   - Small actions (wallet, Disconnect, recipient, Show all) are 24 px boxes, at least 44 px wide, with a 10 px strip above
      and below for a 44 px tap that stops at the next row and inside the
      card (rows and padding are 10 px).
    - Notes: an icon and words, 11 px. Warnings in --cd-warn, the quote
@@ -191,6 +190,30 @@
   color: var(--cd-t2);
   background: var(--cd-sel-bg);
   border-color: var(--cd-sel-bd);
+}
+
+/* Inside the button, clear of the keyboard outline. Match Cash out's ring. */
+:root[data-look="candidate-d"] .cd-segment[data-public-switch] {
+  position: relative;
+}
+
+:root[data-look="candidate-d"] .cd-segment[data-public-switch]::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  border: 2px solid var(--cd-ring);
+  border-radius: inherit;
+}
+
+:root[data-look="candidate-d"][data-theme="light"] .cd-segment[data-public-switch]::after {
+  border-color: #806f50;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-look="candidate-d"] .cd-segment[data-public-switch]::after {
+    animation: switched-fade 1s var(--ease-in-out) forwards;
+  }
 }
 
 :root[data-look="candidate-d"] .cd-segment:disabled {
@@ -534,7 +557,7 @@
   color: var(--cd-t2);
 }
 
-/* Notes, Balance, All and Max. */
+/* Notes, Balance and Max. */
 :root[data-look="candidate-d"] .cd-field__notes {
   display: flex;
   align-items: center;
@@ -590,8 +613,113 @@
   color: var(--cd-t2);
 }
 
+/* A balance too long for its line loses its symbol from the end, never a digit. */
+:root[data-look="candidate-d"] .cd-balance,
+:root[data-look="candidate-d"] .cd-balance > span:not(.sr-only) {
+  min-width: 0;
+}
+
+:root[data-look="candidate-d"] .cd-balance > span:not(.sr-only) {
+  display: flex;
+  white-space: pre;
+}
+
+:root[data-look="candidate-d"] :is(.cd-balance__word, .cd-balance__digits) {
+  flex: none;
+}
+
+:root[data-look="candidate-d"] .cd-balance__symbol {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 :root[data-look="candidate-d"] .cd-balance > svg {
   flex-shrink: 0;
+}
+
+/* Where "Balance:" would send the balance to a second line, the coin says it
+   alone, as on a phone; the word is still read (useCardFold.ts). */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .cd-field--wordless .cd-balance__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--wordless > .cd-field__row + .cd-field__foot {
+    flex-wrap: nowrap;
+  }
+
+  :root[data-look="candidate-d"]
+    .cd-field--wordless
+    > .cd-field__row
+    + .cd-field__foot
+    .cd-field__notes {
+    flex: none;
+  }
+}
+
+/* From's slider: its 44 px touch row between the amount and the last row, which
+   nothing in it presses, so the flip button's box may reach over that row. */
+:root[data-look="candidate-d"] .cd-field > .amount-slider {
+  margin-block: -10px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot {
+  flex-wrap: wrap-reverse;
+  row-gap: 4px;
+  min-height: 14px;
+  line-height: 14px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-note {
+  min-height: 14px;
+}
+
+/* Clear of the flip button, a 28 px square in the middle. The balance's part
+   counts the digits only, so its symbol takes what is left and is cut first;
+   digits too long for their half take a line of their own,
+   above the notes' line, which stays beside the flip without a note. */
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-field__notes {
+  flex: 0 0 calc(50% + 8px);
+  min-height: 14px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-field__end {
+  flex: 1 0 auto;
+  margin-right: -7px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance {
+  flex: 1 0 auto;
+  gap: 0;
+  justify-content: flex-end;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance > svg {
+  margin-right: 4px;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance > span {
+  display: contents;
+}
+
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance__symbol {
+  flex: 1 1 0;
+  width: 0;
+  max-width: max-content;
+}
+
+/* The card's padding, less 7 px of it before a line is added. */
+:root[data-look="candidate-d"] .amount-slider + .cd-field__foot .cd-balance::after {
+  content: "";
+  flex: 1000 1 0;
+  width: 0;
+  max-width: 7px;
 }
 
 :root[data-look="candidate-d"] .cd-chip {
@@ -627,6 +755,12 @@
 :root[data-look="candidate-d"] .cd-chip--warn {
   color: var(--cd-warn);
   border-color: currentColor;
+}
+
+/* On the message's red tint the light theme's orange is 4.45:1; this is over
+   4.5:1. */
+:root[data-look="candidate-d"][data-theme="light"] .error-display > .cd-chip--warn {
+  color: #7d5000;
 }
 
 /* The quote's own timer gives way to the card's "New quote in Ns", only
@@ -781,6 +915,66 @@
   font-size: 11px;
 }
 
+:root[data-look="candidate-d"] .cd-field > .zkmoney-recipient {
+  margin-block: 0;
+}
+
+/* A message's padding is its box's: the landing and history pages' own
+   .error-text rules put 28 px more inside it. */
+:root[data-look="candidate-d"] .trade-card .error-text {
+  margin-block: 0;
+}
+
+/* A refused amount's box, the high-fee review included. */
+:root[data-look="candidate-d"] .decline-guidance {
+  gap: 4px;
+  padding: 3px 8px;
+}
+
+/* The high-fee review: its two figures on one line, its two buttons on another. */
+:root[data-look="candidate-d"] .high-fee-review {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+:root[data-look="candidate-d"] .high-fee-review > :not(.high-fee-review__action) {
+  grid-column: 1 / -1;
+}
+
+:root[data-look="candidate-d"] .high-fee-review > .decline-guidance__title {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+:root[data-look="candidate-d"] .high-fee-review__terms {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+:root[data-look="candidate-d"] .high-fee-review__terms > div {
+  display: flex;
+  gap: 6px;
+}
+
+:root[data-look="candidate-d"] .high-fee-review__action {
+  padding-inline: 12px;
+}
+
+/* The route's Max in the message, in 44 px of its own above the main button. */
+:root[data-look="candidate-d"] .error-display > .cd-chip::before {
+  inset: -14px -1px -8px;
+}
+
+/* Its second line at the look's 11 px floor (10.4 px in classic). */
+:root[data-look="candidate-d"] .trade-card .error-suggestion {
+  font-size: 11px;
+}
+
 :root[data-look="candidate-d"] .zkmoney-destination {
   font-size: 13px;
   color: var(--cd-t4);
@@ -818,7 +1012,11 @@
 }
 
 :root[data-look="candidate-d"]
-  :is(.zkmoney-recipient__row input, .zkmoney-recipient a):focus-visible {
+  :is(
+    .zkmoney-recipient__row input,
+    .zkmoney-recipient a,
+    .zkmoney-recipient__retry
+  ):focus-visible {
   outline: 2px solid var(--cd-ring);
   outline-offset: 1px;
 }
@@ -828,4 +1026,222 @@
   font-size: 11px;
   color: var(--cd-t2);
   font-variant-numeric: tabular-nums;
+}
+
+/* "Gasless" is the usual case, unsaid. */
+:root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
+  display: none;
+}
+
+/* Shielded: "To" on zk.money's line at every width (as on a phone); a typed tag
+   takes that line, in place of the name and the sign-up link. */
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) {
+  position: relative;
+  padding-top: 4px;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) > .cd-field__head {
+  min-height: 0;
+  margin: 0;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__lead {
+  display: contents;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__label {
+  position: absolute;
+  top: 4px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+:root[data-look="candidate-d"]
+  .cd-field
+  > .zkmoney-recipient
+  > .zkmoney-destination.zkmoney-destination {
+  padding-left: 24px;
+}
+
+:root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .amount-reveal {
+  position: absolute;
+  top: 14px;
+  right: 10px;
+  z-index: 1;
+}
+
+:root[data-look="candidate-d"]
+  .cd-field:has(.amount-reveal)
+  > .zkmoney-recipient--folds
+  > .zkmoney-recipient__row {
+  margin-right: 72px;
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient--folds {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+
+  & > .zkmoney-destination {
+    align-self: start;
+    min-height: 44px;
+    margin: 0;
+
+    & > span {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+
+  /* One line under the field: the lookup's answer, then the sign-up link. */
+  & > .zkmoney-recipient__under {
+    grid-column: 1 / -1;
+    padding-top: 4px;
+    font-size: 11px;
+    line-height: 14px;
+
+    &:not(:has(> a, > button, > .settlement-caption:not(:empty))) {
+      display: none;
+    }
+
+    & > .settlement-caption {
+      display: inline;
+      margin: 0;
+      font-size: inherit;
+      line-height: inherit;
+
+      &:not(:empty) {
+        margin-right: 1ch;
+      }
+    }
+
+    & .zkmoney-recipient__error {
+      color: var(--color-error);
+    }
+
+    /* Its 44 px tap hangs over the payout, which takes none. */
+    & > :is(a, .zkmoney-recipient__retry) {
+      position: relative;
+      z-index: 1;
+      display: inline-block;
+      min-height: 0;
+      padding: 0;
+      font: inherit;
+      color: var(--cd-t3);
+      background: none;
+      border: 0;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0 -6px -30px;
+      }
+    }
+  }
+}
+
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient--folds) {
+    & .cd-field__label.cd-field__label {
+      top: 14px;
+    }
+
+    & .cd-field__foot {
+      margin-top: -8px;
+    }
+
+    /* The foot's 24 px line has 5 px of its own under the words. */
+    &:has(.cd-field__foot) {
+      padding-bottom: 6px;
+    }
+  }
+}
+
+:root[data-look="candidate-d"] .zkmoney-recipient__row {
+  flex-wrap: nowrap;
+
+  & > .btn {
+    flex: none;
+  }
+
+  & > input {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+/* The line keeps its place while the quote is asked for, so nothing moves up and back. */
+:root[data-look="candidate-d"]
+  .trade-card:not(:has(.cd-quote, .error-display, .decline-guidance))
+  .zkmoney-recipient--folds
+  > .zkmoney-recipient__under.zkmoney-recipient__under {
+  display: block;
+  min-height: 18px;
+}
+
+/* The open camera panel has a line of its own; beside the field it crushed it. */
+:root[data-look="candidate-d"] .zkmoney-recipient__row:has(> .send-scan) {
+  flex-wrap: wrap;
+
+  & > input {
+    flex-basis: 8rem;
+  }
+}
+
+/* A message on two lines breaks evenly, never to a one-word orphan. */
+:root[data-look="candidate-d"] .trade-card .error-title {
+  text-wrap: balance;
+}
+
+/* A failed sign-in or set-up reads as one, not as the line it stands in for. */
+:root[data-look="candidate-d"] .high-fee-review > .high-fee-review__failed.high-fee-review__failed,
+:root[data-look="candidate-d"] .settlement-caption__failed {
+  color: var(--color-error);
+}
+
+:root[data-look="candidate-d"] .settlement-caption__failed {
+  display: block;
+  text-wrap: balance;
+}
+
+/* A wider frame, as on a phone: To's own balance goes where its line has no room for it
+   beside the dollar value and the timer. It keeps its width, which useCardFold measures. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .cd-field--foot-full > .cd-field__foot {
+    position: relative;
+
+    & > .cd-field__end.cd-field__end {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+}
+
+/* A wider frame's tallest forms, with a recipient field or a payment to approve: To's last
+   line closes up, and the quote's rows, by what the slider takes above them. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"]
+    .trade-card:has(.recipient-field, .cd-quote__row--payment:not([data-routine])) {
+    & .cd-field--folds {
+      padding-bottom: 4px;
+    }
+
+    & .cd-field--folds > .cd-field__foot {
+      margin-top: -10px;
+    }
+
+    & .cd-quote__row {
+      min-height: 22px;
+    }
+
+    & .cd-quote__row .cd-info {
+      margin-block: -1px;
+    }
+  }
 }

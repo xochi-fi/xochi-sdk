@@ -26,6 +26,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each([
+  ["49599100", "49.5991"],
+  ["0", "0"],
+])("keeps the existing payout for %s base units", async (toAmount, label) => {
+  await renderTrade(
+    <TransactionPreview
+      quote={{ ...quote, toAmount }}
+      fromAmount="50000000"
+      fromSymbol="USDC"
+      fromDecimals={6}
+      toSymbol="USDC"
+      toDecimals={6}
+      fromChainId={8453}
+      toChainId={42161}
+      destination={{ type: "chain", shielded: false }}
+      onConfirm={() => {}}
+      onCancel={() => {}}
+      isLoading={false}
+      permitType="none"
+      approval="none"
+      approvalMayNeedReset={false}
+      unlimitedApproval={false}
+      setUnlimitedApproval={() => {}}
+    />,
+  );
+  expect(
+    Array.from(document.querySelectorAll(".tx-preview-amount-value"), (el) => el.textContent),
+  ).toEqual(["50", label]);
+});
+
 describe("zk.money route labeling", () => {
   it("names a non-shielded Aztec destination Stealth", async () => {
     await renderTrade(

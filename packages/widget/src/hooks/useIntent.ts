@@ -122,7 +122,10 @@ export interface UseIntentParams {
   enableHighFeeAcknowledgement?: boolean;
   /** Report quote stages for the swap panel. Analytics consent is owned by the host. */
   swapFunnel?: boolean;
-  /** Pause the pre-expiry quote auto-refresh (e.g. while a confirm modal is open). */
+  /**
+   * A confirm modal is open: the pre-expiry refresh still runs, but silently,
+   * and returning to the tab asks for no new quote.
+   */
   paused?: boolean;
   quotesSuspended?: boolean;
   /** Independently reviewed legs keep their held quote until expiry; refresh only on a user action. */
@@ -151,6 +154,12 @@ export interface UseIntentReturn {
   signInForHighFeeReview: (review: HighFeeReview) => Promise<boolean>;
   /** The review card closed without an acknowledgement: input-driven re-quotes resume. */
   dismissHighFeeReview: (review: HighFeeReview) => void;
+  /**
+   * An amount is being dragged: until it is let go no quote is asked for, lands
+   * or expires, so the one on screen stays. What came due meanwhile happens
+   * then; ask for the amount let go of first, and none of it is for an older one.
+   */
+  holdQuotes: (held: boolean) => void;
   liquidityHintUsd?: number;
   intentSupportCode?: string;
   /** Plain-language refund explanation; non-null only on a `refunded` status. */
@@ -230,7 +239,11 @@ export interface UseIntentReturn {
   requestQuote: (amount: string, side?: AmountSide) => void;
   /** Allocate the currently priced Tron route. Idempotent across transient retries. */
   allocateDepositRoute: () => Promise<boolean>;
-  sign: () => void;
+  /**
+   * Sign the held quote. Given the quote the caller drew, sign only that one: a newer
+   * one may have landed and not be on screen yet. True when it began.
+   */
+  sign: (shown?: UseIntentReturn["quote"]) => boolean;
   /**
    * Stop waiting on a wallet prompt and keep the reviewed quote available.
    * True when the sign ceremony ended; false when the intent had already left
@@ -363,14 +376,32 @@ interface Runtime {
    * hold until expiry, so the same trade is not re-quoted until the user acts.
    */
   holdsHighFeeReview: (amount: string, side: AmountSide) => boolean;
+  /** See `UseIntentReturn.holdQuotes`. */
+  holdQuotes: (held: boolean) => void;
   dispatch: (body: MsgBody) => void;
   /** A promise for one explicit allocation, settled when the machine reports it. */
   allocate: () => Promise<boolean>;
   stop: () => void;
 }
 
+/** What asks for, applies or ends a quote without the user (`holdQuotes`). */
+const movesQuote = (body: MsgBody): boolean =>
+  body.type === "TimerFired"
+    ? body.timer === "debounce" || body.timer === "refresh" || body.timer === "expiry"
+    : body.type === "QuoteReplied" ||
+      body.type === "SessionReplied" ||
+      body.type === "VisibilityChanged";
+
+interface QueuedMsg {
+  body: MsgBody;
+  supportCode?: string;
+  review?: HighFeeReviewReply;
+}
+
 function createRuntime(initial: Model): Runtime {
-  const queue: { body: MsgBody; supportCode?: string; review?: HighFeeReviewReply }[] = [];
+  const queue: QueuedMsg[] = [];
+  /** What came due while quotes are held; null while they are not. */
+  let due: QueuedMsg[] | null = null;
   let draining = false;
   const timers = new Map<TimerName, ArmedTimer>();
   const allocations = new Map<string, (ok: boolean) => void>();
@@ -390,6 +421,7 @@ function createRuntime(initial: Model): Runtime {
   let dismissed: HighFeeReview | null = null;
 
   const clearTimer = (timer: TimerName): void => {
+    due &&= due.filter(({ body }) => body.type !== "TimerFired" || body.timer !== timer);
     const armed = timers.get(timer);
     if (!armed) return;
     // Paired, not interchangeable: fake timers refuse an interval cleared with
@@ -404,6 +436,16 @@ function createRuntime(initial: Model): Runtime {
 
   const dispatch = (body: MsgBody, supportCode?: string, review?: HighFeeReviewReply): void => {
     if (!rt.live) return;
+    // An amount is about to be asked for: the old quote running out says nothing of it.
+    if (body.type === "TimerFired" && body.timer === "expiry" && !due && timers.has("debounce"))
+      return;
+    if (due && movesQuote(body)) {
+      // A repeating timer comes due once.
+      if (body.type === "TimerFired")
+        due = due.filter((held) => held.body.type !== body.type || held.body.timer !== body.timer);
+      due.push({ body, supportCode, review });
+      return;
+    }
     queue.push({ body, supportCode, review });
     // An effect can answer synchronously (a skipped session check); queue it
     // behind the message being processed rather than re-enter `update`.
@@ -924,6 +966,15 @@ function createRuntime(initial: Model): Runtime {
         side === rt.model.amountSide
       );
     },
+    holdQuotes: (held) => {
+      if (held) {
+        due ??= [];
+        return;
+      }
+      const waiting = due ?? [];
+      due = null;
+      for (const { body, supportCode, review } of waiting) dispatch(body, supportCode, review);
+    },
     intentFailure: null,
     bindings: null,
     dispatch,
@@ -1163,9 +1214,17 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     [rt, settlementAuthorized],
   );
 
-  const sign = useCallback((): void => {
-    if (settlementAuthorized) dispatch({ type: "SignRequested" });
-  }, [dispatch, settlementAuthorized]);
+  const sign = useCallback<UseIntentReturn["sign"]>(
+    (shown) => {
+      if (!settlementAuthorized) return false;
+      if (shown !== undefined && shown !== rt.model.intent.quote) return false;
+      dispatch({ type: "SignRequested" });
+      const { status } = rt.model.intent;
+      // A deposit route signs nothing: its address is the next step.
+      return status === "signing" || status === "awaiting_deposit";
+    },
+    [rt, dispatch, settlementAuthorized],
+  );
   const cancelSign = useCallback((): boolean => {
     if (rt.model.intent.status !== "signing") return false;
     dispatch({ type: "CancelSignRequested" });
@@ -1261,6 +1320,7 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     acknowledgeHighFee: rt.acknowledgeHighFee,
     signInForHighFeeReview: rt.signInForHighFeeReview,
     dismissHighFeeReview: rt.dismissHighFeeReview,
+    holdQuotes: rt.holdQuotes,
     liquidityHintUsd: currentQuoteFailure ? state.quote?.liquidityHintUsd : undefined,
     intentSupportCode:
       state.status === "failed" &&

@@ -1,14 +1,13 @@
 /**
- * The widget's look: `classic` (the default) or `candidate-d` (Jan's
- * Candidate D v2.1, staging review only). A look is not a theme: dim, dark and
- * light apply to either.
+ * Classic is the default. A frame can request Candidate D where the deployment
+ * allows it. Dim, dark and light themes apply to either look.
  *
  * `candidate-d` puts `data-look="candidate-d"` on <html>, beside `data-theme`,
  * so the sheets under `styles/candidate-d/` and sheets portaled to <body>
  * (pickers, the Trust picker) see it; every rule there is scoped to
  * `:root[data-look="candidate-d"]` (`credentialCandidateD.test.ts`). Classic
  * sets no attribute. Markup differs only where a component reads
- * `WIDGET_LOOK` (`config.ts`).
+ * `useLook` (`hooks/useLook.ts`).
  */
 
 import { useLayoutEffect } from "react";

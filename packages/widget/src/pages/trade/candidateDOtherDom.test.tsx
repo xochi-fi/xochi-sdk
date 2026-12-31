@@ -394,18 +394,13 @@ describe("Candidate D other tabs fixture", () => {
     check("sendQuote", shownPanel());
   });
 
-  it("opens Candidate D's picker from Transfer's Network and Asset", async () => {
+  it("opens Candidate D's picker from Transfer, as Swap does", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, walletChainId: 8453 });
     await act(async () => {
       fireEvent.click(within(bar()).getByRole("tab", { name: "Transfer" }));
     });
     const form = within(screen.getByRole("form", { name: "Send" }));
-    fireEvent.click(await form.findByRole("button", { name: /^Network / }, WAIT));
-    const networks = await screen.findByRole("dialog", { name: "Select Network, From" }, WAIT);
-    expect(networks.classList.contains("cd-picker")).toBe(true);
-    fireEvent.keyDown(networks, { key: "Escape" });
-    await waitFor(() => expect(document.querySelector(".cd-picker")).toBeNull(), WAIT);
-    fireEvent.click(form.getByRole("button", { name: / - Change token$/ }));
+    fireEvent.click(await form.findByRole("button", { name: "USDC on Base - Change token" }, WAIT));
     const tokens = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
     expect(tokens.classList.contains("cd-picker")).toBe(true);
     expect(document.querySelector(".token-search-modal")).toBeNull();

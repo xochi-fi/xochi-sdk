@@ -200,6 +200,11 @@ describe("a destination change drops the recipient", () => {
 
     await changeChain("Arbitrum", TRON_NAME);
     await waitFor(() => expect(recipient().value).toBe(""), WAIT);
+    // Empty, the field says nothing under it; an address it cannot pay does.
+    const field = recipient().closest(".recipient-field");
+    expect(field?.querySelector(".recipient-field__hint, .recipient-field__error")).toBeNull();
+    fireEvent.change(recipient(), { target: { value: "T123" } });
+    expect(field?.querySelector(".recipient-field__error")?.textContent).toBeTruthy();
   });
 });
 

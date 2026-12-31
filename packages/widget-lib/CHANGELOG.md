@@ -4,6 +4,10 @@ All notable changes to `@xochi/widget-lib` are documented here. Format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `PREFERENCE_CURRENCIES` gains `GBP`, and `currencyForCountry` answers it for the United Kingdom, Jersey, Guernsey and the Isle of Man, which showed USD. A saved or host-supplied currency still wins. A frame on an older version ignores a `xochi:preferences` message that carries GBP, so deploy the frame before a host sends it.
+
 ## [0.18.2] - 2026-12-25
 
 ### Fixed

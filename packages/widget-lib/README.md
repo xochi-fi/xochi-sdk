@@ -139,7 +139,7 @@ The frame app must apply `host.theme()` / `host.onTheme()` to its existing theme
 
 ### Preferences
 
-A host with its own country, language and currency picker passes them to the frame so both show the same choice. Seed the URL with `params.country`, `params.locale` and `params.fiatCurrency`, then call `widget.updatePreferences({ country, locale, currency })` on every change. Values come from `PREFERENCE_COUNTRIES`, `PREFERENCE_LOCALES` and `PREFERENCE_CURRENCIES`; anything else throws a `TypeError`. Send `locale: "zh"` for Chinese: the frame picks Simplified or Traditional from the reader's own browser languages (`resolveLocale`).
+A host with its own country, language and currency picker passes them to the frame so both show the same choice. Seed the URL with `params.country` and `params.locale`, then call `widget.updatePreferences({ country, locale, currency })` with the first choice and on every change. `params.fiatCurrency` sets the first paint's currency too and prevents Cash out from switching to USD automatically. For Cash out to use the host’s display currency initially, omit `fiatCurrency` and send `updatePreferences`. Cash out can then switch to USD and ignores display changes after an amount or app is chosen. Values come from `PREFERENCE_COUNTRIES`, `PREFERENCE_LOCALES` and `PREFERENCE_CURRENCIES`; anything else throws a `TypeError`. Send `locale: "zh"` for Chinese: the frame picks Simplified or Traditional from the reader's own browser languages (`resolveLocale`).
 
 `updatePreferences` sends `xochi:preferences` after the ownership acknowledgement, coalesces before it, and replays the latest value after every handshake, including the reloads `updateParams` causes. It never reloads the frame. A framed widget that receives preferences (or the URL keys) follows them and shows no picker of its own; opened directly, it shows its own.
 
@@ -149,7 +149,7 @@ The frame app reads `host.preferences()` / `host.onPreferences()`. Older frames 
 
 ### Runtime navigation
 
-Pass `onNavigationChange` to opt in to live navigation. The callback receives distinct selections from the frame as `TradeNavigation`: a Trade mode, Send with its Receive selection, Activity, or Claims. Seed the iframe with `params.initialTab`, `params.initialMode`, and `params.receive`.
+Pass `onNavigationChange` to opt in to live navigation. The callback receives distinct selections from the frame as `TradeNavigation`: a Trade mode, Transfer (`send`) with its Receive selection, Activity, or Claims. Seed the iframe with `params.initialTab`, `params.initialMode`, and `params.receive`.
 
 When host history changes, call `widget.updateNavigation(selection)`. It returns `true` when the current frame has acknowledged navigation support and the selection was sent. The frame applies it in place without publishing a navigation event. A `false` result lets the host apply opening params to a fresh frame, including with older widgets.
 
@@ -205,8 +205,8 @@ if (host) {
 ## Tabs and ramp integration
 
 `WidgetTab` is `trade | send | activity | claims`. Trade has Buy (`onramp`),
-Swap (`swap`), and Cash out (`offramp`). Send supports Wallet address (`address`)
-and Stealth (`stealth`).
+Swap (`swap`), and Cash out (`offramp`). `send`, whose tab reads Transfer,
+supports Wallet address (`address`) and Stealth (`stealth`).
 
 ```ts
 import { createXochiRampWidget } from "@xochi/widget-lib";

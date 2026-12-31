@@ -37,6 +37,7 @@ interface SegmentOption {
   hint: string;
   icon: ReactNode;
   disabled: boolean;
+  switched?: boolean;
   /** The reason an unavailable option says, or why it is described. */
   describedBy?: string;
   title?: string;
@@ -103,13 +104,15 @@ export function SettlementSegments({
             role="radio"
             className="cd-segment"
             data-option={option.id}
+            data-public-switch={option.switched || undefined}
             aria-checked={checked}
             aria-describedby={option.describedBy}
             disabled={option.disabled}
             tabIndex={option.id === tabStop ? 0 : -1}
             title={option.title}
             onClick={() => {
-              if (!checked) onChoose(option.id);
+              // The highlighted Stealth default is provisional until chosen.
+              if (!checked || option.id === "stealth") onChoose(option.id);
             }}
           >
             {option.icon}
@@ -312,11 +315,11 @@ export function UsdNote({ value }: { value: number | null }) {
   );
 }
 
-/** One inline note: icon and words, never colour alone. */
+/** One inline note: icon and words, never colour alone. A hidden timer keeps its place. */
 export function FieldNote(
   props:
-    | { kind: "limits" | "balance"; detail?: string | null }
-    | { kind: "timer"; seconds: number; total: number; short?: boolean },
+    | { kind: "limits" | "balance"; detail?: string | null; says?: string | null }
+    | { kind: "timer"; seconds: number; total: number; short?: boolean; hidden?: boolean },
 ) {
   if (props.kind === "timer") {
     // Short beside the dollar value: the ring and the seconds (the name says it in full).
@@ -331,7 +334,12 @@ export function FieldNote(
         ? `New quote in ${props.seconds} ${props.seconds === 1 ? "second" : "seconds"}`
         : "Updating the quote";
     return (
-      <span className="cd-note cd-note--timer" role="timer" aria-label={spoken}>
+      <span
+        className="cd-note cd-note--timer"
+        role="timer"
+        aria-label={spoken}
+        style={props.hidden ? { visibility: "hidden" } : undefined}
+      >
         <TimerIcon fraction={props.total > 0 ? props.seconds / props.total : 0} />
         <span aria-hidden="true">{text}</span>
       </span>
@@ -340,7 +348,7 @@ export function FieldNote(
   return (
     <span className="cd-note cd-note--warn" title={props.detail ?? undefined}>
       <WarnIcon />
-      <span>{FIELD_NOTE_TEXT[props.kind]}</span>
+      <span>{props.says ?? FIELD_NOTE_TEXT[props.kind]}</span>
       {props.detail && <span className="sr-only">: {props.detail}</span>}
     </span>
   );
@@ -366,16 +374,19 @@ const CoinsIcon = () => (
 
 /**
  * "Balance: X SYM", with its coin icon. `label`, when given, is what assistive
- * tech reads instead (e.g. which chain the balance is on).
+ * tech reads instead (e.g. which chain the balance is on). Too long for its
+ * line it loses its symbol, never a digit.
  */
 export function BalanceLine({ text, label }: { text: string; label?: string }) {
+  const end = text.lastIndexOf(" ");
   return (
     <span className="cd-balance">
       <CoinsIcon />
       <span aria-hidden={label === undefined ? undefined : true}>
         {/* A phone shows the coin and the amount; the word is still read. */}
         <span className="cd-balance__word">Balance: </span>
-        {text}
+        <span className="cd-balance__digits">{text.slice(0, end)}</span>
+        <span className="cd-balance__symbol">{text.slice(end)}</span>
       </span>
       {label !== undefined && <span className="sr-only">{label}</span>}
     </span>

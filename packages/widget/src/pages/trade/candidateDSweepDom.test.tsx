@@ -16,7 +16,8 @@ process.env.TZ = "UTC";
  * Pages: Swap (disconnected; connected with a quote; its token picker open;
  * Stealth with its destination guidance; a wallet on an unsupported network
  * with Switch to Base), Ramp's Buy and Cash out (empty, and 25 USDC with its
- * payout rails and the unavailable apps), Transfer and its send quote, Claim, Activity with
+ * payout rails and the unavailable apps), Transfer (empty; with a balance; at its
+ * tallest) and its send quote, Claim, Activity with
  * twelve rows across the statuses and the first expanded, the Trust row in
  * each state beside the order type (valid, expiring with three signers'
  * marks, checking, Prove with a rate, Prove with no fee named), and the
@@ -29,10 +30,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { encodeAbiParameters, parseAbiParameters } from "viem";
 import { QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import DEPLOYMENT from "../../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
+import {
+  renderAfterPublicSwitch,
+  renderTrade,
+  apiStub,
+  L1_STEALTH_CAPABILITIES,
+  TEST_ACCOUNT,
+} from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget } from "../../config.js";
@@ -58,6 +66,59 @@ import type { WorldIdConnectState } from "../../credential/WorldIdConnect.js";
 import { XOCHI_TYPES } from "@xochi/signer";
 import { showHistory } from "../../test/history.js";
 
+/** 54 characters: three times what a phone's To line shows. */
+const { LONG_NAME } = vi.hoisted(() => ({
+  LONG_NAME: "a-very-long-recipient-name.with-subdomain.mismatch.eth",
+}));
+
+/** Names and a failed lookup, as Transfer's recorded states read them. */
+vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../lib/recipient/index.js")>();
+  const address = "0x2222222222222222222222222222222222222222" as const;
+  const answers: Record<string, Awaited<ReturnType<typeof original.resolveRecipient>>> = {
+    "other.eth": {
+      status: "resolved",
+      recipient: { kind: "ens", input: "other.eth", name: "other.eth", address },
+      networkMismatch: true,
+    },
+    "plain.eth": {
+      status: "resolved",
+      recipient: { kind: "ens", input: "plain.eth", name: "plain.eth", address },
+    },
+    [LONG_NAME]: {
+      status: "resolved",
+      recipient: { kind: "ens", input: LONG_NAME, name: LONG_NAME, address },
+      networkMismatch: true,
+    },
+    "mira.zk.money": {
+      status: "resolved",
+      recipient: {
+        kind: "zkmoney",
+        input: "mira.zk.money",
+        name: "mira.zk.money",
+        shieldedAlias: "mira",
+      },
+    },
+    "mira.gwei": {
+      status: "resolved",
+      recipient: {
+        kind: "gns",
+        input: "mira.gwei",
+        name: "mira.gwei",
+        address,
+        stealthMetaAddress: `st:eth:0x${"02".repeat(66)}`,
+      },
+    },
+    [address]: { status: "resolved", recipient: { kind: "address", input: address, address } },
+    "down.eth": { status: "unavailable", reason: "Lookup unavailable" },
+  };
+  return {
+    ...original,
+    resolveRecipient: async (...args: Parameters<typeof original.resolveRecipient>) =>
+      answers[args[0]] ?? original.resolveRecipient(...args),
+  };
+});
+
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
 // jsdom serves import.meta.url over http, so resolve from the package root.
@@ -67,6 +128,11 @@ const PAGES = [
   "walletPicker",
   "swapQuoted",
   "swapQuotedTall",
+  "swapDeclined",
+  "swapUnderMinimum",
+  "swapShielded",
+  "swapShieldedShort",
+  "swapShieldedLoss",
   "tokenPicker",
   "buy",
   "cashout",
@@ -74,7 +140,21 @@ const PAGES = [
   "stealthGuidance",
   "wrongChain",
   "transfer",
+  "transferBalance",
+  "transferNotices",
+  "transferAddressOnly",
+  "transferStealthOffer",
+  "transferUnavailable",
+  "transferRecents",
+  "transferLongName",
+  "transferInvited",
+  "transferNoRoute",
+  "transferStealthPaste",
+  "transferRetryAsk",
+  "transferRetryAddress",
+  "transferRetryInvited",
   "sendQuote",
+  "sendShielded",
   "claim",
   "activity",
   "trustRows",
@@ -152,10 +232,30 @@ const tab = async (name: string): Promise<void> => {
   });
 };
 
-const quoted = () =>
+/** Send's own picker: USDC, then its network. */
+const pickUsdcOn = (network: string): void => {
+  fireEvent.click(screen.getByRole("button", { name: "USDC on Base - Change token" }));
+  fireEvent.click(screen.getByRole("option", { name: /^USDC, / }));
+  fireEvent.click(screen.getByRole("option", { name: new RegExp(`^${network}, `) }));
+};
+
+const quoted = (toAmount = "19900000") =>
   apiStub({
     "/api/intent/quote": {
-      body: QuoteResponseSchema.parse(quoteWire({ to_amount: "19900000", cost_bps: 22 })),
+      body: QuoteResponseSchema.parse(quoteWire({ to_amount: toAmount, cost_bps: 22 })),
+    },
+  });
+
+/** Live capabilities with Stealth on every route: a destination to choose. */
+const stealthOnEveryChain = () =>
+  apiStub({
+    "/api/capabilities": {
+      body: JSON.parse(
+        JSON.stringify(L1_STEALTH_CAPABILITIES.body).replaceAll(
+          '"privacy_modes":["public"]',
+          '"privacy_modes":["public","stealth"]',
+        ),
+      ),
     },
   });
 
@@ -295,14 +395,47 @@ const trust = (props: {
     </>,
   );
 
+/** A Stealth send of 25 USDC that failed, and Activity's "Try again" on it. */
+const retrySend = async (label: string, retryInput?: string) => {
+  const failed = row(0, "failed", "failed");
+  window.localStorage.setItem(
+    `${STORAGE_KEYS.localActivityPrefix}${TEST_ACCOUNT.toLowerCase()}`,
+    JSON.stringify([
+      {
+        ...failed,
+        timestamp: Date.now(),
+        data: {
+          ...failed.data,
+          toChainId: 1,
+          fromAmount: "25000000",
+          substatus: "not_executed",
+          settlementType: "stealth",
+          sendRecipientDisplay: { mode: "Stealth", label, retryInput },
+        },
+      },
+    ]),
+  );
+  await renderTrade(<Trade look={FULL_LOOK} />, {
+    connected: true,
+    walletChainId: 8453,
+    tokenBalance: 125_430_000n,
+  });
+  await tab("Activity");
+  showHistory();
+  await waitFor(() => expect(document.querySelector("button.activity-line")).not.toBeNull(), WAIT);
+  fireEvent.click(document.querySelector("button.activity-line") as HTMLElement);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  return within(await screen.findByRole("form", { name: "Send" }, WAIT));
+};
+
 describe("Candidate D sweep pages", () => {
   it("matches Swap, disconnected", async () => {
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />);
     check("swap");
   });
 
   it("matches Candidate D's wallet handoff", async () => {
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
     await screen.findByRole("dialog", { name: "Connect wallet" }, WAIT);
     check("walletPicker");
@@ -310,7 +443,7 @@ describe("Candidate D sweep pages", () => {
 
   it("matches Swap with a quote, and its token picker", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -351,7 +484,7 @@ describe("Candidate D sweep pages", () => {
         },
       }),
     );
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 2_610_000n,
@@ -392,6 +525,126 @@ describe("Candidate D sweep pages", () => {
     fireEvent.click(about);
     check("swapQuotedTall");
   });
+
+  // The tallest messages under Swap, and its tallest To card, for the fit test.
+  it("matches Swap declined, under the minimum, and Shielded without a tag", async () => {
+    const body = L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> };
+    const open = async (routes: Parameters<typeof apiStub>[0], amount: string) => {
+      intentAPI.clearQuoteCache();
+      vi.stubGlobal("fetch", apiStub(routes));
+      await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
+        connected: true,
+        walletChainId: 8453,
+        tokenBalance: 125_430_000n,
+      });
+      const pay = document.querySelector("#swap-pay-amount") as HTMLInputElement;
+      fireEvent.change(pay, { target: { value: amount } });
+    };
+    await open(
+      {
+        "/api/intent/quote": {
+          body: {
+            ...quoteWire({}),
+            can_solve: false,
+            to_amount: undefined,
+            min_to_amount: undefined,
+            error: "This route fills at most 15 USDC right now.",
+            error_category: "amount_too_large",
+            max_from_amount: "15000000",
+            settlement_options: [],
+          },
+        },
+      },
+      "20",
+    );
+    await screen.findByRole("button", { name: /^Set to the most this route fills/ }, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
+    check("swapDeclined");
+    cleanup();
+    await open(
+      {
+        "/api/capabilities": {
+          body: { ...body, capabilities: { ...body.capabilities, order_bounds_usd: { min: 5 } } },
+        },
+      },
+      "1",
+    );
+    await screen.findByText("Minimum order is $5.", undefined, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(2), WAIT);
+    check("swapUnderMinimum");
+    cleanup();
+    await open({}, "20");
+    fireEvent.click(await screen.findByRole("radio", { name: /Shielded/ }, WAIT));
+    await screen.findByRole("button", { name: "Enter zk.money tag" }, WAIT);
+    await waitFor(() => expect(document.querySelectorAll(".cd-balance")).toHaveLength(1), WAIT);
+    check("swapShielded");
+  }, 60_000);
+
+  it.each([
+    // 6% short after a 3% fee: every line a Shielded quote can have.
+    ["swapShieldedShort", "18800000000000000000", 300, {}],
+    // 60% to costs: stopped, its reason and its fee in one card.
+    [
+      "swapShieldedLoss",
+      "8000000000000000000",
+      6000,
+      {
+        prices: { USDC: 1, DAI: 1 },
+        live: true,
+        sources: { USDC: "defillama", DAI: "defillama" },
+        updated_at: { USDC: Date.now() / 1000, DAI: Date.now() / 1000 },
+      },
+    ],
+  ] as const)(
+    "matches a Shielded quote at its tallest: %s",
+    async (page, payout, costBps, prices) => {
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          ...("live" in prices && { "/api/prices": { body: prices } }),
+          "/api/intent/quote": {
+            answer: (request) =>
+              quoteWire({
+                to_amount: payout,
+                min_to_amount: payout,
+                cost_bps: costBps,
+                recipient_tag: (request as Record<string, unknown>).recipient_tag,
+                recipient_address: "0x2222222222222222222222222222222222222222",
+              }),
+          },
+        }),
+      );
+      const { config } = await renderTrade(<Trade look={FULL_LOOK} />, {
+        connected: true,
+        walletChainId: 8453,
+        tokenBalance: 125_430_000n,
+      });
+      // zk.money's lookup, answered for any tag.
+      const mainnet = config.getClient({ chainId: 1 });
+      const request = mainnet.request;
+      const owner = "0x2222222222222222222222222222222222222222";
+      const answer = encodeAbiParameters(parseAbiParameters("bytes, address"), [
+        encodeAbiParameters(parseAbiParameters("address"), [owner]),
+        owner,
+      ]);
+      vi.spyOn(mainnet, "request").mockImplementation((args, options) => {
+        const { params } = args as { params?: [{ to?: string }] };
+        return params?.[0]?.to?.toLowerCase() === "0x64969fb44091a7e5fa1213d30d7a7e8488edf693"
+          ? Promise.resolve(answer)
+          : request(args, options);
+      });
+      const pay = document.querySelector("#swap-pay-amount") as HTMLInputElement;
+      fireEvent.change(pay, { target: { value: "20" } });
+      fireEvent.click(await screen.findByRole("radio", { name: /Shielded/ }, WAIT));
+      fireEvent.change(await screen.findByLabelText("zk.money @tag or link", {}, WAIT), {
+        target: { value: "mira" },
+      });
+      await waitFor(() => expect(document.querySelector(".cd-quote")).not.toBeNull(), WAIT);
+      if (page === "swapShieldedLoss")
+        await waitFor(() => expect(document.querySelector(".cd-quote__loss")).not.toBeNull(), WAIT);
+      check(page);
+    },
+  );
 
   it("matches Ramp's Buy and Cash out", async () => {
     await renderTrade(<Trade look={FULL_LOOK} />);
@@ -455,8 +708,9 @@ describe("Candidate D sweep pages", () => {
   });
 
   it("matches Swap with the wallet on an unsupported network", async () => {
-    vi.stubGlobal("fetch", quoted());
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    // 12% short: over the shortfall line's 2%, under the loss check's 50%.
+    vi.stubGlobal("fetch", quoted("880000000"));
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 31337,
       tokenBalance: 10_000_000_000n,
@@ -473,6 +727,217 @@ describe("Candidate D sweep pages", () => {
     await tab("Transfer");
     await screen.findByRole("form", { name: "Send" }, WAIT);
     check("transfer");
+  });
+
+  it("matches Transfer with a balance to slide over", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    await form.findByRole("slider", {}, WAIT);
+    check("transferBalance");
+  });
+
+  it.each([
+    ["transferNotices", "other.eth", "This name has a different address on Arbitrum"],
+    ["transferStealthOffer", "mira.gwei", "Send with Stealth"],
+    ["transferUnavailable", "down.eth", "Lookup unavailable"],
+  ] as const)("matches Transfer at its tallest: %s", async (page, recipient, shown) => {
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    await form.findByRole("slider", {}, WAIT);
+    // The longest network name puts the mismatch on two lines.
+    pickUsdcOn("Arbitrum");
+    fireEvent.change(form.getByLabelText("To"), { target: { value: recipient } });
+    await form.findByText(shown, {}, WAIT);
+    check(page);
+  });
+
+  it("matches Transfer for a host that sends to addresses only, with recent recipients", async () => {
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify(["other.eth", "mira.gwei", "longer-name.eth"]),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["address"] }} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    await form.findByRole("slider", {}, WAIT);
+    check("transferAddressOnly");
+  });
+
+  it("matches Transfer with five recent recipients", async () => {
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify(
+        [
+          // As a sent payment stores them: a name keeps its address.
+          ["contractor-invoices.studio.eth", "7"],
+          [LONG_NAME, "6"],
+          ["0x2222222222222222222222222222222222222222"],
+          ["other.eth", "3"],
+          ["mira.gwei", "4"],
+        ].map(([input, digit]) =>
+          digit ? { input, name: input, address: `0x${digit.repeat(40)}` } : { input },
+        ),
+      ),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    expect(form.getAllByRole("button", { name: /\.eth|\.gwei|0x2222/ })).toHaveLength(5);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferRecents");
+  });
+
+  it("matches Transfer with a 54-character name and a long balance", async () => {
+    // WETH: the longest symbol, 18 decimals.
+    localStorage.setItem("xochi:send:last-asset", "0x4200000000000000000000000000000000000006");
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 12_034_567_890_123_456_789_012n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    await form.findByText("Balance 12,034.56 WETH", {}, WAIT);
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "2" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: LONG_NAME } });
+    await form.findByText("This name has a different address on Base", {}, WAIT);
+    check("transferLongName");
+  });
+
+  it("matches Transfer after an invite", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    pickUsdcOn("Arbitrum");
+    fireEvent.change(form.getByLabelText("To"), { target: { value: "plain.eth" } });
+    fireEvent.click(await form.findByRole("button", { name: "Invite a friend" }, WAIT));
+    await form.findByText("Could not copy invite", {}, WAIT);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferInvited");
+  });
+
+  it("matches Transfer to zk.money with no route", async () => {
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    pickUsdcOn("Ethereum");
+    fireEvent.change(form.getByLabelText("To"), { target: { value: "mira.zk.money" } });
+    await form.findByText(/^No Shielded route/, {}, WAIT);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferNoRoute");
+  });
+
+  it("matches Transfer with a Stealth destination to choose and a refused Paste", async () => {
+    vi.stubGlobal("fetch", stealthOnEveryChain());
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: META } });
+    await form.findByRole("combobox", { name: "Destination network" }, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Paste" }));
+    await form.findByText("Paste into To directly", {}, WAIT);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferStealthPaste");
+  });
+
+  // Through Activity's own "Try again": Trade leaves out Send's "Pay with" row there.
+  it("matches Transfer's retried Stealth send, asking again and then answered", async () => {
+    vi.stubGlobal("fetch", stealthOnEveryChain());
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify(["other.eth", "mira.gwei", "longer-name.eth"]),
+    );
+    const form = await retrySend("st:eth:0x0354…8912");
+    await form.findByText("Paste the recipient again.", {}, WAIT);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferRetryAsk");
+    // A bare address has no Stealth: refused, with the network still to choose.
+    fireEvent.change(form.getByLabelText("To"), {
+      target: { value: "0x2222222222222222222222222222222222222222" },
+    });
+    await form.findByText("This recipient can't receive with Stealth", {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Paste" }));
+    await form.findByText("Paste into To directly", {}, WAIT);
+    check("transferRetryAddress");
+  });
+
+  it("matches Transfer's retried Stealth send to a long name, invited, with a refused Paste", async () => {
+    vi.stubGlobal("fetch", stealthOnEveryChain());
+    const form = await retrySend(LONG_NAME, LONG_NAME);
+    await form.findByText("This recipient can't receive with Stealth", {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Invite a friend" }));
+    await form.findByText("Could not copy invite", {}, WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Paste" }));
+    await form.findByText("Paste into To directly", {}, WAIT);
+    await form.findByRole("slider", {}, WAIT);
+    check("transferRetryInvited");
+  });
+
+  it("matches Transfer's Shielded quote", async () => {
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/intent/quote": {
+          answer: () =>
+            quoteWire({
+              to_amount: "4990000000000000000",
+              min_to_amount: "4990000000000000000",
+              cost_bps: 22,
+              recipient_tag: "mira",
+              recipient_address: "0x2222222222222222222222222222222222222222",
+            }),
+        },
+      }),
+    );
+    await renderTrade(<Trade look={FULL_LOOK} />, {
+      connected: true,
+      walletChainId: 8453,
+      tokenBalance: 10_000_000n,
+    });
+    await tab("Transfer");
+    const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
+    fireEvent.change(form.getByLabelText("Amount"), { target: { value: "5" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: "mira.zk.money" } });
+    await waitFor(() => expect(form.queryByText("Looking up…")).toBeNull(), WAIT);
+    fireEvent.click(form.getByRole("button", { name: "Send" }));
+    const card = await screen.findByRole("region", { name: "Send quote" }, WAIT);
+    await waitFor(() => expect(card.querySelector(".cd-quote")).not.toBeNull(), WAIT);
+    check("sendShielded");
   });
 
   it("matches Transfer's send quote", async () => {

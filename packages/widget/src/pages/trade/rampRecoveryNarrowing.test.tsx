@@ -159,7 +159,7 @@ describe("a host that drops Peer", () => {
       </OfframpPortContext>,
       { connected: true },
     );
-    fireEvent.click(tab("Send"));
+    fireEvent.click(tab("Transfer"));
     expect(screen.getByRole("textbox", { name: "To" })).toBeTruthy();
     fireEvent.click(tab("Activity"));
     const recovery = await screen.findByRole("region", { name: "Cash-out to recover" }, WAIT);

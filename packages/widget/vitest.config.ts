@@ -19,8 +19,9 @@ import { defineConfig } from "vitest/config";
  *     suites, and the ported zkMoneyTag and stealthDestinations here;
  *   - recoveryHistory, rampRecoveryNarrowing and src/ramp: they fail under a
  *     staging build in classic too (the Peer environment changes their rails
- *     and recovery), so a staging Candidate D run cannot hold them; the look
- *     leaves Ramp's markup alone (tokens only);
+ *     and recovery), so a staging Candidate D run cannot hold them; Ramp's
+ *     markup in the look (its app row and picker) is held by the Candidate D
+ *     suites and frameLook.test.tsx;
  *   - every other unit suite renders nothing that follows the configured
  *     look: a component given `look` (QuoteDetails, TokenSelector,
  *     RecipientSheet) renders the look its test passes.
@@ -37,6 +38,7 @@ export const LOOK_SUITES = [
   "src/pages/trade/tradeHierarchy.test.tsx",
   "src/pages/trade/shieldedReceipt.test.tsx",
   "src/pages/trade/privacyDecision.test.tsx",
+  "src/pages/trade/transferRestore.test.tsx",
   "src/pages/trade/legInvalidation.test.tsx",
   "src/pages/trade/flipStability.test.tsx",
   "src/pages/trade/exactOutputFlip.test.tsx",
@@ -45,6 +47,7 @@ export const LOOK_SUITES = [
   "src/pages/trade/embedCodes.test.tsx",
   "src/pages/trade/amountFit.test.tsx",
   "src/pages/trade/insufficientBalance.test.tsx",
+  "src/pages/trade/tradeSlider.test.tsx",
   "src/pages/trade/mayHaveMoved.test.tsx",
   "src/pages/trade/notSentPanel.test.tsx",
   "src/pages/trade/settlementAuthority.test.tsx",
@@ -57,6 +60,7 @@ export const LOOK_SUITES = [
   "src/pages/trade/zkMoneyTag.test.tsx",
   "src/pages/trade/stealthDestinations.test.tsx",
   "src/pages/trade/stealthSignOnce.test.tsx",
+  "src/pages/trade/lossAtConfirm.test.tsx",
 ];
 
 // `npm test`: unit tests. The credential-proof suite (*.anvil.test.ts: anvil,

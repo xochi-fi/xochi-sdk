@@ -12,7 +12,7 @@
     padding-block: 6px 8px;
   }
 
-  /* Segmented choices (Buy | Cash out, Send | Receive): 2 px well, 44 px segments. */
+  /* Segmented choices (Buy | Cash out): 2 px well, 44 px segments. */
   :root[data-look="candidate-d"] :is(.trade-modes) {
     padding: 2px;
   }
@@ -204,6 +204,149 @@
     white-space: nowrap;
   }
 
+  :root[data-look="candidate-d"] .cd-field > .amount-slider {
+    margin-block: -4px;
+  }
+
+  /* 4 px closer, folded or not: a seven-digit balance beside "New Stealth
+     address" at 344 px (useCardFold.ts). */
+  :root[data-look="candidate-d"] .cd-field .cd-recipient {
+    gap: 3px;
+    padding-left: 2px;
+  }
+
+  /* The To card's last row folds up: the balance beside the recipient, the
+     dollar value and the timer under the amount, inside its 44 px row. */
+  :root[data-look="candidate-d"] .cd-field--folds {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) fit-content(65%);
+    gap: 0 4px;
+    padding-bottom: 4px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds > :is(.cd-field__head, .cd-field__foot) {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"]
+    .cd-field--folds
+    :is(.cd-field__lead, .cd-field__end, .cd-recipient-wrap) {
+    grid-row: 1;
+    min-height: 24px;
+    margin-bottom: 10px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__lead {
+    grid-column: 1;
+  }
+
+  /* No auto margin: it would let the balance out of its column. */
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__end {
+    grid-column: 2;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-recipient-wrap {
+    grid-column: 3;
+    max-inline-size: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds > .zkmoney-recipient {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds > .cd-field__row,
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__notes {
+    grid-area: 3 / 1 / auto / -1;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .amount-input {
+    padding-bottom: 16px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-field__notes {
+    align-self: end;
+    justify-self: start;
+    gap: 6px;
+    pointer-events: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--folds .cd-note {
+    min-height: 14px;
+  }
+
+  /* No room beside the token: the timer takes a line under the amount's row (useCardFold.ts). */
+  :root[data-look="candidate-d"] .cd-field--notes-below .cd-field__notes {
+    grid-row: 4;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--notes-below .amount-input {
+    padding-bottom: 0;
+  }
+
+  /* From's note under the amount, where the flip button would cover it. */
+  :root[data-look="candidate-d"] .cd-field--tucks {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* What reaches past the middle clears the flip button's square. */
+  :root[data-look="candidate-d"] .cd-field--above-flip {
+    padding-bottom: 14px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks > .cd-field__foot {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks > .cd-field__row,
+  :root[data-look="candidate-d"] .cd-field--tucks .cd-field__notes {
+    grid-area: 2 / 1;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks .cd-field__notes {
+    align-self: end;
+    justify-self: start;
+    pointer-events: none;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks .cd-field__end {
+    margin-left: calc(50% + 16px);
+  }
+
+  :root[data-look="candidate-d"] .cd-field--above-flip .cd-field__end {
+    margin-left: 0;
+  }
+
+  :root[data-look="candidate-d"] .cd-field--tucks .amount-input {
+    padding-bottom: 16px;
+  }
+
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__end:empty {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .error-display {
+    margin-top: 4px;
+    padding-block: 7px;
+  }
+
+  /* Beside the message's second line: its first has no room for it. */
+  :root[data-look="candidate-d"] .trade-card .error-display:has(> .cd-chip) {
+    position: relative;
+  }
+
+  :root[data-look="candidate-d"] .error-display > .cd-chip {
+    position: absolute;
+    right: 12px;
+    bottom: 3px;
+
+    &::before {
+      inset: -15px -1px -7px;
+    }
+  }
+
   :root[data-look="candidate-d"] .trade-card .cd-quote {
     margin-top: 2px;
     padding-block: 2px;
@@ -211,6 +354,10 @@
 
   :root[data-look="candidate-d"] .cd-quote__rows {
     gap: 0;
+  }
+
+  :root[data-look="candidate-d"] .decline-guidance {
+    padding-block: 2px;
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn {
@@ -284,11 +431,6 @@
     white-space: nowrap;
   }
 
-  /* "Payment: Gasless" when there is nothing to approve: the usual case, unsaid. */
-  :root[data-look="candidate-d"] .cd-quote__row--payment[data-routine] {
-    display: none;
-  }
-
   /* The last row shown sits on the main button: its (i) reaches up, not down. */
   :root[data-look="candidate-d"]
     .cd-quote__row:nth-last-child(1 of :not([data-routine]))
@@ -298,44 +440,6 @@
 }
 
 @media (max-width: 400px) {
-  /* Transfer: the same form, 6 px between its rows. */
-  :root[data-look="candidate-d"] .launch-screen > .widget-panel .send-form--recipient {
-    gap: 6px;
-  }
-
-  :root[data-look="candidate-d"] .send-form--recipient .send-input {
-    padding-block: 2px;
-  }
-
-  :root[data-look="candidate-d"] .send-form--recipient > .send-cta {
-    margin-top: 0;
-  }
-}
-
-@media (max-width: 400px) {
-  /* Transfer: the Stealth help's (i) on the To line; its words are read. */
-  :root[data-look="candidate-d"] .send-form--recipient {
-    position: relative;
-  }
-
-  /* Beside "To" (its 44 px tap overhangs the To line only, clear of the
-     funding choice above and the clipboard button below). */
-  :root[data-look="candidate-d"] .send-form--recipient > .send-stealth-help:has(.cd-info) {
-    position: absolute;
-    top: -10px;
-    left: 20px;
-    margin: 0;
-  }
-
-  :root[data-look="candidate-d"] .send-stealth-help__text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   /* Receive: the address first; its QR code on request. */
   :root[data-look="candidate-d"] .send-receive__value .send-receive__qr-toggle {
     display: inline-flex;
@@ -345,34 +449,17 @@
     display: none;
   }
 
-  /* Transfer's send quote: "Back" on the recipient card's line; the card's
+  /* Transfer's send quote: "Back" alone; the card's
      From / To labels read, not shown; the receipt's "… receives" line, which
      the recipient card and the To amount already say, gives way. */
   :root[data-look="candidate-d"] .send-quote {
-    position: relative;
     gap: 8px;
-  }
-
-  :root[data-look="candidate-d"] .send-quote > .send-quote__back {
-    position: absolute;
-    top: 10px;
-    right: 8px;
-    z-index: 10;
-    min-width: 44px;
-    padding-inline: 10px;
-  }
-
-  /* The recipient clears "Back" to its right, and the mode line's (i) clears
-     Back's 44 px tap below it. */
-  :root[data-look="candidate-d"] .send-quote .stealth-payee-note > :first-child {
-    margin-right: 72px;
-    margin-bottom: 14px;
   }
 
   /* The head keeps "Show all" when an amount is cut off; empty, it gives way. */
   :root[data-look="candidate-d"]
     :is(
-      .send-quote__back-rest,
+      .send-bar__back-rest,
       .send-quote .cd-field__label,
       .send-quote .cd-field__head:not(:has(.amount-reveal))
     ) {
@@ -458,5 +545,108 @@
     .address-value__text
     code {
     font-size: 17px;
+  }
+
+  /* A balance with no room beside To's recipient is read, not shown; the timer
+     takes its place. It keeps its width: useCardFold measures it. */
+  :root[data-look="candidate-d"] .cd-field--balance-below {
+    & .cd-field__end.cd-field__end {
+      position: absolute;
+      margin: 0;
+      clip-path: inset(50%);
+    }
+
+    & .cd-field__notes.cd-field__notes {
+      display: contents;
+    }
+
+    & .cd-note--usd.cd-note--usd {
+      grid-area: 3 / 1 / auto / -1;
+      align-self: end;
+      justify-self: start;
+    }
+
+    & .cd-note--timer.cd-note--timer {
+      grid-area: 1 / 2;
+      align-self: end;
+      justify-self: end;
+      min-height: 24px;
+      margin-bottom: 10px;
+    }
+  }
+
+  /* Nor does a dollar value with no room beside the token (thirteen digits). */
+  :root[data-look="candidate-d"] .cd-field--notes-below .cd-note--usd.cd-note--usd {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  :root[data-look="candidate-d"] .cd-field--notes-below:has(> .zkmoney-recipient) {
+    & .cd-field__notes {
+      grid-row: 3;
+    }
+
+    & .amount-input {
+      padding-bottom: 16px;
+    }
+  }
+
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient) .cd-field__label {
+    top: 2px;
+    left: 8px;
+  }
+
+  /* The folded tag field starts below the flip button's square. */
+  :root[data-look="candidate-d"] .cd-field:has(> .zkmoney-recipient--folds) {
+    padding-block: 11px 0;
+
+    & .cd-field__label.cd-field__label {
+      top: 11px;
+    }
+  }
+
+  /* A message's title at the line height of its 12 px, not the page's 1.7. */
+  :root[data-look="candidate-d"] .trade-card .error-title {
+    line-height: 16px;
+  }
+
+  /* "Sign in to review high fees" on one line at 344 px, beside "Not now". */
+  :root[data-look="candidate-d"] .high-fee-review__action {
+    padding: 7px 5px;
+    letter-spacing: 0;
+  }
+
+  /* A refused Shielded quote: "0" with no dollar value or timer under it, and a token
+     that takes no tap, need no 44 px. A long balance above takes those 8 px. */
+  :root[data-look="candidate-d"]
+    .trade-card:has(.trade-card__actions .error-display)
+    .cd-field:has(> .zkmoney-recipient):not(:has(.cd-note)) {
+    & .cd-field__row,
+    & .amount-fit,
+    & .amount-input,
+    & .cd-token {
+      min-height: 36px;
+      height: 36px;
+    }
+
+    & .amount-input {
+      padding-bottom: 8px;
+    }
+  }
+}
+
+@media (min-width: 370px) and (max-width: 400px) {
+  /* 374 and 390 px frames have 280 px free: the amount and the fee get room. */
+  :root[data-look="candidate-d"] .trade-card .cd-field--folds {
+    padding-bottom: 10px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .cd-quote {
+    margin-top: 6px;
+    padding-block: 8px;
+  }
+
+  :root[data-look="candidate-d"] .trade-card .submit-btn {
+    margin-top: 10px;
   }
 }

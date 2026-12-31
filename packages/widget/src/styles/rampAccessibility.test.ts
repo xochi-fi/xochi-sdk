@@ -66,6 +66,19 @@ describe("ramp buttons", () => {
   });
 });
 
+describe("the amount slider", () => {
+  it("is ringed on its knob only, with no box round its 44px track", () => {
+    const boxed = [...send.matchAll(/:is\(button, input[^{]*?:focus-visible/g)].map(String);
+    expect(boxed.length).toBe(2);
+    for (const list of boxed) expect(list).toContain(".amount-slider > input,");
+    const knob = declarations(
+      read("./amount-slider.css"),
+      ".amount-slider > input:focus-visible::-webkit-slider-thumb",
+    );
+    expect(knob).toContain("outline: 2px solid var(--cd-ring, var(--pearl-cream))");
+  });
+});
+
 describe("zoom, contrast and motion", () => {
   it("wraps review actions rather than overflow at 200% zoom", () => {
     expect(declarations(send, ".send-review__actions")).toContain("flex-wrap: wrap");

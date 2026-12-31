@@ -16,7 +16,7 @@ export const candidateD = (): boolean => WIDGET_LOOK === "candidate-d";
 /** Classic's section names and Candidate D's for the same sections. */
 const SECTIONS = {
   Trade: "Swap",
-  Send: "Transfer",
+  Transfer: "Transfer",
   Activity: "Activity",
   Claims: "Claim",
 } as const;
@@ -25,20 +25,11 @@ const SECTIONS = {
 export const sectionName = (classic: keyof typeof SECTIONS): string =>
   candidateD() ? SECTIONS[classic] : classic;
 
-/**
- * The network picker's dialog name (Transfer's Pay from): classic's token
- * modal, or Candidate D's picker sub-page.
- */
+/** The pay network picker's dialog name: classic's modal, or Candidate D's picker sub-page. */
 export const networkDialogName = (): string =>
   candidateD() ? "Select Network, From" : "Select network for Pay";
 
-/**
- * Transfer's network field: classic's "Pay from", Candidate D's "Network"
- * (its "Pay with" names the funding source).
- */
-export const payFromLabel = (): string => (candidateD() ? "Network" : "Pay from");
-
-/** The token picker's dialog name (Transfer's Asset). */
+/** The token picker's dialog name (the pay side). */
 export const tokenDialogName = (): string => (candidateD() ? "Select Token, From" : "Select token");
 
 /** The swap card's amount field's label: classic's "Pay", Candidate D's "From". */
@@ -221,3 +212,19 @@ export async function liveDeployments(row: HTMLElement): Promise<string[]> {
 /** The networks among deployments ("USDT on Base" → "Base"), sorted. */
 export const networksOf = (deployments: readonly string[]): string[] =>
   [...new Set(deployments.map((deployment) => deployment.split(" on ")[1] ?? ""))].sort();
+
+/**
+ * The fired loss check's words, title then line, or null: classic's box, or Candidate D's
+ * quote card, where the title is only read out. Never in both places.
+ */
+export const lossWords = (): (string | null)[] | null => {
+  const box = screen
+    .queryAllByText(/^(Amount too small|Rate too low)$/)
+    .find((element) => element.className === "error-title");
+  const card = document.querySelector('.cd-quote__loss > [role="status"]');
+  if (box && card) throw new Error("the loss check speaks twice");
+  if (box) return [box.textContent, box.nextElementSibling?.textContent ?? null];
+  if (!card) return null;
+  const title = card.querySelector(".sr-only")?.textContent ?? "";
+  return [title.replace(/\. $/, ""), (card.textContent ?? "").slice(title.length)];
+};

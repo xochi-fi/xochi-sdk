@@ -70,6 +70,18 @@ export const QrIcon = icon(
 );
 export const RefreshIcon = icon(<path d="M20 12a8 8 0 1 1-2.4-5.7M20 3v4.5h-4.5" />);
 export const ReturnIcon = icon(<path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" />);
+export const FundingWalletIcon = icon(
+  <>
+    <path d="M19 7V3L5 5Q2 5 2 8V18Q2 21 5 21H21V8H5Q2 8 3 6" />
+    <path d="M22 11H16A3 3 0 0 0 16 17H22ZM16.5 14h.2" />
+  </>,
+);
+export const WalletIcon = icon(
+  <>
+    <path d="M19 8V5H5.5a2.5 2.5 0 0 0 0 5H21v10H5.5A2.5 2.5 0 0 1 3 17.5v-10" />
+    <path d="M17 15v.1" />
+  </>,
+);
 export const WarningIcon = icon(
   <>
     <circle cx="12" cy="12" r="9" />

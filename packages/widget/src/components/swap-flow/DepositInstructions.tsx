@@ -14,7 +14,7 @@
 import { useState, useEffect } from "react";
 import { formatTokenAmount } from "../../utils/format.js";
 import { ShieldedDisclosure } from "../../pages/send/ShieldedDisclosure.js";
-import { EXTENDED_CHAIN_NAMES } from "@xochi/client";
+import { tokenLabel, EXTENDED_CHAIN_NAMES } from "@xochi/client";
 import type { SelectableChainId } from "../../types/intent.js";
 import { AddressValue } from "../AddressValue.js";
 import { WarningIcon } from "../Icons.js";
@@ -211,7 +211,7 @@ export function DepositInstructions({
       <p className="deposit-instructions__lead">
         Send exactly{" "}
         <strong>
-          {amount} {fromSymbol}
+          {amount} {tokenLabel(fromSymbol)}
         </strong>
         <TokenMark symbol={fromSymbol} chainId={fromChainId} />
       </p>
@@ -219,7 +219,7 @@ export function DepositInstructions({
       <div className="deposit-instructions__qr">
         <QrCode
           value={depositAddress}
-          label={`QR code of the ${fromSymbol} deposit address`}
+          label={`QR code of the ${tokenLabel(fromSymbol)} deposit address`}
           className="deposit-instructions__qr-svg"
         />
       </div>
@@ -229,7 +229,7 @@ export function DepositInstructions({
       <p className="deposit-instructions__warn" role="alert">
         <WarningIcon />
         <span>
-          Only {fromSymbol} on {originName}. All else is lost.
+          Only {tokenLabel(fromSymbol)} on {originName}. All else is lost.
         </span>
       </p>
 

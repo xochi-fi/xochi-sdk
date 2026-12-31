@@ -31,9 +31,11 @@ import {
 } from "react";
 import { useAccount, useConfig } from "wagmi";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { formatTokenAmount } from "../../utils/format.js";
+import { tokenLabel } from "@xochi/client";
+import { formatBalance, formatTokenAmount, twoCents } from "../../utils/format.js";
 import { TIMEOUTS } from "../../config.js";
 import { hasStealthClaim } from "../../lib/stealthClaimMarks.js";
+import { AmountSlider } from "../../components/AmountSlider.js";
 import { InfoPopover } from "../../components/InfoPopover.js";
 import { RampFacts, RAMP_PRIVACY_SUMMARY } from "../availability/RampDisclosure.js";
 import { HoldButton } from "../../components/HoldButton.js";
@@ -72,19 +74,21 @@ import {
 import { BASE_CHAIN_ID, createLiveOfframpPort, OfframpPortContext } from "./port.js";
 import { Chevron } from "../../components/Chevron.js";
 import { useOfframp, type OfframpOrder, type OfframpQuote } from "./useOfframp.js";
-import { useOfframpRails } from "./useOfframpRails.js";
+import { useOfframpRails, wantsAccount } from "./useOfframpRails.js";
 import { lastRampRail, rememberRampRail } from "../availability/lastRail.js";
 import { minimumPayout } from "../peer/marketRate.js";
-import { isPayoutCurrency } from "../peer/payouts.js";
+import { isPayoutCurrency, SMALLEST_PURCHASE } from "../peer/payouts.js";
+import { usePreferences } from "../../hooks/usePreferences.js";
 import { baseTxUrl } from "../peer/TxReceipt.js";
 
 type Flow = ReturnType<typeof useOfframp>;
+type Drag = "beside" | "under" | undefined;
 
 interface PaymentAppSendProps {
   /** Whether this surface is the visible one; hidden surfaces read nothing. */
   active: boolean;
   recoveryOnly?: boolean;
-  /** Host payout default, honored only when supported by this port. */
+  /** Host payout default; else the display currency. Either only when this port pays it. */
   fiatCurrency?: string;
   onConnectRequest?: () => void;
   swapToBaseUsdcHref?: string;
@@ -158,7 +162,7 @@ function WalletPaymentAppSend({
     autoRenewed.current = false;
   }, [shownQuote]);
   const [app, setApp] = useState<string>();
-  /** The disclosures the hold names, behind the (i) beside `Max`. */
+  /** The disclosures the hold names, behind the (i) beside the slider. */
   const termsId = useId();
   useEffect(() => {
     if (flow.view.kind !== "order") return;
@@ -166,16 +170,30 @@ function WalletPaymentAppSend({
     setApp(undefined);
   }, [flow.view.kind]);
   const [editAmount, setEditAmount] = useState("");
+  /** The slider is held, on a line that had its payout beside the amount or under it. */
+  const [drag, setDrag] = useState<Drag>();
   const currencies = port.payoutCurrencies();
   const [editCurrency, setEditCurrency] = useState<string>();
+  // The host's currency, else the chosen display currency; still once an app or an amount is in.
+  const { preferences } = usePreferences();
+  const opening = fiatCurrency ?? preferences.currency;
+  const [held, setHeld] = useState(opening);
+  if (held !== opening && app === undefined && editAmount === "") setHeld(opening);
   const currency =
     currencies.find((code) => code === editCurrency) ??
-    currencies.find((code) => code === fiatCurrency) ??
+    currencies.find((code) => code === held) ??
     currencies[0];
+  // No app pays the display currency: USD, once Peer says an app pays that.
+  // Never in place of a currency the host set or the user picked.
+  const fallback =
+    editCurrency === undefined && fiatCurrency === undefined && currency !== currencies[0]
+      ? currencies[0]
+      : undefined;
   // The line above the hold is all that says what it signs: any difference stops it.
   const repricing =
     shownQuote !== undefined &&
-    (shownQuote.offer.rail.id !== app ||
+    (drag !== undefined ||
+      shownQuote.offer.rail.id !== app ||
       shownQuote.intent.fiat.currency !== currency ||
       shownQuote.intent.exact.money.atomic !== parseRampAmount(editAmount));
 
@@ -194,8 +212,12 @@ function WalletPaymentAppSend({
           active={active}
           amountText={editAmount}
           setAmountText={setEditAmount}
+          drag={drag}
+          setDrag={setDrag}
           currency={currency}
           setCurrency={setEditCurrency}
+          fallback={fallback}
+          onFallback={setHeld}
           selected={app}
           setSelected={setApp}
           onConnectRequest={onConnectRequest}
@@ -253,14 +275,9 @@ function WalletPaymentAppSend({
 }
 
 /** A payout figure without its code: the currency control beside it says that. */
-function payout(
-  money: OfframpQuote["preview"]["receive"],
-  format: typeof formatFiat,
-  atomic: string = money.atomic,
-): string {
-  const { asset } = money;
+function payout({ atomic, asset }: OfframpQuote["preview"]["receive"]): string {
   if (asset.kind !== "fiat") return "Unknown";
-  return format(atomic, asset.currency, asset.decimals).replace(` ${asset.currency}`, "");
+  return formatEstimate(atomic, asset.currency, asset.decimals).replace(` ${asset.currency}`, "");
 }
 
 /** A figure being read, as wide as the one it replaces (`like`). */
@@ -306,12 +323,17 @@ function EstimateFacts({
     fiat.kind === "fiat" && isPayoutCurrency(fiat.currency)
       ? minimumPayout(fiat.currency, preview.receive.atomic)
       : undefined;
+  // With its code: beside a USDC amount, a bare figure reads as the smallest order.
+  const minimum =
+    fiat.kind === "fiat" && least !== undefined
+      ? formatFiat(least, fiat.currency, fiat.decimals)
+      : undefined;
   return (
     <dl className="cash-facts">
-      {least !== undefined && (
+      {minimum !== undefined && (
         <div>
           <dt>Minimum</dt>
-          <dd>{repricing ? <Pending /> : payout(preview.receive, formatFiat, least)}</dd>
+          <dd>{repricing ? <Pending /> : minimum}</dd>
         </div>
       )}
       {fees.map(({ code, money }, i) => (
@@ -350,6 +372,9 @@ function EstimateFacts({
   );
 }
 
+/** How long the ring stays; its fade in offramp.css ends with it. */
+const SWITCHED_MS = 1_000;
+
 function EditStep({
   flow,
   account,
@@ -359,8 +384,12 @@ function EditStep({
   onFund,
   amountText,
   setAmountText,
+  drag,
+  setDrag,
   currency,
   setCurrency,
+  fallback,
+  onFallback,
   selected,
   setSelected,
   quote,
@@ -383,8 +412,13 @@ function EditStep({
   onFund?: (prefill: Omit<SwapPrefill, "nonce">) => void;
   amountText: string;
   setAmountText: (value: string) => void;
+  drag: Drag;
+  setDrag: (drag: Drag) => void;
   currency: string;
   setCurrency: (value: string) => void;
+  /** Shown instead of `currency` when only this one has an app. */
+  fallback: string | undefined;
+  onFallback: (value: string) => void;
   selected: string | undefined;
   setSelected: (rail: string | undefined) => void;
 }) {
@@ -413,9 +447,19 @@ function EditStep({
         : skipToken,
     enabled: balanceEnabled,
     staleTime: TIMEOUTS.balanceRefresh,
-    refetchInterval: TIMEOUTS.balanceRefresh / 2,
+    refetchInterval: drag ? false : TIMEOUTS.balanceRefresh / 2,
     retry: false,
   });
+  /** A drag stopped the refresh above; its release is reading the balance again. */
+  const [rereading, setRereading] = useState(false);
+  function endDrag() {
+    setDrag(undefined);
+    // The refresh starts over, half the balance's life from now: with a third gone
+    // already, a slow answer to it could come too late.
+    if (Date.now() - balanceRead.dataUpdatedAt < TIMEOUTS.balanceRefresh / 3) return;
+    setRereading(true);
+    void balanceRead.refetch().finally(() => setRereading(false));
+  }
   // A failed refresh invalidates the query, but the last verified read has its own deadline.
   const [, expireBalance] = useState(0);
   useEffect(() => {
@@ -425,9 +469,13 @@ function EditStep({
     const timer = setTimeout(() => expireBalance(balanceRead.dataUpdatedAt), remaining);
     return () => clearTimeout(timer);
   }, [balanceEnabled, balanceRead.isRefetchError, balanceRead.dataUpdatedAt]);
-  const recentBalance = balanceRead.isRefetchError
-    ? Date.now() - balanceRead.dataUpdatedAt < TIMEOUTS.balanceRefresh
-    : balanceRead.isSuccess && !balanceRead.isStale;
+  const recentBalance =
+    // Known through a drag too, however long, and until its release has read again.
+    drag !== undefined ||
+    (rereading && !balanceRead.isPaused) ||
+    (balanceRead.isRefetchError
+      ? Date.now() - balanceRead.dataUpdatedAt < TIMEOUTS.balanceRefresh
+      : balanceRead.isSuccess && !balanceRead.isStale);
   const balance = balanceEnabled && recentBalance ? (balanceRead.data ?? null) : null;
   const checkingBalance = balanceEnabled && balanceRead.isPending;
   const cap = port.canaryCap();
@@ -457,10 +505,20 @@ function EditStep({
     if (rail !== undefined && rail === selected) return;
     userPicks.current = false;
     setSelected(rail);
+    setSwitched((ring) => ring && "currency");
     flow.clearSetupNotice();
     // A changed app replaces the shown estimate.
     if (reviewing) flow.edit();
   }
+  const [edits, setEdits] = useState(0);
+  /** What just changed by itself is ringed, once: the currency, or the app with it. */
+  const [switched, setSwitched] = useState<"currency" | "both">();
+  const ringing = switched !== undefined;
+  useEffect(() => {
+    if (!ringing) return;
+    const timer = setTimeout(() => setSwitched(undefined), SWITCHED_MS);
+    return () => clearTimeout(timer);
+  }, [ringing]);
   const amount = parseRampAmount(amountText);
   const amountInvalid = amountText.trim() !== "" && amount === undefined;
   // Enforced before any rail read or review: an over-cap amount is never estimated.
@@ -481,6 +539,7 @@ function EditStep({
     const next = parseRampAmount(text);
     // "25", "25." and "25.00" are one amount: nothing to read again.
     if (next === amount) return;
+    setEdits((n) => n + 1);
     flow.clearSetupNotice();
     // The review stays while a new amount is priced; one that cannot be drops it.
     if (
@@ -491,6 +550,10 @@ function EditStep({
     )
       flow.edit();
   }
+  /** The slider's right end, once a balance over the least gives it one. */
+  const most = max !== null && max > SMALLEST_PURCHASE ? max : undefined;
+  const payPart = useRef<HTMLSpanElement>(null);
+  const outPart = useRef<HTMLSpanElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAfterBalanceRetry = useRef(false);
   useLayoutEffect(() => {
@@ -506,6 +569,32 @@ function EditStep({
     amount: canCheck ? amount : undefined,
     currency,
     enabled: active,
+    dragging: drag !== undefined,
+    fallback:
+      fallback === undefined
+        ? undefined
+        : {
+            currency: fallback,
+            onSwitch: (takers, estimates) => {
+              onFallback(fallback);
+              setSwitched("currency");
+              // An app without an offer in it gives way to one that has.
+              if (takers.some((offer) => offer.rail.id === selected)) return;
+              selectApp(
+                preferredRail({
+                  direction: "offramp",
+                  choices: takers.map((o) => ({ id: o.rail.id, offerId: o.offer_id })),
+                  estimates,
+                  last: lastRampRail("offramp"),
+                }),
+              );
+              picked.current = false;
+              // The first app shown is a choice filled in, not one that changed.
+              if (selected !== undefined) setSwitched("both");
+            },
+          },
+    acting: frozen,
+    edits,
   });
 
   const checked =
@@ -523,11 +612,7 @@ function EditStep({
       : [];
   const selectable = cards.filter((c) => c.card.selectable);
   const blocked = cards.filter((c) => !c.card.selectable);
-  const setup = blocked.filter(
-    ({ offer }) =>
-      offer.availability.state === "setup_required" &&
-      offer.availability.requirement_codes.includes("maker_account_setup"),
-  );
+  const setup = blocked.filter(({ offer }) => wantsAccount(offer));
   const chosen = selectable.find((c) => c.card.id === selected);
   const setupFound = setup.find(({ card }) => card.id === selected);
   // The app stays put, and its card with it, until a new read lands.
@@ -693,13 +778,15 @@ function EditStep({
       ? state.indicative.find((item) => item.offerId === setupChoice.offer.offer_id)?.receive
       : undefined;
   const receives = quote?.preview.receive ?? setupPayout;
-  const gets = receives && payout(receives, formatEstimate);
+  const gets = receives && payout(receives);
   /** The payout is on its way: its place is kept. */
-  const getting = quote
-    ? repricing
-    : setupChoice
-      ? state.status === "loading"
-      : chosen !== undefined && flow.busy === "estimating";
+  const getting = drag
+    ? selected !== undefined
+    : quote
+      ? repricing
+      : setupChoice
+        ? state.status === "loading"
+        : chosen !== undefined && flow.busy === "estimating";
 
   /** What the picker names before Peer is read: the apps that pay this currency. */
   const apps = Object.keys(RAIL_NAMES).filter((id) =>
@@ -757,8 +844,8 @@ function EditStep({
 
   return (
     <>
-      <div className="cash-line">
-        <span className="cash-line__pay">
+      <div className={drag ? `cash-line cash-line--${drag}` : "cash-line"}>
+        <span ref={payPart} className="cash-line__pay">
           <TokenMark symbol="USDC" chainId={8453} />
           <input
             ref={amountInput}
@@ -783,11 +870,12 @@ function EditStep({
           />
         </span>
         {active && (
-          <span className="cash-line__out">
+          <span ref={outPart} className="cash-line__out">
             <FlowArrow />
             <RailPicker
               title="Payout app"
               compact
+              switched={switched === "both"}
               guest={!account}
               disabled={frozen}
               selected={
@@ -818,13 +906,18 @@ function EditStep({
                 {getting ? <Pending like={gets} /> : gets}
               </span>
             )}
-            <span className="cash-line__currency">
+            <span
+              className={
+                ringing ? "cash-line__currency cash-line--switched" : "cash-line__currency"
+              }
+            >
               <select
                 aria-label="Receive in"
                 value={currency}
                 disabled={frozen}
                 onChange={(e) => {
                   setCurrency(e.target.value);
+                  setSwitched(undefined);
                   const pays =
                     selected !== undefined &&
                     port.payoutCurrencies(selected).some((code) => code === e.target.value);
@@ -843,8 +936,28 @@ function EditStep({
           </span>
         )}
       </div>
-      {/* One line in every state: what the cash-out waits for, or its terms; Max at its end. */}
-      <div className="cash-meta">
+      {/* One line in every state: what the cash-out waits for, or its terms.
+          Above it the slider, once a balance gives it its ends. */}
+      <div className={most !== undefined ? "cash-meta cash-meta--slider" : "cash-meta"}>
+        {most !== undefined && (
+          <AmountSlider
+            low={SMALLEST_PURCHASE}
+            high={most}
+            text={amountText}
+            amount={amount === undefined ? undefined : BigInt(amount)}
+            format={(value) => usdcDecimal(value.toString())}
+            symbol="USDC"
+            disabled={frozen}
+            onAmount={(value) => changeAmount(usdcDecimal(value.toString()))}
+            onCancel={changeAmount}
+            onDrag={(dragging) => {
+              if (!dragging) return endDrag();
+              const pay = payPart.current?.getBoundingClientRect().top;
+              const out = outPart.current?.getBoundingClientRect().top ?? pay;
+              setDrag(out === pay ? "beside" : "under");
+            }}
+          />
+        )}
         <div className="cash-meta__facts">
           {amountInvalid && (
             <span id={`${id}-amount-error`} className="send-field__error">
@@ -929,18 +1042,6 @@ function EditStep({
             </p>
           )}
         </div>
-        {account && (
-          <button
-            type="button"
-            className="cash-meta__max"
-            disabled={!max || frozen}
-            onClick={() => {
-              if (max) changeAmount(usdcDecimal(max.toString()));
-            }}
-          >
-            Max
-          </button>
-        )}
         <CashOutTerms id={termsId} reviewing={reviewing} />
       </div>
       {!account && swapToBaseUsdcHref && (
@@ -1019,13 +1120,13 @@ function FundingChoices({
       <div className="fund__grid">
         {routes.map(
           ({ fromChainId, fromToken, toChainId, toToken, exactOutput, network, balance }) => {
-            const amount = formatTokenAmount(balance, fromToken.decimals, 2);
+            const amount = formatBalance(balance, fromToken.decimals);
             return (
               <button
                 key={fromChainId + fromToken.address}
                 type="button"
                 className="fund__tile"
-                aria-label={`Use ${amount} ${fromToken.symbol} on ${network}`}
+                aria-label={`Use ${amount} ${tokenLabel(fromToken.symbol)} on ${network}`}
                 onClick={() =>
                   onFund({
                     fromChainId,
@@ -1482,10 +1583,12 @@ function OrderStep({
             <RailMark id={order.rail} label={order.railName} prefix="Paid to" />
             {order.phase === "delivered" && delivered?.asset.kind === "fiat" ? (
               <span>
-                {formatTokenAmount(
-                  BigInt(delivered.atomic),
-                  delivered.asset.decimals,
-                  delivered.asset.decimals,
+                {twoCents(
+                  formatTokenAmount(
+                    BigInt(delivered.atomic),
+                    delivered.asset.decimals,
+                    delivered.asset.decimals,
+                  ),
                 )}{" "}
                 {delivered.asset.currency} paid
               </span>

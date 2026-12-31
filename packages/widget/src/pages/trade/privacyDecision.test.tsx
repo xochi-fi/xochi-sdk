@@ -25,7 +25,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderTrade, apiStub } from "./harness.js";
 import { FALLBACK_CAPABILITIES } from "../../lib/capabilities.js";
 import { SwapPanel } from "./SwapPanel.js";
@@ -448,6 +448,63 @@ describe("stealth blockers are triaged, not collapsed", () => {
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
   });
 
+  it("keeps a confirmed Stealth choice when an early amount leaves the pair public-only", async () => {
+    const held = Promise.withResolvers<void>();
+    const body = capabilityBody("live", [
+      PUBLIC_ROUTE,
+      ETHEREUM_STEALTH_ROUTE,
+      { ...ETHEREUM_STEALTH_ROUTE, destination: { kind: "chain", chain_id: BASE, token: "DAI" } },
+    ]);
+    const capabilities = {
+      ...body.capabilities,
+      cross_chain_only: false,
+      stealth_chains: [BASE, ETHEREUM],
+      // The destination hint follows the advertised chain order.
+      chains: [
+        {
+          chain_id: BASE,
+          chain_name: "Base",
+          vm_type: "evm",
+          stealth_factory_address: SIMPLE_ACCOUNT_FACTORY,
+        },
+        ...body.capabilities.chains.filter((chain) => chain.chain_id !== BASE),
+      ],
+    };
+    const quote = vi.fn();
+    const api = apiStub({
+      "/api/capabilities": { body: { ...body, capabilities } },
+      "/api/intent/quote": { answer: quote },
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/capabilities")) await held.promise;
+      return api(input, init);
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderTrade(<SwapPanel />, {
+        connected: true,
+        automaticRoute: true,
+        awaitCapabilities: false,
+      });
+      if (!candidateD()) fireEvent.click(mode("Stealth"));
+      expect(selected()).toEqual(["Stealth"]);
+      fireEvent.click(mode("Stealth"));
+      fireEvent.change(payAmount(), { target: { value: "25" } });
+      held.resolve();
+      const guidance = await screen.findByText(/No Stealth on this pair/, {}, WAIT);
+      expect(guidance.textContent).toBe("No Stealth on this pair. Choose Base or Ethereum.");
+      // Let the quote debounce elapse before checking for a leaked request.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(selected()).toEqual(["Stealth"]);
+      expect(payAmount().value).toBe("25");
+      expect(quote).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("distinguishes loading routes from a failed capability read", async () => {
     // Executor form: the project's TS lib predates Promise.withResolvers.
     let finishLoad!: (response: Response) => void;
@@ -462,11 +519,20 @@ describe("stealth blockers are triaged, not collapsed", () => {
     });
     await renderTrade(<SwapPanel />, { awaitCapabilities: false });
 
+    if (!candidateD()) {
+      const status = document.querySelector(".trade-card__actions [role=status]");
+      expect(status?.textContent).toContain("Loading routes");
+      expect(status?.classList.contains("sr-only")).toBe(true);
+    }
     expect(mode("Stealth").getAttribute("title")).toBe("Loading Stealth routes");
     fireEvent.click(mode("Stealth"));
-    expect(document.getElementById("stealth-destination-guidance")?.textContent).toContain(
-      "Checking Stealth routes",
+    const guidance = document.getElementById("stealth-destination-guidance");
+    expect(guidance?.textContent).toContain("Checking Stealth routes");
+    expect(guidance?.getAttribute("role")).toBe("status");
+    expect(document.getElementById("swap-receive-amount")?.getAttribute("aria-describedby")).toBe(
+      guidance?.id,
     );
+    expect(guidance?.classList.contains("sr-only")).toBe(true);
 
     finishLoad(
       new Response(JSON.stringify(capabilityBody()), {
@@ -493,11 +559,17 @@ describe("stealth blockers are triaged, not collapsed", () => {
         ),
       WAIT,
     );
+    expect(screen.getByText("Route list unavailable").closest(".sr-only")).toBeNull();
+    const retry = screen.getByRole("button", { name: candidateD() ? "Retry route data" : "Retry" });
+    expect(retry.hasAttribute("disabled")).toBe(false);
     expect((mode("Stealth") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(mode("Stealth"));
     expect(selected()).toEqual(["Stealth"]);
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
       "Stealth routes unavailable.",
+    );
+    expect(document.getElementById("stealth-destination-guidance")?.className).toBe(
+      "settlement-caption",
     );
     expect(document.body.textContent).not.toMatch(/temporarily unavailable/i);
     expect(screen.queryByText(/Stealth pays out on/)).toBeNull();
@@ -552,10 +624,13 @@ describe("stealth blockers are triaged, not collapsed", () => {
     );
     fireEvent.click(mode("Stealth"));
     expect(selected()).toEqual(["Stealth"]);
-    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
+    // Candidate D's main button asks for the routes again; it never submits.
+    const submit = document.querySelector<HTMLButtonElement>(".submit-btn");
+    expect(submit?.disabled).toBe(!candidateD());
     expect(document.querySelector("#stealth-destination-guidance")?.textContent).toContain(
       "Stealth routes unavailable.",
     );
+    fireEvent.click(submit as HTMLButtonElement);
     expect(walletMethods).not.toContain("personal_sign");
     expect(walletMethods).not.toContain("eth_sign");
   });

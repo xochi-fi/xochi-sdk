@@ -33,6 +33,8 @@ beforeAll(() => {
   configureWidget({
     apiUrl: "https://api.xochi.fi",
     peerEnvironment: "staging",
+    // Admitting the other look changes nothing for a frame that does not ask for it.
+    embedPresentations: ["candidate-d"],
     solverPin: { erc3009Allowlist: [], permit2Allowlist: [], requirePin: false },
     depositAttestationSigner: "",
   });
@@ -112,7 +114,7 @@ describe("classic Trade tree fixture", () => {
     // the tree, hidden, the moment Trade renders. Only Candidate D defers them.
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(<Trade look={FULL_LOOK} />, { awaitOpening: false });
-    const transfer = screen.getByRole("tab", { name: "Send" });
+    const transfer = screen.getByRole("tab", { name: "Transfer" });
     const panel = document.getElementById(transfer.getAttribute("aria-controls") ?? "");
     expect(panel?.hasAttribute("hidden")).toBe(true);
     expect(panel?.querySelector('form[aria-label="Send"]')).not.toBeNull();

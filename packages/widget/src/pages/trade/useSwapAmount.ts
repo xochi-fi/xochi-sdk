@@ -48,13 +48,18 @@ import {
 } from "../../utils/format.js";
 import { type Token, isChainId } from "../../types/intent.js";
 import { UI } from "../../constants.js";
-import { MAX_PRICE_IMPACT_PERCENT, type SelectableChainId } from "@xochi/client";
+import { tokenLabel, type SelectableChainId } from "@xochi/client";
 import { WETH_ADDRESSES } from "@xochi/client";
 import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
-import { calculatePriceImpact } from "../../lib/priceImpact.js";
+import {
+  excessiveLoss,
+  quoteValues,
+  excessiveLossCopy,
+  type LossCopy,
+} from "../../lib/priceImpact.js";
 import { isAmountTooSmall } from "../../lib/errorCategory.js";
 import {
   amountTooLargeGuidance,
@@ -112,10 +117,34 @@ export interface UseSwapAmountParams {
   exactOutputAvailable?: boolean;
 }
 
+/** The slider's half of the pay amount, in atomic units. */
+export interface PaySlider {
+  /** The right end: the whole balance as `Max` fills it; 0n for an empty or unknown balance. */
+  high: bigint;
+  /** The amount in the field; undefined while it holds none. */
+  amount: bigint | undefined;
+  textOf: (value: bigint) => string;
+  onAmount: (value: bigint) => void;
+  /** The drag was a scroll: the fields read as before it (`text`), and nothing is asked. */
+  onCancel: (text: string) => void;
+  onDrag: (dragging: boolean) => void;
+}
+
 export interface UseSwapAmountResult {
   amount: string;
+  slider: PaySlider;
+  /**
+   * The amount is being dragged. Until it is let go nothing is asked, dropped
+   * or refused for it: the quote (`holdQuotes`) and the bounds stay as they were.
+   */
+  sliding: boolean;
+  /** The quote on screen is an older amount's, kept (dimmed) under the slider's. */
+  quoteOutslid: boolean;
+  /** Let go over an older amount's refusal, its own request not yet sent. */
+  slideAsks: boolean;
   handleAmountChange: (raw: string) => void;
-  handlePreset: (percent: number) => void;
+  /** Fill the whole balance. */
+  fillBalance: () => void;
   amountBigInt: bigint;
   /** Origin balance, or null when it is not known (non-EVM origin, read pending or failed). */
   currentBalance: bigint | null;
@@ -132,9 +161,14 @@ export interface UseSwapAmountResult {
   orderOutOfBounds: boolean;
   orderBoundsNotice: string | null;
   excessiveSlippage: boolean;
+  /** What to say while `excessiveSlippage` is set. */
+  lossCopy: LossCopy;
   amountGuidance: AmountTooSmallGuidance | null;
   handleIncreaseToMinimum: () => void;
-  /** Over-the-maximum decline retry (`amount_too_large` with a served ceiling). */
+  /**
+   * Over-the-maximum decline retry (`amount_too_large` with a served ceiling).
+   * Null where the balance is the smaller: the form then offers that alone.
+   */
   amountCapGuidance: AmountTooLargeGuidance | null;
   handleReduceToMaximum: () => void;
   /** Liquidity decline naming what the route takes (Riddler#1601): "Use $X". */
@@ -168,12 +202,18 @@ export interface UseSwapAmountResult {
 }
 
 /**
- * The text a balance preset writes into the pay field. Anything that names the
- * amount a preset will fill (the "Use max (...)" CTA) formats it here too, so the
- * label and the filled value are one string.
+ * The text `Max` writes into the pay field, and the slider with it: its right
+ * end is the whole balance's.
  */
 export const presetAmountText = (amount: bigint, decimals: number): string =>
-  formatTokenAmount(amount, decimals, 6);
+  formatTokenAmount(amount, decimals, decimals);
+
+/** `live`, or while `held` what it was before. */
+export function useHeld<T>(live: T, held: boolean): T {
+  const last = useRef(live);
+  if (!held) last.current = live;
+  return last.current;
+}
 
 export function useSwapAmount({
   fromChainId,
@@ -197,7 +237,7 @@ export function useSwapAmount({
   exactOutputAvailable = false,
 }: UseSwapAmountParams): UseSwapAmountResult {
   const { showToast } = useToast();
-  const { estimateUsd, prices, livePrices } = usePrices();
+  const { estimateUsd, prices, livePrices, lossCheckPrices } = usePrices();
   const { readBalanceOf, isLoading: balancesLoading, isError: balancesError } = usePublicBalances();
 
   const [amount, setPayText] = useState(initialAmount);
@@ -208,6 +248,19 @@ export function useSwapAmount({
   const [anchor, setAnchor] = useState<AmountSide>("pay");
   const [receiveAmount, setReceiveText] = useState("");
   const receiveFallback = useRef<string | null>(null);
+  const [sliding, setSliding] = useState(false);
+  /** The text the slider wrote last. */
+  const [slidText, setSlidText] = useState<string | null>(null);
+  /** The refused amount the last drag began at, until its own request leaves. */
+  const [slidFrom, setSlidFrom] = useState<string | null>(null);
+  // On the answer too: a quick one can land before "loading" is ever rendered.
+  useEffect(() => setSlidFrom(null), [intent.isLoading, intent.error, intent.quote]);
+  /** The fields as a drag found them; null while there is none. */
+  const beforeSlide = useRef<{
+    anchor: AmountSide;
+    receive: string;
+    fallback: string | null;
+  } | null>(null);
   // Every external writer names a pay amount, so it re-anchors on the pay side.
   const setAmount: Dispatch<SetStateAction<string>> = useCallback(
     (value) => {
@@ -241,46 +294,58 @@ export function useSwapAmount({
   // a maximum. Destination inventory changes as quotes reserve float and top-ups
   // land, so only the quote-time solver inventory gate can state the current cap.
   const minimumOrderUsd = orderBounds(capabilities).min;
-  const orderBoundsNotice = useMemo(() => {
+  const liveBoundsNotice = useMemo(() => {
     if (amountBigInt === 0n) return null;
     return minimumOrderNotice(estimateUsd(amount, fromToken.symbol) ?? 0, minimumOrderUsd);
   }, [amount, amountBigInt, fromToken.symbol, minimumOrderUsd, estimateUsd]);
+  const orderBoundsNotice = useHeld(liveBoundsNotice, sliding);
   const orderOutOfBounds = orderBoundsNotice !== null;
 
-  // All-in cost of the returned quote vs the live market rate (fees + fixed
-  // network minimum + slippage). Used to protect the user from executing a trade
-  // that loses most of its value -- typically a dust order the fixed network
-  // minimum eats. A client-side estimate against gross output that needs a
-  // price feed, unlike the server's `cost_bps`, which is measured against input.
-  // Live prints only (xochi#568): a fallback or stale price is not a market rate,
-  // so off one the guard reads no impact rather than refusing on a fake gap.
+  // Compare equal symbols at par. For different symbols use market prices
+  // up to five hours old. A missing price skips the comparison unless a
+  // solvable quote pays nothing.
   //
   // Paired with the amount the HELD quote was requested at, never the live
   // field: mid-edit the live amount belongs to the next quote, and pairing it
   // with this one's output grades a fill nobody is about to sign.
-  const fromLivePrice = livePrices[fromToken.symbol]?.price;
-  const toLivePrice = livePrices[toToken.symbol]?.price;
-  const priceImpactPct = useMemo(() => {
-    if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;
-    return calculatePriceImpact(
-      intent.quotedFromAmount ?? amountBigInt.toString(),
+  // A refused quote states its own: `quotedFromAmount` is still the last
+  // solvable quote's.
+  // The same token on both sides trades one for one: no rate needed. These two
+  // rates are the check's alone: they can be hours old, and that 1 is no price.
+  const sameToken = fromToken.symbol === toToken.symbol;
+  const fromRate = sameToken ? 1 : lossCheckPrices[fromToken.symbol]?.price;
+  const toRate = sameToken ? 1 : lossCheckPrices[toToken.symbol]?.price;
+  const refused = intent.quote?.canSolve === false;
+  const refusedFromAmount = refused ? intent.quote?.fromAmount : undefined;
+  const values = useMemo(() => {
+    if (!intent.quote?.toAmount || amountBigInt === 0n) return null;
+    // A payout of nothing is a total loss at any rate. A refused quote's 0 only
+    // means it names no payout, and its own reason is what to show.
+    if (/^0+$/.test(intent.quote.toAmount)) return refused ? null : { paid: 1n, received: 0n };
+    return quoteValues(
+      refusedFromAmount ?? intent.quotedFromAmount ?? amountBigInt.toString(),
       intent.quote.toAmount,
       fromToken.decimals,
       toToken.decimals,
-      fromLivePrice,
-      toLivePrice,
+      fromRate,
+      toRate,
     );
   }, [
     intent.quote?.toAmount,
+    refused,
+    refusedFromAmount,
     intent.quotedFromAmount,
     amountBigInt,
     fromToken.decimals,
     toToken.decimals,
-    fromLivePrice,
-    toLivePrice,
+    fromRate,
+    toRate,
   ]);
+  const fromLivePrice = livePrices[fromToken.symbol]?.price;
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
-  const excessiveSlippage = intent.quote != null && priceImpactPct > MAX_PRICE_IMPACT_PERCENT;
+  const excessiveSlippage = useHeld(excessiveLoss(values), sliding);
+  // Held with the check it explains: a slide never changes its words.
+  const lossCopy = useHeld(excessiveLossCopy(values, intent.quote?.costBps), sliding);
 
   // Clearing an input revokes pre-dispatch allocation identity without quoting
   // zero. Never clear an issued deposit or an in-flight settlement this way.
@@ -288,6 +353,7 @@ export function useSwapAmount({
   useEffect(() => {
     if (
       !flowOpen &&
+      !sliding &&
       anchoredAmount === 0n &&
       (intent.status === "idle" ||
         intent.status === "quoting" ||
@@ -297,7 +363,7 @@ export function useSwapAmount({
     ) {
       intent.requestQuote("0");
     }
-  }, [anchoredAmount, flowOpen, intent.status, intent.requestQuote]);
+  }, [anchoredAmount, flowOpen, sliding, intent.status, intent.requestQuote]);
 
   // An amount outside the route's bounds is never quoted, so a quote held for
   // an earlier amount would still show its payout and fee: clear it. Pay side
@@ -308,6 +374,7 @@ export function useSwapAmount({
   useEffect(() => {
     if (
       !flowOpen &&
+      !sliding &&
       anchor === "pay" &&
       orderOutOfBounds &&
       holdsQuote &&
@@ -325,6 +392,7 @@ export function useSwapAmount({
     holdsQuote,
     amountBigInt,
     flowOpen,
+    sliding,
     intent.quotedAmount,
     intent.status,
     intent.requestQuote,
@@ -333,7 +401,30 @@ export function useSwapAmount({
   // Quotes work even when disconnected (read-only exploration). Skip routes the
   // solver structurally cannot fill and amounts below its stable minimum. A maximum
   // is quote-time inventory state and must always round-trip to the solver.
+  // A drag asks once, when it lets go of something else than it took.
+  const asks = [
+    anchor,
+    receiveBigInt,
+    receiveEditable,
+    amountBigInt,
+    routeBlocked,
+    orderOutOfBounds,
+    recipientInvalid,
+    stealthSelectionRevision,
+    intent.requestQuote,
+    flowOpen,
+  ];
+  const asked = useRef<readonly unknown[]>([]);
+  const slid = useRef(false);
   useEffect(() => {
+    if (sliding) {
+      slid.current = true;
+      return;
+    }
+    const unmoved = slid.current && asks.every((input, i) => Object.is(input, asked.current[i]));
+    slid.current = false;
+    asked.current = asks;
+    if (unmoved) return;
     // Under an open confirm modal the amount is not editable, so skip the
     // input-driven re-quote. The refresh timer keeps the quote live in SILENT mode
     // (see `paused: flowOpen` above) -- this guard just avoids a redundant
@@ -350,18 +441,13 @@ export function useSwapAmount({
     if (amountBigInt > 0n && !routeBlocked && !orderOutOfBounds && !recipientInvalid) {
       intent.requestQuote(amountBigInt.toString());
     }
-  }, [
-    anchor,
-    receiveBigInt,
-    receiveEditable,
-    amountBigInt,
-    routeBlocked,
-    orderOutOfBounds,
-    recipientInvalid,
-    stealthSelectionRevision,
-    intent.requestQuote,
-    flowOpen,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sliding, ...asks]);
+
+  // After the effects above: what they ask for replaces what came due meanwhile.
+  useEffect(() => {
+    if (!sliding) intent.holdQuotes(false);
+  }, [sliding, intent.holdQuotes]);
 
   // A route that does not serve exact-output cannot hold a receive anchor: the
   // flip's exact-input stand-in (or the input already shown) becomes the pay
@@ -485,18 +571,17 @@ export function useSwapAmount({
     [nativeEthBalance],
   );
 
-  const handlePreset = (percent: number): void => {
+  const fillBalance = (): void => {
     if (amountLocked) return;
     if (!isConnected) {
       showToast(UI.CONNECT_PROMPT, "error");
       return;
     }
     if (currentBalance === null) {
-      showToast(`The ${fromToken.symbol} balance hasn't loaded`, "error");
+      showToast(`The ${tokenLabel(fromToken.symbol)} balance hasn't loaded`, "error");
       return;
     }
-    const maxAmount = (currentBalance * BigInt(percent)) / 100n;
-    setAmount(presetAmountText(maxAmount, fromToken.decimals));
+    setAmount(presetAmountText(currentBalance, fromToken.decimals));
   };
 
   // Reject sign characters outright: a trade amount is never negative, so a
@@ -518,6 +603,61 @@ export function useSwapAmount({
     setReceiveText(raw.replace(/[-+]/g, ""));
     setPayText("");
   };
+
+  // Count in atomic units so the right end and balance Max fill every decimal.
+  const textOf = (value: bigint): string => presetAmountText(value, fromToken.decimals);
+  const slider: PaySlider = {
+    high: currentBalance ?? 0n,
+    amount: amountBigInt > 0n ? amountBigInt : undefined,
+    textOf,
+    onAmount: (value) => {
+      if (amountLocked) return;
+      const text = textOf(value);
+      setSlidText(text);
+      // A drag is one edit, made when it lets go: a scroll makes none.
+      if (beforeSlide.current === null) {
+        setAmount(text);
+        return;
+      }
+      receiveFallback.current = null;
+      setAnchor("pay");
+      setPayText(text);
+    },
+    onCancel: (text) => {
+      const before = beforeSlide.current;
+      if (before === null) return;
+      beforeSlide.current = null;
+      receiveFallback.current = before.fallback;
+      setSlidText(null);
+      setAnchor(before.anchor);
+      setReceiveText(before.receive);
+      setPayText(text);
+    },
+    onDrag: (dragging) => {
+      if (dragging) {
+        beforeSlide.current = {
+          anchor,
+          receive: receiveAmount,
+          fallback: receiveFallback.current,
+        };
+        setSlidFrom(intent.error ? amount : null);
+        // Now, not after a render: a reply could land in between.
+        intent.holdQuotes(true);
+      } else if (beforeSlide.current !== null) {
+        beforeSlide.current = null;
+        onAmountEdit?.();
+      }
+      setSliding(dragging);
+    },
+  };
+  const quoteOutslid =
+    sliding ||
+    (slidText === amount &&
+      anchor === "pay" &&
+      quotedFromAmount !== null &&
+      quotedFromAmount !== amountBigInt.toString());
+
+  const slideAsks = slidFrom !== null && slidFrom !== amount;
 
   const anchorReceive = useCallback(
     (text: string, fallbackPay: string): void => {
@@ -592,10 +732,11 @@ export function useSwapAmount({
       ? amountTooSmallGuidance({
           quote: intent.quote,
           fromSymbol: fromToken.symbol,
+          fromDecimals: fromToken.decimals,
           fromPriceUsd: prices[fromToken.symbol],
         })
       : null;
-  }, [intent.error, intent.quote, fromToken.symbol, prices]);
+  }, [intent.error, intent.quote, fromToken.symbol, fromToken.decimals, prices]);
 
   // One tap onto the served minimum: fills the pay field through the ordinary
   // input path, so the debounced re-quote and every validation run exactly as
@@ -617,16 +758,21 @@ export function useSwapAmount({
     if (declined === null || !declineMatchesOrigin(declined, fromChainId, fromToken.address)) {
       return null;
     }
-    return amountTooLargeGuidance({
+    const guidance = amountTooLargeGuidance({
       quote: intent.quote,
       fromSymbol: fromToken.symbol,
       fromDecimals: fromToken.decimals,
-      // A live print only: the static fallback (WETH $3,200 while the feed is
-      // down) would size the retry off a made-up price. USD stables still
-      // read $1 inside amountTooLargeGuidance.
+      // A live print only: an old price would size the retry wrong. USD
+      // stables still read $1 inside amountTooLargeGuidance.
       fromPriceUsd: fromLivePrice,
       fromAmount: declined.fromAmount,
     });
+    // One `Max` at a time, the one that can work: over the balance, this is not it.
+    return guidance &&
+      currentBalance !== null &&
+      parseTokenAmount(guidance.prefillAmount, fromToken.decimals) > currentBalance
+      ? null
+      : guidance;
   }, [
     intent.error,
     intent.quote,
@@ -636,6 +782,7 @@ export function useSwapAmount({
     fromToken.symbol,
     fromToken.decimals,
     fromLivePrice,
+    currentBalance,
   ]);
 
   const handleReduceToMaximum = (): void => {
@@ -683,8 +830,12 @@ export function useSwapAmount({
     pickerWallet,
     liveUsd,
     amount,
+    slider,
+    sliding,
+    quoteOutslid,
+    slideAsks,
     handleAmountChange,
-    handlePreset,
+    fillBalance,
     amountBigInt,
     currentBalance,
     destinationBalance,
@@ -699,6 +850,7 @@ export function useSwapAmount({
     orderOutOfBounds,
     orderBoundsNotice,
     excessiveSlippage,
+    lossCopy,
     amountGuidance,
     handleIncreaseToMinimum,
     amountCapGuidance,

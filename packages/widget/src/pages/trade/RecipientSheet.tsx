@@ -13,6 +13,7 @@ import { RecipientChip } from "../send/RecipientChip.js";
 import { checkedAddress } from "../../utils/format.js";
 import { useRecipientDeps } from "../send/useSendRecipient.js";
 import { ScanRecipient } from "../send/ScanRecipient.js";
+import { STEALTH_SEND_COPY } from "../send/stealth/copy.js";
 import type { WidgetLook } from "../../look.js";
 
 export function recipientLabel(input: string): string {
@@ -20,6 +21,8 @@ export function recipientLabel(input: string): string {
 }
 
 export function recipientIssue(recipient: ResolvedRecipient, mode: SettlementType): string | null {
+  // They have Stealth, but not one we can read: never their public address instead.
+  if (recipient.stealthUnreadable) return STEALTH_SEND_COPY.cantPay;
   if (mode === "shielded" && !recipient.shieldedAlias) return "Enter a zk.money tag for Shielded.";
   if (mode === "stealth" && !recipient.stealthMetaAddress) {
     return `${recipient.name ?? recipientLabel(recipient.input)} can't receive Stealth yet`;
@@ -54,7 +57,7 @@ export function RecipientSheet({
   onSelect,
   onClose,
   portalTarget,
-  look = "classic",
+  look,
 }: {
   selected: ResolvedRecipient | null;
   mode: SettlementType;
@@ -65,7 +68,7 @@ export function RecipientSheet({
    * Candidate D (`look.ts`): the recipient sub-page, "Recipient · To", with
    * Cancel and Done; a QR scan for a zk.money link. Classic is unchanged.
    */
-  look?: WidgetLook;
+  look: WidgetLook;
 }) {
   const titleId = useId();
   const fieldId = useId();
@@ -83,8 +86,9 @@ export function RecipientSheet({
   const issue = resolved ? recipientIssue(resolved, mode) : null;
   // The Stealth issue line starts with the unnamed address itself; a chip
   // beside it would only repeat it. A named recipient's chip still shows the
-  // address the name resolved to, and the other modes' lines name nobody.
-  const chip = resolved && !(mode === "stealth" && issue && !resolved.name);
+  // address the name resolved to, and the other lines name nobody.
+  const chip =
+    resolved && !(mode === "stealth" && issue && !resolved.name && !resolved.stealthUnreadable);
 
   // Stable, so the scanner's camera effect (keyed on it) is not restarted by
   // every render.

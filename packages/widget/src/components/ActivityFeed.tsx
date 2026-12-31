@@ -10,6 +10,7 @@ import type { SwapActivityItem } from "../types/activity.js";
 import { isReportableSwapStatus, isRetryableSwapStatus } from "../types/activity.js";
 import { formatTokenAmount, truncateAddress } from "../utils/format.js";
 import {
+  tokenLabel,
   EXTENDED_CHAIN_NAMES,
   getExplorerTxUrl,
   isCantonDestinationChainId,
@@ -34,16 +35,12 @@ import { NO_FUNDS_MOVED_NOTICE } from "../lib/errorCategory.js";
 import { buildHistoryFailureRef } from "../lib/swapFlowPhase.js";
 import type { SelectableChainId, IntentStatus } from "../types/intent.js";
 import { UI } from "../constants.js";
-import {
-  APP_VERSION,
-  DEPOSIT_ATTESTATION_PIN,
-  RECIPIENT_RECEIPTS_LIVE,
-  WIDGET_LOOK,
-} from "../config.js";
+import { APP_VERSION, DEPOSIT_ATTESTATION_PIN, RECIPIENT_RECEIPTS_LIVE } from "../config.js";
 import { isAwaitingRecipient, receiptCommand } from "../lib/recipientReceipt.js";
 import { ReceiptCommand } from "./ReceiptCommand.js";
 import { useSettlements } from "../hooks/useSettlements.js";
-import { usePrices } from "../hooks/usePrices.js";
+import { totalUsd, usePrices } from "../hooks/usePrices.js";
+import { useLook } from "../hooks/useLook.js";
 import { swapUsd, estimatedFeeUsd } from "../lib/activityValue.js";
 import {
   ActivityRow,
@@ -268,8 +265,8 @@ function SwapRow({
           : undefined);
   const toZkMoney =
     recipientTag !== null || data.destinationType === "aztec" || data.settlementType === "shielded";
-  const received = toAmount && `${toAmount} ${toSymbol}`;
-  const exact = `${fromAmount} ${fromSymbol}`;
+  const received = toAmount && `${toAmount} ${tokenLabel(toSymbol)}`;
+  const exact = `${fromAmount} ${tokenLabel(fromSymbol)}`;
   // The line above already shows the amount, unless it had to shorten it.
   const shortened = amountShortened(fromAmount);
   const toSomeone = !!payee || data.stealthPayee === "other";
@@ -514,7 +511,7 @@ function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
       type="Send"
       icons={explorer && <IconLink label="View transaction" href={explorer} />}
     >
-      {amountShortened(amount) && <p>{`${amount} ${data.symbol}`}</p>}
+      {amountShortened(amount) && <p>{`${amount} ${tokenLabel(data.symbol)}`}</p>}
       <AddressValue value={data.recipient} label="Recipient" />
     </ActivityRow>
   );
@@ -522,7 +519,7 @@ function SendRow({ item, ...row }: LocalRowProps & { item: SendActivityItem }) {
 
 const moneyText = ({ asset, atomic }: RampOperationSummary["pay"]): string =>
   `${formatTokenAmount(BigInt(atomic), asset.decimals, asset.decimals)} ${
-    asset.kind === "crypto" ? asset.symbol : asset.currency
+    asset.kind === "crypto" ? tokenLabel(asset.symbol) : asset.currency
   }`;
 
 function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; result?: string } {
@@ -540,7 +537,10 @@ function purchaseRow(purchase: RampOperationSummary): { status: RowStatus; resul
   }
   switch (purchase.state) {
     case "completed":
-      return { status: "Done", result: `${moneyText(purchase.pay)} paid` };
+      return {
+        status: purchase.terminal ? "Done" : "Pending",
+        result: `${moneyText(purchase.pay)} paid`,
+      };
     case "in_doubt":
       return { status: "Unconfirmed", result: "Don’t pay again." };
     case "failed":
@@ -718,12 +718,13 @@ function SignInPrompt({
   onSignIn: () => void;
   compact?: boolean;
 }) {
+  const look = useLook();
   return (
     <div className={compact ? "activity-signin activity-signin--compact" : "activity-signin"}>
       <button className="btn btn--ghost btn--sm" onClick={onSignIn} disabled={isSigningIn}>
         {isSigningIn
           ? "Check wallet…"
-          : WIDGET_LOOK === "candidate-d"
+          : look === "candidate-d"
             ? "Load history (no gas)"
             : "Sign in to load history"}
       </button>
@@ -754,12 +755,13 @@ export function ActivityFeed({
   claimableCount: claimableOverride,
   embedded = false,
 }: ActivityFeedProps) {
+  const look = useLook();
   const [open, setOpen] = useState(false);
   const historyId = useId();
   const [expandedIds, setExpandedIds] = useState(new Set<string>());
   const { claimableCount: serverClaimableCount } = useSettlements();
   const claimableCount = claimableOverride ?? serverClaimableCount;
-  const { prices } = usePrices();
+  const { prices, isLive } = usePrices();
   const linksSignInAction = useMemo<LinksSignInAction>(
     () => ({ kind: "sign_in", onSignIn, isSigningIn }),
     [onSignIn, isSigningIn],
@@ -811,11 +813,14 @@ export function ActivityFeed({
   // Lifetime volume (sum of priced USD-in) + swap count for the header stat.
   const volumeUsd = useMemo(
     () =>
-      activities.reduce((sum, a) => {
-        const t = getTokenInfo(a.data.fromToken, a.data.fromChainId);
-        return sum + (t ? (usd(a.data.fromAmount, t.decimals, t.symbol) ?? 0) : 0);
-      }, 0),
-    [activities, usd],
+      totalUsd(
+        activities.flatMap(({ data }) => {
+          const t = getTokenInfo(data.fromToken, data.fromChainId);
+          return t ? [{ symbol: t.symbol, usd: usd(data.fromAmount, t.decimals, t.symbol) }] : [];
+        }),
+        isLive,
+      ),
+    [activities, usd, isLive],
   );
 
   // Auto-expand while a swap is live so the user can watch it settle.
@@ -889,7 +894,7 @@ export function ActivityFeed({
   const showSkeletons = isLoading && (historyRows?.length ?? count) === 0;
   // Candidate D: the history stays shut under a "History" toggle until asked
   // for (owner rule), like classic's summary row; a live swap still opens it.
-  const historyToggle = localHistory !== undefined && WIDGET_LOOK === "candidate-d" && !embedded;
+  const historyToggle = localHistory !== undefined && look === "candidate-d" && !embedded;
   const bodyShown = embedded || (localHistory !== undefined && !historyToggle) || open;
 
   return (
@@ -938,7 +943,7 @@ export function ActivityFeed({
             <div className="activity-strip__toolbar">
               {!localHistory && isConnected && count > 0 && (
                 <span className="activity-strip__stat">
-                  <span>{fmtUsd(volumeUsd)} traded</span>
+                  <span>{volumeUsd === null ? "--" : fmtUsd(volumeUsd)} traded</span>
                   <span>
                     {count} {count === 1 ? "swap" : "swaps"}
                   </span>
@@ -1009,11 +1014,7 @@ export function ActivityFeed({
                   <ActivitySkeleton />
                 ) : historyRows.length === 0 ? (
                   <div className="activity-empty">
-                    <p>
-                      {WIDGET_LOOK === "candidate-d"
-                        ? "Your first swap shows here."
-                        : "Nothing yet"}
-                    </p>
+                    <p>{look === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}</p>
                   </div>
                 ) : (
                   <ul className="activity-history">
@@ -1057,9 +1058,7 @@ export function ActivityFeed({
               </>
             ) : count === 0 ? (
               <div className="activity-empty">
-                <p>
-                  {WIDGET_LOOK === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}
-                </p>
+                <p>{look === "candidate-d" ? "Your first swap shows here." : "Nothing yet"}</p>
               </div>
             ) : (
               <>

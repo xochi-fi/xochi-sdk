@@ -9,7 +9,7 @@
 
 import { useStepFocus } from "../stepFocus.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { getExplorerTxUrl } from "@xochi/client";
+import { tokenLabel, getExplorerTxUrl } from "@xochi/client";
 import type { RampAction, RampMoney, RampSnapshot, XochiRampPreview } from "@xochi/client";
 import { formatUnits } from "viem";
 import type { ExtendedChainId } from "../../types/intent.js";
@@ -206,7 +206,7 @@ export function RampRouteSteps({
     );
 
   if (state === "completed") {
-    const got = `${target?.amount ?? ""} ${target?.symbol ?? ""}`.trim();
+    const got = `${target?.amount ?? ""} ${tokenLabel(target?.symbol ?? "")}`.trim();
     const claiming = mode === "Stealth" && !payeeOther;
     return framed(
       <>
