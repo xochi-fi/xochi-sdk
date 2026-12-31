@@ -70,9 +70,12 @@ import {
 } from "../components/stealthCompletionContext.js";
 import { describeWaiting, waitingPayouts } from "../lib/waitingPayouts.js";
 import { AccountChip } from "../components/AccountChip.js";
+import { usePreferences } from "../hooks/usePreferences.js";
+import { useMediaQuery } from "./configurator/useMediaQuery.js";
 import { PreferencesChip } from "../components/preferences/PreferencesChip.js";
 import { useLocalSends } from "../hooks/useLocalSends.js";
-import { useLocalOfframps } from "../ramp/offramp/OfframpActivityList.js";
+import { useOfframpSnapshots } from "../ramp/offramp/OfframpActivityList.js";
+import { useRampAttention } from "../hooks/useRampAttention.js";
 import { useRampSummaries } from "../hooks/useRampSummaries.js";
 import { SwapPanel, type SwapPrefill, type TrustRowGuideControls } from "./trade/SwapPanel.js";
 import { PaymentAppSend } from "../ramp/offramp/PaymentAppSend.js";
@@ -132,7 +135,7 @@ import {
   getWalletToken,
   hasWalletSession,
 } from "../lib/walletSession.js";
-import { isChainId } from "@xochi/client";
+import { tokenLabel, isChainId } from "@xochi/client";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import type { SwapActivityItem } from "../types/activity.js";
 import { hostBridge } from "../lib/hostBridge.js";
@@ -303,7 +306,7 @@ export function Trade({
           ? `Sent with ${send.mode} to ${send.label}`
           : item.data.swapRecipientLabel || item.data.recipientTag
             ? `Sent to ${item.data.swapRecipientLabel ?? `@${item.data.recipientTag}`}`
-            : `${from} to ${to} swap complete`,
+            : `${tokenLabel(from)} to ${tokenLabel(to)} swap complete`,
         "success",
       );
     },
@@ -313,7 +316,7 @@ export function Trade({
     onComplete: handleSwapComplete,
   });
   const localSends = useLocalSends();
-  const localOfframps = useLocalOfframps();
+  const { activity: localOfframps, attention: receipts } = useOfframpSnapshots();
   const localRamps = useRampSummaries();
 
   // Subscribe to the user's authorized agents' streams. Verified agent activity
@@ -597,8 +600,38 @@ export function Trade({
     () => selectNavigation({ tab: "trade", mode: "offramp" }),
     [selectNavigation],
   );
+  const { observe, needs } = useRampAttention(
+    isConnected ? address : undefined,
+    localRamps,
+    receipts ?? [],
+  );
+  const attention = tabsShown && surfaces.modes.some(needs);
+  // Publish only aggregate transitions. The empty region precedes the words
+  // even on reload, and changing which level carries the dot never repeats them.
+  const [announce, setAnnounce] = useState(false);
+  useEffect(() => setAnnounce(attention), [attention]);
+  const modeTabs: WidgetTab<TradeMode>[] = surfaces.modes.map((mode) => ({
+    id: mode,
+    attention: needs(mode),
+    label: mode === "onramp" ? "Buy" : mode === "offramp" ? "Cash out" : "Swap",
+  }));
+  // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
+  // Buy | Cash out as Ramp's own choice when both are offered.
+  // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
+  const candidateD = widgetLook === "candidate-d";
+  const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
+  const shownModeTabs = candidateD
+    ? tradeMode !== "swap" && rampModes.length > 1
+      ? modeTabs.filter((tab) => tab.id !== "swap")
+      : []
+    : modeTabs;
+  const showModes = tabsShown && shownModeTabs.length > 0;
   const tabs: WidgetTab[] = [
-    { id: "trade" as const, label: "Trade" },
+    {
+      id: "trade" as const,
+      label: "Trade",
+      attention: attention && (selectedTab !== "trade" || !showModes),
+    },
     { id: "send" as const, label: "Transfer" },
     { id: "activity" as const, label: "Activity" },
   ].filter((t) => tabShown(t.id));
@@ -609,14 +642,6 @@ export function Trade({
       count: claimableCount,
       countLabel: "ready to claim",
     });
-  const modeTabs: WidgetTab<TradeMode>[] = surfaces.modes.map((mode) => ({
-    id: mode,
-    label: mode === "onramp" ? "Buy" : mode === "offramp" ? "Cash out" : "Swap",
-  }));
-  // Candidate D (`candidateDNav.ts`): Swap and Ramp in the section bar, and
-  // Buy | Cash out as Ramp's own choice when both are offered.
-  // The widget's look (`look.ts`), not the frame's `look` prop (EmbedLook).
-  const candidateD = widgetLook === "candidate-d";
   // Candidate D: Activity keeps the swap card's height (owner rule), read
   // from the Trade panel whenever it shows the swap card. Swap carries its
   // "Report a bug" row inside the card; Activity's sits under it, so that row
@@ -647,12 +672,11 @@ export function Trade({
     surface === selectedTab ||
     (selectedTab === "trade" && surface === tradeMode);
   useWidgetLook(widgetLook);
-  const rampModes = surfaces.modes.filter((mode) => mode !== "swap");
   const lastRampMode = useRef<TradeMode | undefined>(undefined);
   useEffect(() => {
     if (tradeMode !== "swap") lastRampMode.current = tradeMode;
   }, [tradeMode]);
-  const navTabs = candidateDNav({ tabs, modes: surfaces.modes });
+  const navTabs = candidateDNav({ tabs, modes: surfaces.modes, attention });
   const navActive = candidateDNavActive(selectedTab, tradeMode);
   const selectNav = (id: CandidateDNavId): void => {
     if (id === "swap") selectNavigation({ tab: "trade", mode: "swap" });
@@ -663,11 +687,6 @@ export function Trade({
       });
     else selectTab(id);
   };
-  const shownModeTabs = candidateD
-    ? tradeMode !== "swap" && rampModes.length > 1
-      ? modeTabs.filter((tab) => tab.id !== "swap")
-      : []
-    : modeTabs;
   const modePanelProps = (mode: TradeMode) => {
     if (!tabsShown) return { className: "widget-panel" } as const;
     // A mode with no tab showing (Candidate D's Swap, or a lone ramp mode) is
@@ -713,7 +732,7 @@ export function Trade({
       }
       const fromToken = findTokenBySymbol(chainId, symbol);
       if (!fromToken) {
-        showToast(`${symbol} can't be traded here.`, "error");
+        showToast(`${tokenLabel(symbol)} can't be traded here.`, "error");
         return;
       }
       retryNonce.current += 1;
@@ -933,6 +952,7 @@ export function Trade({
           onSendHeld={sendHeld}
           titleRef={claimsTitle}
           arriving={stealthClaim.arriving}
+          arrivalFor={stealthClaim.arrivalFor}
           claimAllProgress={stealthClaim.claimAllProgress}
           requiresClaimCli={stealthClaim.requiresClaimCli}
           claimBlock={stealthClaim.claimBlock}
@@ -1078,8 +1098,30 @@ export function Trade({
     setSendQuoteRecipient(recipient);
   };
 
+  const short = useMediaQuery("(max-height: 629px)", false);
+  const { save } = usePreferences();
+  const compactBar = short && !candidateD && !save;
+  const cardWallet =
+    candidateD &&
+    ((selectedTab === "trade" && tradeMode === "swap") ||
+      (selectedTab === "send" && showSendQuote && !receive));
+  // Stable keys preserve the open sheet when resizing reorders the controls.
+  const controls = [
+    !hostOwnsWalletUi && !cardWallet && <AccountChip key="account" />,
+    <PreferencesChip
+      key="preferences"
+      walletSettings={enableHighFeeAcknowledgement && !candidateD}
+      compact={compactBar}
+    />,
+  ];
+
   return (
-    <WidgetPlaces look={widgetLook} tabsShown={tabsShown} openClaim={showStealthFunds}>
+    <WidgetPlaces
+      look={widgetLook}
+      tabsShown={tabsShown}
+      openClaim={showStealthFunds}
+      observeRamp={observe}
+    >
       <ClaimInXochiAppContext value={claimInXochiApp}>
         <StealthCompletionContext value={stealthCompletion}>
           <main
@@ -1095,7 +1137,7 @@ export function Trade({
             {/* Top row at the card's width: the tabs, plus the connected wallet's
           account chip. The card's own CTA is the one connect action, so the
           chip renders nothing while disconnected (and the row collapses). */}
-            <div className="widget-bar">
+            <div className={compactBar ? "widget-bar widget-bar--compact" : "widget-bar"}>
               {tabsShown &&
                 (candidateD ? (
                   <WidgetTabs
@@ -1112,13 +1154,7 @@ export function Trade({
                     onSelect={selectTab}
                   />
                 ))}
-              {/* Candidate D's Swap card carries the wallet itself (its From
-                  chip and wallet sheet, D6): no second chip above it. */}
-              {!hostOwnsWalletUi &&
-                !(candidateD && selectedTab === "trade" && tradeMode === "swap") && <AccountChip />}
-              {/* Opened directly only: a host owns the picker when framed.
-                  Candidate D's high-fee reset lives in the wallet sheet. */}
-              <PreferencesChip walletSettings={enableHighFeeAcknowledgement && !candidateD} />
+              {compactBar && tabsShown ? controls.reverse() : controls}
             </div>
 
             {tabsShown && tabs.length === 0 && (
@@ -1129,7 +1165,7 @@ export function Trade({
 
             {tabShown("trade") && (
               <div {...panelProps("trade")} ref={candidateD ? tradePanelRef : undefined}>
-                {tabsShown && (!candidateD || shownModeTabs.length > 0) && (
+                {showModes && (
                   <div className="widget-bar">
                     <WidgetTabs
                       baseId={modesBaseId}
@@ -1425,6 +1461,10 @@ export function Trade({
                               <ActivityFeed
                                 activities={activities}
                                 localHistory={{
+                                  claims:
+                                    STEALTH_CLAIM_LIVE && !claimInXochiApp
+                                      ? stealthClaim.receipts
+                                      : [],
                                   sends: localSends,
                                   purchases: localRamps,
                                   cashOuts: localOfframps,
@@ -1460,6 +1500,8 @@ export function Trade({
                         <ActivityFeed
                           activities={activities}
                           localHistory={{
+                            claims:
+                              STEALTH_CLAIM_LIVE && !claimInXochiApp ? stealthClaim.receipts : [],
                             sends: localSends,
                             purchases: localRamps,
                             cashOuts: localOfframps,
@@ -1555,6 +1597,15 @@ export function Trade({
                 />
               )}
           </main>
+          <span
+            className="sr-only"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            hidden={!attention && !announce}
+          >
+            {attention && announce ? "Your payment needs attention." : ""}
+          </span>
         </StealthCompletionContext>
       </ClaimInXochiAppContext>
     </WidgetPlaces>

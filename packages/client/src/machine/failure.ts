@@ -15,6 +15,7 @@
  */
 
 import type { IntentStatus, SettlementOption, SettlementType } from "../shared/index.js";
+import { NEEDS_WALLET, UNEXPLAINED_REFUSAL } from "../shared/quoteErrors.js";
 import type { StructuredError } from "./state.js";
 
 export type Failure = FailureDetail & {
@@ -133,10 +134,14 @@ const failure = (detail: FailureDetail): Failure => ({ ...detail, retryable: ret
  */
 export function classifyFailure(error: string | StructuredError, errorCategory?: string): Failure {
   const message = typeof error === "string" ? error : error.message || "";
-  if (errorCategory) return byCategory(errorCategory, message);
-  if (typeof error !== "string" && error.code) {
-    if (error.code === 503) return failure(structured503(message) ?? { kind: "busy" });
-    return failure(byStatus(error.code));
+  const code = typeof error === "string" ? undefined : error.code;
+  // `unknown` explains nothing, so an HTTP failure still reads as its status.
+  if (errorCategory && !(code && errorCategory === "unknown")) {
+    return byCategory(errorCategory, message);
+  }
+  if (code) {
+    if (code === 503) return failure(structured503(message) ?? { kind: "busy" });
+    return failure(byStatus(code));
   }
   return failure(byMessage(message));
 }
@@ -173,12 +178,6 @@ function byCategory(category: string, message: string): Failure {
       return failure(pairDecline(message) ?? { kind: "route_unsupported" });
     case "pair_unsupported":
       return failure({ kind: "pair_unsupported", advice: "Pick a different pair." });
-    case "unknown": {
-      // The Worker could not classify the solver's reason; its prose may
-      // still carry a known cause. Unrecognized prose stays final.
-      const detail = byMessage(message);
-      return failure(detail.kind === "unrecognized" ? { kind: "declined", message } : detail);
-    }
     default:
       return failure({ kind: "declined", message });
   }
@@ -256,6 +255,9 @@ function minimumAdviceOf(message: string): string | null {
 }
 
 function byMessage(error: string): FailureDetail {
+  // This client's own sentences. Their "quote" is not an expiry.
+  if (error === UNEXPLAINED_REFUSAL || error === NEEDS_WALLET)
+    return { kind: "declined", message: error };
   const lower = error.toLowerCase();
 
   // A Riddler 401 (a can_solve:false "unauthorized: Authentication required",

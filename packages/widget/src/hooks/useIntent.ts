@@ -239,7 +239,11 @@ export interface UseIntentReturn {
   requestQuote: (amount: string, side?: AmountSide) => void;
   /** Allocate the currently priced Tron route. Idempotent across transient retries. */
   allocateDepositRoute: () => Promise<boolean>;
-  sign: () => void;
+  /**
+   * Sign the held quote. Given the quote the caller drew, sign only that one: a newer
+   * one may have landed and not be on screen yet. True when it began.
+   */
+  sign: (shown?: UseIntentReturn["quote"]) => boolean;
   /**
    * Stop waiting on a wallet prompt and keep the reviewed quote available.
    * True when the sign ceremony ended; false when the intent had already left
@@ -1210,9 +1214,17 @@ export function useIntent(params: UseIntentParams): UseIntentReturn {
     [rt, settlementAuthorized],
   );
 
-  const sign = useCallback((): void => {
-    if (settlementAuthorized) dispatch({ type: "SignRequested" });
-  }, [dispatch, settlementAuthorized]);
+  const sign = useCallback<UseIntentReturn["sign"]>(
+    (shown) => {
+      if (!settlementAuthorized) return false;
+      if (shown !== undefined && shown !== rt.model.intent.quote) return false;
+      dispatch({ type: "SignRequested" });
+      const { status } = rt.model.intent;
+      // A deposit route signs nothing: its address is the next step.
+      return status === "signing" || status === "awaiting_deposit";
+    },
+    [rt, dispatch, settlementAuthorized],
+  );
   const cancelSign = useCallback((): boolean => {
     if (rt.model.intent.status !== "signing") return false;
     dispatch({ type: "CancelSignRequested" });

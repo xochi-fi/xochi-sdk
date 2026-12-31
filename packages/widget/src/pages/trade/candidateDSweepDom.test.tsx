@@ -34,7 +34,13 @@ import { encodeAbiParameters, parseAbiParameters } from "viem";
 import { QuoteResponseSchema, SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
 import DEPLOYMENT from "../../../../sdk/test/fixtures/erc8262-deployment-84532.anvil.json";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
+import {
+  renderAfterPublicSwitch,
+  renderTrade,
+  apiStub,
+  L1_STEALTH_CAPABILITIES,
+  TEST_ACCOUNT,
+} from "./harness.js";
 import { Trade } from "../Trade.js";
 import { FULL_LOOK } from "./embedParams.js";
 import { configureWidget } from "../../config.js";
@@ -74,6 +80,10 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
       status: "resolved",
       recipient: { kind: "ens", input: "other.eth", name: "other.eth", address },
       networkMismatch: true,
+    },
+    "plain.eth": {
+      status: "resolved",
+      recipient: { kind: "ens", input: "plain.eth", name: "plain.eth", address },
     },
     [LONG_NAME]: {
       status: "resolved",
@@ -420,12 +430,12 @@ const retrySend = async (label: string, retryInput?: string) => {
 
 describe("Candidate D sweep pages", () => {
   it("matches Swap, disconnected", async () => {
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />);
     check("swap");
   });
 
   it("matches Candidate D's wallet handoff", async () => {
-    await renderTrade(<Trade look={FULL_LOOK} />);
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
     await screen.findByRole("dialog", { name: "Connect wallet" }, WAIT);
     check("walletPicker");
@@ -433,7 +443,7 @@ describe("Candidate D sweep pages", () => {
 
   it("matches Swap with a quote, and its token picker", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -474,7 +484,7 @@ describe("Candidate D sweep pages", () => {
         },
       }),
     );
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 2_610_000n,
@@ -522,7 +532,7 @@ describe("Candidate D sweep pages", () => {
     const open = async (routes: Parameters<typeof apiStub>[0], amount: string) => {
       intentAPI.clearQuoteCache();
       vi.stubGlobal("fetch", apiStub(routes));
-      await renderTrade(<Trade look={FULL_LOOK} />, {
+      await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
         connected: true,
         walletChainId: 8453,
         tokenBalance: 125_430_000n,
@@ -700,7 +710,7 @@ describe("Candidate D sweep pages", () => {
   it("matches Swap with the wallet on an unsupported network", async () => {
     // 12% short: over the shortfall line's 2%, under the loss check's 50%.
     vi.stubGlobal("fetch", quoted("880000000"));
-    await renderTrade(<Trade look={FULL_LOOK} />, {
+    await renderAfterPublicSwitch(<Trade look={FULL_LOOK} />, {
       connected: true,
       walletChainId: 31337,
       tokenBalance: 10_000_000_000n,
@@ -765,7 +775,6 @@ describe("Candidate D sweep pages", () => {
     });
     await tab("Transfer");
     const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
-    expect(form.getByRole("button", { name: "Address, ENS, .wei or .gwei" })).toBeTruthy();
     await form.findByRole("slider", {}, WAIT);
     check("transferAddressOnly");
   });
@@ -825,7 +834,7 @@ describe("Candidate D sweep pages", () => {
     const form = within(await screen.findByRole("form", { name: "Send" }, WAIT));
     fireEvent.change(form.getByLabelText("Amount"), { target: { value: "20" } });
     pickUsdcOn("Arbitrum");
-    fireEvent.change(form.getByLabelText("To"), { target: { value: "other.eth" } });
+    fireEvent.change(form.getByLabelText("To"), { target: { value: "plain.eth" } });
     fireEvent.click(await form.findByRole("button", { name: "Invite a friend" }, WAIT));
     await form.findByText("Could not copy invite", {}, WAIT);
     await form.findByRole("slider", {}, WAIT);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UseIntentReturn } from "../../hooks/useIntent.js";
 import type { QuoteResponse, Token } from "../../types/intent.js";
+import { tokenLabel } from "@xochi/client";
 import {
   formatTokenAmount,
   payoutDisplayDecimals,
@@ -26,7 +27,7 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
   };
   const format = (amount: string, token: Token) => {
     const value = BigInt(amount);
-    return `${display(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${token.symbol}`;
+    return `${display(value, token.decimals, payoutDisplayDecimals(value, token.decimals))} ${tokenLabel(token.symbol)}`;
   };
   const payout = BigInt(toAmount);
   return {
@@ -46,6 +47,7 @@ export function highFeeTerms(quote: QuoteResponse, origin: Token, destination: T
 type HighFeeReview = NonNullable<UseIntentReturn["highFeeReview"]>;
 
 export function HighFeeReviewCard({
+  classicSend,
   candidateD = false,
   saysPay = false,
   highFeeReview,
@@ -57,6 +59,7 @@ export function HighFeeReviewCard({
 }: {
   /** Less what its From and To cards show just above, and side by side. */
   candidateD?: boolean;
+  classicSend?: boolean;
   /** From does not show the reviewed amount: the one to receive was typed. */
   saysPay?: boolean;
   highFeeReview: HighFeeReview;
@@ -87,7 +90,7 @@ export function HighFeeReviewCard({
   );
   return (
     <div className={`decline-guidance ${candidateD ? "high-fee-review" : ""}`.trim()}>
-      {candidateD && signInFailed ? (
+      {(candidateD || classicSend) && signInFailed ? (
         <p className="decline-guidance__title high-fee-review__failed" role="status">
           Sign-in failed. Try again.
         </p>
@@ -114,22 +117,33 @@ export function HighFeeReviewCard({
           </>
         ) : (
           <>
-            <dt>You pay</dt>
-            <dd>{reviewedTerms.pay}</dd>
+            {(!classicSend || saysPay) && (
+              <>
+                <dt>You pay</dt>
+                <dd>{reviewedTerms.pay}</dd>
+              </>
+            )}
             <dt>All-in fee</dt>
             <dd>{reviewedTerms.feeUsd}</dd>
-            <dt>You receive</dt>
-            <dd>{reviewedTerms.receive}</dd>
+            {!classicSend && (
+              <>
+                <dt>You receive</dt>
+                <dd>{reviewedTerms.receive}</dd>
+              </>
+            )}
             <dt>Minimum</dt>
             <dd>{reviewedTerms.minimum}</dd>
           </>
         )}
       </dl>
-      {!candidateD && signInFailed && <p role="status">Sign-in failed. Try again.</p>}
+      {!candidateD && !classicSend && signInFailed && (
+        <p role="status">Sign-in failed. Try again.</p>
+      )}
       {candidateD && notNow}
       <button
         type="button"
         className="btn btn--primary high-fee-review__action"
+        data-sign-in={classicSend && highFeeReview.needsSignIn ? "" : undefined}
         onClick={() => {
           if (!highFeeReview.needsSignIn) {
             acknowledge(highFeeReview);

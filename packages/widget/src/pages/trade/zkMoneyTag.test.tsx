@@ -714,6 +714,47 @@ describe("zk.money destination", () => {
     expect(retry === main()).toBe(candidateD());
   });
 
+  it("keeps the lookup's retry while the slider is held under the minimum", async () => {
+    const capabilities = {
+      body: {
+        ...CAPABILITIES.body,
+        capabilities: { ...CAPABILITIES.body.capabilities, order_bounds_usd: { min: 30 } },
+      },
+    };
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, [], 200, capabilities));
+    const { config } = await renderTrade(<SwapPanel />, {
+      connected: true,
+      tokenBalance: 100_000_000n,
+    });
+    stubTagLookup(config).resolveAlias.mockRejectedValue(new Error("no RPC"));
+    fireEvent.click(await offeredZkMoneyShortcut());
+    fireEvent.change(tagField(), { target: { value: `@${TAG}` } });
+    await screen.findByRole("button", { name: "Retry lookup" }, WAIT);
+    const main = () => document.querySelector(".submit-btn")?.textContent;
+    fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1" } });
+    await waitFor(() => expect(main()).toBe("Adjust amount"), WAIT);
+    const slider = await screen.findByRole("slider", { name: "Choose amount" }, WAIT);
+    vi.spyOn(slider, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 220, 44));
+    fireEvent.pointerDown(slider, { clientX: 12, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 50, pointerId: 1 });
+    fireEvent.change(slider, { target: { value: "20" } });
+    expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("20");
+    // Candidate D's main button is the retry; classic's never was.
+    expect(main() === "Retry lookup").toBe(candidateD());
+    fireEvent.pointerUp(window, { clientX: 50, pointerId: 1 });
+    await waitFor(() => expect(main()).toBe("Adjust amount"), WAIT);
+  });
+
+  it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {
+    const long = "a-very-long-zk-money-tag-of-many-characters";
+    await quoteToTag(unresolved, true, 200, `@${long}`);
+    await waitFor(() => expect(tagAnswer()).not.toBeNull(), WAIT);
+    expect(tagAnswer()?.textContent).toBe(
+      `@${candidateD() ? "a-very-lon…ters" : long} not found. Check the spelling.`,
+    );
+    expect(tagField().value).toBe(`@${long}`);
+  });
+
   it("says zk.money's most per send, in place of a wrong reason", async () => {
     await quoteToTag(
       quoteWire({
@@ -732,16 +773,7 @@ describe("zk.money destination", () => {
       WAIT,
     );
     expect(document.body.textContent).not.toContain("Quote expired");
-  });
-
-  it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {
-    const long = "a-very-long-zk-money-tag-of-many-characters";
-    await quoteToTag(unresolved, true, 200, `@${long}`);
-    await waitFor(() => expect(tagAnswer()).not.toBeNull(), WAIT);
-    expect(tagAnswer()?.textContent).toBe(
-      `@${candidateD() ? "a-very-lon…ters" : long} not found. Check the spelling.`,
-    );
-    expect(tagField().value).toBe(`@${long}`);
+    expect(document.querySelector(".error-retry-btn")).toBeNull();
   });
 
   it("guides an invalid tag without requesting a quote", async () => {

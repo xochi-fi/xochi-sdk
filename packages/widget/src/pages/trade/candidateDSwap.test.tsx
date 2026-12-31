@@ -19,7 +19,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -152,6 +152,85 @@ describe("Candidate D swap card", () => {
     );
   });
 
+  it.each(["automatic", "manual", "passing", "cancel"] as const)(
+    "highlights only a settled automatic switch to Public (%s)",
+    async (scenario) => {
+      // Earlier renders pin Arbitrum in the URL. Exercise an unconfigured opening.
+      window.history.replaceState({}, "", "/");
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const held = Promise.withResolvers<void>();
+      const api = apiStub({});
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/api/capabilities")) await held.promise;
+        return api(input, init);
+      });
+      const changes = vi.fn();
+      const observer = new MutationObserver(changes);
+      try {
+        await renderTrade(<SwapPanelD />, {
+          connected: true,
+          automaticRoute: true,
+          awaitCapabilities: false,
+        });
+        const radio = (name: string) => screen.getByRole("radio", { name: new RegExp("^" + name) });
+        const pub = radio("Public");
+        observer.observe(pub, { attributeFilter: ["data-public-switch"] });
+        expect(radio("Stealth").getAttribute("aria-checked")).toBe("true");
+        if (scenario === "manual") fireEvent.click(pub);
+        if (scenario !== "passing") fireEvent.change(payAmount(), { target: { value: "25" } });
+        held.resolve();
+        await waitFor(() => expect(document.querySelector(".cd-token--pending")).toBeNull(), WAIT);
+        if (scenario === "passing" || scenario === "manual") {
+          expect(
+            radio(scenario === "passing" ? "Stealth" : "Public").getAttribute("aria-checked"),
+          ).toBe("true");
+          expect(changes).not.toHaveBeenCalled();
+          return;
+        }
+        expect(pub.getAttribute("aria-checked")).toBe("true");
+        expect(pub.hasAttribute("data-public-switch")).toBe(true);
+        if (scenario === "cancel") fireEvent.click(radio("Stealth"));
+        else
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);
+          });
+        expect(pub.hasAttribute("data-public-switch")).toBe(false);
+      } finally {
+        observer.disconnect();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["flip", "background read"] as const)(
+    "highlights a later automatic change from Stealth after a %s",
+    async (cause) => {
+      window.history.replaceState({}, "", "/?fromChain=42161&toChain=1");
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const live = structuredClone(L1_STEALTH_CAPABILITIES.body) as {
+          capabilities: { stealth_chains: number[] };
+        };
+        vi.stubGlobal("fetch", apiStub({ "/api/capabilities": { body: live } }));
+        await renderTrade(<SwapPanelD />, { connected: true });
+        const pub = screen.getByRole("radio", { name: /^Public/ });
+        expect(screen.getByRole("radio", { name: /^Stealth/, checked: true })).toBeTruthy();
+        if (cause === "flip") {
+          fireEvent.change(payAmount(), { target: { value: "25" } });
+          fireEvent.click(screen.getByRole("button", { name: "Swap direction" }));
+        } else {
+          live.capabilities.stealth_chains = [];
+          await act(async () => vi.advanceTimersByTimeAsync(300_000));
+        }
+        await waitFor(() => expect(pub.getAttribute("aria-checked")).toBe("true"), WAIT);
+        expect(pub.hasAttribute("data-public-switch")).toBe(true);
+      } finally {
+        window.history.replaceState({}, "", "/");
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("keeps Public when a background capabilities refetch is in flight", async () => {
     // Live data says this route cannot settle privately, so the unchosen
     // default is Public. The 300 s refetch (react-query isFetching) must not
@@ -190,6 +269,7 @@ describe("Candidate D swap card", () => {
       hangCapabilities = true;
       await vi.advanceTimersByTimeAsync(300_000);
       expect(capabilityReads).toBeGreaterThan(readsBefore);
+      expect(group.querySelector("[data-public-switch]")).toBeNull();
       expect(checked()).toEqual([expect.stringMatching(/^Public/)]);
     } finally {
       vi.useRealTimers();
@@ -218,7 +298,7 @@ describe("Candidate D swap card", () => {
     );
   });
 
-  it("moves from the focused radio when a choice is refused", () => {
+  it("confirms only checked Stealth and moves from the focused radio when a choice is refused", () => {
     // The panel can refuse a choice (it keeps the old one): keys go on from
     // the radio that has focus, so focus is never held in place.
     const options = (["public", "stealth", "shielded"] as const).map((id) => ({
@@ -230,12 +310,23 @@ describe("Candidate D swap card", () => {
       disabled: false,
     }));
     const onChoose = vi.fn();
-    render(<SettlementSegments options={options} selected="public" onChoose={onChoose} />);
+    const segments = (selected: "public" | "stealth" | "shielded") => (
+      <SettlementSegments options={options} selected={selected} onChoose={onChoose} />
+    );
+    const { rerender } = render(segments("public"));
     const [publicRadio, stealthRadio, shieldedRadio] = screen.getAllByRole("radio") as [
       HTMLElement,
       HTMLElement,
       HTMLElement,
     ];
+    fireEvent.click(publicRadio);
+    rerender(segments("shielded"));
+    fireEvent.click(shieldedRadio);
+    rerender(segments("stealth"));
+    fireEvent.click(stealthRadio);
+    expect(onChoose.mock.calls).toEqual([["stealth"]]);
+    onChoose.mockClear();
+    rerender(segments("public"));
     publicRadio.focus();
     fireEvent.keyDown(publicRadio, { key: "ArrowRight" });
     expect(document.activeElement).toBe(stealthRadio);

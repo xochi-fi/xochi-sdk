@@ -48,13 +48,18 @@ import {
 } from "../../utils/format.js";
 import { type Token, isChainId } from "../../types/intent.js";
 import { UI } from "../../constants.js";
-import { MAX_PRICE_IMPACT_PERCENT, type SelectableChainId } from "@xochi/client";
+import { tokenLabel, type SelectableChainId } from "@xochi/client";
 import { WETH_ADDRESSES } from "@xochi/client";
 import type { SolverCapabilities } from "@xochi/signer";
 import { orderBounds } from "@xochi/client";
 import type { ResumedSwap } from "./resumeSwap.js";
 import { selectPayoutSource } from "./resumeSwap.js";
-import { calculatePriceImpact, excessiveLossCopy, type LossCopy } from "../../lib/priceImpact.js";
+import {
+  excessiveLoss,
+  quoteValues,
+  excessiveLossCopy,
+  type LossCopy,
+} from "../../lib/priceImpact.js";
 import { isAmountTooSmall } from "../../lib/errorCategory.js";
 import {
   amountTooLargeGuidance,
@@ -112,9 +117,9 @@ export interface UseSwapAmountParams {
   exactOutputAvailable?: boolean;
 }
 
-/** The slider's half of the pay amount, in units of the last decimal the field shows. */
+/** The slider's half of the pay amount, in atomic units. */
 export interface PaySlider {
-  /** The right end: the whole balance as `Max` fills it; 0n with none known, or none the field can write. */
+  /** The right end: the whole balance as `Max` fills it; 0n for an empty or unknown balance. */
   high: bigint;
   /** The amount in the field; undefined while it holds none. */
   amount: bigint | undefined;
@@ -201,9 +206,7 @@ export interface UseSwapAmountResult {
  * end is the whole balance's.
  */
 export const presetAmountText = (amount: bigint, decimals: number): string =>
-  formatTokenAmount(amount, decimals, PRESET_DECIMALS);
-
-const PRESET_DECIMALS = 6;
+  formatTokenAmount(amount, decimals, decimals);
 
 /** `live`, or while `held` what it was before. */
 export function useHeld<T>(live: T, held: boolean): T {
@@ -298,13 +301,9 @@ export function useSwapAmount({
   const orderBoundsNotice = useHeld(liveBoundsNotice, sliding);
   const orderOutOfBounds = orderBoundsNotice !== null;
 
-  // All-in cost of the returned quote vs the live market rate (fees + fixed
-  // network minimum + slippage). Used to protect the user from executing a trade
-  // that loses most of its value -- typically a dust order the fixed network
-  // minimum eats. A client-side estimate against gross output that needs a
-  // price feed, unlike the server's `cost_bps`, which is measured against input.
-  // Live prints only (xochi#568): a fallback or stale price is not a market rate,
-  // so off one the guard reads no impact rather than refusing on a fake gap.
+  // Compare equal symbols at par. For different symbols use market prices
+  // up to five hours old. A missing price skips the comparison unless a
+  // solvable quote pays nothing.
   //
   // Paired with the amount the HELD quote was requested at, never the live
   // field: mid-edit the live amount belongs to the next quote, and pairing it
@@ -318,12 +317,12 @@ export function useSwapAmount({
   const toRate = sameToken ? 1 : lossCheckPrices[toToken.symbol]?.price;
   const refused = intent.quote?.canSolve === false;
   const refusedFromAmount = refused ? intent.quote?.fromAmount : undefined;
-  const priceImpactPct = useMemo(() => {
-    if (!intent.quote?.toAmount || amountBigInt === 0n) return 0;
+  const values = useMemo(() => {
+    if (!intent.quote?.toAmount || amountBigInt === 0n) return null;
     // A payout of nothing is a total loss at any rate. A refused quote's 0 only
     // means it names no payout, and its own reason is what to show.
-    if (Number(intent.quote.toAmount) <= 0) return refused ? 0 : 100;
-    return calculatePriceImpact(
+    if (/^0+$/.test(intent.quote.toAmount)) return refused ? null : { paid: 1n, received: 0n };
+    return quoteValues(
       refusedFromAmount ?? intent.quotedFromAmount ?? amountBigInt.toString(),
       intent.quote.toAmount,
       fromToken.decimals,
@@ -344,12 +343,9 @@ export function useSwapAmount({
   ]);
   const fromLivePrice = livePrices[fromToken.symbol]?.price;
   // Hard stop: never let the user sign a fill worse than the protection ceiling.
-  const excessiveSlippage = useHeld(
-    intent.quote != null && priceImpactPct > MAX_PRICE_IMPACT_PERCENT,
-    sliding,
-  );
+  const excessiveSlippage = useHeld(excessiveLoss(values), sliding);
   // Held with the check it explains: a slide never changes its words.
-  const lossCopy = useHeld(excessiveLossCopy(priceImpactPct, intent.quote?.costBps), sliding);
+  const lossCopy = useHeld(excessiveLossCopy(values, intent.quote?.costBps), sliding);
 
   // Clearing an input revokes pre-dispatch allocation identity without quoting
   // zero. Never clear an issued deposit or an in-flight settlement this way.
@@ -582,7 +578,7 @@ export function useSwapAmount({
       return;
     }
     if (currentBalance === null) {
-      showToast(`The ${fromToken.symbol} balance hasn't loaded`, "error");
+      showToast(`The ${tokenLabel(fromToken.symbol)} balance hasn't loaded`, "error");
       return;
     }
     setAmount(presetAmountText(currentBalance, fromToken.decimals));
@@ -608,14 +604,11 @@ export function useSwapAmount({
     setPayText("");
   };
 
-  // The field shows six decimals of a token at most, so the slider counts in the
-  // last of them: every stop is written whole and the right end is `Max`'s text.
-  const unit = 10n ** BigInt(Math.max(0, fromToken.decimals - PRESET_DECIMALS));
-  const textOf = (value: bigint): string => presetAmountText(value * unit, fromToken.decimals);
+  // Count in atomic units so the right end and balance Max fill every decimal.
+  const textOf = (value: bigint): string => presetAmountText(value, fromToken.decimals);
   const slider: PaySlider = {
-    high: (currentBalance ?? 0n) / unit,
-    // Rounded up, so an amount just over the balance is over the right end.
-    amount: amountBigInt > 0n ? (amountBigInt + unit - 1n) / unit : undefined,
+    high: currentBalance ?? 0n,
+    amount: amountBigInt > 0n ? amountBigInt : undefined,
     textOf,
     onAmount: (value) => {
       if (amountLocked) return;
@@ -739,10 +732,11 @@ export function useSwapAmount({
       ? amountTooSmallGuidance({
           quote: intent.quote,
           fromSymbol: fromToken.symbol,
+          fromDecimals: fromToken.decimals,
           fromPriceUsd: prices[fromToken.symbol],
         })
       : null;
-  }, [intent.error, intent.quote, fromToken.symbol, prices]);
+  }, [intent.error, intent.quote, fromToken.symbol, fromToken.decimals, prices]);
 
   // One tap onto the served minimum: fills the pay field through the ordinary
   // input path, so the debounced re-quote and every validation run exactly as

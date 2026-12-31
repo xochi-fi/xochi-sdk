@@ -22,7 +22,7 @@ import {
   payoutDisplayDecimals,
   safeBigInt,
 } from "../utils/format.js";
-import { extractPullAmount } from "@xochi/client";
+import { tokenLabel, extractPullAmount } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
 import { servedFees } from "../lib/feesLabel.js";
 import { convertedFiat } from "../lib/fiatDisplay.js";
@@ -134,9 +134,9 @@ export function TransactionPreview({
   const toAmount = safeBigInt(quote.toAmount);
 
   // Format values
-  const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, 6);
+  const fromFormatted = formatTokenAmount(fromBigInt, fromDecimals, fromDecimals);
   const toFormatted = formatTokenAmount(toAmount, toDecimals, 6);
-  // The payout as the panel headline prints it, so the two never differ.
+  // Keep the headline's precision, but never label a positive payout zero.
   const toLabel = formatTokenAmount(
     toAmount,
     toDecimals,
@@ -208,9 +208,9 @@ export function TransactionPreview({
   const isDepositRoute = !!quote.depositAddress;
   // What the confirm button starts, and what it costs.
   const nextStep = isDepositRoute
-    ? `Next: a ${fromSymbol} deposit address. Nothing to sign.`
+    ? `Next: a ${tokenLabel(fromSymbol)} deposit address. Nothing to sign.`
     : approvalFirst === "required"
-      ? `Next: approve ${fromSymbol} (gas), sign ${signCount}.`
+      ? `Next: approve ${tokenLabel(fromSymbol)} (gas), sign ${signCount}.`
       : approvalFirst === "unknown"
         ? `Next: sign ${signCount}. May need an approval (gas).`
         : paysNoGas(paymentMethod, approval)
@@ -233,15 +233,19 @@ export function TransactionPreview({
           <FlowArrow />
           <span className="sr-only">You get</span>
           {quote.delivery === "at_least" && <span className="flow-line__word">at least</span>}
-          <b className="tx-preview-amount-value">{toLabel}</b>
-          <TokenMark
-            symbol={toSymbol}
-            chainId={
-              destination.recipientTag !== undefined || destination.type === "aztec"
-                ? "zkmoney"
-                : toChainId
-            }
-          />
+          <span className="tx-preview-payout">
+            <b className="tx-preview-amount-value">
+              {toAmount > 0n && toLabel === "0" ? "<0.000001" : toLabel}
+            </b>
+            <TokenMark
+              symbol={toSymbol}
+              chainId={
+                destination.recipientTag !== undefined || destination.type === "aztec"
+                  ? "zkmoney"
+                  : toChainId
+              }
+            />
+          </span>
           <ModeTag mode={mode} />
         </div>
         {(payeeName || recipientValue) && (
@@ -265,7 +269,7 @@ export function TransactionPreview({
                 <div className="tx-preview-fee-row">
                   <span>Authorized to collect</span>
                   <span>
-                    {pullAmountFormatted} {fromSymbol}
+                    {pullAmountFormatted} {tokenLabel(fromSymbol)}
                   </span>
                 </div>
               )}
@@ -328,7 +332,7 @@ export function TransactionPreview({
                 {approval === "covered"
                   ? "Already approved. Any unlimited approval stays active."
                   : unlimitedApproval
-                    ? `Unlimited ${fromSymbol} approval to Permit2 stays active. Each ${action} still needs your signature.`
+                    ? `Unlimited ${tokenLabel(fromSymbol)} approval to Permit2 stays active. Each ${action} still needs your signature.`
                     : "Approves this amount only. Later ones need gas again."}
               </p>
               {approval !== "covered" && (

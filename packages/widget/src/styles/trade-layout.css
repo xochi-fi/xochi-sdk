@@ -216,7 +216,7 @@
 }
 
 .input-row:focus-within,
-.send-input:has(> input:focus-visible) {
+.send-input:has(> input:focus-visible, .send-to > input:focus-visible) {
   outline: 2px solid var(--trade-field-focus-color);
   outline-offset: 2px;
 }
@@ -749,6 +749,12 @@
     0 0 40px rgba(168, 154, 128, 0.06);
   transform: translateY(-1px);
   color: #fff;
+}
+
+/* Classic, light theme: that white is unreadable on cream. */
+:root[data-theme="light"]:not([data-look])
+  .submit-btn:hover:not(:disabled, [aria-disabled="true"]) {
+  color: var(--pearl-cream);
 }
 
 .submit-btn:active:not(:disabled, [aria-disabled="true"]) {
@@ -1429,6 +1435,11 @@
 
 .stealth-receive-link {
   margin-bottom: 0.75rem;
+}
+
+/* Reserve the connected default's row without offering a pending route. */
+.stealth-receive-link:disabled {
+  visibility: hidden;
 }
 
 .swap-recipient-sheet {

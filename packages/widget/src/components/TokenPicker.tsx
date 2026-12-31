@@ -62,6 +62,7 @@ import { CheckIcon, CopyIcon, IconButton } from "./Icons.js";
 import { TokenIcon } from "./TokenIcon.js";
 import { type TokenSearchModalProps } from "./TokenSearchModal.js";
 import {
+  tokenLabel,
   CHAIN_SHORT_NAMES,
   EXTENDED_CHAIN_NAMES,
   isCantonDestinationChainId,
@@ -110,13 +111,14 @@ export function symbolRows(
       if (
         q !== "" &&
         !token.symbol.toLowerCase().includes(q) &&
+        !tokenLabel(token.symbol).toLowerCase().includes(q) &&
         !token.name.toLowerCase().includes(q) &&
         !(q.length >= 3 && address.includes(q))
       )
         continue;
       const row = bySymbol.get(token.symbol) ?? {
         symbol: token.symbol,
-        name: token.name,
+        name: tokenLabel(token.name),
         deployments: [],
       };
       row.deployments.push({ token, availability: classify(token) });
@@ -579,13 +581,17 @@ export function TokenPicker({
     // One symbol has one price: every network's balance is valued, or none is.
     const usd = held.reduce((sum, entry) => sum + (entry.usd ?? 0), 0);
     const value = formatValueIn(usd, currency, wallet.livePrices);
-    return { amount, value, spoken: `balance ${amount} ${held[0]!.token.symbol}, ${value}` };
+    return {
+      amount,
+      value,
+      spoken: `balance ${amount} ${tokenLabel(held[0]!.token.symbol)}, ${value}`,
+    };
   };
   const copyOf = (token: Token, address: string): Copy => {
     const last = copied !== null && sameDeployment(copied.token, token) ? copied : null;
     return {
       address,
-      label: `Copy address, ${token.symbol} ${chainName(token.chainId)}`,
+      label: `Copy address, ${tokenLabel(token.symbol)} ${chainName(token.chainId)}`,
       done: last?.ok === true,
       refused: last?.ok === false ? last.count : null,
       onCopy: async () => {
@@ -728,7 +734,7 @@ export function TokenPicker({
             <p className="cd-picker__chosen">
               <TokenIcon symbol={chosen.symbol} className="cd-picker__logo" />
               <span className="sr-only">Selected token: </span>
-              <span>{chosen.symbol}</span>
+              <span>{tokenLabel(chosen.symbol)}</span>
             </p>
           )}
           <label className="cd-picker__search">
@@ -849,6 +855,7 @@ export function TokenPicker({
               const named =
                 typed !== "" &&
                 !row.symbol.toLowerCase().includes(typed) &&
+                !tokenLabel(row.symbol).toLowerCase().includes(typed) &&
                 row.name.toLowerCase().includes(typed);
               const only = row.deployments.length === 1 ? row.deployments[0]!.token : null;
               const address = only && reason === null ? tokenContractAddress(only) : null;
@@ -857,7 +864,7 @@ export function TokenPicker({
                   key={row.symbol}
                   {...cell(index)}
                   icon={<TokenIcon symbol={row.symbol} className="cd-picker__logo" />}
-                  title={row.symbol}
+                  title={tokenLabel(row.symbol)}
                   name={named ? row.name : null}
                   line={
                     reason !== null ? (
@@ -879,7 +886,7 @@ export function TokenPicker({
                   holding={holdingOf(...row.deployments.map(({ token }) => token))}
                   opens={only === null && reason === null}
                   copy={only && address !== null ? copyOf(only, address) : null}
-                  label={`${row.symbol}, ${reason ?? row.name}, on ${chains.map(chainName).join(", ")}`}
+                  label={`${tokenLabel(row.symbol)}, ${reason ?? row.name}, on ${chains.map(chainName).join(", ")}`}
                   selected={selected}
                   disabled={reason !== null}
                   onPick={() => pickSymbol(row)}

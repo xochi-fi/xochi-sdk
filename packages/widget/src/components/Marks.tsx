@@ -4,7 +4,7 @@
  * carries its own accessible name, so the line needs no extra words.
  */
 
-import { EXTENDED_CHAIN_NAMES } from "@xochi/client";
+import { tokenLabel, EXTENDED_CHAIN_NAMES } from "@xochi/client";
 import { AZTEC_ICON, CHAIN_ICONS } from "../assets/chains/index.js";
 import { railLogo } from "../assets/rails/index.js";
 import type { ExtendedChainId } from "../types/intent.js";
@@ -30,7 +30,7 @@ export function TokenMark({
         ? undefined
         : (EXTENDED_CHAIN_NAMES[chainId as keyof typeof EXTENDED_CHAIN_NAMES] ??
           `chain ${chainId}`);
-  const name = network === undefined ? symbol : `${symbol} on ${network}`;
+  const name = network === undefined ? tokenLabel(symbol) : `${tokenLabel(symbol)} on ${network}`;
   return (
     <span className="token-mark" role="img" aria-label={name} title={name}>
       <TokenIcon symbol={symbol} className="token-mark__token" />

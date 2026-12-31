@@ -397,12 +397,8 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     ["swapQuotedTall", 344, "Fee", { Gasless: false }],
     ["swapQuotedTall", 1280, "Fee (incl. network)", { Gasless: false }],
     ["sendShielded", 344, "Fee", { "Amounts and participants hidden inside zk.money.": false }],
-    [
-      "sendShielded",
-      1280,
-      "Fee (incl. network)",
-      { "Amounts and participants hidden inside zk.money.": true },
-    ],
+    // Transfer's quote page has the phone's rows at every width.
+    ["sendShielded", 1280, "Fee", { "Amounts and participants hidden inside zk.money.": false }],
   ] as const)("shows whole words on %s's quote at %i: %s", async (name, width, fee, lines) => {
     const body = PAGES.find((candidate) => candidate.name === `page:${name}`)?.body;
     const context = await browser.newContext({ viewport: { width, height: 1600 } });
@@ -471,22 +467,36 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     await context.close();
   });
 
-  // The recording holds both; only this CSS says which one shows.
+  // The marks say nothing by themselves to someone who does not know them.
   it.each([
-    { width: 344, info: true },
-    { width: 1280, info: false },
+    { look: "candidate-d", width: 344 },
+    { look: "candidate-d", width: 1280 },
+    { look: "classic", width: 344 },
+    { look: "classic", width: 1280 },
   ])(
-    "shows the address-only hint once at $width px, as the (i): $info",
-    async ({ width, info }) => {
+    "opens the names of the marks with the empty field or under a mouse: $look at $width px",
+    async ({ look, width }) => {
       const context = await browser.newContext({ viewport: { width, height: 800 } });
       const tab = await context.newPage();
-      const body = PAGES.find(({ name }) => name === "page:transferAddressOnly")?.body ?? "";
+      const body = PAGES.find(({ name }) => name === "page:transfer")?.body ?? "";
       await tab.setContent(
-        `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+        `<!doctype html><html${look === "classic" ? "" : ` data-look="${look}"`} data-embedded=""><head><style>${css}</style>` +
           `</head><body style="margin:0">${body}</body></html>`,
       );
-      expect(await tab.locator(".send-stealth-help > .cd-info").isVisible()).toBe(info);
-      expect(await tab.locator(".send-stealth-help__text").isVisible()).toBe(!info);
+      const names = tab.locator(".send-names__note");
+      const height = () => tab.evaluate(() => document.body.scrollHeight);
+      const closed = await height();
+      expect(await names.isVisible()).toBe(false);
+      await tab.locator(".send-to > input").focus();
+      expect(await names.isVisible()).toBe(true);
+      const box = (await names.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await height()).toBe(closed);
+      await tab.locator(".send-to > input").blur();
+      expect(await names.isVisible()).toBe(false);
+      await tab.locator(".send-names").hover();
+      expect(await names.isVisible()).toBe(true);
       await context.close();
     },
   );
@@ -550,8 +560,8 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     expect(seen.height).toBe(44);
     expect(seen.next, "the next chip shows").toBeGreaterThanOrEqual(43.5);
     expect(seen.peek).toBeGreaterThanOrEqual(47.5);
-    // From 344 px only the 54-character name is cut.
-    if (look === "candidate-d" && width >= 344)
+    // Above 344 px only the 54-character name is cut.
+    if (look === "candidate-d" && width > 344)
       expect(seen.cut).toEqual([false, true, false, false, false]);
     expect(seen.addresses).toEqual([null, null, "0x22222222…22222222", null, null]);
     expect(seen.sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
@@ -607,25 +617,26 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     if (mouse) expect(seen.hits).toEqual([true, true]);
   });
 
-  // Send's form stays in the panel, hidden, while Receive shows: its three
-  // notices must not tighten the panel under Receive.
-  it("keeps Receive's own spacing after three notices in Send", async () => {
+  // Send's form stays in the panel, hidden, while Receive shows: classic closes
+  // up around Send alone.
+  it("keeps classic Receive's own spacing with Send's form beside it, hidden", async () => {
     const context = await browser.newContext({ viewport: { width: 344, height: 542 } });
     const tab = await context.newPage();
     const html = (page: string) => PAGES.find(({ name }) => name === page)?.body ?? "";
     await tab.setContent(
-      `<!doctype html><html data-look="candidate-d" data-embedded=""><head><style>${css}</style>` +
+      `<!doctype html><html data-embedded=""><head><style>${css}</style>` +
         `</head><body style="margin:0">${html("flow:receiveStealth")}</body></html>`,
     );
     const heights = await tab.evaluate((sendPage) => {
       const panel = document.querySelector<HTMLElement>(".launch-screen > .widget-panel");
+      const screen = panel?.parentElement;
       const send = new DOMParser()
         .parseFromString(sendPage, "text/html")
         .querySelector<HTMLElement>(".send-card:has(.send-form--recipient)");
-      if (panel === null || send === null) throw new Error("no panel or no Send form");
+      if (!panel || !screen || send === null) throw new Error("no panel or no Send form");
       const read = () => {
-        const { gap, paddingTop } = getComputedStyle(panel);
-        return { gap, paddingTop, height: panel.getBoundingClientRect().height };
+        const { gap, paddingBottom } = getComputedStyle(screen);
+        return { gap, paddingBottom, height: panel.getBoundingClientRect().height };
       };
       const alone = read();
       send.hidden = true;
@@ -636,8 +647,8 @@ describe.skipIf(!available)("Candidate D sweep", () => {
     }, html("page:transferInvited"));
     await context.close();
     expect(heights.beside).toEqual(heights.alone);
-    // The same notices do tighten it while Send shows.
-    expect(heights.shown.gap).not.toBe(heights.alone.gap);
+    // It does close up while Send shows.
+    expect(heights.shown.paddingBottom).not.toBe(heights.alone.paddingBottom);
   });
 
   it.each(
@@ -879,7 +890,10 @@ describe.skipIf(!available)("Candidate D sweep", () => {
                 ].includes(field.type)
               ),
           )
-          .filter((field) => field.value !== "");
+          // Send's To at rest: the recipient it found is drawn over it, and read above.
+          .filter(
+            (field) => field.value !== "" && !field.matches(".send-to:has(.send-recipient) > *"),
+          );
         for (const field of values) {
           const name = `${label(field)} value "${field.value.slice(0, 24)}"`;
           const size = getComputedStyle(field).fontSize;

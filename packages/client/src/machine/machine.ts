@@ -8,6 +8,7 @@ import {
 import type { ExpandedRoutePolicy } from "../routeModel.js";
 import { sellerPins } from "../longTailPins.js";
 import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/longTailProceeds.js";
+import { NEEDS_WALLET } from "../shared/quoteErrors.js";
 import { getTokenInfoForChain } from "../shared/tokens.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
@@ -974,6 +975,16 @@ function receiveCeiling(m: Model, ctx: Context, opts: QuoteOpts): string | undef
     : undefined;
 }
 
+/**
+ * A quote refused before anything was sent. No answer is coming, so a form that
+ * was loading one goes back to idle, without the quote it was replacing.
+ */
+function refuseUnsent(m: Model, fx: Effect[], opts: QuoteOpts, error: string): Model {
+  endAllocation(fx, opts, false);
+  const loading = m.intent.status === "quoting";
+  return patch(m, loading ? { status: "idle", quote: null, error } : { error });
+}
+
 function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model {
   // "May have moved" holds until Reset: no quote lands over it and offers the
   // trade again before the user has checked what the last order did.
@@ -1016,8 +1027,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   }
   if (shieldedLongTail(ctx)) {
     log(fx, "error", `${LOG} ${SHIELDED_LONG_TAIL}`);
-    endAllocation(fx, opts, false);
-    return patch(m, { error: "This route is not available right now." });
+    return refuseUnsent(m, fx, opts, "This route is not available right now.");
   }
   const access = quoteAccessDecision({
     connected: !!address,
@@ -1027,8 +1037,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   });
   const firmCorridor = ctx.expandedRoute?.quote === "firm" && ctx.expandedRoute.newCorridor;
   if (access === "needs_wallet" || (!address && firmCorridor)) {
-    endAllocation(fx, opts, false);
-    return patch(m, { error: "Connect a wallet to quote this route" });
+    return refuseUnsent(m, fx, opts, NEEDS_WALLET);
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const ceiling = receiveCeiling(m, ctx, opts);
@@ -1623,7 +1632,7 @@ function acceptQuote(
   if (next.intent.quote === quote) {
     next = { ...next, quotedTrade: tradeKey(flight.ctx) };
     // A firm quote for the form as it stands answers a re-ask still waiting to go out.
-    if (flight.silent && !quote.preview && holdsCurrentQuote(next)) clearTimer(fx, "debounce");
+    if (flight.silent && !quote.preview) clearTimer(fx, "debounce");
   }
 
   const refreshMs = computeRefreshDelayMs(quote.expiry, now, QUOTE_REFRESH_BUFFER_MS);
@@ -1649,20 +1658,12 @@ function acceptQuote(
 // ============================================================
 
 /**
- * The preview upgrade already asked the firm quote the form now asks for: that
- * request answers the form, failures shown, since each firm quote takes a venue
- * hold. Null when none is in the air.
+ * A firm quote in the air already asks what the form now asks for (a changed
+ * amount or trade drops every flight): that request answers the form, failures
+ * shown, since each firm quote takes a venue hold. Null when none is in the air.
  */
 function adoptFirmFlight(m: Model, fx: Effect[]): Model | null {
-  const flight = m.flights.find(
-    (f) =>
-      f.silent &&
-      !f.preview &&
-      f.receiveCeiling === undefined &&
-      f.amount === m.amount &&
-      f.side === m.amountSide &&
-      tradeKey(f.ctx) === tradeKey(m.ctx),
-  );
+  const flight = m.flights.find((f) => !f.allocate && !f.preview && f.receiveCeiling === undefined);
   return flight ? putFlight(transition(m, fx, "quoting"), { ...flight, silent: false }) : null;
 }
 

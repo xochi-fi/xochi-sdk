@@ -15,7 +15,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { FeeBreakdown, QuoteResponse } from "../types/intent.js";
 import { QuoteDetails } from "./QuoteDetails.js";
@@ -59,13 +59,13 @@ const quote = (over: Partial<QuoteResponse> = {}): QuoteResponse =>
     ...over,
   }) as QuoteResponse;
 
-function rows(
+function card(
   look: "classic" | "candidate-d",
   served: Partial<QuoteResponse> = {},
   more: Partial<ComponentProps<typeof QuoteDetails>> = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, gcTime: 0 } } });
-  return render(
+  return (
     <QueryClientProvider client={client}>
       <QuoteDetails
         quote={quote(served)}
@@ -83,9 +83,11 @@ function rows(
         look={look}
         {...more}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
 }
+
+const rows = (...args: Parameters<typeof card>) => render(card(...args));
 
 describe("Candidate D quote rows", () => {
   it("shows the served layers with an amount behind the fee's (i)", () => {
@@ -195,6 +197,15 @@ describe("Candidate D quote rows", () => {
     expect(lossLine()).toBe("You get about 60.0% less than you send.");
   });
 
+  it.each([
+    [299, "You get about 6.0% less than you send."],
+    [300, "You get about 6.0% less than you send."],
+    [301, "You get about 6.0% less than you send, mostly network cost. Increase the amount."],
+  ])("blames network cost only above half of what is lost (fee %i bps)", (costBps, says) => {
+    rows("candidate-d", { toAmount: "9400000", minToAmount: "9400000", costBps });
+    expect(lossLine()).toBe(says);
+  });
+
   it("says a fired loss check and the fee, and nothing else", () => {
     const { container } = rows(
       "candidate-d",
@@ -214,6 +225,73 @@ describe("Candidate D quote rows", () => {
     expect(lossLine()).toBe(
       "You get about 60.0% less than you send, mostly network cost. Increase the amount.",
     );
+  });
+
+  it.each([
+    ["Public", {}, {}],
+    ["Shielded", { dai: true }, shielded],
+  ] as const)(
+    "keeps focus on the (i) when a %s quote is stopped, and back",
+    (_, { dai }: { dai?: boolean }, more) => {
+      const short = dai
+        ? { toAmount: "9400000000000000000", minToAmount: "9400000000000000000" }
+        : { toAmount: "9400000", minToAmount: "9400000" };
+      const good = card("candidate-d", { ...short, feeBreakdown: breakdown }, more);
+      const stopped = card("candidate-d", dai ? lostDai : lost, { ...more, loss: rate });
+      const { rerender } = render(good);
+      const info = () => screen.getByRole("button", { name: /^About/ });
+      info().focus();
+      fireEvent.click(info());
+      for (const next of [stopped, good]) {
+        const before = info();
+        const focus = vi.spyOn(HTMLElement.prototype, "focus");
+        rerender(next);
+        // The page does not scroll to it.
+        expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+        focus.mockRestore();
+        expect(before.isConnected).toBe(false);
+        expect(document.activeElement).toBe(info());
+      }
+    },
+  );
+
+  it("puts focus on the card where the new one has no (i), and takes none it had not", () => {
+    const same = { toSymbol: "USDC" } as const;
+    const good = card("candidate-d", {}, same);
+    const stopped = card("candidate-d", lost, { ...same, loss: rate });
+    const { rerender, container } = render(stopped);
+    const box = container.querySelector(".cd-quote");
+    screen.getByRole("button", { name: "About the shortfall" }).focus();
+    rerender(good);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(document.activeElement).toBe(box);
+    (document.activeElement as HTMLElement).blur();
+    expect(box?.hasAttribute("tabindex")).toBe(false);
+    rerender(stopped);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("leaves focus and the caret in the amount field when the card with an (i) changes", () => {
+    const page = (quoted: ReturnType<typeof card>) => (
+      <>
+        <input aria-label="Amount" defaultValue="1234" />
+        {quoted}
+      </>
+    );
+    const short = { toAmount: "9400000", minToAmount: "9400000", feeBreakdown: breakdown };
+    const good = page(card("candidate-d", short));
+    const stopped = page(card("candidate-d", lost, { loss: rate }));
+    const { rerender } = render(good);
+    const amount = screen.getByRole<HTMLInputElement>("textbox", { name: "Amount" });
+    amount.focus();
+    amount.setSelectionRange(2, 2);
+    for (const next of [stopped, good]) {
+      const before = screen.getByRole("button", { name: /^About/ });
+      rerender(next);
+      expect(before.isConnected).toBe(false);
+      expect(document.activeElement).toBe(amount);
+      expect([amount.selectionStart, amount.selectionEnd]).toEqual([2, 2]);
+    }
   });
 
   it("gives no step behind the (i) where the line gives none", () => {

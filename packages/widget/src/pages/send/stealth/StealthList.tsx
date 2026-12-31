@@ -1,4 +1,6 @@
 import { useId, useRef } from "react";
+import { StealthArrival } from "../../../components/StealthArrival.js";
+import type { UseStealthClaimReturn } from "../../../hooks/useStealthClaim.js";
 import { STEALTH_SEND_COPY as COPY } from "./copy.js";
 import { useFocusOnOpen } from "./Logos.js";
 import type { SendableRow, StealthRow } from "./rows.js";
@@ -6,7 +8,9 @@ import { StealthRowItem } from "./StealthRowItem.js";
 
 export interface StealthListProps {
   rows: readonly StealthRow[];
+  arrivalFor?: UseStealthClaimReturn["arrivalFor"];
   locked: boolean;
+  needsFullScan?: boolean;
   scanning: boolean;
   /** Why a row can't be sent right now; null when it can. */
   status: (row: StealthRow) => string | null;
@@ -20,7 +24,9 @@ export interface StealthListProps {
 
 export function StealthList({
   rows,
+  arrivalFor,
   locked,
+  needsFullScan,
   scanning,
   status,
   focus = false,
@@ -75,16 +81,44 @@ export function StealthList({
       ) : (
         <>
           <ul className="stealth-send__rows">
-            {rows.map((row) => (
-              <StealthRowItem
-                key={row.id}
-                chainId={row.chainId}
-                amount={row.amount}
-                info={row.info}
-                status={status(row)}
-                onSend={row.kind === "arriving" ? undefined : () => onSend(row)}
-              />
-            ))}
+            {rows.map((row) => {
+              if (row.kind === "arriving")
+                return (
+                  <li key={row.id}>
+                    <StealthArrival
+                      row={row.arrival}
+                      blockedBy={needsFullScan ? "incomplete" : undefined}
+                      scanning={scanning}
+                      onScan={onUnlock}
+                      info={row.info}
+                    />
+                  </li>
+                );
+              const reason = status(row);
+              const arrival =
+                row.kind === "payout" && !reason ? arrivalFor?.(row.payment, "send") : undefined;
+              return arrival ? (
+                <li key={row.id}>
+                  <StealthArrival
+                    row={arrival}
+                    scanning={scanning}
+                    onScan={onUnlock}
+                    info={row.info}
+                    action="send"
+                    onReady={() => onSend(row)}
+                  />
+                </li>
+              ) : (
+                <StealthRowItem
+                  key={row.id}
+                  chainId={row.chainId}
+                  amount={row.amount}
+                  info={row.info}
+                  status={reason}
+                  onSend={() => onSend(row)}
+                />
+              );
+            })}
           </ul>
         </>
       )}

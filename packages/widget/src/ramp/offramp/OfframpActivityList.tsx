@@ -11,7 +11,7 @@ import { useAccount } from "wagmi";
 import { railName } from "../availability/model.js";
 import { formatTimeAgo } from "../../utils/format.js";
 import {
-  listLocalOfframps,
+  readLocalOfframps,
   subscribeLocalOfframps,
   type OfframpActivityItem,
 } from "./localOfframps.js";
@@ -34,14 +34,42 @@ const PHASE: Record<NonNullable<OfframpActivityItem["phase"]>, string> = {
   returned: "returned",
 };
 
-export function useLocalOfframps(): OfframpActivityItem[] {
+// Activity takes the first read. Only the dot retries and retains prior evidence.
+function snapshot(address: string | undefined) {
+  const rows = readLocalOfframps(address);
+  return { address, activity: rows ?? [], attention: rows ?? readLocalOfframps(address) };
+}
+
+export function useOfframpSnapshots() {
   const { address } = useAccount();
-  const [rows, setRows] = useState(() => listLocalOfframps(address));
+  const [source, setSource] = useState(() => snapshot(address));
+  const current = source.address === address ? source : snapshot(address);
+  if (current !== source) setSource(current);
   useEffect(() => {
-    setRows(listLocalOfframps(address));
-    return subscribeLocalOfframps(() => setRows(listLocalOfframps(address)));
+    let retired = false;
+    const refresh = () => {
+      if (retired) return;
+      const next = snapshot(address);
+      setSource((previous) =>
+        retired || previous.address !== address
+          ? previous
+          : { ...next, attention: next.attention ?? previous.attention },
+      );
+    };
+    refresh();
+    window.addEventListener("storage", refresh);
+    const unsubscribe = subscribeLocalOfframps(refresh);
+    return () => {
+      retired = true;
+      window.removeEventListener("storage", refresh);
+      unsubscribe();
+    };
   }, [address]);
-  return rows;
+  return current;
+}
+
+export function useLocalOfframps(): OfframpActivityItem[] {
+  return useOfframpSnapshots().activity;
 }
 
 export function OfframpActivityList({ items }: { items: readonly OfframpActivityItem[] }) {

@@ -14,6 +14,7 @@ import { sentToRecipient, type SendRecipientDisplay } from "../../pages/send/sen
 import { useEffect, useRef, useState } from "react";
 import type { SelectableChainId } from "../../types/intent.js";
 import {
+  tokenLabel,
   getExplorerTxUrl,
   CHAIN_SHORT_NAMES,
   isSelectableChainId,
@@ -333,7 +334,7 @@ export function SwapResult({
             {sendRecipientDisplay || swapRecipientLabel || recipientTag || stealthPayee === "other"
               ? ""
               : "+"}
-            {receivedAmount} {toSymbol}
+            {receivedAmount} {tokenLabel(toSymbol)}
           </p>
         )}
         {(recipientTag || sendRecipientDisplay?.mode === "Shielded") && (

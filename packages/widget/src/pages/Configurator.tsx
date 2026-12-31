@@ -88,7 +88,7 @@ type SectionId =
   | "developer";
 
 const SECTION_TITLE: Record<SectionId, string> = {
-  surfaces: "Tabs, Trade and Send",
+  surfaces: "Tabs, Trade and Transfer",
   route: "Route",
   assets: "Allowed assets",
   privacy: "Privacy",

@@ -8,6 +8,7 @@
  */
 
 import {
+  tokenLabel,
   assetClassFromRate,
   deriveFeeBreakdown,
   feeAssetClass,
@@ -144,6 +145,7 @@ export function quoteCost(quote: QuoteResponse, input: QuoteCostInput): QuoteCos
     rateAssetClass,
     assetClass,
     fees,
-    feeAmount: (raw) => `${formatTokenAmount(safeBigInt(raw), feeDecimals, 4)} ${feeSymbol}`,
+    feeAmount: (raw) =>
+      `${formatTokenAmount(safeBigInt(raw), feeDecimals, 4)} ${tokenLabel(feeSymbol)}`,
   };
 }

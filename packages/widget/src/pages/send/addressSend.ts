@@ -13,6 +13,7 @@
 
 import { getAddress, type Address } from "viem";
 import {
+  tokenLabel,
   CHAIN_NAMES,
   TOKENS as CLIENT_TOKENS,
   validateAddressForVm,
@@ -104,7 +105,7 @@ export function checkSendAmount(
   }
   if (amount <= 0n) return { error: "Enter an amount above zero" } as const;
   if (balance !== null && amount > balance) {
-    return { error: `More than your ${token.symbol} balance` } as const;
+    return { error: `More than your ${tokenLabel(token.symbol)} balance` } as const;
   }
   return { amount } as const;
 }
@@ -121,7 +122,7 @@ function recipientError(draft: AddressSendDraft, token: Token) {
   const recipient = getAddress(trimmed);
   // Tokens sent to their own contract are unrecoverable on most ERC-20s.
   if (recipient === getAddress(token.address)) {
-    return { error: `That is the ${token.symbol} contract, not a wallet` } as const;
+    return { error: `That is the ${tokenLabel(token.symbol)} contract, not a wallet` } as const;
   }
   return { recipient } as const;
 }

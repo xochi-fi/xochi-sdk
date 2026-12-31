@@ -40,6 +40,7 @@ interface SegmentOption {
   hint: string;
   icon: ReactNode;
   disabled: boolean;
+  switched?: boolean;
   /** The reason an unavailable option says, or why it is described. */
   describedBy?: string;
   title?: string;
@@ -106,13 +107,15 @@ export function SettlementSegments({
             role="radio"
             className="cd-segment"
             data-option={option.id}
+            data-public-switch={option.switched || undefined}
             aria-checked={checked}
             aria-describedby={option.describedBy}
             disabled={option.disabled}
             tabIndex={option.id === tabStop ? 0 : -1}
             title={option.title}
             onClick={() => {
-              if (!checked) onChoose(option.id);
+              // The highlighted Stealth default is provisional until chosen.
+              if (!checked || option.id === "stealth") onChoose(option.id);
             }}
           >
             {option.icon}

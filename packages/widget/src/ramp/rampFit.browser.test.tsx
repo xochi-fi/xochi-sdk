@@ -211,6 +211,45 @@ describe.skipIf(!available)("Ramp fits its frame", () => {
     }
   });
 
+  // Cash out changed the currency and the app by itself.
+  it.each(
+    (["candidate-d", "classic"] as const).flatMap((look) =>
+      (["reduce", "no-preference"] as const).map((reducedMotion) => ({ look, reducedMotion })),
+    ),
+  )("$look: the ring takes no room, motion $reducedMotion", async ({ look, reducedMotion }) => {
+    const context = await browser.newContext({
+      viewport: { width: 344, height: 700 },
+      reducedMotion,
+    });
+    const page = await context.newPage();
+    await page.setContent(
+      `<!doctype html><html data-look="${look}" data-embedded=""><head><style>${css}</style>` +
+        `</head><body style="margin:0">${STATES.cashoutReviewMinimum}</body></html>`,
+    );
+    const seen = await page.evaluate(() => {
+      const places = () =>
+        [...document.querySelectorAll("body *")].map((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return [x, y, width, height].join();
+        });
+      const before = places();
+      const ringed = [...document.querySelectorAll(".cash-line__currency, .cash-line__app")];
+      for (const control of ringed) control.classList.add("cash-line--switched");
+      const rings = ringed.map((control) => {
+        const { animationName, opacity, borderTopWidth } = getComputedStyle(control, "::after");
+        return { animationName, opacity, borderTopWidth };
+      });
+      return { moved: places().some((place, i) => place !== before[i]), rings };
+    });
+    await context.close();
+    const ring = {
+      animationName: reducedMotion === "reduce" ? "none" : "switched-fade",
+      opacity: "1",
+      borderTopWidth: "2px",
+    };
+    expect(seen).toEqual({ moved: false, rings: [ring, ring] });
+  });
+
   // The payout shares the amount's line whenever the two fit there, by width and
   // not by a count of characters: only the shortest and the longest are known.
   it.each(

@@ -23,7 +23,12 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
+import {
+  renderAfterPublicSwitch,
+  renderTrade,
+  apiStub,
+  L1_STEALTH_CAPABILITIES,
+} from "./harness.js";
 import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 import { TOKENS } from "./config.js";
@@ -106,7 +111,7 @@ describe("Candidate D swap card fixture", () => {
 
   it("matches quoted", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -119,7 +124,7 @@ describe("Candidate D swap card fixture", () => {
 
   it("matches over the balance", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 2_610_000n,
@@ -140,7 +145,7 @@ describe("Candidate D swap card fixture", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -196,7 +201,7 @@ describe("Candidate D swap card fixture", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useAccount } from "wagmi";
-import { CHAIN_NAMES, type ChainId } from "@xochi/client";
+import { tokenLabel, CHAIN_NAMES, type ChainId } from "@xochi/client";
 
 import { CHAIN_ICONS } from "../assets/chains/index.js";
 import { usePortfolioHistory, type PortfolioRange } from "../hooks/usePortfolioHistory.js";
@@ -292,7 +292,7 @@ export function AccountOverview({
                   type="button"
                   className="wallet-overview__token-row"
                   onClick={() => onSelectToken(row.chainId, row.symbol)}
-                  aria-label={`Trade ${formatHolding(row.amount)} ${row.symbol} on ${chain}`}
+                  aria-label={`Trade ${formatHolding(row.amount)} ${tokenLabel(row.symbol)} on ${chain}`}
                 >
                   <span className="wallet-overview__token-art">
                     <TokenIcon symbol={row.symbol} className="wallet-overview__token-icon" />
@@ -306,7 +306,7 @@ export function AccountOverview({
                     )}
                   </span>
                   <span className="wallet-overview__token-name">
-                    <strong>{row.symbol}</strong>
+                    <strong>{tokenLabel(row.symbol)}</strong>
                     <span>{chain}</span>
                   </span>
                   <span className="wallet-overview__token-amount">

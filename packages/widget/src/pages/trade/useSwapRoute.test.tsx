@@ -598,6 +598,19 @@ describe("live route discovery", () => {
     expect(result.current.selectedPrivacyModes).toEqual(["public"]);
   });
 
+  it("restores the ordinary destination when leaving Shielded after Transfer", () => {
+    const { result } = routeHook();
+    const ordinary = result.current.snapshotRoute();
+    act(() => result.current.selectZkMoneyDestination());
+    const saved = result.current.snapshotRoute();
+    act(() => result.current.applyRoute(ordinary));
+    act(() => result.current.applyRoute(saved));
+    expect(result.current.zkMoneyDestination).toBe(true);
+    act(() => result.current.leaveZkMoneyDestination("public"));
+    expect(result.current.toChainId).toBe(ordinary.toChainId);
+    expect(result.current.toToken).toEqual(ordinary.toToken);
+  });
+
   it("uses a live Stealth fallback without changing the send leg", () => {
     const { result, originChanges } = routeHook();
     act(() => result.current.selectZkMoneyDestination());

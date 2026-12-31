@@ -162,6 +162,10 @@ export interface StealthScanOptions {
    * the roots of the restealth scan (`restealth.ts`). Keys are never collected.
    */
   sources?: MatchedSource[];
+  /** A local match whose balance read succeeded and returned exactly zero. */
+  onEmpty?: (announcement: StealthAnnouncement) => void;
+  /** Scan-local matches, including settled and empty accounts hidden from the payment list. */
+  matchedAnnouncements?: Set<StealthAnnouncement>;
   /**
    * Marks from `readStealthSettled()` (`stealthSettled.ts`). An announcement mark
    * (a claim from this browser, final) is skipped before the match, so it costs no
@@ -343,6 +347,7 @@ export async function scanAnnouncements(
         ? settledScheme(options.settled, viewingPrivKey, chainId, announcement)
         : null;
     if (settled) {
+      options.matchedAnnouncements?.add(announcement);
       const { stealthPrivKey, stealthEOA } = deriveStealthOwner(
         announcement,
         spendingPrivKey,
@@ -376,6 +381,7 @@ export async function scanAnnouncements(
       continue;
     }
 
+    options.matchedAnnouncements?.add(announcement);
     const payout = announcedPayout(payment);
     if (options.sources && payout) {
       options.sources.push({
@@ -390,6 +396,7 @@ export async function scanAnnouncements(
     }
     if (balance?.balance === 0n) {
       payment.stealthPrivKey.fill(0);
+      options.onEmpty?.(announcement);
       continue;
     }
 

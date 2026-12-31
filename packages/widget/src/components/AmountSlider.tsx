@@ -15,6 +15,7 @@
  *   no drag.
  */
 
+import { tokenLabel } from "@xochi/client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { amountAt, amountScale, quarterStops, stopOf } from "../lib/amountScale.js";
@@ -139,7 +140,7 @@ export function AmountSlider({
         ref={input}
         type="range"
         aria-label="Choose amount"
-        aria-valuetext={`${format(amount ?? 0n)} ${symbol}`}
+        aria-valuetext={`${format(amount ?? 0n)} ${tokenLabel(symbol)}`}
         min={0}
         max={last}
         step={1}

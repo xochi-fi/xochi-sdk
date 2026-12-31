@@ -167,14 +167,32 @@ it.each<[string, Route, Partial<Context>]>([
   expect(bound.request).toMatchObject({ preview: false, wallet: WALLET, expandedQuote: true });
 });
 
+const MAGIC_SALE: Route = {
+  from: { chainId: 42161, symbol: "MAGIC", address: MAGIC },
+  to: { chainId: 8453, symbol: "WETH", address: findTokenBySymbol(8453, "WETH")!.address },
+  row: { settlement: "liquidate_then_pay" },
+};
+
 it("asks for a wallet before pricing a firm long-tail sale", () => {
-  const { session } = visitor({
-    from: { chainId: 42161, symbol: "MAGIC", address: MAGIC },
-    to: { chainId: 8453, symbol: "WETH", address: findTokenBySymbol(8453, "WETH")!.address },
-    row: { settlement: "liquidate_then_pay" },
-  });
+  const { session } = visitor(MAGIC_SALE);
   session.send({ type: "QuoteRequested", amount: AMOUNT });
   const effects = session.send({ type: "TimerFired", timer: "debounce" }, 500);
   expect(apiCalls(effects, "quote")).toEqual([]);
   expect(session.intent.error).toBe("Connect a wallet to quote this route");
+});
+
+it("stops loading when a long-tail sale turns Shielded", () => {
+  const { connected } = visitor(MAGIC_SALE);
+  const session = new Session(connected);
+  session.requestQuote();
+  expect(session.intent.status).toBe("quoting");
+  const shielded = { ...connected, settlementPreference: "shielded" as const };
+  session.send({ type: "ContextChanged", ctx: shielded });
+  const effects = session.send({ type: "TimerFired", timer: "debounce" }, 500);
+  expect(apiCalls(effects, "quote")).toEqual([]);
+  expect(session.intent).toMatchObject({
+    status: "idle",
+    quote: null,
+    error: "This route is not available right now.",
+  });
 });
