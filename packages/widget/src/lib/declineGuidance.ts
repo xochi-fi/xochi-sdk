@@ -75,8 +75,7 @@ export function amountTooSmallGuidance(input: {
   return {
     minimumUsd,
     increaseUsd: cents === null ? null : fieldAmount(cents, 2),
-    prefillAmount:
-      cents === null || Number(cents) / 100 > maximumUsd ? null : usdToPayAmount(cents, input),
+    prefillAmount: cents === null ? null : usdToPayAmount(cents, input, maximumUsd),
     fineprintUsd,
   };
 }
@@ -122,6 +121,7 @@ function minimumCents(minimumUsd: number): bigint {
 function usdToPayAmount(
   cents: bigint,
   input: { fromSymbol: string; fromDecimals: number; fromPriceUsd: number | undefined },
+  maximumUsd: number,
 ): string | null {
   const price =
     input.fromPriceUsd && input.fromPriceUsd > 0
@@ -134,7 +134,14 @@ function usdToPayAmount(
   // The first field step worth at least the cents printed on the button.
   const places = Math.min(input.fromDecimals, PRESET_DECIMALS);
   const [value, scale] = decimalRatio(price);
-  const units = ceilDiv(cents * scale * 10n ** BigInt(places), 100n * value);
+  const denominator = scale * 10n ** BigInt(places);
+  const units = ceilDiv(cents * denominator, 100n * value);
+
+  // Rounding up to a field step can take even an exact USD minimum over the cap.
+  if (Number.isFinite(maximumUsd)) {
+    const [cap, capScale] = decimalRatio(maximumUsd);
+    if (units * value * capScale > cap * denominator) return null;
+  }
   return fieldAmount(units, places);
 }
 

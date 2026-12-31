@@ -218,6 +218,24 @@ describe("amountTooSmallGuidance", () => {
     ).toMatchObject({ prefillAmount, fineprintUsd: 4.2 });
   });
 
+  it.each([
+    ["USDC", 6, 1.0001, 100, null], // 99.990001 USDC is worth $100.0000000001.
+    ["WETH", 18, 3123.45, 250, null], // 0.08004 WETH is worth $250.000938.
+    ["WETH", 18, 3125, 250, "0.08"],
+  ] as const)(
+    "checks the rounded %s preset (%i decimals) at $%s against the cap",
+    (fromSymbol, fromDecimals, fromPriceUsd, minimumAmountUsd, prefillAmount) => {
+      expect(
+        amountTooSmallGuidance({
+          quote: declined({ minimumAmountUsd, maxOrderUsd: minimumAmountUsd }),
+          fromSymbol,
+          fromDecimals,
+          fromPriceUsd,
+        })?.prefillAmount,
+      ).toBe(prefillAmount);
+    },
+  );
+
   it("never promotes the solver floor into the CTA number", () => {
     const g = amountTooSmallGuidance({
       quote: declined({ minimumAmountUsd: undefined, minFillableUsd: 4.2 }),

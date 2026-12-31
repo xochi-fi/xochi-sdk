@@ -44,10 +44,8 @@ import { SwapPanel } from "./SwapPanel.js";
 import { candidateD } from "../../test/look.js";
 import { ERC3009_TYPES } from "@xochi/signer";
 
-// Longest test: "names the served minimum and suppresses the generic error
-// (xochi#419)" -- 1 renderTrade, 1 wait. The other SwapPanel test ties at that
-// shape; the QuoteDetails ones render presentationally and wait at most once.
-vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 1 }) });
+// The rounded retry waits for the refusal and the next quote request.
+vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
 beforeEach(() => {
   // Nothing stubbed by default: capabilities degrade to FALLBACK_CAPABILITIES
@@ -666,6 +664,52 @@ describe("amount-too-small guidance (R7)", () => {
 
   const main = () => document.querySelector<HTMLButtonElement>(".submit-btn")!;
   const inBox = () => document.querySelector(".decline-guidance button")?.textContent;
+  it.each([1.0001, 1])(
+    "offers a rounded retry only within the route cap at $%s per USDC",
+    async (price) => {
+      const live = L1_STEALTH_CAPABILITIES.body as { capabilities: { routes: object[] } };
+      const capabilities = {
+        ...live.capabilities,
+        routes: live.capabilities.routes.map((row) => ({ ...row, max_order_usd: 100 })),
+      };
+      const requests: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/capabilities": { body: { ...live, capabilities } },
+          "/api/prices": { body: liveFeed({ USDC: price }) },
+          "/api/intent/quote": {
+            answer: (request) => {
+              requests.push((request as { from_amount: string }).from_amount);
+              return {
+                ...declined(),
+                error: costRatioDeclineMessage(1.5, 100),
+                minimum_amount_usd: 100,
+                min_fillable_usd: 1.5,
+              };
+            },
+          },
+        }),
+      );
+      await renderTrade(<SwapPanel />, {
+        connected: true,
+        walletChainId: 8453,
+        tokenBalance: 125_430_000n,
+      });
+      fireEvent.change(payAmount(), { target: { value: "1" } });
+      await screen.findByText("Amount too small for this route.", {}, WAIT);
+      const button = screen.queryByRole("button", { name: /^Increase to at least/ });
+      if (price === 1) {
+        expect(button?.textContent).toBe("Increase to at least $100.00");
+        fireEvent.click(button!);
+        await waitFor(() => expect(requests).toEqual(["1000000", "100000000"]), WAIT);
+      } else {
+        expect(button).toBeNull();
+        expect(requests).toEqual(["1000000"]);
+      }
+    },
+  );
+
   it.each([
     [0.280000001, 1, 290_000n, "0.29", "0.29"],
     [0.39, 3000, 130n, "0.39", "0.00013"],
