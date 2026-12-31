@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+Pins `@xochi/client` 0.17.0 for the read-only `USDC_E_ADDRESSES` export.
+
 ## [0.22.0] - 2026-12-31
 
 Pins `@xochi/signer` 0.19.0, `@xochi/client` 0.16.0 and `@xochi/widget-lib` 0.19.0.

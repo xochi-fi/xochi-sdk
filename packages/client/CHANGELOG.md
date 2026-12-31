@@ -4,6 +4,8 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-31
+
 ### Added
 
 - `USDC_E_ADDRESSES` exposes the read-only bridged USDC contract addresses for Optimism, Polygon and Arbitrum One without adding them to `TOKENS`.
