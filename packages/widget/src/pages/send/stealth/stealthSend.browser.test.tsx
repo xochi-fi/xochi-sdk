@@ -300,6 +300,10 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
     }),
   },
   {
+    name: "20a-sale-unread",
+    markup: list({ rows: rows.slice(0, 1), sales: [{ ...SELLING, amount: null }] }),
+  },
+  {
     name: "20b-sales-unchecked",
     markup: list({ rows: rows.slice(0, 1), salesUnchecked: true, onRetrySales: noop }),
   },

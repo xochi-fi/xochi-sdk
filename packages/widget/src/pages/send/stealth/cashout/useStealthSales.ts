@@ -6,7 +6,7 @@ import type { HeldPayment } from "../../../../lib/restealth.js";
 import { salePhase, type SaleFacts } from "../../../../ramp/offramp/escrowSales.js";
 import { createPrivatePeer, type PrivatePeer } from "../../../../ramp/offramp/privateSale.js";
 import { createTestnetPeer } from "../../../../ramp/offramp/testnetPeer.js";
-import { cashoutMarket, isCashoutUsdc } from "../../../../ramp/peer/cashoutMarket.js";
+import { cashoutMarket, isCashoutUsdc, OPEN_LEAVES } from "../../../../ramp/peer/cashoutMarket.js";
 import { heldId } from "../rows.js";
 
 /** A sale a held address has open on Peer; `facts` is null until its first good read. */
@@ -23,6 +23,8 @@ export interface StealthSales {
   sales: readonly StealthSale[];
   /** The escrow, or a sale found in it, could not be read: an open sale may be missing. */
   unchecked: boolean;
+  /** Addresses (`heldId`) that may have an open sale: no search for them has succeeded yet. */
+  unsearched: ReadonlySet<string>;
   refresh: () => void;
   /** An address a cash-out was just signed for: looked up from now on, landed or not. */
   watch: (row: HeldPayment) => void;
@@ -37,6 +39,7 @@ export const NO_SALES: StealthSales = {
   peer: null,
   sales: [],
   unchecked: false,
+  unsearched: new Set(),
   refresh: () => undefined,
   watch: () => undefined,
   track: () => undefined,
@@ -52,22 +55,32 @@ export const saleOver = (facts: SaleFacts | null): boolean => {
   return phase === "delivered" || phase === "returned";
 };
 
+/** A sale of this address that is still to be stopped, or not read yet. */
+const sellsFrom = (row: HeldPayment, sales: readonly StealthSale[]): boolean =>
+  sales.some(
+    ({ row: seller, facts }) =>
+      heldId(seller) === heldId(row) && !saleOver(facts) && !facts?.stopped,
+  );
+
 /**
- * The row holds only what opening its sale left behind: no more than an open can leave, from a
- * sale no Withdraw has stopped yet. It is listed again once one has, or the sale is over. While
- * the server's limits are not known, it is listed: it may be more than that.
+ * A Send moves all an address holds, and "Stop selling" is paid from there when buyers hold the
+ * whole sale. So none leaves while the address has such a sale, or may have one not found yet.
+ */
+export const paysForStop = (
+  row: HeldPayment,
+  { sales, unsearched }: Pick<StealthSales, "sales" | "unsearched">,
+): boolean => unsearched.has(heldId(row)) || sellsFrom(row, sales);
+
+/**
+ * The row holds only what opening its sale left behind: no more than an open can leave. It is
+ * listed again once a Withdraw has stopped the sale, or it is over.
  */
 const isSaleDust = (
   row: HeldPayment,
   sales: readonly StealthSale[],
   terms: CashoutTerms | null,
 ): boolean =>
-  terms !== null &&
-  row.amount <= terms.openMaxFee + terms.reserve &&
-  sales.some(
-    ({ row: seller, facts }) =>
-      heldId(seller) === heldId(row) && !saleOver(facts) && !facts?.stopped,
-  );
+  row.amount <= (terms ? terms.openMaxFee + terms.reserve : OPEN_LEAVES) && sellsFrom(row, sales);
 
 /**
  * Held rows as the lists show them: at their last read balance, with a row a Withdraw
@@ -127,6 +140,8 @@ export function useStealthSales({
 
   const [sales, setSales] = useState<readonly StealthSale[]>([]);
   const [missed, setMissed] = useState(false);
+  /** The `key` last searched. */
+  const [searched, setSearched] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [signed, setSigned] = useState<readonly HeldPayment[]>([]);
   const candidates = [...moved.filter(isCashoutUsdc), ...signed];
@@ -171,6 +186,7 @@ export function useStealthSales({
   useLayoutEffect(() => {
     setSales([]);
     setSigned([]);
+    setSearched("");
   }, [authority]);
 
   // A new scan lists an address as a new row, and balances go by row.
@@ -191,6 +207,7 @@ export function useStealthSales({
     peer.openSales(latest.current.map((row) => row.address)).then(
       (open) => {
         if (stale) return;
+        setSearched(key);
         for (const { address, depositId } of open) {
           const row = latest.current.find((row) => row.address.toLowerCase() === address);
           if (!row) continue;
@@ -219,8 +236,12 @@ export function useStealthSales({
   }, [watching, live, read]);
 
   const unchecked = missed || sales.some(({ facts, unread }) => !facts && unread);
+  const unsearched = useMemo(
+    () => new Set(peer && key && key !== searched ? key.split(",") : []),
+    [peer, key, searched],
+  );
   return useMemo(
-    () => ({ peer, sales, unchecked, refresh, watch, track, read, drop }),
-    [peer, sales, unchecked, refresh, watch, track, read, drop],
+    () => ({ peer, sales, unchecked, unsearched, refresh, watch, track, read, drop }),
+    [peer, sales, unchecked, unsearched, refresh, watch, track, read, drop],
   );
 }

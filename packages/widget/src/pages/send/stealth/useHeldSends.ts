@@ -43,10 +43,16 @@ export function useHeldSends({
       });
     if (due().length === 0) return;
     let stale = false;
+    const balanceSince = async (row: HeldPayment, block: bigint) => {
+      const { number } = await reads.block(row.chainId);
+      if (number < block) throw new Error("node behind");
+      return reads.balance(row, number);
+    };
     const check = () => {
       for (const { row, depositId, facts } of due())
-        // At the block that showed it: a node behind that fails, and is asked again.
-        reads.balance(row, facts!.block).then(
+        // As it is now, or a newer scan or Send would be undone; but no older than the block that
+        // showed the Withdraw. A node behind that fails, and is asked again.
+        balanceSince(row, facts!.block).then(
           (balance) => {
             if (stale) return;
             const returned = salePhase(facts!) === "returned";
@@ -84,7 +90,7 @@ export function useHeldSends({
         tokenInfo,
       });
       return row
-        ? { status: sendStatus(row, marks, flags), cashOut: canCashOut(row, flags) }
+        ? { status: sendStatus(row, marks, flags, sales), cashOut: canCashOut(row, flags) }
         : null;
     },
   };

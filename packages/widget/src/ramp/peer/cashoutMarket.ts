@@ -58,6 +58,12 @@ export const CASHOUT_MARKETS = {
   },
 } satisfies Record<typeof CASHOUT_CHAIN, CashoutMarket>;
 
+/**
+ * The most an open leaves at its address while no server limits say: Riddler's fee limit (0.25
+ * USDC) and reserve (0.10), as of January 2027. Only for what the lists leave out.
+ */
+export const OPEN_LEAVES = 350_000n;
+
 /** The one market this build sells on. Call it when needed: settings come after module load. */
 export const cashoutMarket = (): CashoutMarket => CASHOUT_MARKETS[CASHOUT_CHAIN];
 

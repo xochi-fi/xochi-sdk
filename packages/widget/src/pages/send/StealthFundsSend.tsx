@@ -12,6 +12,7 @@ import { sendQuote, type ReadyQuote, type StealthSendDeps } from "./stealth/quot
 import {
   heldNow,
   NO_SALES,
+  paysForStop,
   type StealthSale,
   type StealthSales,
 } from "./stealth/cashout/useStealthSales.js";
@@ -177,7 +178,7 @@ export function StealthFundsSend({
       onSelectedShown?.();
       return;
     }
-    const open = row?.kind === "held" && claim.keysReady && !sendStatus(row, marks, flags);
+    const open = row?.kind === "held" && claim.keysReady && !sendStatus(row, marks, flags, sales);
     setPicked(open);
     setScreen(
       !open
@@ -214,6 +215,8 @@ export function StealthFundsSend({
 
   const send = async (row: SendableRow, quote: ReadyQuote, to: SentTo, typed: Typed) => {
     if (busy.current || isSent(row.id)) return;
+    // A sale found since the review.
+    if (row.kind === "held" && paysForStop(row.held, sales)) return setScreen({ kind: "list" });
     busy.current = true;
     const money = { amount: row.amount, info: row.info, chainId: row.chainId };
     markSent(
@@ -321,7 +324,7 @@ export function StealthFundsSend({
       locked={locked}
       needsFullScan={!claim.hasScanned}
       scanning={scanning}
-      status={(row) => sendStatus(row, marks, flags, now)}
+      status={(row) => sendStatus(row, marks, flags, sales, now)}
       focus={navigated.current}
       error={claim.scanError}
       onUnlock={scan}

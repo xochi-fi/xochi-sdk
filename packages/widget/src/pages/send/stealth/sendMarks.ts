@@ -9,6 +9,7 @@ import {
   type QuoteRefusal,
   type RefusalMark,
 } from "./copy.js";
+import { paysForStop, type StealthSales } from "./cashout/useStealthSales.js";
 import type { SendableRow, StealthRow } from "./rows.js";
 
 /** What this session learned about sending: kept above the screens, so Claims and the list agree. */
@@ -51,11 +52,13 @@ export function sendStatus(
   row: StealthRow,
   marks: Pick<SendMarks, "refusals" | "feeHints">,
   flags: HeldMoveFlags,
+  sales: StealthSales,
   now?: number,
 ): string | null {
   if (row.kind === "arriving") return COPY.arriving;
   if (isSent(row.id)) return COPY.sending;
   if (row.kind === "held") {
+    if (paysForStop(row.held, sales)) return COPY.tryLater;
     const hint = marks.feeHints.get(feeKey(row));
     if (isDust(row.id, now, row.amount) || (hint !== undefined && hint * 20n > row.amount))
       return COPY.tooSmall;

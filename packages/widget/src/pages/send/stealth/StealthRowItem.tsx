@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { tokenLabel } from "@xochi/client";
 import { TokenIcon } from "../../../components/TokenIcon.js";
 import { chainName } from "../addressSend.js";
 import { Amount } from "./Amount.js";
@@ -19,7 +20,8 @@ export function StealthRowItem({
   children,
 }: {
   chainId: number;
-  amount: bigint;
+  /** Null for a sale not read yet: only its token and network show. */
+  amount: bigint | null;
   /** Undefined for a token the widget doesn't know: only the network shows. */
   info: TokenInfo | undefined;
   status?: string | null;
@@ -40,7 +42,7 @@ export function StealthRowItem({
       <span className="stealth-send__lead">
         {info && <TokenIcon symbol={info.symbol} className="stealth-send__token-logo" />}
         <span className="stealth-send__amount">
-          {info && (
+          {info && amount !== null && (
             <span className="stealth-send__value">
               <Amount amount={amount} info={info} />
             </span>
@@ -62,7 +64,7 @@ export function StealthRowItem({
                 key={label}
                 type="button"
                 className={`${className} stealth-send__row-send`}
-                aria-label={`${label} ${formatFull(amount, info)}, ${chainName(chainId)}`}
+                aria-label={`${label} ${amount === null ? tokenLabel(info.symbol) : formatFull(amount, info)}, ${chainName(chainId)}`}
                 onClick={onClick}
               >
                 {label}
