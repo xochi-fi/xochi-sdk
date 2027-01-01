@@ -47,3 +47,36 @@ it.each([
   render(provider());
   expect(localStorage.getItem(key)).toBe(value);
 });
+
+it("waits for a known WalletConnect wallet before removing a mismatched named choice", () => {
+  const hint = JSON.stringify({ href: "#rainbow", name: "Rainbow" });
+  localStorage.setItem(key, hint);
+  localStorage.setItem("other", "unrelated");
+  const ledger = {
+    type: "walletConnect",
+    uid: "ledger",
+    rkDetails: { id: "ledger", name: "Ledger", isRainbowKitConnector: true },
+  };
+  account.mockReturnValue({ status: "connecting", connector: ledger });
+  const view = render(provider());
+  expect(localStorage.getItem(key)).toBe(hint);
+  for (const connector of [
+    { ...ledger, type: "injected", uid: "xochiHost" },
+    { type: "walletConnect", uid: "unknown" },
+    { ...ledger, rkDetails: { id: "unknown", isRainbowKitConnector: true } },
+    {
+      type: "walletConnect",
+      uid: "generic",
+      rkDetails: { id: "walletConnectQr", name: "WalletConnect", isRainbowKitConnector: true },
+    },
+  ]) {
+    account.mockReturnValue({ status: "connected", connector });
+    view.rerender(provider());
+    expect(localStorage.getItem(key)).toBe(hint);
+  }
+  account.mockReturnValue({ status: "connected", connector: ledger });
+  view.rerender(provider());
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(localStorage.getItem("other")).toBe("unrelated");
+  localStorage.removeItem("other");
+});

@@ -56,7 +56,7 @@ import { privateKeyToAddress } from "viem/accounts";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import type { Chain, EIP1193Provider } from "viem";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RainbowKitProvider } from "@rainbow-me/rainbowkit";
+import { WalletPickerProvider } from "../../components/WalletPickerProvider.js";
 import { ToastProvider } from "../../components/Toast.js";
 import { StealthProvider } from "../../hooks/useStealth.js";
 import { ROBINHOOD_CHAIN_ID, SIMPLE_ACCOUNT_FACTORY, TRON_CHAIN_ID } from "@xochi/client";
@@ -286,6 +286,7 @@ export function makeTestConfig(
   hostWallet = false,
   chains: readonly [Chain, ...Chain[]] = CHAINS,
   connector?: CreateConnectorFn,
+  ...moreConnectors: CreateConnectorFn[]
 ): Config {
   return createConfig({
     chains: [onHarnessRpc(chains[0]), ...chains.slice(1).map(onHarnessRpc)],
@@ -301,6 +302,7 @@ export function makeTestConfig(
         (hostWallet
           ? hostWalletMock()
           : mock({ accounts: [TEST_ACCOUNT], features: { reconnect: true } })),
+      ...moreConnectors,
     ],
     transports: {
       [mainnet.id]: testTransport(mainnet, balanceOn(tokenBalance, mainnet)),
@@ -334,11 +336,11 @@ function Providers({
   return (
     <WagmiProvider config={config}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider>
+        <WalletPickerProvider>
           <StealthProvider>
             <ToastProvider>{children}</ToastProvider>
           </StealthProvider>
-        </RainbowKitProvider>
+        </WalletPickerProvider>
       </QueryClientProvider>
     </WagmiProvider>
   );

@@ -1,8 +1,14 @@
 import { useEffect, type ReactNode } from "react";
-import { WagmiProvider, useAccount } from "wagmi";
+import { WagmiProvider, useAccount, type Connector } from "wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RainbowKitProvider, darkTheme, lightTheme, type Locale } from "@rainbow-me/rainbowkit";
-import { config, createWagmiConfig } from "../wagmi.js";
+import { WalletPickerProvider } from "./WalletPickerProvider.js";
+import {
+  darkTheme,
+  lightTheme,
+  type Locale,
+  type WalletDetailsParams,
+} from "@rainbow-me/rainbowkit";
+import { config, createWagmiConfig, WALLETCONNECT_QR_WALLET_ID } from "../wagmi.js";
 import { PALETTE } from "../constants.js";
 import { useResolvedTheme, type AppTheme } from "../hooks/useTheme.js";
 import type { HostConnection } from "@xochi/widget-lib";
@@ -43,10 +49,10 @@ interface WalletProviderProps {
   hostWallet?: HostConnection | null;
 }
 
-// RainbowKit stores the bare mobile pairing URI without its query. The sign
-// client appends /wc?requestId=… to that value on every request, which only
-// works for named wallet links. Keep those links intact for stepwise signing.
-function WalletConnectRedirect() {
+// RainbowKit records a link before approval. The sign client consults it
+// on every request, even if a different wallet later connects in Swap.
+// A generic QR connection alone cannot identify the wallet that scanned it.
+export function WalletConnectRedirect() {
   const { status, connector } = useAccount();
   useEffect(() => {
     if (status !== "connected" || connector?.type !== "walletConnect") return;
@@ -54,12 +60,23 @@ function WalletConnectRedirect() {
     try {
       const raw = window.localStorage.getItem(key);
       if (!raw) return;
-      const href = (JSON.parse(raw) as { href?: unknown } | null)?.href;
-      if (typeof href === "string" && /^wc:/i.test(href)) window.localStorage.removeItem(key);
+      const choice = JSON.parse(raw) as { href?: unknown; name?: unknown } | null;
+      if (typeof choice?.href !== "string") return;
+      const { rkDetails }: Connector & Partial<WalletDetailsParams> = connector;
+      const differentWallet =
+        rkDetails?.isRainbowKitConnector &&
+        rkDetails.id !== WALLETCONNECT_QR_WALLET_ID &&
+        typeof rkDetails.name === "string" &&
+        rkDetails.name.trim() !== "" &&
+        typeof choice.name === "string" &&
+        choice.name.trim() !== "" &&
+        choice.name !== rkDetails.name;
+      // A bare pairing URI cannot serve as a signing redirect.
+      if (/^wc:/i.test(choice.href) || differentWallet) window.localStorage.removeItem(key);
     } catch {
       // Storage can be blocked in an iframe or contain an unreadable record.
     }
-  }, [status, connector?.type, connector?.uid]);
+  }, [status, connector]);
   return null;
 }
 
@@ -73,9 +90,9 @@ export function WalletProvider({ children, theme = null, hostWallet = null }: Wa
     <WagmiProvider config={wagmiConfig} reconnectOnMount={hostWallet === null}>
       <QueryClientProvider client={queryClient}>
         <WalletConnectRedirect />
-        <RainbowKitProvider locale={"en" as Locale} theme={RAINBOW_THEMES[resolvedTheme]}>
+        <WalletPickerProvider locale={"en" as Locale} theme={RAINBOW_THEMES[resolvedTheme]}>
           {children}
-        </RainbowKitProvider>
+        </WalletPickerProvider>
       </QueryClientProvider>
     </WagmiProvider>
   );
