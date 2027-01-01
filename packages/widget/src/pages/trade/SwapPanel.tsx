@@ -1071,6 +1071,11 @@ export function SwapPanel({
   const classicSend = !!sendRecipient && !candidateD;
   const tagRefusal =
     quoteErrorShown && zkMoneyDestination && zkMoneyRefusal(quoteErrorCategory, zkMoneyTag);
+  const classicTagLookup =
+    !candidateD &&
+    !sendRecipient &&
+    zkMoneyDestination &&
+    quoteErrorCategory === "tag_resolution_unavailable";
   // An unrelated failure must leave the payee and address in view.
   const namesFailedTag =
     classicSend &&
@@ -2337,6 +2342,7 @@ export function SwapPanel({
           {/* Mounted with no failure too: its live region has to be there before one is. */}
           <ErrorDisplay
             error={quoteErrorShown ? tagRefusal || intent.error : null}
+            className={classicTagLookup ? "error-display--tag-lookup" : undefined}
             onRetry={retryQuote}
             retryBelow={quoteRetryLabel !== null}
             isRetrying={intent.status === "quoting"}
