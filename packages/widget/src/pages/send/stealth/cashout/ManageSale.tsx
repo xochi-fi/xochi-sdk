@@ -144,7 +144,7 @@ export function ManageSale({
   return (
     <SaleView
       chainId={row.chainId}
-      amount={facts ? saleSold(facts) : row.amount}
+      amount={facts && saleSold(facts)}
       facts={facts}
       withdraw={withdraw}
       canWithdraw={canWithdraw}

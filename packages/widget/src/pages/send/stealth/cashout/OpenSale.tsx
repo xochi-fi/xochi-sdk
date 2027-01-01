@@ -36,6 +36,8 @@ export function OpenSale({
   const [name, setName] = useState("");
   const [state, setState] = useState<CashoutState>({ status: "editing" });
   const [quote, setQuote] = useState<CashoutQuote | null>(null);
+  /** What the address holds, as last read for a review: the sale is made from that. */
+  const [total, setTotal] = useState(row.amount);
   const [status, setStatus] = useState<CashoutScreen | null>(null);
   const attempt = useRef(0);
   const busy = useRef(false);
@@ -64,6 +66,8 @@ export function OpenSale({
     setState({ status: "working" });
     try {
       const [balance, flags] = await Promise.all([held.balance(row.held), readFlags()]);
+      if (attempt.current !== mine) return;
+      setTotal(balance);
       let offered = flags.cashoutTerms;
       for (let last = false; ; last = true) {
         if (!saleApps(offered).includes(app) || !offered)
@@ -125,7 +129,7 @@ export function OpenSale({
   const cashOut = async () => {
     const keys = heldKeys(row.held);
     if (!quote || !keys || busy.current || isSent(row.id)) return;
-    const money = { chainId: row.chainId, amount: row.amount, withdraw: false };
+    const money = { chainId: row.chainId, amount: total, withdraw: false };
     const { prepared, action } = quote;
     if (action.kind !== "open") return;
     const { amount } = action.terms;
@@ -182,7 +186,7 @@ export function OpenSale({
     );
   return (
     <CashoutView
-      row={row}
+      row={{ ...row, amount: total }}
       apps={saleApps(deps.terms)}
       app={app}
       name={name}

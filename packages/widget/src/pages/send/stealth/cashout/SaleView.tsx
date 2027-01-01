@@ -39,8 +39,8 @@ export function SaleView({
   onWithdraw,
 }: {
   chainId: number;
-  /** What was put up for sale. */
-  amount: bigint;
+  /** What was put up for sale; null until it is read. */
+  amount: bigint | null;
   facts: SaleFacts | null;
   withdraw: WithdrawState;
   /** False while the server takes no Withdraws. */
@@ -65,7 +65,7 @@ export function SaleView({
         <BackButton onClick={onBack} />
         <h2 id={`${id}-title`} className="stealth-send__title" tabIndex={-1} ref={heading}>
           {COPY.selling} <AssetMark symbol={SALE_USDC.symbol} chainId={chainId} />
-          <Amount amount={amount} info={SALE_USDC} />
+          {amount !== null && <Amount amount={amount} info={SALE_USDC} />}
           <span className="sr-only">, {chainName(chainId)}</span>
         </h2>
       </div>

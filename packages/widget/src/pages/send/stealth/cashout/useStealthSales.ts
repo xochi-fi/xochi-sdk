@@ -1,24 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
+import type { CashoutTerms } from "../../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
-import { salePhase, saleSold, type SaleFacts } from "../../../../ramp/offramp/escrowSales.js";
+import { salePhase, type SaleFacts } from "../../../../ramp/offramp/escrowSales.js";
 import { createPrivatePeer, type PrivatePeer } from "../../../../ramp/offramp/privateSale.js";
 import { createTestnetPeer } from "../../../../ramp/offramp/testnetPeer.js";
 import { cashoutMarket, isCashoutUsdc } from "../../../../ramp/peer/cashoutMarket.js";
 import { heldId } from "../rows.js";
 
-/** A sale a held address has open on Peer; `facts` is null until its first read. */
+/** A sale a held address has open on Peer; `facts` is null until its first good read. */
 export interface StealthSale {
   row: HeldPayment;
   depositId: string;
   facts: SaleFacts | null;
+  /** A read of them failed. */
+  unread?: true;
 }
 
 export interface StealthSales {
   peer: PrivatePeer | null;
   sales: readonly StealthSale[];
-  /** The escrow could not be read: an open sale may be missing. */
+  /** The escrow, or a sale found in it, could not be read: an open sale may be missing. */
   unchecked: boolean;
   refresh: () => void;
   /** An address a cash-out was just signed for: looked up from now on, landed or not. */
@@ -50,15 +53,20 @@ export const saleOver = (facts: SaleFacts | null): boolean => {
 };
 
 /**
- * The row holds only what opening its sale left behind: less than was put up, from a sale no
- * Withdraw has stopped yet. It is listed again once one has, or the sale is over.
+ * The row holds only what opening its sale left behind: no more than an open can leave, from a
+ * sale no Withdraw has stopped yet. It is listed again once one has, or the sale is over. While
+ * the server's limits are not known, it is listed: it may be more than that.
  */
-export const isSaleDust = (row: HeldPayment, sales: readonly StealthSale[]): boolean =>
+const isSaleDust = (
+  row: HeldPayment,
+  sales: readonly StealthSale[],
+  terms: CashoutTerms | null,
+): boolean =>
+  terms !== null &&
+  row.amount <= terms.openMaxFee + terms.reserve &&
   sales.some(
     ({ row: seller, facts }) =>
-      heldId(seller) === heldId(row) &&
-      !saleOver(facts) &&
-      (!facts || (!facts.stopped && row.amount < saleSold(facts))),
+      heldId(seller) === heldId(row) && !saleOver(facts) && !facts?.stopped,
   );
 
 /**
@@ -69,11 +77,12 @@ export function heldNow(
   { held, moved }: { held: readonly HeldPayment[]; moved: readonly HeldPayment[] },
   balances: ReadonlyMap<HeldPayment, bigint>,
   sales: readonly StealthSale[],
+  terms: CashoutTerms | null,
 ): HeldPayment[] {
   const refilled = moved.filter((row) => balances.has(row) && !held.includes(row));
   return [...held, ...refilled].filter((row) => {
     const amount = balances.get(row) ?? row.amount;
-    return amount > 0n && !isSaleDust({ ...row, amount }, sales);
+    return amount > 0n && !isSaleDust({ ...row, amount }, sales, terms);
   });
 }
 
@@ -117,7 +126,7 @@ export function useStealthSales({
   }, [config, seam]);
 
   const [sales, setSales] = useState<readonly StealthSale[]>([]);
-  const [unchecked, setUnchecked] = useState(false);
+  const [missed, setMissed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [signed, setSigned] = useState<readonly HeldPayment[]>([]);
   const candidates = [...moved.filter(isCashoutUsdc), ...signed];
@@ -129,10 +138,14 @@ export function useStealthSales({
 
   const read = useCallback<StealthSales["read"]>(
     async ({ row, depositId }) => {
-      const facts = await peer?.facts({ address: row.address, depositId }).catch(() => null);
-      if (!facts) return null;
+      const facts =
+        (await peer?.facts({ address: row.address, depositId }).catch(() => null)) ?? null;
       setSales((all) =>
-        all.map((sale) => (sale.depositId === depositId ? { ...sale, facts } : sale)),
+        all.map((sale) =>
+          sale.depositId === depositId
+            ? { ...sale, ...(facts ? { facts } : { unread: true as const }) }
+            : sale,
+        ),
       );
       return facts;
     },
@@ -160,8 +173,19 @@ export function useStealthSales({
     setSigned([]);
   }, [authority]);
 
+  // A new scan lists an address as a new row, and balances go by row.
+  useLayoutEffect(() => {
+    const scanned = new Map(moved.map((row) => [heldId(row), row]));
+    const rowOf = ({ row }: StealthSale) => scanned.get(heldId(row)) ?? row;
+    setSales((all) =>
+      all.some((sale) => rowOf(sale) !== sale.row)
+        ? all.map((sale) => ({ ...sale, row: rowOf(sale) }))
+        : all,
+    );
+  }, [moved]);
+
   useEffect(() => {
-    setUnchecked(false);
+    setMissed(false);
     if (!peer || !key) return;
     let stale = false;
     peer.openSales(latest.current.map((row) => row.address)).then(
@@ -175,7 +199,7 @@ export function useStealthSales({
         }
       },
       () => {
-        if (!stale) setUnchecked(true);
+        if (!stale) setMissed(true);
       },
     );
     return () => {
@@ -194,6 +218,7 @@ export function useStealthSales({
     return () => clearInterval(timer);
   }, [watching, live, read]);
 
+  const unchecked = missed || sales.some(({ facts, unread }) => !facts && unread);
   return useMemo(
     () => ({ peer, sales, unchecked, refresh, watch, track, read, drop }),
     [peer, sales, unchecked, refresh, watch, track, read, drop],

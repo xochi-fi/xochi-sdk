@@ -368,3 +368,25 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
   await expect(fresh()).rejects.toThrow("peer_in_doubt");
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it("misses no new sale to a node that is behind: it reads all at one block, or fails", async () => {
+  const { createTestnetPeer } = await staging();
+  const { client } = chain();
+  const stub = client as Record<string, (call: never) => Promise<unknown>>;
+  let height = 100n;
+  /** A node asked for no block answers from before the sale opened. */
+  const at = (name: string, before: unknown) => async (call: { blockNumber?: bigint }) => {
+    if (call.blockNumber === undefined) return before;
+    if (call.blockNumber > height) throw new Error("unknown block");
+    return stub[name]!(call as never);
+  };
+  const behind = {
+    ...stub,
+    readContract: at("readContract", 1n),
+    multicall: at("multicall", []),
+  };
+  const peer = createTestnetPeer({ publicClient: behind as never });
+  expect(await peer.openSales([HELD])).toEqual([{ address: HELD.toLowerCase(), depositId: "1" }]);
+  height = 99n;
+  await expect(peer.openSales([HELD])).rejects.toThrow("unknown block");
+});

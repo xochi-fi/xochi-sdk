@@ -110,6 +110,8 @@ class World {
   wrongPayee = false;
   /** The node refuses the read of all deposits. */
   scanDown = false;
+  /** It finds the sale but refuses its details. */
+  factsDown = false;
   /** The first deposit ids of the calls that read all deposits. */
   scans: bigint[] = [];
   nonce = 0n;
@@ -129,6 +131,11 @@ class World {
     this.balance += remaining - 5_000n;
     this.sale = { remaining: 0n, outstanding, stopped: true };
     this.returned = { amount: remaining, block: ++this.height };
+  }
+  /** A buyer takes and pays for a part. */
+  sell(amount: bigint) {
+    this.sale = { ...this.sale!, remaining: this.sale!.remaining - amount };
+    this.height++;
   }
   /** The escrow forgets a deposit once it is empty. */
   get deposit() {
@@ -216,6 +223,7 @@ class World {
         const updated = BigInt(Math.floor(Date.now() / 1000) - this.feedAge);
         return [this.feedValid, this.usdFeed, updated];
       }
+      if (functionName === "getDeposit" && this.factsDown) throw new Error("refused");
       if (functionName === "balanceOf" && blockNumber !== undefined && this.nodeLags)
         throw new Error("unknown block");
       const answers: Record<string, unknown> = {
@@ -323,10 +331,16 @@ function mount({
     confirmPayout: vi.fn(),
     discardPayout: vi.fn(),
   } as unknown as StealthFundsSendProps["claim"];
-  const view = render(
-    <Page claim={claim} flags={flags} {...(readFlags && { readFlags })} heldPost={riddler.post} />,
+  const page = (scanned = rows) => (
+    <Page
+      claim={{ ...claim, ...scanned }}
+      flags={flags}
+      {...(readFlags && { readFlags })}
+      heldPost={riddler.post}
+    />
   );
-  return { riddler, view };
+  const view = render(page());
+  return { riddler, view, rescan: (next: typeof rows) => view.rerender(page(next)) };
 }
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -540,6 +554,87 @@ describe("cash out", () => {
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(screen.getByRole("button", { name: "Send 19.991 USDC, Base" })).toBeTruthy();
     expect(screen.queryByText(/Selling/)).toBeNull();
+  });
+
+  const leftBehind = () => {
+    const row = { ...held, amount: 346_000n };
+    return { held: [row], moved: [row] };
+  };
+
+  it.each([
+    ["sold in part", false],
+    ["sold in part, after a new scan", true],
+  ])("shows what a Withdraw this page did not see brought back: %s", async (_name, again) => {
+    world.open();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { view, rescan } = mount({ rows: leftBehind() });
+    await screen.findByRole("button", { name: "View 19.65 USDC, Base" });
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+    if (again) rescan(leftBehind());
+    world.sell(5_000_000n);
+    world.withdraw();
+    await act(() => vi.advanceTimersByTimeAsync(16_000));
+    expect(screen.getByRole("button", { name: "Send 14.991 USDC, Base" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View 5 USDC, Base" })).toBeTruthy();
+    expect(view.container.textContent).toContain("Sold");
+    expect(view.container.textContent).not.toContain("0.346");
+  });
+
+  it("shows what came back while a buyer still holds the rest of the sale", async () => {
+    world.open();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount({ rows: leftBehind() });
+    await screen.findByRole("button", { name: "View 19.65 USDC, Base" });
+    world.sale = { remaining: 14_650_000n, outstanding: 5_000_000n };
+    world.withdraw();
+    await act(() => vi.advanceTimersByTimeAsync(16_000));
+    expect(screen.getByRole("button", { name: "View 5 USDC, Base" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send 14.991 USDC, Base" })).toBeTruthy();
+  });
+
+  it("heads Cash out with the balance it sells from, not the one scanned", async () => {
+    world.balance = 14_991_000n;
+    const { riddler } = mount({ rows: leftBehind(), stub: { balance: world.balance } });
+    press("Cash out 0.346 USDC, Base");
+    press("Revolut");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "alice" } });
+    press("Continue");
+    await screen.findByRole("button", { name: "Hold to cash out" });
+    expect(riddler.requests.cashout).toMatchObject([{ sale: { amount: "14641000" } }]);
+    expect(screen.getByRole("heading").textContent).toMatch(/Cash out.*14\.991 USDC/);
+  });
+
+  it("lists returned USDC beside a second, larger sale of the same address", async () => {
+    world.open(14_641_000n);
+    world.balance = 5_340_000n;
+    const row = { ...held, amount: world.balance };
+    mount({ rows: { held: [row], moved: [row] } });
+    expect(await screen.findByRole("button", { name: "View 14.641 USDC, Base" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send 5.34 USDC, Base" })).toBeTruthy();
+  });
+
+  it("says a sale is not checked while its details can't be read, and names no amount", async () => {
+    world.sale = { remaining: 0n, outstanding: 15_000_000n, stopped: true };
+    world.factsDown = true;
+    const row = { ...held, amount: 4_990_000n };
+    world.balance = row.amount;
+    const { view } = mount({ rows: { held: [row], moved: [row] } });
+    await screen.findByText("Sales not checked.");
+    expect(view.container.textContent).not.toContain("Selling");
+    expect(screen.getByRole("button", { name: "Send 4.99 USDC, Base" })).toBeTruthy();
+    world.factsDown = false;
+    press("Try again");
+    expect(await screen.findByRole("button", { name: "View 15 USDC, Base" })).toBeTruthy();
+    expect(screen.queryByText("Sales not checked.")).toBeNull();
+  });
+
+  it("heads a sale just opened with no amount until its details are read", async () => {
+    world.factsDown = true;
+    mount();
+    await review();
+    await confirm("Hold to cash out", "Cash out");
+    const title = await screen.findByRole("heading", { name: /^Selling/ });
+    expect(title.textContent).not.toMatch(/\d/);
   });
 
   it("signs nothing when Peer answers another account's payout hash for a Revolut tag", async () => {

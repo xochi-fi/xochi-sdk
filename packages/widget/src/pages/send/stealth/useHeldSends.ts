@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { salePhase } from "../../../ramp/offramp/escrowSales.js";
-import { clearSent, sentRecord } from "../../../lib/stealthSent.js";
+import { clearSent, isSent } from "../../../lib/stealthSent.js";
 import type { HeldMoveFlags } from "../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
 import { canCashOut } from "./cashout/saleRows.js";
@@ -30,23 +30,31 @@ export function useHeldSends({
 }) {
   const { reads, tokenInfo } = useStealthChains();
   useSettleSent({ held, moved }, watching, reads, marks.setBalance, sales.track);
-  // Withdrawn here, elsewhere, or by an op whose answer was lost: the USDC is back.
+  // Withdrawn here, elsewhere, or by an op whose answer was lost: that USDC is back, whether the
+  // sale is over or a buyer still holds the rest. Read once for each Withdraw seen.
+  const seen = useRef(new Map<string, { row: HeldPayment; withdrawn: string }>());
   const { setBalance } = marks;
   const { sales: open, drop } = sales;
   useEffect(() => {
-    const returned = open.filter(({ facts }) => facts && salePhase(facts) === "returned");
-    if (returned.length === 0) return;
+    const due = () =>
+      open.filter(({ row, depositId, facts }) => {
+        const last = seen.current.get(depositId);
+        return facts?.stopped && (last?.row !== row || last.withdrawn !== facts.withdrawn);
+      });
+    if (due().length === 0) return;
     let stale = false;
     const check = () => {
-      for (const { row, depositId, facts } of returned)
+      for (const { row, depositId, facts } of due())
         // At the block that showed it: a node behind that fails, and is asked again.
         reads.balance(row, facts!.block).then(
           (balance) => {
             if (stale) return;
-            // The mark of a newer cash-out waits for its own proof.
-            if (sentRecord(heldId(row))?.sale === undefined) clearSent(heldId(row));
+            const returned = salePhase(facts!) === "returned";
+            // What is back is no dust. The mark of a newer move waits for its own proof.
+            if ((returned || balance > row.amount) && !isSent(heldId(row))) clearSent(heldId(row));
+            seen.current.set(depositId, { row, withdrawn: facts!.withdrawn });
             setBalance(row, balance);
-            drop(depositId);
+            if (returned) drop(depositId);
           },
           () => undefined,
         );
@@ -59,11 +67,13 @@ export function useHeldSends({
     };
   }, [open, reads, setBalance, drop]);
   return {
-    held: heldNow({ held, moved }, marks.balances, sales.sales).flatMap((row) => {
-      const balance = marks.balances.get(row);
-      if (balance === undefined) return [row];
-      return balance > 0n ? [{ ...row, amount: balance }] : [];
-    }),
+    held: heldNow({ held, moved }, marks.balances, sales.sales, flags.cashoutTerms).flatMap(
+      (row) => {
+        const balance = marks.balances.get(row);
+        if (balance === undefined) return [row];
+        return balance > 0n ? [{ ...row, amount: balance }] : [];
+      },
+    ),
     /** Null when the list leaves the payment out: a token or network the widget doesn't know. */
     sendable: (payment: HeldPayment): { status: string | null; cashOut: boolean } | null => {
       const [row] = stealthRows({

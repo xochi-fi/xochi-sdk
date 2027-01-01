@@ -135,7 +135,7 @@ export function StealthFundsSend({
   );
 
   const rows = stealthRows({
-    held: heldNow(claim, balances, sales.sales),
+    held: heldNow(claim, balances, sales.sales, flags.cashoutTerms),
     balances,
     payments: claim.payments,
     settled: claim.settledPayments,

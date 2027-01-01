@@ -132,12 +132,17 @@ export function escrowSales(client: PublicClient) {
     /**
      * The open sales of `addresses`: every deposit since `firstDeposit` is read and matched here,
      * so the search tells the node nothing of ours (following a sale does). Rejects when any
-     * could not be read.
+     * could not be read, or the node does not have the block it is all read at.
      */
     async openSales(addresses: readonly string[]): Promise<OpenSale[]> {
       if (addresses.length === 0) return [];
       const own = new Set(addresses.map((address) => address.toLowerCase()));
-      const next = await client.readContract({ ...views, functionName: "depositCounter" });
+      const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+      const next = await client.readContract({
+        ...views,
+        functionName: "depositCounter",
+        blockNumber,
+      });
       if (next < firstDeposit) throw new Error("peer_in_doubt");
       const found: OpenSale[] = [];
       for (let from = firstDeposit; from < next; from += BATCH) {
@@ -148,6 +153,7 @@ export function escrowSales(client: PublicClient) {
         const deposits = await client.multicall({
           allowFailure: false,
           batchSize: 0,
+          blockNumber,
           contracts: ids.map(
             (id) => ({ ...views, functionName: "getDeposit", args: [id] }) as const,
           ),

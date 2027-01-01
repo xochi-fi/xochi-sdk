@@ -209,7 +209,7 @@ const sale = (
 ) => (
   <SaleView
     chainId={8453}
-    amount={19_650_000n}
+    amount={facts && 19_650_000n}
     facts={facts}
     withdraw={withdraw}
     canWithdraw={canWithdraw}
