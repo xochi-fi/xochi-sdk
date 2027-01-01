@@ -27,6 +27,7 @@ import {
 import { InfoMenu, type InfoMenuItem } from "./InfoMenu.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
+  tokenLabel,
   CHAIN_SHORT_NAMES,
   EXTENDED_CHAIN_NAMES,
   isCantonDestinationChainId,
@@ -78,7 +79,9 @@ interface TokenRow {
 function matchesSearch(query: string, token: Token): boolean {
   const normalized = query.toLowerCase();
   return (
-    token.symbol.toLowerCase().includes(normalized) || token.name.toLowerCase().includes(normalized)
+    token.symbol.toLowerCase().includes(normalized) ||
+    tokenLabel(token.symbol).toLowerCase().includes(normalized) ||
+    token.name.toLowerCase().includes(normalized)
   );
 }
 
@@ -134,7 +137,7 @@ function tokenMenu(token: Token): { label: string; items: InfoMenuItem[] } | nul
   if (address === null) return null;
   const href = tokenExplorerUrl(token.chainId as SelectableChainId, address);
   return {
-    label: `${token.symbol} ${shortAddress(address)}`,
+    label: `${tokenLabel(token.symbol)} ${shortAddress(address)}`,
     items: [
       { kind: "copy", label: "Copy address", value: address },
       ...(href ? [{ kind: "link" as const, label: "View details", href }] : []),
@@ -535,7 +538,7 @@ export function TokenSearchModal({
                         const selected =
                           selectedToken?.address === token.address &&
                           selectedToken.chainId === token.chainId;
-                        const amountLabel = `${formatHolding(amount)} ${token.symbol}`;
+                        const amountLabel = `${formatHolding(amount)} ${tokenLabel(token.symbol)}`;
                         const heldMenu = tokenMenu(token);
                         return (
                           <div
@@ -565,7 +568,9 @@ export function TokenSearchModal({
                                 />
                                 <div className="token-search-row-info">
                                   <span className="token-search-row-title">
-                                    <span className="token-search-row-symbol">{token.symbol}</span>
+                                    <span className="token-search-row-symbol">
+                                      {tokenLabel(token.symbol)}
+                                    </span>
                                     <TokenAddress token={token} />
                                   </span>
                                   <span className="token-search-row-chain">
@@ -628,7 +633,7 @@ export function TokenSearchModal({
                           type="button"
                           className={`token-search-favorite${selected ? " selected" : ""}`}
                           aria-current={selected ? "true" : undefined}
-                          aria-label={`${token.symbol} ${EXTENDED_CHAIN_NAMES[token.chainId]}`}
+                          aria-label={`${tokenLabel(token.symbol)} ${EXTENDED_CHAIN_NAMES[token.chainId]}`}
                           onClick={() => onSelect(token)}
                         >
                           <span className="token-search-favorite-icon">
@@ -642,7 +647,7 @@ export function TokenSearchModal({
                               className="token-search-favorite-chain"
                             />
                           </span>
-                          {token.symbol}
+                          {tokenLabel(token.symbol)}
                         </button>
                       );
                     })}
@@ -696,13 +701,15 @@ export function TokenSearchModal({
                           <TokenIcon symbol={token.symbol} className="token-search-row-icon" />
                           <div className="token-search-row-info">
                             <span className="token-search-row-title">
-                              <span className="token-search-row-symbol">{token.symbol}</span>
+                              <span className="token-search-row-symbol">
+                                {tokenLabel(token.symbol)}
+                              </span>
                               <TokenAddress token={token} />
                             </span>
                             <span
                               className={`token-search-row-name${availability.state === "unsupported" && availability.reason !== undefined ? " token-search-row-name--reason" : ""}`}
                             >
-                              {hint ?? token.name}
+                              {hint ?? tokenLabel(token.name)}
                             </span>
                           </div>
                           {holding && (

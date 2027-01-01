@@ -14,7 +14,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Config } from "@wagmi/core";
-import { encodeAbiParameters, parseAbiParameters } from "viem";
+import { encodeAbiParameters, parseAbiParameters, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildDepositAttestationMessage, type DepositAttestationFields } from "@xochi/signer";
 import {
@@ -56,6 +56,9 @@ const originalDepositSigner = DEPOSIT_ATTESTATION_PIN.signer;
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
 
 const TAG = "memory-rocky";
+/** Where the answer about a tag stands: Candidate D's line under it, or classic's box. */
+const tagAnswer = () =>
+  document.querySelector(candidateD() ? ".zkmoney-recipient__error" : ".error-title");
 const BOUND_ADDRESS = "0x2222222222222222222222222222222222222222";
 const CAPABILITY_CHAIN_IDS = [8453, 1, 42161] as const;
 const capabilityToken = (symbol: string, roles: readonly string[]) => {
@@ -218,11 +221,11 @@ function resetRecipient() {
   fireEvent.click(screen.getByRole("button", { name: "Use my wallet" }));
 }
 
-function stubTagLookup(config: Config) {
+function stubTagLookup(config: Config, address: `0x${string}` = BOUND_ADDRESS) {
   const mainnetClient = config.getClient({ chainId: 1 });
   const request = mainnetClient.request;
   const ensResolution = encodeAbiParameters(parseAbiParameters("bytes, address"), [
-    encodeAbiParameters(parseAbiParameters("address"), [BOUND_ADDRESS]),
+    encodeAbiParameters(parseAbiParameters("address"), [address]),
     BOUND_ADDRESS,
   ]);
   const calls: unknown[] = [];
@@ -256,6 +259,7 @@ async function quoteToTag(
   connected = false,
   status = 200,
   input?: string,
+  amount = "1000",
 ): Promise<Record<string, unknown>[]> {
   const bodies: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", recordingStub(quote, bodies, status));
@@ -273,7 +277,7 @@ async function quoteToTag(
   expect(account.rel).toBe("noopener noreferrer");
   chooseTag(config, input);
   fireEvent.change(screen.getByLabelText<HTMLInputElement>(payLabel()), {
-    target: { value: "1000" },
+    target: { value: amount },
   });
   return bodies;
 }
@@ -315,8 +319,9 @@ describe("zk.money destination", () => {
     }
 
     const receipt = document.querySelector(".quote-details")?.textContent ?? "";
-    expect(receipt).toContain(`@${TAG} receives 998`);
-    expect(receipt).toContain("DAI");
+    // Candidate D: To holds the tag and the amount.
+    expect(receipt?.includes(`@${TAG} receives 998`)).toBe(!candidateD());
+    expect(receiveField().value).toBe("998");
     expect(receipt).toContain("zk.money takes about $0.40");
   });
 
@@ -349,7 +354,8 @@ describe("zk.money destination", () => {
   });
 
   it.each([
-    [undefined, "—"],
+    // Candidate D: the empty field, read as its placeholder's 0.
+    [undefined, candidateD() ? "" : "—"],
     ["0", "0"],
   ])("distinguishes an omitted tagged payout from a known zero (%s)", async (payout, display) => {
     const bodies = await quoteToTag(
@@ -607,20 +613,34 @@ describe("zk.money destination", () => {
     testBudget({ renders: 1, waits: 4 }),
   );
 
+  it("says a typed tag was not found, asking for no quote", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, bodies));
+    const { config } = await renderTrade(<SwapPanel />, { connected: true });
+    stubTagLookup(config, zeroAddress);
+    fireEvent.click(await offeredZkMoneyShortcut());
+    fireEvent.change(tagField(), { target: { value: "@nobody" } });
+    expect(screen.queryByRole("link", { name: /Create account/ }) === null).toBe(candidateD());
+    await screen.findByText("zk.money tag not found. Check the spelling.", {}, WAIT);
+    expect(screen.getByRole("link", { name: /Create account/ })).toBeTruthy();
+    expect(bodies).toEqual([]);
+  });
+
   it("offers spelling guidance without retry for a confirmed missing tag", async () => {
     await quoteToTag(unresolved, true);
 
     await waitFor(
-      () =>
-        expect(document.querySelector(".error-title")?.textContent).toBe(
-          `@${TAG} not found. Check the spelling.`,
-        ),
+      () => expect(tagAnswer()?.textContent).toBe(`@${TAG} not found. Check the spelling.`),
       WAIT,
     );
     // The Worker's verdict is final: no Retry is offered for it.
     expect(document.querySelector(".error-retry-btn")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
     expect(document.querySelector(".error-suggestion")).toBeNull();
-    expect(document.querySelector(".error-display")?.textContent).not.toContain("No funds moved");
+    expect(document.body.textContent).not.toContain("No funds moved");
+    expect(Boolean(document.querySelector(".error-display"))).toBe(!candidateD());
+    // Whoever has no account gets zk.money's sign-up back.
+    expect(screen.getByRole("link", { name: /Create account/ })).toBeTruthy();
     expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
   });
@@ -632,20 +652,22 @@ describe("zk.money destination", () => {
       { name: "Retry lookup" },
       WAIT,
     );
-    expect(document.querySelector(".error-title")?.textContent).toBe(
-      `Can't look up @${TAG}. Try again.`,
+    // Candidate D: the main button is the one retry, so its line does not repeat it.
+    expect(tagAnswer()?.textContent).toBe(
+      candidateD() ? `Can't look up @${TAG}.` : `Can't look up @${TAG}. Try again.`,
     );
+    expect(retry.classList.contains("submit-btn")).toBe(candidateD());
     expect(document.querySelector(".error-suggestion")).toBeNull();
     expect(document.querySelector(".error-reason")).toBeNull();
     expect(screen.queryByRole("button", { name: "New quote" })).toBeNull();
     expect(document.querySelector(".error-countdown")).toBeNull();
     expect(document.querySelector(".quote-details")).toBeNull();
-    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>(".submit-btn")?.disabled).toBe(!candidateD());
     expect(tagField().value).toBe(`@${TAG.toUpperCase()}`);
     expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("1000");
     expect(zkMoneyReceiveLeg().textContent).toContain("DAI");
     expect(bodies).toHaveLength(1);
-    const errorText = document.querySelector(".error-display")?.textContent ?? "";
+    const errorText = tagAnswer()?.textContent ?? "";
     expect(errorText).not.toMatch(/HTTP|RPC|provider|stack|network|busy|quote_id/i);
 
     vi.useFakeTimers();
@@ -665,7 +687,73 @@ describe("zk.money destination", () => {
     expect(bodies[1]?.recipient_tag).toBe(TAG);
     expect(bodies[1]).not.toHaveProperty("recipient_address");
     expect(document.querySelector(".error-display")).toBeNull();
-    expect(document.querySelector(".quote-details")?.textContent).toContain(`@${TAG} receives`);
+    expect(tagAnswer()).toBeNull();
+  });
+
+  it("asks for the amount before the tag, under the minimum", async () => {
+    const capabilities = {
+      body: {
+        ...CAPABILITIES.body,
+        capabilities: { ...CAPABILITIES.body.capabilities, order_bounds_usd: { min: 5 } },
+      },
+    };
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, [], 200, capabilities));
+    const { config } = await renderTrade(<SwapPanel />, { connected: true });
+    stubTagLookup(config).resolveAlias.mockRejectedValue(new Error("no RPC"));
+    fireEvent.click(await offeredZkMoneyShortcut());
+    fireEvent.change(tagField(), { target: { value: `@${TAG}` } });
+    const main = () => document.querySelector<HTMLButtonElement>(".submit-btn");
+    const pay = (value: string) =>
+      fireEvent.change(screen.getByLabelText(payLabel()), { target: { value } });
+    await screen.findByRole("button", { name: "Retry lookup" }, WAIT);
+    pay("1");
+    await waitFor(() => expect(main()?.textContent).toBe("Adjust amount"), WAIT);
+    expect(main()?.disabled).toBe(true);
+    pay("20");
+    await waitFor(() => expect(main()?.textContent).not.toBe("Adjust amount"), WAIT);
+    const retry = screen.getByRole("button", { name: "Retry lookup" });
+    expect(retry === main()).toBe(candidateD());
+  });
+
+  it("keeps the lookup's retry while the slider is held under the minimum", async () => {
+    const capabilities = {
+      body: {
+        ...CAPABILITIES.body,
+        capabilities: { ...CAPABILITIES.body.capabilities, order_bounds_usd: { min: 30 } },
+      },
+    };
+    vi.stubGlobal("fetch", recordingStub(taggedQuote, [], 200, capabilities));
+    const { config } = await renderTrade(<SwapPanel />, {
+      connected: true,
+      tokenBalance: 100_000_000n,
+    });
+    stubTagLookup(config).resolveAlias.mockRejectedValue(new Error("no RPC"));
+    fireEvent.click(await offeredZkMoneyShortcut());
+    fireEvent.change(tagField(), { target: { value: `@${TAG}` } });
+    await screen.findByRole("button", { name: "Retry lookup" }, WAIT);
+    const main = () => document.querySelector(".submit-btn")?.textContent;
+    fireEvent.change(screen.getByLabelText(payLabel()), { target: { value: "1" } });
+    await waitFor(() => expect(main()).toBe("Adjust amount"), WAIT);
+    const slider = await screen.findByRole("slider", { name: "Choose amount" }, WAIT);
+    vi.spyOn(slider, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 220, 44));
+    fireEvent.pointerDown(slider, { clientX: 12, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 50, pointerId: 1 });
+    fireEvent.change(slider, { target: { value: "20" } });
+    expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe("20");
+    // Candidate D's main button is the retry; classic's never was.
+    expect(main() === "Retry lookup").toBe(candidateD());
+    fireEvent.pointerUp(window, { clientX: 50, pointerId: 1 });
+    await waitFor(() => expect(main()).toBe("Adjust amount"), WAIT);
+  });
+
+  it("shortens a long tag in Candidate D's answer: the field above holds it whole", async () => {
+    const long = "a-very-long-zk-money-tag-of-many-characters";
+    await quoteToTag(unresolved, true, 200, `@${long}`);
+    await waitFor(() => expect(tagAnswer()).not.toBeNull(), WAIT);
+    expect(tagAnswer()?.textContent).toBe(
+      `@${candidateD() ? "a-very-lon…ters" : long} not found. Check the spelling.`,
+    );
+    expect(tagField().value).toBe(`@${long}`);
   });
 
   it("says zk.money's most per send, in place of a wrong reason", async () => {
@@ -687,6 +775,62 @@ describe("zk.money destination", () => {
     );
     expect(document.body.textContent).not.toContain("Quote expired");
     expect(document.querySelector(".error-retry-btn")).toBeNull();
+  });
+
+  const cap = "4900000000000000000000";
+  it.each([
+    ["the payout's limit in DAI", "5000", { leg: "destination", max_to_amount: cap }, null],
+    ["the payout's limit in USD", "5000", { leg: "destination", max_order_usd: 4900 }, "4851"],
+    ["the origin's limit in USD", "5000", { leg: "origin", max_order_usd: 4900 }, "4851"],
+    ["an origin limit over the cap", "60000", { leg: "origin", max_order_usd: 50_000 }, "4851"],
+    [
+      "an origin limit over the cap in USDC",
+      "60000",
+      { leg: "origin", max_order_usd: 50_000, max_from_amount: "50000000000" },
+      "4851",
+    ],
+    ["a lower limit", "5000", { leg: "origin", max_order_usd: 1000 }, "990"],
+    [
+      "a lower USD limit beside the DAI one",
+      "5000",
+      { max_order_usd: 1000, max_to_amount: cap },
+      "990",
+    ],
+    ["a limit without a figure", "5000", {}, undefined],
+    ["the tag's own cap", "5000", { error_category: "amount_above_cap" }, null],
+  ] as const)("names the cap a send to a tag has to meet: %s", async (_, amount, limit, retry) => {
+    const refusal = quoteWire({
+      can_solve: false,
+      error: "Amount above the maximum for this trade. Try a smaller amount.",
+      error_category: "amount_too_large",
+      detail: "amount_above_maximum",
+      settlement_options: [],
+      ...limit,
+    });
+    await quoteToTag(refusal, true, 200, undefined, amount);
+    const box = await waitFor(() => {
+      const shown = document.querySelector(".error-display");
+      expect(shown).not.toBeNull();
+      return shown!;
+    }, WAIT);
+    const lower = retry === "990" || retry === undefined;
+    const part = (name: string) => box.querySelector(`.error-${name}`)?.textContent;
+    expect([part("icon"), part("title"), part("reason"), part("suggestion")]).toEqual(
+      lower
+        ? ["[0]", "Amount too large for this route.", undefined, "Try a smaller amount."]
+        : ["[!]", "Maximum 4,900 DAI per send.", undefined, undefined],
+    );
+    expect(box.classList.contains("error-display--generic")).toBe(!lower);
+    const name = candidateD() ? /^Set to the most this route fills: / : /^Try a smaller amount: /;
+    const offered = screen.queryAllByRole("button", { name });
+    expect(
+      offered.map((button) => (button.ariaLabel ?? button.textContent)?.split(": ")[1]),
+    ).toEqual(retry ? [`${retry} USDC`] : []);
+    if (candidateD())
+      expect(document.body.textContent?.includes("Outside limits")).toBe(Boolean(retry));
+    if (!offered[0]) return;
+    fireEvent.click(offered[0]);
+    expect(screen.getByLabelText<HTMLInputElement>(payLabel()).value).toBe(retry);
   });
 
   it("guides an invalid tag without requesting a quote", async () => {
@@ -731,7 +875,7 @@ describe("zk.money destination", () => {
     expect(document.querySelector(".zkmoney-destination")).toBeNull();
   });
 
-  it("hints the tag with its placeholder alone, Create account beside zk.money (item 545)", async () => {
+  it("hints the tag with its placeholder alone, Create account while it is empty (item 545)", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/capabilities": CAPABILITIES }));
     await renderTrade(<SwapPanel />);
     fireEvent.click(await offeredZkMoneyShortcut());
@@ -741,7 +885,10 @@ describe("zk.money destination", () => {
     expect(field.labels?.[0]?.className).toBe("sr-only");
     expect(document.body.textContent).not.toContain("profile link like");
     const account = screen.getByRole("link", { name: /Create account/ });
-    expect(account.closest(".zkmoney-destination")).toBeTruthy();
+    // Classic: beside zk.money. Candidate D: under the field, until a tag is typed.
+    expect(Boolean(account.closest(".zkmoney-destination"))).toBe(!candidateD());
+    fireEvent.change(field, { target: { value: TAG } });
+    expect(Boolean(screen.queryByRole("link", { name: /Create account/ }))).toBe(!candidateD());
   });
 
   it("keeps Shielded: the receive leg opens no picker (item 545)", async () => {
@@ -1021,7 +1168,7 @@ describe("zk.money destination", () => {
         // take would stay, disabled, with its reason).
         const picker = await screen.findByRole("dialog", { name: /^Select Token, / }, WAIT);
         const offered = within(picker)
-          .getAllByRole("option")
+          .getAllByRole("gridcell", { name: /, on / })
           .filter((row) => row.getAttribute("aria-disabled") !== "true")
           .map((row) => row.getAttribute("aria-label") ?? "");
         expect(offered.length).toBeGreaterThan(0);

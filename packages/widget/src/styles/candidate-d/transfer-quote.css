@@ -1,0 +1,376 @@
+/* Transfer's quote page takes the phone's rows at every width. */
+@media (min-width: 401px) {
+  /* Match the panel inset so Back starts below the tabs. */
+  :root[data-look="candidate-d"] .widget-panel:has(> .send-quote:not([hidden])) > .send-bar {
+    margin-top: -6px;
+  }
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row--fee
+    .cd-fit
+    > :nth-child(2) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row:has(.cd-fit) {
+    column-gap: 6px;
+  }
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row
+    .cd-fit {
+    height: 1.25em;
+    line-height: 1.25;
+  }
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__privacy {
+    display: none;
+  }
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    :is(.cd-quote__row--pair, .cd-quote__warn-fee)
+    .cd-quote__fee-full {
+    display: none;
+  }
+
+  /* "Above usual" leaves no room for its figure either. */
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    :is(.cd-quote__row--pair, .cd-quote__warn-fee)
+    .cd-quote__fee-short:not([data-tight]) {
+    display: inline;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .launch-screen
+    > .widget-panel {
+    gap: 8px;
+    padding-block: 6px 8px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field {
+    gap: 4px;
+    padding: 10px 8px 6px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field__head {
+    margin-bottom: 6px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field__foot {
+    row-gap: 4px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-balance__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field
+    > .amount-slider {
+    margin-block: -4px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--tucks {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--above-flip {
+    padding-bottom: 14px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--tucks
+    > .cd-field__foot {
+    display: contents;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--tucks
+    > .cd-field__row,
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--tucks
+    .cd-field__notes {
+    grid-area: 2 / 1;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--tucks
+    .cd-field__notes {
+    align-self: end;
+    justify-self: start;
+    pointer-events: none;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--tucks
+    .cd-field__end {
+    margin-left: calc(50% + 16px);
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--above-flip
+    .cd-field__end {
+    margin-left: 0;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-field--tucks
+    .amount-input {
+    padding-bottom: 16px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .trade-card
+    .error-display {
+    margin-top: 4px;
+    padding-block: 7px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .trade-card
+    .error-display:has(> .cd-chip) {
+    position: relative;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .error-display
+    > .cd-chip {
+    position: absolute;
+    right: 12px;
+    bottom: 3px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .error-display
+    > .cd-chip::before {
+    inset: -15px -1px -7px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .trade-card
+    .cd-quote {
+    margin-top: 2px;
+    padding-block: 2px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__rows {
+    gap: 0;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .decline-guidance {
+    padding-block: 2px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .trade-card
+    .submit-btn {
+    margin-top: 4px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .trade-card
+    .input-group {
+    margin-bottom: 4px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .trade-card
+    .swap-divider {
+    height: 16px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__warn {
+    line-height: 1.25;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row {
+    min-height: 0;
+    line-height: 1.25;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row
+    dd {
+    row-gap: 0;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row
+    .cd-info {
+    margin-block: -5px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row--payment {
+    flex-wrap: nowrap;
+    align-items: baseline;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row--payment
+    dt {
+    flex: none;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row--payment
+    dd {
+    text-wrap: balance;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__note--private {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .cd-quote__row:nth-last-child(1 of :not([data-routine]))
+    .cd-info::after {
+    inset: -18px -10px -2px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .send-quote {
+    position: relative;
+    gap: 8px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    :is(
+      .send-bar__back-rest,
+      .send-quote .cd-field__label,
+      .send-quote .cd-field__head:not(:has(.amount-reveal))
+    ) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .send-quote
+    :is(.cd-wallet-group, .cd-quote__head) {
+    display: none;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .trade-card
+    .error-title {
+    line-height: 16px;
+  }
+
+  :root[data-look="candidate-d"]
+    :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+    .high-fee-review__action {
+    padding-block: 7px;
+  }
+}
+
+/* The widget's own wallet: on the From card's first line, into the amount row's own space. */
+
+:root[data-look="candidate-d"]
+  :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+  .send-quote
+  .trade-card--own-wallet
+  .cd-field__head:has(.cd-wallet-group) {
+  position: relative;
+  width: auto;
+  height: auto;
+  margin-bottom: -6px;
+  overflow: visible;
+  clip-path: none;
+}
+
+:root[data-look="candidate-d"]
+  :where(body):has([id$="-panel-send"]:not([hidden]) > .send-quote:not([hidden]))
+  .send-quote
+  .trade-card--own-wallet
+  .cd-wallet-group {
+  display: inline-flex;
+}
+
+/* With its own wallet, the narrow Shielded card needs two pixels of the
+   space after Back. Both the tab and the report link keep their full targets. */
+@media (max-width: 344px) {
+  :root[data-look="candidate-d"]
+    .launch-screen
+    > .widget-panel:has(> .send-quote:not([hidden]) .trade-card--own-wallet [data-shielded]) {
+    row-gap: 6px;
+  }
+}
+
+/* Keep the recipient in place as the high-fee review changes state. */
+@media (max-width: 400px) and (max-height: 629px) {
+  :root[data-look="candidate-d"]
+    .send-quote
+    .trade-card--own-wallet:has(.high-fee-review)
+    .stealth-payee-note {
+    margin-top: 0;
+  }
+}

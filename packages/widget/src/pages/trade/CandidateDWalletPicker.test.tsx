@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { WalletProvider } from "../../components/WalletProvider.js";
 import { CandidateDWalletPicker } from "./CandidateDWalletPicker.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
@@ -20,11 +23,23 @@ beforeEach(() => {
 });
 
 const renderPicker = (onClose: () => void = () => undefined) => {
-  render(
-    <WalletProvider>
-      <CandidateDWalletPicker open onClose={onClose} />
-    </WalletProvider>,
-  );
+  // RainbowKit 2.2.10 measures on mount and leaves its debounce armed on unmount.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    render(
+      <WalletProvider>
+        <CandidateDWalletPicker open onClose={onClose} />
+      </WalletProvider>,
+    );
+    // Revisit this if another mount timer would also advance.
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
   return screen.getByRole("dialog", { name: "Connect wallet" });
 };
 

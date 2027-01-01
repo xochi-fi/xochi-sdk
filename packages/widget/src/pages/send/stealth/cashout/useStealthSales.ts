@@ -2,13 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
 import type { HeldPayment } from "../../../../lib/restealth.js";
-import {
-  createPrivatePeer,
-  salePhase,
-  saleSold,
-  type PrivatePeer,
-  type SaleFacts,
-} from "../../../../ramp/offramp/privateSale.js";
+import { salePhase, saleSold, type SaleFacts } from "../../../../ramp/offramp/escrowSales.js";
+import { createPrivatePeer, type PrivatePeer } from "../../../../ramp/offramp/privateSale.js";
 import { createTestnetPeer } from "../../../../ramp/offramp/testnetPeer.js";
 import { cashoutMarket, isCashoutUsdc } from "../../../../ramp/peer/cashoutMarket.js";
 import { heldId } from "../rows.js";
@@ -23,12 +18,12 @@ export interface StealthSale {
 export interface StealthSales {
   peer: PrivatePeer | null;
   sales: readonly StealthSale[];
-  /** Peer's list could not be read: an open sale may be missing. */
+  /** Peer's list could not be read: an older open sale may be missing. */
   unchecked: boolean;
   refresh: () => void;
   /** An address a cash-out was just signed for: looked up from now on, landed or not. */
   watch: (row: HeldPayment) => void;
-  /** A sale just opened, shown before Peer's index lists it. */
+  /** A sale just opened, shown before a search finds it. */
   track: (row: HeldPayment, depositId: string) => void;
   /** Reads one sale's facts now; null when they can't be read. */
   read: (sale: Pick<StealthSale, "row" | "depositId">) => Promise<SaleFacts | null>;
@@ -84,19 +79,18 @@ export function heldNow(
 
 /**
  * Open sales of the user's held addresses, found again on any device: every address that
- * ever sent an op (`moved`) is matched against Peer's list of open sales. Nothing is stored.
+ * ever sent an op (`moved`) is matched against the open sales on Peer. Nothing is stored. This does not wait for the server to
+ * take cash-outs: money on sale shows while its switches are off or can't be read.
  */
 export function useStealthSales({
   authority,
   moved,
-  enabled,
   watching,
   peer: seam,
 }: {
   /** The scan's scope: another wallet or connection starts from nothing. */
   authority: object;
   moved: readonly HeldPayment[];
-  enabled: boolean;
   /** Polls the open sales' progress while they are on screen. */
   watching: boolean;
   /** Test seam: Peer. */
@@ -104,7 +98,6 @@ export function useStealthSales({
 }): StealthSales {
   const config = useConfig();
   const peer = useMemo(() => {
-    if (!enabled) return null;
     if (seam) return seam;
     const { chainId } = cashoutMarket();
     const publicClient = getPublicClient(config, { chainId });
@@ -120,7 +113,7 @@ export function useStealthSales({
     } catch {
       return null;
     }
-  }, [config, enabled, seam]);
+  }, [config, seam]);
 
   const [sales, setSales] = useState<readonly StealthSale[]>([]);
   const [unchecked, setUnchecked] = useState(false);
@@ -171,8 +164,9 @@ export function useStealthSales({
     if (!peer || !key) return;
     let stale = false;
     peer.openSales(latest.current.map((row) => row.address)).then(
-      (open) => {
+      ({ sales: open, whole }) => {
         if (stale) return;
+        setUnchecked(!whole);
         for (const { address, depositId } of open) {
           const row = latest.current.find((row) => row.address.toLowerCase() === address);
           if (!row) continue;

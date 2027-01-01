@@ -65,7 +65,7 @@ describe("a wallet on an unconfigured chain", () => {
     await renderTrade(<SwapPanel />, {
       connected: true,
       walletChainId: UNCONFIGURED_CHAIN_ID,
-      // 10,000 USDC, so the over-balance "Use max (...)" CTA cannot outrank the prompt.
+      // 10,000 USDC, so the over-balance "Max" CTA cannot outrank the prompt.
       tokenBalance: 10_000_000_000n,
     });
     fireEvent.change(payAmount(), { target: { value: "1000" } });

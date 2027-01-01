@@ -7,7 +7,7 @@
  * This test fails when the fixture no longer matches the markup; rewrite it
  * with `UPDATE_FIXTURES=1 npx vitest run src/pages/trade/candidateDSwapDom.test.tsx`.
  *
- * States: disconnected; quoted (timer, balances, All); over the balance;
+ * States: disconnected; quoted (timer, balances, slider); over the balance;
  * under the route's minimum; declined over the route's maximum (Max on To);
  * Stealth before its key set-up (the swap action asks for the key signature,
  * and the settlement caption carries the warning that goes with it).
@@ -23,8 +23,13 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
-import { SwapPanel } from "./SwapPanel.js";
+import {
+  renderAfterPublicSwitch,
+  renderTrade,
+  apiStub,
+  L1_STEALTH_CAPABILITIES,
+} from "./harness.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { STEALTH_SIGN_WARNING } from "./settlementCopy.js";
 import { TOKENS } from "./config.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
@@ -98,7 +103,7 @@ const check = (state: State): void => {
 describe("Candidate D swap card fixture", () => {
   it("matches disconnected", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderTrade(<SwapPanelD onTransfer={() => undefined} />, {
       awaitOpening: false,
     });
     check("disconnected");
@@ -106,7 +111,7 @@ describe("Candidate D swap card fixture", () => {
 
   it("matches quoted", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -119,7 +124,7 @@ describe("Candidate D swap card fixture", () => {
 
   it("matches over the balance", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 2_610_000n,
@@ -140,7 +145,7 @@ describe("Candidate D swap card fixture", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,
@@ -157,8 +162,7 @@ describe("Candidate D swap card fixture", () => {
     const ethereumUsdc = TOKENS[1].find((token) => token.symbol === "USDC");
     if (!baseUsdc || !ethereumUsdc) throw new Error("USDC fixture missing");
     await renderTrade(
-      <SwapPanel
-        look="candidate-d"
+      <SwapPanelD
         onTransfer={() => undefined}
         prefill={{
           nonce: 1,
@@ -197,7 +201,7 @@ describe("Candidate D swap card fixture", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={() => undefined} />, {
+    await renderAfterPublicSwitch(<SwapPanelD onTransfer={() => undefined} />, {
       connected: true,
       walletChainId: 8453,
       tokenBalance: 125_430_000n,

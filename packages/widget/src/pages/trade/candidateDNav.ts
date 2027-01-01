@@ -16,16 +16,21 @@ export interface CandidateDNavInput {
   tabs: readonly WidgetTab[];
   /** The Trade modes offered. */
   modes: readonly TradeMode[];
+  attention?: boolean;
 }
 
 /** The bar's entries, in the artboard's order; each names the panel it shows. */
-export function candidateDNav({ tabs, modes }: CandidateDNavInput): WidgetTab<CandidateDNavId>[] {
+export function candidateDNav({
+  tabs,
+  modes,
+  attention,
+}: CandidateDNavInput): WidgetTab<CandidateDNavId>[] {
   const shown = new Map(tabs.map((tab) => [tab.id, tab]));
   const nav: WidgetTab<CandidateDNavId>[] = [];
   if (shown.has("trade") && modes.includes("swap"))
     nav.push({ id: "swap", label: "Swap", panel: "trade" });
   if (shown.has("trade") && modes.some((mode) => mode !== "swap"))
-    nav.push({ id: "ramp", label: "Ramp", panel: "trade" });
+    nav.push({ id: "ramp", label: "Ramp", panel: "trade", attention });
   const send = shown.get("send");
   if (send) nav.push({ ...send, id: "send", label: "Transfer" });
   const claims = shown.get("claims");

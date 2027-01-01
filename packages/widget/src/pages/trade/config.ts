@@ -16,11 +16,21 @@ import {
   isCantonDestinationChainId,
   BITCOIN_MAINNET_CHAIN_ID,
   SOLANA_MAINNET_CHAIN_ID,
+  resolveRouteModel,
+  type CapabilityState,
+  type ResolvedRouteModel,
   type SelectableChainId,
   type TokenInfo,
 } from "@xochi/client";
 import { tokenListed } from "../../lib/tokenInfo.js";
-import { ARC_BROWSER_ENABLED as ARC_LIVE, CANTON_DESTINATION_LIVE } from "../../config.js";
+import type { SolverCapabilities } from "@xochi/signer";
+import {
+  ARC_BROWSER_ENABLED as ARC_LIVE,
+  CANTON_DESTINATION_LIVE,
+  LONG_TAIL_DEPLOYMENT,
+  LONG_TAIL_SELLERS,
+  expandedTradeRoutes,
+} from "../../config.js";
 
 // The configurator preview imports it from here.
 export { DEFAULT_SLIPPAGE_BPS };
@@ -275,3 +285,18 @@ export const DEFAULT_FROM_TOKEN: Token =
   findTokenBySymbol(DEFAULT_CHAIN_ID, "USDC") ?? TOKENS[DEFAULT_CHAIN_ID][0];
 export const DEFAULT_TO_TOKEN: Token =
   findTokenBySymbol(DEFAULT_TO_CHAIN_ID, "USDC") ?? TOKENS[DEFAULT_TO_CHAIN_ID][0];
+
+/** The route model under this host's settings. Every surface reads routes through it. */
+export function hostRouteModel(
+  capabilities: SolverCapabilities,
+  state: CapabilityState,
+): ResolvedRouteModel {
+  return resolveRouteModel(capabilities, state, {
+    chainEnabledForRole,
+    presentationTokens: TOKENS,
+    expandedRoutes: expandedTradeRoutes,
+    longTailSellers: LONG_TAIL_SELLERS,
+    longTailDeployment: LONG_TAIL_DEPLOYMENT,
+    requestedSpecVersion: Object.values(expandedTradeRoutes).some(Boolean) ? "0.15" : undefined,
+  });
+}

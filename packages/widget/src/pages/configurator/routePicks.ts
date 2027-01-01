@@ -8,7 +8,7 @@
  * unknown and are not offered as executable routes.
  */
 
-import type { SelectableChainId } from "@xochi/client";
+import { tokenLabel, type SelectableChainId } from "@xochi/client";
 import type { Token } from "../../types/intent.js";
 import type { PairAvailability } from "../../lib/pairAvailability.js";
 import {
@@ -138,7 +138,7 @@ export function tokenAvailability(
   // they leave out, so what remains is a token they leave out.
   if (!legTokenAllowed(allowListPolicy(config), leg, token, token.chainId)) {
     return unsupported(
-      `Allowed assets leave ${token.symbol} out of the ${leg === "sell" ? "send" : "receive"} tokens.`,
+      `Allowed assets leave ${tokenLabel(token.symbol)} out of the ${leg === "sell" ? "send" : "receive"} tokens.`,
     );
   }
   const chainId = offeredChain(offer, leg, token.chainId);

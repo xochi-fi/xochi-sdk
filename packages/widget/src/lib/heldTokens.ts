@@ -60,7 +60,7 @@ export function heldTokens(
 }
 
 /** Highest USD value first; unpriced after, keeping their order (stable sort). */
-function byValue(held: HeldToken[]): HeldToken[] {
+export function byValue<Row extends { usd: number | null }>(held: readonly Row[]): Row[] {
   return [...held].sort((a, b) => {
     if (a.usd !== null && b.usd !== null) return b.usd - a.usd;
     if (a.usd !== null) return -1;

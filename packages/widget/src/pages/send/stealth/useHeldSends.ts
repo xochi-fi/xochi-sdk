@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { salePhase } from "../../../ramp/offramp/privateSale.js";
+import { salePhase } from "../../../ramp/offramp/escrowSales.js";
 import { clearSent, sentRecord } from "../../../lib/stealthSent.js";
 import type { HeldMoveFlags } from "../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
@@ -9,6 +9,8 @@ import { heldId, stealthRows } from "./rows.js";
 import { sendStatus, type SendMarks } from "./sendMarks.js";
 import { useSettleSent } from "./useSettleSent.js";
 import { useStealthChains } from "./useStealthChains.js";
+
+const RETRY_MS = 5_000;
 
 /** Held payments as Claims lists them, with the Stealth funds list's balance and status. */
 export function useHeldSends({
@@ -32,22 +34,28 @@ export function useHeldSends({
   const { setBalance } = marks;
   const { sales: open, drop } = sales;
   useEffect(() => {
+    const returned = open.filter(({ facts }) => facts && salePhase(facts) === "returned");
+    if (returned.length === 0) return;
     let stale = false;
-    for (const { row, depositId, facts } of open) {
-      if (!facts || salePhase(facts) !== "returned") continue;
-      reads.balance(row).then(
-        (balance) => {
-          if (stale) return;
-          // The mark of a newer cash-out waits for its own proof.
-          if (sentRecord(heldId(row))?.sale === undefined) clearSent(heldId(row));
-          setBalance(row, balance);
-          drop(depositId);
-        },
-        () => undefined,
-      );
-    }
+    const check = () => {
+      for (const { row, depositId, facts } of returned)
+        // At the block that showed it: a node behind that fails, and is asked again.
+        reads.balance(row, facts!.block).then(
+          (balance) => {
+            if (stale) return;
+            // The mark of a newer cash-out waits for its own proof.
+            if (sentRecord(heldId(row))?.sale === undefined) clearSent(heldId(row));
+            setBalance(row, balance);
+            drop(depositId);
+          },
+          () => undefined,
+        );
+    };
+    check();
+    const timer = setInterval(check, RETRY_MS);
     return () => {
       stale = true;
+      clearInterval(timer);
     };
   }, [open, reads, setBalance, drop]);
   return {

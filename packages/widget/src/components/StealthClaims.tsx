@@ -15,12 +15,13 @@
  */
 
 import { useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
-import { CHAIN_NAMES } from "@xochi/client";
+import { tokenLabel, CHAIN_NAMES } from "@xochi/client";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { announcedPayout, ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { CHAIN_ICONS } from "../assets/chains/index.js";
 import type { ChainId } from "../types/intent.js";
 import { formatTokenAmount } from "../utils/format.js";
+import { StealthArrival } from "./StealthArrival.js";
 import { TokenIcon } from "./TokenIcon.js";
 import {
   CLAIM_ALREADY_CLAIMED,
@@ -46,6 +47,7 @@ import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
 import { heldId, type TokenInfo } from "../pages/send/stealth/rows.js";
 import { ShortAddress } from "../pages/send/stealth/ShortAddress.js";
 import type { SaleRow } from "../pages/send/stealth/cashout/saleRows.js";
+import { SalesUnchecked } from "../pages/send/stealth/cashout/SalesUnchecked.js";
 import { StealthRowItem } from "../pages/send/stealth/StealthRowItem.js";
 import { STEALTH_SIGN_WARNING } from "../pages/trade/settlementCopy.js";
 
@@ -253,10 +255,14 @@ interface StealthClaimsProps {
   onCashOutHeld?: (row: HeldPayment) => void;
   /** Open cash-outs of held payments. */
   sales?: readonly SaleRow[];
+  /** An open cash-out may be missing from `sales`. */
+  salesUnchecked?: boolean;
+  onRetrySales?: () => void;
   /** The title: takes focus when the user comes back here. */
   titleRef?: Ref<HTMLHeadingElement>;
   /** Payments announced and not final yet. */
   arriving?: readonly ArrivingPayment[];
+  arrivalFor?: (payment: ChainStealthPayment, action: "claim") => ArrivingPayment | undefined;
   claimAllProgress?: ClaimAllProgress | null;
   requiresClaimCli?: (payment: ChainStealthPayment) => boolean;
   /** Why the service refused this payment for good this session (`useStealthClaim`). */
@@ -281,7 +287,9 @@ function tokenInfo(token: string, chainId: number): TokenInfo | undefined {
 
 function tokenAmount(amount: bigint, token: string, chainId: number): string | null {
   const info = tokenInfo(token, chainId);
-  return info ? `${formatTokenAmount(amount, info.decimals, info.decimals)} ${info.symbol}` : null;
+  return info
+    ? `${formatTokenAmount(amount, info.decimals, info.decimals)} ${tokenLabel(info.symbol)}`
+    : null;
 }
 
 function networkName(chainId: number): string {
@@ -397,8 +405,11 @@ export function StealthClaims({
   onSendHeld,
   onCashOutHeld,
   sales = [],
+  salesUnchecked = false,
+  onRetrySales,
   titleRef,
   arriving = [],
+  arrivalFor,
   claimAllProgress = null,
   requiresClaimCli,
   claimBlock,
@@ -490,10 +501,12 @@ export function StealthClaims({
     sweepBlock?.(payment) == null &&
     sweepResults.get(payment)?.success !== true;
   const sweepable = leftovers.filter(canSweep).length;
-  const waitingCount = payments.length > 0 ? actionableCount : hasScanned ? 0 : waiting.length;
+  const waitingCount =
+    payments.length > 0 ? actionableCount : hasScanned || arriving.length > 0 ? 0 : waiting.length;
   const hasWaiting = waitingCount > 0;
   const copy = ACTION_COPY[action];
-  const waitingLine = payments.length === 0 && !hasScanned ? describeWaiting(waiting) : null;
+  const waitingLine =
+    payments.length === 0 && !hasScanned && !arriving.length ? describeWaiting(waiting) : null;
   const settledResults = [...claimResults].filter(
     ([payment, result]) => result.success && !payments.includes(payment),
   );
@@ -505,6 +518,26 @@ export function StealthClaims({
     result.payout.amount !== result.payout.announcedAmount;
   const payoutDisagrees = settledResults.some(([, result]) => payoutDiffers(result));
   const isScanning = busy === "scanning";
+  const arrivalRows = new Map(
+    listed.flatMap((payment) => {
+      if (
+        action !== "scan" ||
+        isTerminal(payment) ||
+        requiresClaimCli?.(payment) ||
+        !hasStealthSponsorPath(payment) ||
+        claimResults.has(payment) ||
+        claimingPayment === payment
+      )
+        return [];
+      const row = arrivalFor?.(payment, "claim");
+      // A token outside this host’s list keeps the original claim path.
+      if (row?.status === "ready" && (!row.token || !tokenInfo(row.token, row.chainId))) return [];
+      return row ? [[payment, row] as const] : [];
+    }),
+  );
+  const heldShown = held.length + sales.length > 0 || salesUnchecked;
+  const inlineCheck = action === "scan" && arriving.length > 0 && payments.length === 0;
+  const singleArrival = payments.length === 1 && arrivalRows.size === 1 && !arriving.length;
   const canRetry = scanError !== null && action === "scan";
   const coverage = isScanning
     ? "Scanning for Stealth payments…"
@@ -514,7 +547,7 @@ export function StealthClaims({
         ? payments.length === 0
           ? arriving.length > 0
             ? CLAIM_COPY.arriving(arriving.length)
-            : held.length + sales.length > 0
+            : heldShown
               ? null
               : "No stealth payments found"
           : "Scan complete for supported Stealth networks."
@@ -528,33 +561,37 @@ export function StealthClaims({
       <div className="section-header">
         <h2 className="section-title" ref={titleRef}>
           Stealth funds
-          {hasWaiting && (
+          {hasWaiting && !singleArrival && (
             <span className="stealth-claims-badge" aria-label={`${waitingCount} waiting to claim`}>
               {waitingCount} claimable
             </span>
           )}
         </h2>
-        <button
-          type="button"
-          className="btn btn--secondary btn--sm"
-          onClick={onAction}
-          disabled={busy !== null || isClaiming}
-          title={copy.title}
-        >
-          {isScanning
-            ? "Scanning..."
-            : busy !== null
-              ? "..."
-              : canRetry
-                ? "Retry scan"
-                : copy.label}
-        </button>
+        {!inlineCheck && (
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={onAction}
+            disabled={busy !== null || isClaiming}
+            title={copy.title}
+          >
+            {isScanning
+              ? "Scanning..."
+              : busy !== null
+                ? "..."
+                : canRetry
+                  ? "Retry scan"
+                  : copy.label}
+          </button>
+        )}
       </div>
 
-      <p className="stealth-claims-waiting" role="status">
-        {coverage}
-        {SIGNS_STEALTH_KEY.has(action) && !isScanning && ` ${STEALTH_SIGN_WARNING}`}
-      </p>
+      {((!inlineCheck && !singleArrival) || scanError) && (
+        <p className="stealth-claims-waiting" role="status">
+          {coverage}
+          {SIGNS_STEALTH_KEY.has(action) && !isScanning && ` ${STEALTH_SIGN_WARNING}`}
+        </p>
+      )}
 
       {waitingLine !== null && (
         <p className="stealth-claims-waiting">
@@ -569,11 +606,16 @@ export function StealthClaims({
           {payoutDisagrees && " A claimed amount differs from the original announcement."}
         </p>
       )}
-      {arriving.length > 0 && (payments.length > 0 || !hasScanned) && (
-        <p className="stealth-claims-waiting" role="status">
-          {CLAIM_COPY.arriving(arriving.length)}
-        </p>
-      )}
+      {action === "scan" &&
+        arriving.map((row) => (
+          <StealthArrival
+            key={row.id}
+            row={row}
+            scanning={isScanning}
+            disabled={busy !== null || isClaiming || claimAllProgress !== null}
+            onScan={onAction}
+          />
+        ))}
       {error && (
         <div className="stealth-claims-error" role="alert">
           {error}
@@ -617,7 +659,11 @@ export function StealthClaims({
           {/* Scrolls inside the card on a phone (phone.css): then reachable by keyboard. */}
           <div
             ref={list}
-            className="stealth-claims-list"
+            className={
+              singleArrival
+                ? "stealth-claims-list stealth-claims-list--arrival"
+                : "stealth-claims-list"
+            }
             {...(listScrolls
               ? { tabIndex: 0, role: "region", "aria-label": "Claimable payments" }
               : {})}
@@ -630,16 +676,18 @@ export function StealthClaims({
                 <section
                   key={groupId}
                   className="stealth-claim-group"
-                  aria-label={`${group.symbol} on ${network}`}
+                  aria-label={`${tokenLabel(group.symbol)} on ${network}`}
                 >
-                  <h3 className="assets-strip__sym stealth-claim-group-heading">
-                    <TokenIcon symbol={group.symbol} className="inline-token-icon" />
-                    {group.symbol}
-                    <span className="assets-strip__chain">
-                      {icon && <img src={icon} alt="" className="inline-chain-icon" />}
-                      {network}
-                    </span>
-                  </h3>
+                  {!group.payments.every((payment) => arrivalRows.has(payment)) && (
+                    <h3 className="assets-strip__sym stealth-claim-group-heading">
+                      <TokenIcon symbol={group.symbol} className="inline-token-icon" />
+                      {tokenLabel(group.symbol)}
+                      <span className="assets-strip__chain">
+                        {icon && <img src={icon} alt="" className="inline-chain-icon" />}
+                        {network}
+                      </span>
+                    </h3>
+                  )}
                   {group.payments.map((payment) => {
                     const id = `${payment.announcement.txHash}-${String(payment.announcement.logIndex)}`;
                     const result = claimResults.get(payment);
@@ -653,13 +701,33 @@ export function StealthClaims({
                     const balanceUnknown = payment.amount === undefined;
                     const amount =
                       payment.amount !== undefined && group.decimals !== undefined
-                        ? `${formatTokenAmount(BigInt(payment.amount), group.decimals, group.decimals)} ${group.symbol}`
+                        ? `${formatTokenAmount(BigInt(payment.amount), group.decimals, group.decimals)} ${tokenLabel(group.symbol)}`
                         : "Balance unavailable";
                     const line =
                       result && !result.success && !result.pending && !cliRequired && !terminal
                         ? resultLine(result)
                         : null;
 
+                    const arrival = arrivalRows.get(payment);
+                    if (arrival)
+                      return (
+                        <div key={id} className="stealth-claim-arrival">
+                          <StealthArrival
+                            row={arrival}
+                            scanning={isScanning}
+                            onScan={onAction}
+                            disabled={busy !== null || isClaiming || claimAllProgress !== null}
+                            action="claim"
+                            blockedBy={!walletAddress ? "wallet" : undefined}
+                            onReady={
+                              walletAddress && !balanceUnknown
+                                ? () => void handleClaim(payment)
+                                : undefined
+                            }
+                          />
+                          <PaymentAddress address={payment.announcement.stealthAddress} />
+                        </div>
+                      );
                     return (
                       <div key={id} className="stealth-claim-item">
                         <span className="assets-strip__amt stealth-claim-amount">{amount}</span>
@@ -880,7 +948,7 @@ export function StealthClaims({
         </>
       )}
 
-      {held.length + sales.length > 0 && (
+      {heldShown && (
         <section className="stealth-claim-group" aria-label={CLAIM_COPY.held}>
           <h3 className="assets-strip__sym stealth-claim-group-heading">{CLAIM_COPY.held}</h3>
           <div className="stealth-send">
@@ -907,6 +975,7 @@ export function StealthClaims({
                 );
               })}
             </ul>
+            {salesUnchecked && <SalesUnchecked onRetry={onRetrySales} />}
           </div>
         </section>
       )}

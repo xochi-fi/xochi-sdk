@@ -335,7 +335,9 @@ describe("historical identity scanning", () => {
       recent.txHash,
     ]);
     expect(result.current.arriving).toHaveLength(1);
+    const arrival = result.current.arriving[0];
     await act(() => result.current.scanHistory({ chainId: 1, fromBlock: 10n, toBlock: 20n }));
+    expect(result.current.arriving).toEqual([arrival]);
     expect(past).toHaveBeenCalledOnce();
     await act(() => result.current.scan());
     const headers = result.current.payments.map((payment) => [
@@ -347,6 +349,12 @@ describe("historical identity scanning", () => {
       [recent.txHash, KEYS.spendingPubKey],
     ]);
     const retained = result.current.payments[0]!;
+    past.mockResolvedValueOnce([pending]);
+    await act(() => result.current.scanHistory({ chainId: 1, fromBlock: 102n, toBlock: 102n }));
+    expect(result.current.arriving).toHaveLength(0);
+    expect(result.current.payments.some((p) => p.announcement.txHash === pending.txHash)).toBe(
+      true,
+    );
     historical = null;
     expect(result.current.getPaymentKeys(retained)).toBeNull();
     expect(retained.stealthPrivKey.every((byte) => byte === 0)).toBe(true);

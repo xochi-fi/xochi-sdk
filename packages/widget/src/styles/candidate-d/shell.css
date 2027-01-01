@@ -104,6 +104,7 @@
   .trade-card
   .submit-btn:is(
     :disabled,
+    [aria-disabled="true"],
     .loading,
     [data-state="quoting"],
     [data-state="signing"],
@@ -119,7 +120,7 @@
   border-color: var(--cd-edge);
 }
 
-:root[data-look="candidate-d"] .trade-card .submit-btn:disabled {
+:root[data-look="candidate-d"] .trade-card .submit-btn:is(:disabled, [aria-disabled="true"]) {
   color: var(--cd-t2);
 }
 
@@ -150,12 +151,22 @@
 }
 
 /* Keep full-size buttons in the desktop allowance. */
-@media (min-width: 760px) {
+@media (min-width: 401px) {
   :root[data-look="candidate-d"] .trade-card:has(.trade-card__actions > .widget-report) .cd-quote {
-    padding-block: 2px;
+    padding-block: 5px;
   }
 
   :root[data-look="candidate-d"] .trade-card .submit-btn:has(+ .widget-report) {
-    margin-top: 6px;
+    margin-top: 4px;
   }
+}
+
+/* The name list extends over the selected tab. It takes the tap until dismissed. */
+:root[data-look="candidate-d"]
+  .launch-screen
+  > .widget-panel:has(
+    > .send-card:not([hidden]) .send-to > input:focus,
+    .send-names > .send-name:hover
+  ) {
+  z-index: 3;
 }

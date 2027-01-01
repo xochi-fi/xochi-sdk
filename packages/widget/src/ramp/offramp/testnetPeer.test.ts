@@ -25,7 +25,6 @@ const LIMITS: CashoutTerms = {
   maxBelowReferenceBps: 200,
   maxAboveReferenceBps: 2000,
   usdFeedMaxStaleness: 90_000,
-  euro: { apps: ["revolut"], floorBelowBps: 500, maxStaleness: 10_800 },
   maxFeeBps: 500,
   openMaxFee: 250_000n,
 };
@@ -248,6 +247,8 @@ function chain() {
   };
   const client = {
     readContract: async (call: Parameters<typeof read>[0]) => read(call),
+    multicall: async ({ contracts }: { contracts: Parameters<typeof read>[0][] }) =>
+      contracts.map(read),
     getBlockNumber: async () => state.block,
     getLogs: async (query: {
       address: string;
@@ -303,8 +304,10 @@ it("prices a sale by the feed in USD, on the test escrow, and asks Peer nothing"
     intentMax: 5_000_000n,
     intentGuardian: zeroAddress,
   });
-  expect(terms).not.toHaveProperty("market");
-  await expect(peer.terms(HELD, "revolut", "a", 5_000_000n, LIMITS, "EUR")).rejects.toThrow();
+  // The name is on a public chain in no form that could be guessed.
+  const again = await peer.terms(HELD, "revolut", "@Alice", 5_000_000n, LIMITS);
+  expect(terms.payeeDetails).toMatch(/^0x[0-9a-f]{64}$/);
+  expect(again.payeeDetails).not.toBe(terms.payeeDetails);
   await expect(peer.terms(HELD, "revolut", "a", 999_999n, LIMITS)).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -315,7 +318,7 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
   const peer = createTestnetPeer({ publicClient: client });
   const sale = { address: HELD.toLowerCase(), depositId: "1" };
   expect(await peer.opened(HELD, HASH)).toBe("1");
-  expect(await peer.openSales([HELD])).toEqual([sale]);
+  expect(await peer.openSales([HELD])).toEqual({ sales: [sale], whole: true });
 
   state.sale = { depositor: HELD, left: 3_000_000n, held: 2_000_000n };
   expect(await peer.facts(sale)).toEqual({
@@ -323,31 +326,34 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
     unmatched: "3000000",
     filled: "0",
     withdrawn: "0",
+    swept: "0",
     activeIntents: 1,
-    closed: false,
+    block: 100n,
   });
 
   // The buyer is paid out and the rest withdrawn; the escrow then forgets the deposit.
   state.block = 5_000n;
   state.sale = { depositor: zeroAddress, left: 0n, held: 0n };
   state.events = {
-    FundsUnlockedAndTransferred: [
-      { block: 150n, args: { unlockedAmount: 2_000_000n, transferredAmount: 1_990_000n } },
-    ],
-    DepositWithdrawn: [{ block: 4_000n, args: { amount: 3_000_000n } }],
+    DepositWithdrawn: [{ block: 4_000n, args: { amount: 2_999_999n } }],
+    DustCollected: [{ block: 4_001n, args: { dustAmount: 1n } }],
   };
   const over = {
     remaining: "0",
     unmatched: "0",
     filled: "2000000",
-    withdrawn: "3000000",
+    withdrawn: "2999999",
+    swept: "1",
     activeIntents: 0,
-    closed: true,
+    block: 5_000n,
   };
   expect(await peer.facts(sale)).toEqual(over);
   state.block = 5_010n;
-  expect(await peer.facts(sale)).toEqual(over);
-  expect(await peer.openSales([HELD])).toEqual([]);
+  expect(await peer.facts(sale)).toEqual({ ...over, block: 5_010n });
+  // A node behind has nothing new to say.
+  state.block = 5_009n;
+  await expect(peer.facts(sale)).rejects.toThrow("peer_in_doubt");
+  expect(await peer.openSales([HELD])).toEqual({ sales: [], whole: true });
   // A page that never saw the sale open can't tell what became of it.
   await expect(createTestnetPeer({ publicClient: client }).facts(sale)).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();

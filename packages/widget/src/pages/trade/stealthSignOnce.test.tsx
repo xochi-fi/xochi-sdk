@@ -337,6 +337,13 @@ describe("Stealth swap signatures", () => {
     // Declined: back to the swap action, which arms afresh.
     expect(submitButton().textContent).not.toBe(STEALTH_SETUP_CONFIRM);
     expectNoPublicFallback();
+    // Candidate D shows one at a time: the answer, or the warning before each request.
+    const warned = () => screen.queryByText(new RegExp(STEALTH_SIGN_WARNING)) !== null;
+    expect(warned()).toBe(!candidateD());
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(submitButton().textContent).toBe(STEALTH_SETUP_CONFIRM), WAIT);
+    expect(warned()).toBe(true);
+    expect(screen.queryByText(WALLET_DECLINED) === null).toBe(candidateD());
   });
 
   it("quotes the configured identity afresh for identical orders on the payout chain", async () => {

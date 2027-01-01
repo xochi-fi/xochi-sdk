@@ -3,6 +3,7 @@ import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit";
 import { WagmiContext, useAccount, useConfig, useSwitchChain } from "wagmi";
 import { formatUnits } from "viem";
 import {
+  tokenLabel,
   createRampClient,
   createXochiRampLeg,
   isChainId,
@@ -407,7 +408,7 @@ function ConnectedOnrampRoute({
           >
             {targets.map((t) => (
               <option key={t.key} value={t.key}>
-                {t.token.symbol} on {chainName(t.chainId)}
+                {tokenLabel(t.token.symbol)} on {chainName(t.chainId)}
               </option>
             ))}
           </select>

@@ -1,10 +1,11 @@
 /* Candidate D on the other tabs (D9: tokens only, layouts wait for Jan):
    Ramp (Buy | Cash out), Transfer (Send), Claim, Activity, the swap
    receipt and flow modal, the Wrap modal (Activity's assets strip) and
-   toasts (Transfer's pickers open Candidate D's TokenPicker, SendPickers). No markup changes: inside those
-   panels (by their tab panel ids) and portaled surfaces, the classic theme
-   variables point at Candidate D's tokens, so every classic rule paints in
-   the look's colours:
+   toasts. Transfer picks its token with Swap's TokenSelector, which opens
+   Candidate D's TokenPicker. No markup changes: inside those panels (by
+   their tab panel ids) and portaled surfaces, the classic theme variables
+   point at Candidate D's tokens, so every classic rule paints in the look's
+   colours:
    - text: primary, strong and emphasis t4; secondary t3; muted t2; faint,
      dim and ghost t1 (each 4.5:1 on the card and the wells, tokens.css);
    - accents: the gold reads as t3 on a lit fill (--cd-sel-bg, its edge
@@ -355,19 +356,6 @@
   min-height: 44px;
 }
 
-/* Its balance (the Max fill) at a real 44 px, without classic's hit strip
-   (tap-targets.css, 7 px past the box): once the toggle above wraps to two
-   lines at 288 px, that strip would take the toggle's bottom edge. */
-:root[data-look="candidate-d"] .modal-overlay[aria-labelledby="wrap-modal-title"] .balance-display {
-  min-height: 44px;
-}
-
-:root[data-look="candidate-d"]
-  .modal-overlay[aria-labelledby="wrap-modal-title"]
-  .balance-display::before {
-  inset: 0;
-}
-
 /* Activity's links in the look's link colour (classic hard-codes a
    translucent sky, under 4.5:1 in the light theme). */
 :root[data-look="candidate-d"]
@@ -425,9 +413,8 @@
 
 /* Ramp's payout and amount forms (Cash out and Buy) start 10 px lower: the
    disclosures (i) sits 0.75rem above the form, 44 px tall, over the amount
-   row, and Cash out's Max (connected) started 8 px under its foot. The form's
-   own top padding keeps the field clear of it (the (i) is placed absolutely,
-   so it does not move). */
+   row. The form's own top padding keeps the field clear of it (the (i) is
+   placed absolutely, so it does not move). */
 :root[data-look="candidate-d"]
   :is(
     [id$="-panel-onramp"],
@@ -1787,8 +1774,17 @@
 :root[data-look="candidate-d"]
   .launch-screen
   > .widget-panel
-  :is(.send-card, .send-form, .ramp-rails) {
+  :is(.send-card, .send-form:not(.send-form--recipient), .ramp-rails) {
   gap: 8px;
+}
+
+/* Recent recipients: a name over its address (two alike) in the 44 px of one line.
+   phone.css has its own type. */
+@media (min-width: 401px) {
+  :root[data-look="candidate-d"] .recent-recipients__row > .recent-recipients__pick {
+    padding-block: 0.3rem;
+    line-height: 1rem;
+  }
 }
 
 /* Buy's network switch: a 44 px secondary action, not a tall slab. */

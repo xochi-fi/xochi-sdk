@@ -8,6 +8,9 @@
  * Token-amount conversion uses integer arithmetic to avoid precision loss.
  */
 
+/** Maximum fractional places for the increase to a route minimum. */
+export const PRESET_DECIMALS = 6;
+
 /**
  * Format a BigInt token amount to a human-readable string.
  *
@@ -56,6 +59,23 @@ export function formatTokenAmount(
 
   const result = `${formattedWhole}.${trimmedFractional}`;
   return isNegative ? `-${result}` : result;
+}
+
+/** A fiat figure's cents in two digits ("3.9" reads "3.90"); a whole amount, or one
+ *  with more digits, as it is. */
+export function twoCents(figure: string): string {
+  return figure.replace(/\.\d$/, "$&0");
+}
+
+/** `formatTokenAmount`, but an amount too small for `places` reads "<0.000001", never "0". */
+export function formatSmallAmount(amount: bigint, decimals: number, places: number): string {
+  const text = formatTokenAmount(amount, decimals, places);
+  return amount > 0n && text === "0" ? `<${(1 / 10 ** places).toFixed(places)}` : text;
+}
+
+/** A wallet's balance beside an amount field: two decimals, cut and never rounded up. */
+export function formatBalance(balance: bigint, decimals: number): string {
+  return formatSmallAmount(balance, decimals, 2);
 }
 
 /**
@@ -186,6 +206,11 @@ export function payoutDisplayDecimals(amount: bigint, decimals: number): number 
 export function payoutFieldDecimals(amount: bigint, decimals: number): number {
   const whole = (amount < 0n ? -amount : amount) / 10n ** BigInt(decimals);
   return whole >= 100_000n ? 0 : payoutDisplayDecimals(amount, decimals);
+}
+
+/** A payout as every screen but the narrow field prints it: cut, so never overstated. */
+export function formatPayout(amount: bigint, decimals: number): string {
+  return formatSmallAmount(amount, decimals, payoutDisplayDecimals(amount, decimals));
 }
 
 /** How many token symbols to spell out in copy before eliding to "and more". */

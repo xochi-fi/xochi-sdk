@@ -955,6 +955,7 @@ without `details.funds_moved`. `funds_moved: false` covers only claims made up
 to the answer: it reports what the server read, and says nothing about a claim
 another request makes after it. When the markers may lift the re-quote bound
 below is the sole-caller exception there, and nowhere else.
+For `422 token_permit_refused` with `reason: nonce`, see §3.10.
 
 **A stale quote has no stable code.** No served response pins one for the
 condition. On
@@ -1386,6 +1387,106 @@ need the `claim_submit` scope. Amounts are uint256 decimal strings.
 **Privacy.** The relayer stores, per signed authorization, the chain, token,
 `P'`, nonce and its own broadcast, never the recipient. The free-claim
 allowance is keyed by a hash of `(UTC day, chain, P')`, kept two days.
+
+### 3.10 Token approval by signature
+
+**Quote.** A client that can sign the origin token's permit MAY send
+`token_permit_supported: true` on a quote, including a preview with a connected
+wallet. It MUST NOT opt in on a walletless preview, or for Ethereum DAI unless
+the user chose unlimited approval. The default is false. Without opt-in there
+is no allowance check, offer or added gas.
+
+The venue returns `token_permit_offered: true` only for an opted-in Permit2
+pull through the venue's pull contract (§2.3). Escrow, long-tail, BTC/SOL
+payout, limit, shielded and deposit routes are excluded. The caller's named
+credential and the origin chain and token must qualify, the wallet must have
+no code there, its allowance to Permit2 must be below `from_amount`, and the
+token's `DOMAIN_SEPARATOR()` must match the expected domain. The batch must
+meet the cost limit and no earlier failed batch for that wallet and token may
+still have a live pull. A failed or late read means no offer. Only an offer
+includes the permit gas in the quote's existing gas figure and gas floor.
+Otherwise the field is absent and the wallet needs sufficient allowance or a
+user-paid approval. The offer supplies no permit fields. Only the firm
+quote's offer binds (§3.6).
+
+**Execute.** With that offer and a short allowance the client MAY include
+`token_permit` on `POST /xochi/execute`. It signs the intent, then the token's
+permit, then the pull. The permit is separate from `pull_authorization`.
+The object has exactly three members.
+
+- `value` (decimal string) is the pull's `permitted.amount` or 2^256 − 1.
+  Approval replaces the allowance. An exact pull consumes it all. Unlimited
+  approval still requires a signature for each pull. Ethereum DAI accepts
+  only the maximum, signed as `allowed = true`.
+- `nonce` (decimal string) is the token's `nonces(owner)` at signing.
+- `signature` is `0x`-prefixed hex, exactly 65 bytes `r || s || v`, low `s`,
+  `v` 27 or 28 only. It MUST recover the quote's wallet.
+
+The stored quote and token registry determine the owner (the quote's wallet,
+`holder` for Ethereum DAI), spender (canonical Permit2, §2.3), token, chain
+and domain. None comes from the execute request. The signed `deadline`
+(`expiry` for Ethereum DAI) is always the pull's own `deadline` and is omitted
+from `token_permit`.
+
+**EIP-712 types.** The verifying contract is the token. The salted domain
+encodes the origin chain id as a 32-byte big-endian salt.
+
+| Form | Domain | Message |
+|---|---|---|
+| `standard` | `EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)` | `Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)` |
+| `chain_address` | `EIP712Domain(uint256 chainId,address verifyingContract)` | `Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)` |
+| `salted` | `EIP712Domain(string name,string version,address verifyingContract,bytes32 salt)` | `Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)` |
+| `dai` | `EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)` | `Permit(address holder,address spender,uint256 nonce,uint256 expiry,bool allowed)` |
+
+**Refusals (§3.5).** Unless the stored quote offered the permit and the route
+and caller's credential still qualify, the venue ignores it even if malformed.
+Missing and `legacy` credentials never qualify. Otherwise, after intent and
+replay checks and before claiming the intent, the venue checks the supplied
+permit's shape, value and signature. The venue reads the allowance,
+the token nonce and this pull's Permit2 nonce at one block. A read before
+the block of a previous successful receipt for this permit nonce returns
+`503 token_permit_busy`. Otherwise, when the allowance is short and the pull
+nonce is unspent, the venue MUST compare the signed permit nonce with the
+token nonce at that block. A lower nonce gives `422 token_permit_refused`
+with `reason: nonce`. A higher nonce gives `503 token_permit_busy`. In every
+other case, including a failed chain read, the venue proceeds.
+
+| Answer | `details` and client action |
+|---|---|
+| `422 token_permit_refused` | `reason` is `malformed` (non-object, missing or extra member, bad decimal or hex), `value` (disallowed amount) or `signature` (length, `v`, high `s` or signer). Surface the failure. Do not retry. |
+| `422 token_permit_refused` | `reason: nonce`. Get a new quote and a new permit. Never resend. |
+| `503 token_permit_busy` | Another batch for this permit nonce is unfinished, the venue's node is behind or the venue cannot read the slot store. The answer carries `accepted: false`. Only while the attempt is open and the quote and pull remain valid, resend unchanged after `retry_after` (30 seconds on Ethereum, 15 elsewhere). |
+| `503 pull_failed` after the claim | The token domain changed, the wallet gained code, the cost exceeded the venue's limit or the batch trial run failed. No markers. Poll `GET /xochi/status/:intent_id`. Never resend. |
+
+After any `422 token_permit_refused` the client MUST NOT sign again on the
+same quote. On `token_permit_busy` the client MAY end the attempt as
+`not_executed` when its resend window closes, even before the quote expires.
+Once the client ends an attempt marked `details.funds_moved: false`, it
+MUST NOT send that execute again.
+
+Both pre-claim error codes carry `details.funds_moved: false`. Before the
+claim the venue MUST NOT log, store or pass on the permit signature or the
+pull signature. The marker requires confirmed release of the execute lock
+and no claim (§3.5). With or without a permit, other pre-claim refusals keep
+§3.5's marker rules. After the claim an execute refusal on this pull never
+carries that marker.
+
+The marker says no funds had moved when the venue answered. An approval
+alone moves no funds. A landed pull does. The marker does not cancel the
+signatures. Anyone holding them can still submit them until the pull deadline.
+A marked permit refusal requiring a new quote needs no wait for that deadline.
+
+After the claim the venue records the pull before any trial run and follows
+it until its deadline. If the pull lands, whoever sent it, the venue fills
+or refunds the order.
+
+At pull time sufficient allowance means a plain pull. With a short allowance
+and no usable permit the usual allowance refusal applies. Otherwise the venue
+runs a trial of the exact batch before sending the permit and then the pull
+in one transaction. The permit may fail, but a failed pull reverts the entire
+transaction.
+
+See `conformance/token-permit.json` and `conformance/token-permit.schema.json`.
 
 ---
 

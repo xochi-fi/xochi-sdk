@@ -4,7 +4,7 @@ import { DESTINATIONS, MODES, TABS, surfaceParams } from "./surfaceParams.js";
 
 const LABELS: Record<string, string> = {
   trade: "Trade",
-  send: "Send",
+  send: "Transfer",
   activity: "Activity",
   claims: "Claims",
   onramp: "Buy",

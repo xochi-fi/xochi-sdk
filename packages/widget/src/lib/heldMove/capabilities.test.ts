@@ -58,11 +58,6 @@ it("takes cash-outs only on terms it can read", () => {
     maxAboveReferenceBps: 2500,
     usdFeedMaxStaleness: 80_000,
     rateModes: { USD: ["fixed"], EUR: ["market"] },
-    market: {
-      floor: { defaultBelowBps: 450, minBelowBps: 400, maxBelowBps: 600 },
-      spreadBps: { default: 0, max: 2000 },
-      maxStaleness: { default: 9_000, min: 4500, max: 86_400 },
-    },
     openMaxFeeUsd: "0.4",
     openMaxFee: "400120",
     maxFeeBps: 700,
@@ -85,20 +80,13 @@ it("takes cash-outs only on terms it can read", () => {
       maxBelowReferenceBps: 0,
       maxAboveReferenceBps: 2500,
       usdFeedMaxStaleness: 80_000,
-      euro: { apps: ["revolut", "n26"], floorBelowBps: 450, maxStaleness: 9_000 },
       openMaxFee: 400_120n,
       maxFeeBps: 700,
     },
   });
   expect(flags({ ...terms, openMaxFee: null }).cashoutTerms?.openMaxFee).toBe(400_000n);
-  // A rate mode not listed is off, and EUR that can't be read leaves USD on.
+  // A rate mode not listed is off.
   expect(flags({ ...terms, rateModes: { EUR: ["market"] } }).cashoutTerms?.apps).toEqual([]);
-  expect(flags({ ...terms, rateModes: { USD: ["fixed"] } }).cashoutTerms?.euro?.apps).toEqual([]);
-  for (const market of [null, undefined, { ...terms.market, floor: {} }])
-    expect(flags({ ...terms, market }).cashoutTerms).toMatchObject({
-      apps: ["venmo", "revolut"],
-      euro: null,
-    });
   const off = { heldCashout: false, heldCashoutWithdraw: true, cashoutTerms: null };
   expect(flags(null)).toMatchObject(off);
   expect(flags(terms, false)).toMatchObject(off);
@@ -106,6 +94,6 @@ it("takes cash-outs only on terms it can read", () => {
   expect(flags({ ...terms, maxParts: 0 })).toMatchObject(off);
   // A sale that could not be withdrawn is not opened.
   expect(flags(terms, true, null)).toMatchObject({ heldCashout: false, cashoutTerms: null });
-  for (const limit of Object.keys(terms).filter((name) => name !== "market"))
+  for (const limit of Object.keys(terms))
     expect(flags({ ...terms, [limit]: undefined }), limit).toMatchObject(off);
 });

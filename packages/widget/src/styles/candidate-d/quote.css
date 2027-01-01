@@ -70,6 +70,10 @@
   color: var(--cd-t3);
 }
 
+:root[data-look="candidate-d"] .cd-info-note :is(p + .cd-quote__parts, .cd-quote__parts + p) {
+  margin-top: 4px;
+}
+
 :root[data-look="candidate-d"] .cd-quote__warn-word {
   font-weight: 600;
 }
@@ -124,50 +128,141 @@
   color: var(--cd-warn);
 }
 
+/* Beside a long figure, which may take two lines: "High" never does. */
+:root[data-look="candidate-d"] .cd-quote__row dd > .cd-quote__warn-word {
+  flex: none;
+}
+
 :root[data-look="candidate-d"] .cd-quote__row--fee dd {
   font-weight: 600;
   color: var(--cd-t4);
-}
-
-/* 44 px by reaching 8 px past its 28 px row each way; painted over the
-   next row (a plain line), whose top would otherwise take its last 6 px. */
-:root[data-look="candidate-d"] .cd-quote__toggle {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  margin: -8px 0;
-  padding: 0;
-  font: inherit;
-  font-weight: 600;
-  color: var(--cd-t4);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-
-:root[data-look="candidate-d"] .cd-quote__toggle:focus-visible {
-  outline: 2px solid var(--cd-ring);
-  outline-offset: 1px;
-}
-
-:root[data-look="candidate-d"] .cd-quote__toggle[aria-expanded="true"] .cd-quote__chevron {
-  transform: rotate(90deg);
-}
-
-:root[data-look="candidate-d"] .cd-quote__lines {
-  padding-left: 12px;
-  border-left: 1px solid var(--cd-hairline);
-}
-
-:root[data-look="candidate-d"] .cd-quote__muted {
-  color: var(--cd-t2);
 }
 
 :root[data-look="candidate-d"] .cd-quote .quote-countdown {
   align-self: flex-start;
   font-size: 11px;
   color: var(--cd-t2);
+}
+
+/* What of a line has no room on it goes, whole words at a time; it is still read. */
+:root[data-look="candidate-d"] .cd-fit {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 16px;
+  line-height: 16px;
+  overflow: hidden;
+  white-space: pre;
+}
+
+:root[data-look="candidate-d"] .cd-quote__row:has(.cd-fit),
+:root[data-look="candidate-d"] .cd-quote__row:has(.cd-fit) > dd {
+  flex-wrap: nowrap;
+}
+
+:root[data-look="candidate-d"] .cd-quote__row:has(.cd-fit) > dt {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 3ch;
+}
+
+/* A phone always says "Fee": the label never changes with the figure beside it. */
+@media (max-width: 400px) {
+  :root[data-look="candidate-d"] .cd-quote__row--fee .cd-fit > :nth-child(2) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  /* The flagged rate leaves its label 2 px short of whole at 344. */
+  :root[data-look="candidate-d"] .cd-quote__row:has(.cd-fit) {
+    column-gap: 6px;
+  }
+
+  /* As tall as the row's other words. */
+  :root[data-look="candidate-d"] .cd-quote__row .cd-fit {
+    height: 1.25em;
+    line-height: 1.25;
+  }
+
+  /* Transfer's privacy line is behind the (i) on a phone. */
+  :root[data-look="candidate-d"] .cd-quote__privacy {
+    display: none;
+  }
+}
+
+/* An empty first item: without a size the words after it never wrap away, but are cut. */
+:root[data-look="candidate-d"] .cd-fit > span:empty {
+  width: 1px;
+}
+
+:root[data-look="candidate-d"] .cd-quote__warn-fee {
+  flex: none;
+  font-weight: 600;
+  color: var(--cd-t4);
+}
+
+:root[data-look="candidate-d"] .cd-quote__warn-fee > .cd-quote__fee-short {
+  display: none;
+}
+
+/* The fee and the flagged rate on one line. */
+:root[data-look="candidate-d"] .cd-quote__row--pair {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  column-gap: 6px;
+
+  & > dd {
+    flex-wrap: nowrap;
+    margin-left: 0;
+    white-space: nowrap;
+  }
+
+  & > .cd-quote__pair-rate.cd-quote__pair-rate {
+    margin-left: auto;
+    font-weight: 400;
+  }
+
+  & .cd-quote__fee-short {
+    display: none;
+  }
+
+  & svg {
+    flex: none;
+  }
+}
+
+/* A phone has no room for its dollars: they are behind the (i). */
+@media (max-width: 400px) {
+  :root[data-look="candidate-d"] :is(.cd-quote__row--pair, .cd-quote__warn-fee) {
+    & .cd-quote__fee-full {
+      display: none;
+    }
+
+    /* "Above usual" leaves no room for its figure either. */
+    & .cd-quote__fee-short:not([data-tight]) {
+      display: inline;
+    }
+  }
+}
+
+/* The fired loss check in the quote's card: its line whole, never cut. */
+:root[data-look="candidate-d"] .trade-card .cd-quote:has(> .cd-quote__loss) {
+  gap: 0;
+}
+
+:root[data-look="candidate-d"] .cd-quote__loss {
+  line-height: 13px;
+
+  & > [role="status"] {
+    flex: 1 1 0;
+    min-width: 0;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  & > svg {
+    margin-top: 0;
+  }
 }

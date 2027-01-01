@@ -29,7 +29,6 @@ import {
   validateSwapParams,
   isStableSymbol,
   orderBounds,
-  resolveRouteModel,
   type CapabilityState,
   type ResolvedRouteAvailability,
   type QuoteRequest,
@@ -37,7 +36,7 @@ import {
 import type { RoutePrivacyMode, SolverCapabilities } from "@xochi/signer";
 import { parseTokenAmount } from "../../utils/format.js";
 import { estimateUsdFrom } from "../../hooks/usePrices.js";
-import { chainEnabledForRole, DEFAULT_SLIPPAGE_BPS, TOKENS } from "../trade/config.js";
+import { DEFAULT_SLIPPAGE_BPS, hostRouteModel } from "../trade/config.js";
 import { minimumOrderNotice } from "../trade/orderMinimum.js";
 import type { EmbedDefaults } from "../trade/embedParams.js";
 import { legVmType } from "../trade/useSwapRoute.js";
@@ -144,10 +143,7 @@ export function previewRouteAvailability(
   config: EmbedDefaults,
   inputs: Pick<PreviewInputs, "capabilities" | "capabilityState">,
 ): ResolvedRouteAvailability {
-  return resolveRouteModel(inputs.capabilities, inputs.capabilityState, {
-    chainEnabledForRole,
-    presentationTokens: TOKENS,
-  }).resolve(
+  return hostRouteModel(inputs.capabilities, inputs.capabilityState).resolve(
     { chainId: config.fromChainId, token: config.fromToken },
     { kind: "chain", chainId: config.toChainId, token: config.toToken },
   );
@@ -157,7 +153,8 @@ export function previewRouteAvailability(
 export function previewPlan(config: EmbedDefaults, inputs: PreviewInputs): PreviewPlan {
   const availability = previewRouteAvailability(config, inputs);
   const routePrivacyModes = availability.status === "available" ? availability.privacyModes : [];
-  if (availability.status !== "available") {
+  // The panel asks no quote of a kind that needs the negotiated request.
+  if (availability.status !== "available" || availability.expanded?.newCorridor) {
     return {
       kind: "unconfirmed",
       reason: inputs.capabilityState === "live" ? "route" : inputs.capabilityState,

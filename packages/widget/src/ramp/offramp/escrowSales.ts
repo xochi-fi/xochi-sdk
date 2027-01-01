@@ -139,7 +139,7 @@ export function escrowSales(client: PublicClient) {
       });
     },
 
-    /** The open ones of the newest `count` deposits, whoever's: no RPC is told which are ours. */
+    /** The open ones of the newest `count` deposits, whoever's. */
     async newest(count: number): Promise<ListedSale[]> {
       const next = Number(await client.readContract({ ...views, functionName: "depositCounter" }));
       const ids = Array.from({ length: Math.min(count, next) }, (_, i) => BigInt(next - 1 - i));
@@ -236,7 +236,4 @@ export function salePhase(facts: SaleFacts): MakerPhase | undefined {
 
 /** What was put up for sale. */
 export const saleSold = (facts: SaleFacts) =>
-  BigInt(facts.remaining) +
-  BigInt(facts.filled) +
-  BigInt(facts.withdrawn) +
-  BigInt(facts.swept);
+  BigInt(facts.remaining) + BigInt(facts.filled) + BigInt(facts.withdrawn) + BigInt(facts.swept);

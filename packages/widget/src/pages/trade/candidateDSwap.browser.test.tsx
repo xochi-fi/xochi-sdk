@@ -99,6 +99,7 @@ const CONTROLS = [
   ".cd-recipient",
   "button.cd-token",
   ".cd-chip",
+  ".amount-slider input",
   ".swap-btn",
   ".cd-field .amount-reveal",
   ".info-btn, .header-actions button",
@@ -297,4 +298,142 @@ describe.skipIf(!available)("Candidate D swap card", () => {
     expect(note.text).toBe("Exceeds balance");
     expect(note.icon).toBeGreaterThanOrEqual(12);
   });
+
+  it("keeps wide CHF values clear of the balance and visible below To at 288 px", async () => {
+    // The fold classes for a quote where neither note fits beside its token.
+    const html = form("quoted")
+      .replace('class="cd-field"', 'class="cd-field cd-field--above-flip"')
+      .replace("cd-field--folds", "cd-field--folds cd-field--balance-below cd-field--notes-below")
+      .replaceAll("125.43", "88,888,888")
+      .replaceAll(
+        '<span class="cd-field__notes">',
+        '<span class="cd-field__notes"><span class="cd-note cd-note--usd">≈ CHF 74,074,073.33</span>',
+      );
+    const { tab, context } = await open(288, "light", html);
+    const notes = tab.locator(".cd-note--usd");
+    expect(await notes.count()).toBe(2);
+    const from = (await notes.first().boundingBox())!;
+    const coin = (await tab
+      .locator(".amount-slider + .cd-field__foot .cd-balance svg")
+      .boundingBox())!;
+    expect(coin.x - (from.x + from.width)).toBeGreaterThanOrEqual(4);
+    const to = notes.last();
+    expect(await to.evaluate((e) => getComputedStyle(e).clipPath)).toBe("none");
+    const token = (await tab.locator(".cd-field--folds .cd-token").boundingBox())!;
+    expect((await to.boundingBox())!.y).toBeGreaterThanOrEqual(token.y + token.height);
+    await context.close();
+  });
+
+  // The To card's last row: folded into the rows above it on a phone.
+  it.each([
+    ["quoted", 344, true],
+    ["exceeds", 344, true],
+    ["long", 344, true],
+    ["declined", 344, true],
+    ["quoted", 440, false],
+  ] as const)("folds the To card's last row (%s, %i px: %s)", async (state, width, folds) => {
+    const { tab, context } = await open(width, "dim", form(state));
+    const to = await tab.evaluate(() => {
+      const card = document.querySelectorAll(".cd-field")[1];
+      const box = (selector: string) => {
+        const r = card.querySelector(selector)?.getBoundingClientRect();
+        return r && { l: r.left, r: r.right, t: r.top, b: r.bottom };
+      };
+      const texts = [".cd-field__lead", ".cd-balance", ".cd-recipient", ".cd-token"].map(box);
+      const notes = Array.from(card.querySelectorAll(".cd-note"), (note) => {
+        const r = note.getBoundingClientRect();
+        return { l: r.left, r: r.right, t: r.top, b: r.bottom };
+      });
+      const all = [...texts, ...notes].filter((r) => r !== undefined);
+      const c = card.getBoundingClientRect();
+      return {
+        height: c.height,
+        balanceBeside: (texts[1]?.t ?? 0) < (box(".cd-field__row")?.t ?? 0),
+        overlaps: all.flatMap((a, i) =>
+          all.slice(i + 1).filter((b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b),
+        ).length,
+        outside: all.filter((r) => r.l < c.left || r.r > c.right || r.b > c.bottom).length,
+      };
+    });
+    await context.close();
+    expect(to.balanceBeside).toBe(folds);
+    if (folds) expect(to.height).toBeLessThanOrEqual(94);
+    expect(to.overlaps).toBe(0);
+    expect(to.outside).toBe(0);
+  });
+
+  it.each(
+    ["1,234,567.89", "1,234,567,890.12", "1,234,567,890,123.45"].flatMap((balance) =>
+      [288, 344, 440].map((width) => [balance, width] as const),
+    ),
+  )("shows every digit of %s, both cards (%i px)", async (balance, width) => {
+    let long = (FORMS.setup ?? "").replaceAll("125.43", balance);
+    expect(long).not.toBe(FORMS.setup);
+    // Where the panel puts what has no room (useCardFold).
+    if (balance.length > 12) {
+      const past = balance.length > 16 || width < 344;
+      long = long
+        .replaceAll("cd-field--folds", "cd-field--folds cd-field--balance-below cd-field--wordless")
+        .replace(
+          'class="cd-field"',
+          `class="cd-field cd-field--wordless cd-field--tucks${past ? " cd-field--above-flip" : ""}"`,
+        );
+      expect(long).toContain("cd-field--tucks");
+    }
+    const { tab, context } = await open(width, "dim", long);
+    const cut = await tab.evaluate(() => {
+      const flip = document.querySelector(".swap-btn")?.getBoundingClientRect() ?? new DOMRect();
+      // The square drawn in the 44 px box.
+      const [left, right, top] = [flip.left + 8, flip.right - 8, flip.top + 8];
+      return Array.from(document.querySelectorAll<HTMLElement>(".cd-balance__digits"), (digits) => {
+        // To's gives way whole on a phone with no room for it: read, not drawn.
+        const end = digits.closest(".cd-field__end");
+        if (end !== null && getComputedStyle(end).clipPath !== "none") return "read only";
+        const card = digits.closest(".cd-field")?.getBoundingClientRect() ?? new DOMRect();
+        const box = digits.getBoundingClientRect();
+        const coin = digits.closest(".cd-balance")?.querySelector("svg");
+        const start = coin?.getBoundingClientRect().left ?? 0;
+        return {
+          cut: digits.scrollWidth > digits.clientWidth + 1,
+          outside: box.right > card.right || start < card.left,
+          underFlip:
+            box.bottom > top && box.top < flip.bottom - 8 && start < right && box.right > left,
+        };
+      });
+    });
+    const foot = await tab.evaluate(
+      () => document.querySelector(".cd-field__foot")?.getBoundingClientRect().height,
+    );
+    await context.close();
+    const whole = { cut: false, outside: false, underFlip: false };
+    const gone = balance.length > 12 && width <= 400;
+    expect(cut).toEqual([whole, gone ? "read only" : whole]);
+    // One line where the card is wide: "Balance:" goes before that.
+    if (width === 440) expect(foot).toBeLessThanOrEqual(14);
+  });
+
+  it.each([288, 344, 440])(
+    "keeps a seven-digit balance on one line, clear of the flip (%i px)",
+    async (width) => {
+      const long = (FORMS.exceeds ?? "").replaceAll("2.61 USDC", "1,234,567.89 wstETH");
+      const { tab, context } = await open(width, "dim", long);
+      const from = await tab.evaluate(() => {
+        const rect = (selector: string) =>
+          document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+        const flip = rect(".swap-btn");
+        const middle = flip.left + flip.width / 2;
+        return {
+          foot: rect(".cd-field__foot").height,
+          note: rect(".cd-field .cd-note").right - (middle - 14),
+          balance: middle + 14 - rect(".cd-field .cd-balance").left,
+          slider: rect(".amount-slider input").bottom - flip.top,
+        };
+      });
+      await context.close();
+      expect(from.foot).toBeLessThanOrEqual(14);
+      expect(from.balance).toBeLessThanOrEqual(0);
+      if (width > 288) expect(from.note).toBeLessThanOrEqual(0);
+      expect(from.slider).toBeLessThanOrEqual(0);
+    },
+  );
 });

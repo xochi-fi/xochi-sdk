@@ -310,6 +310,20 @@ describe("Peer maker unsigned lifecycle", () => {
     expect(status.amounts).toBeUndefined();
   });
 
+  it("rechecks the same approval hash but refuses replacement or a different action", async () => {
+    const s = await previewed(false),
+      id = s.preview.operation_id;
+    await s.provider.interact(id, context(s.snapshot, "allowance"));
+    await s.provider.takeUnsignedPlan(id);
+    const saved = "0x" + "ab".repeat(32);
+    await s.provider.recordSubmission(id, "approve_usdc", saved);
+    await s.provider.recordSubmission(id, "approve_usdc", saved.toUpperCase().replace("0X", "0x"));
+    await expect(s.provider.recordSubmission(id, "approve_usdc", hash)).rejects.toThrow(
+      "session_conflict",
+    );
+    await expect(s.provider.recordSubmission(id, "create_deposit", saved)).rejects.toThrow();
+    await expect(s.provider.recordSubmission(id, "approve_usdc", "0x")).rejects.toThrow();
+  });
   it("prepares approval then deposit, leaving every wallet action explicit", async () => {
     const s = await previewed(false);
     s.snapshot = await s.provider.interact(

@@ -21,7 +21,7 @@ import type { StealthRecipient } from "../stealthRecipient.js";
 import { STEALTH_SEND_COPY as COPY } from "./copy.js";
 import { CashoutStatus, type CashoutScreen } from "./cashout/CashoutStatus.js";
 import { CashoutView, type CashoutState } from "./cashout/CashoutView.js";
-import type { SaleFacts } from "../../../ramp/offramp/privateSale.js";
+import type { SaleFacts } from "../../../ramp/offramp/escrowSales.js";
 import { SALE_USDC, type SaleRow } from "./cashout/saleRows.js";
 import { SaleView, type WithdrawState } from "./cashout/SaleView.js";
 import type { ReadyQuote } from "./quote.js";
@@ -62,7 +62,18 @@ const rows: StealthRow[] = [
   row("d", 8453, 50_000_000n, EURC),
   row("e", 8453, 10_000n),
   row("g", 8453, 1_234_567_890_123_456_789n, ETH),
-  { ...row("f", 8453, 12_000_000n), kind: "arriving" } as StealthRow,
+  {
+    id: "f",
+    kind: "arriving",
+    info: USDC,
+    arrival: {
+      id: "f",
+      chainId: 8453,
+      amount: "12000000",
+      status: "waiting",
+      checkedAt: Date.now(),
+    },
+  },
 ];
 const STATUS: Record<string, string> = {
   c: COPY.sending,
@@ -186,8 +197,9 @@ const saleFacts = (unmatched: string, filled = "0", activeIntents = 0) => ({
   unmatched,
   filled,
   withdrawn: "0",
+  swept: "0",
   activeIntents,
-  closed: false,
+  block: 1n,
 });
 const sale = (
   facts: SaleFacts | null,
@@ -282,7 +294,7 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
     markup: list({
       rows: rows.slice(0, 2),
       sales: [SELLING],
-      canCashOut: (r) => r.chainId === 8453,
+      canCashOut: (r) => r.kind === "held" && r.chainId === 8453,
       onCashOut: noop,
     }),
   },
@@ -301,28 +313,9 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
     name: "23-cash-out-hold",
     markup: cashout({ status: "ready", fee: 13_700n, stays: 336_300n, gets: "≈ 19.65 USD" }),
   },
-  {
-    name: "23b-cash-out-eur",
-    markup: cashout(
-      {
-        status: "ready",
-        fee: 13_700n,
-        stays: 336_300n,
-        gets: "≈ 18.36 EUR",
-        market: { rate: "0.9344 EUR", min: "17.44 EUR" },
-      },
-      "revolut",
-      "alice",
-      ["revolut"],
-    ),
-  },
   { name: "24-cashing-out", markup: cashing({}) },
   { name: "24b-not-cashed-out", markup: cashing({ kind: "failed", feeTaken: 0n }) },
   { name: "25-sale", markup: sale(saleFacts("19650000")) },
-  {
-    name: "25f-sale-rate-paused",
-    markup: sale({ ...saleFacts("19650000"), ratePaused: true }),
-  },
   { name: "25b-sale-opening", markup: sale(null) },
   { name: "25c-sale-buyer-paying", markup: sale(saleFacts("0", "0", 1)) },
   { name: "25d-sale-partly-paid", markup: sale(saleFacts("9650000", "10000000")) },

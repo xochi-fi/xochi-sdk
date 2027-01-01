@@ -10,8 +10,10 @@
 @import "./styles/launch.css";
 @import "./styles/send.css";
 @import "./styles/stealth-send.css";
+@import "./styles/stealth-arrival.css";
 @import "./styles/ramp.css";
 @import "./styles/offramp.css";
+@import "./styles/amount-slider.css";
 @import "./styles/assets.css";
 @import "./styles/configurator.css";
 @import "./styles/affiliate.css";
@@ -21,3 +23,4 @@
 @import "./styles/preferences.css";
 @import "./styles/candidate-d/index.css";
 @import "./styles/flow.css";
+@import "./styles/send-quote.css";

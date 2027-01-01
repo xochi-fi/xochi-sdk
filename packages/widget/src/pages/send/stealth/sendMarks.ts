@@ -9,7 +9,7 @@ import {
   type QuoteRefusal,
   type RefusalMark,
 } from "./copy.js";
-import type { StealthRow } from "./rows.js";
+import type { SendableRow, StealthRow } from "./rows.js";
 
 /** What this session learned about sending: kept above the screens, so Claims and the list agree. */
 export interface SendMarks {
@@ -18,11 +18,11 @@ export interface SendMarks {
   /** Balances read after a send, by scanned row: a new scan brings new rows and drops them. */
   balances: ReadonlyMap<HeldPayment, bigint>;
   refuse: (rowId: string, refusal: QuoteRefusal) => void;
-  hintFee: (row: StealthRow, fee: bigint) => void;
+  hintFee: (row: SendableRow, fee: bigint) => void;
   setBalance: (row: HeldPayment, balance: bigint) => void;
 }
 
-const feeKey = (row: StealthRow) => `${row.chainId}:${row.token.toLowerCase()}`;
+const feeKey = (row: SendableRow) => `${row.chainId}:${row.token.toLowerCase()}`;
 
 export function useSendMarks(): SendMarks {
   const [refusals, setRefusals] = useState<SendMarks["refusals"]>(new Map());

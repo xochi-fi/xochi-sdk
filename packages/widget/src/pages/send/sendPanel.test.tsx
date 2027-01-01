@@ -22,7 +22,7 @@ import { expandUnavailableApps, openRampPicker } from "../../test/openRampPicker
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readRecentRecipients } from "../../lib/recipient/recent.js";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { SIMPLE_ACCOUNT_FACTORY, type SelectableChainId } from "@xochi/client";
 import { connect } from "@wagmi/core";
 import { decodeFunctionData, erc20Abi, getAddress, isAddress } from "viem";
 import {
@@ -34,7 +34,9 @@ import {
   TEST_ACCOUNT,
 } from "../trade/harness.js";
 import { Trade } from "../Trade.js";
-import { sendTokens } from "./addressSend.js";
+import { CHAIN_ICONS } from "../../assets/chains/index.js";
+import { chainName, sendTokens } from "./addressSend.js";
+import { checkedAddress } from "../../utils/format.js";
 import { FULL_LOOK } from "../trade/embedParams.js";
 import { findTokenBySymbol } from "../trade/config.js";
 import { intentAPI } from "../../lib/intentAPI.js";
@@ -50,7 +52,6 @@ import { quoteWire } from "../../test/intentHarness.js";
 import {
   candidateD,
   networkDialogName,
-  payFromLabel,
   sectionName,
   settlementChosen,
   settlementOption,
@@ -67,6 +68,7 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
     resolveRecipient: async (...args: Parameters<typeof original.resolveRecipient>) => {
       const [input] = args;
       if (input === "published.gwei" || input === REGISTERED_RECIPIENT) {
+        await slowLookup.answer;
         const fixture = vectors[0];
         return {
           status: "resolved",
@@ -77,6 +79,40 @@ vi.mock("../../lib/recipient/index.js", async (importOriginal) => {
             address: input === REGISTERED_RECIPIENT ? REGISTERED_RECIPIENT : RECIPIENT,
             stealthMetaAddress: `st:eth:0x${fixture.spending_pub.slice(2)}${fixture.viewing_pub.slice(2)}`,
           },
+        };
+      }
+      if (input === "sealed.eth") {
+        return {
+          status: "resolved",
+          recipient: {
+            kind: "ens",
+            input,
+            name: input,
+            address: RECIPIENT,
+            stealthUnreadable: true,
+          },
+        };
+      }
+      // The real lookup never resolves to the zero address; Send refuses it all the same.
+      if (input === "zero.eth") {
+        return {
+          status: "resolved",
+          recipient: { kind: "ens", input, name: input, address: `0x${"0".repeat(40)}` },
+        };
+      }
+      if (input === "other.eth" || input === "plain.eth") {
+        return {
+          status: "resolved",
+          recipient: { kind: "ens", input, name: input, address: RECIPIENT },
+          ...(input === "other.eth" ? { networkMismatch: true } : {}),
+        };
+      }
+      if (input === "moves.eth") {
+        const chainId = args[3];
+        await slowLookup.answer;
+        return {
+          status: "resolved",
+          recipient: { kind: "ens", input, name: input, address: MOVES[chainId === 1 ? 1 : 8453] },
         };
       }
       if (input === "mira.zk.money") {
@@ -102,7 +138,15 @@ vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 4 }) });
 
 const REGISTERED_RECIPIENT = "0x3333333333333333333333333333333333333333";
 const RECIPIENT = "0x2222222222222222222222222222222222222222";
+/** `moves.eth`: another address on each network. */
+const MOVES = {
+  1: "0x4444444444444444444444444444444444444444",
+  8453: "0x5555555555555555555555555555555555555555",
+} as const;
+/** Holds back the answer for `moves.eth` and `published.gwei`. */
+const slowLookup: { answer: Promise<void> | undefined } = { answer: undefined };
 const TX_HASH = `0x${"ab".repeat(32)}`;
+const USDC_BASE = findTokenBySymbol(8453, "USDC")!.address;
 const USDC_L1 = findTokenBySymbol(1, "USDC")!;
 
 interface WalletCall {
@@ -128,6 +172,12 @@ function stubWallet(
   return calls;
 }
 
+const refusePaste = () =>
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    clipboard: { readText: () => Promise.reject(new Error("refused")) },
+  });
+
 const prompts = (calls: readonly WalletCall[]): string[] =>
   calls
     .map((c) => c.method)
@@ -140,7 +190,7 @@ const prompts = (calls: readonly WalletCall[]): string[] =>
     );
 
 /** A section's tab by its classic name, in the bar of the look under test. */
-const topTab = (name: "Trade" | "Send" | "Activity" | "Claims"): HTMLElement =>
+const topTab = (name: "Trade" | "Transfer" | "Activity" | "Claims"): HTMLElement =>
   within(screen.getByRole("tablist", { name: "Widget sections" })).getByRole("tab", {
     name: new RegExp(`^${sectionName(name)}`),
   });
@@ -158,40 +208,113 @@ const cashOutTab = (): HTMLElement => {
 const sendForm = () => within(screen.getByRole("form", { name: "Send" }));
 
 async function openSend(
-  options: { tokenBalance?: bigint; hostWallet?: boolean; walletChainId?: number } = {},
+  options: {
+    tokenBalance?: Parameters<typeof makeTestConfig>[0];
+    hostWallet?: boolean;
+    walletChainId?: number;
+    /** What the host lets Send pay; both by default. */
+    only?: "address" | "stealth";
+  } = {},
 ) {
-  await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, ...options });
-  fireEvent.click(topTab("Send"));
+  const { only, ...render } = options;
+  await renderTrade(
+    <Trade look={FULL_LOOK} embed={only ? { sendDestinations: [only] } : undefined} />,
+    { connected: true, ...render },
+  );
+  fireEvent.click(topTab("Transfer"));
   await screen.findByRole("form", { name: "Send" }, WAIT);
 }
 
-/**
- * Pay from and Asset open the look's picker (`SendPickers`): classic's shared
- * token/network modal, or Candidate D's picker sub-page, whose rows are
- * listbox options named "Base, Chain ID 8453" and "USDC, USD Coin, on Base, …".
- */
-async function payFrom(name: string) {
-  fireEvent.click(
-    await sendForm().findByRole("button", { name: new RegExp(`^${payFromLabel()} `) }, WAIT),
+const CHAIN_IDS: Record<string, SelectableChainId> = Object.fromEntries(
+  ([1, 8453, 42161, 10, 137, 4663] as const).map((id) => [chainName(id), id]),
+);
+
+/** The amount field's token trigger (`TokenSelector`, as on Swap); it names the pick. */
+const tokenTrigger = (symbol = "\\w+", chain = "[\\w ]+"): HTMLElement =>
+  sendForm().getByRole("button", {
+    name: new RegExp(
+      candidateD() ? `^${symbol} on ${chain} - Change token$` : `^${symbol} - Change token$`,
+    ),
+  });
+/** The trigger that names the network: classic's own half, Candidate D's one button. */
+const networkTrigger = (chain: string): HTMLElement =>
+  candidateD()
+    ? tokenTrigger(undefined, chain)
+    : sendForm().getByRole("button", { name: `On ${chain} - Change network` });
+const currentChain = (): string =>
+  (candidateD()
+    ? tokenTrigger().getAttribute("aria-label")
+    : sendForm()
+        .getByRole("button", { name: / - Change network$/ })
+        .getAttribute("aria-label")
+  )?.match(/on (.+) - Change/i)?.[1] ?? "";
+const currentSymbol = (): string => tokenTrigger().getAttribute("aria-label")?.split(" ")[0] ?? "";
+
+const option = (dialog: HTMLElement, name: string): HTMLElement =>
+  within(dialog).getByRole("gridcell", { name: new RegExp(`^${name}, `) });
+
+/** Classic: a token's row, under "Your tokens" when the wallet holds it, else in the list. */
+function assetRow(dialog: HTMLElement, symbol: string, chain: string): HTMLElement {
+  const icon = CHAIN_ICONS[CHAIN_IDS[chain]];
+  const held = [...dialog.querySelectorAll<HTMLElement>(".token-search-row--held")].find(
+    (row) =>
+      row.querySelector(".token-search-row-symbol")?.textContent === symbol &&
+      row.querySelector(".token-search-row-chain-icon")?.getAttribute("src") === icon,
   );
+  return held ?? within(dialog).getByLabelText(`${symbol} ${chain}`);
+}
+
+/** Candidate D: the token, then the network it is on (asked only where it is on several). */
+function pickInSteps(symbol: string, chain: string) {
+  fireEvent.click(tokenTrigger());
+  fireEvent.click(option(screen.getByRole("dialog", { name: tokenDialogName() }), symbol));
+  const networks = screen.queryByRole("dialog", { name: networkDialogName() });
+  if (networks) fireEvent.click(option(networks, chain));
+  expect(screen.queryByRole("dialog")).toBeNull();
+}
+
+function payFrom(chain: string) {
+  if (candidateD()) return pickInSteps(currentSymbol(), chain);
+  fireEvent.click(networkTrigger(currentChain()));
   const dialog = screen.getByRole("dialog", { name: networkDialogName() });
-  fireEvent.click(
-    candidateD()
-      ? within(dialog).getByRole("option", { name: new RegExp(`^${name}, `) })
-      : within(dialog).getByRole("button", { name }),
-  );
-  expect(screen.queryByRole("dialog", { name: networkDialogName() })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: chain }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 }
 
 function pickAsset(symbol: string) {
-  fireEvent.click(sendForm().getByRole("button", { name: / - Change token$/ }));
+  if (candidateD()) return pickInSteps(symbol, currentChain());
+  const chain = currentChain();
+  fireEvent.click(tokenTrigger());
   const dialog = screen.getByRole("dialog", { name: tokenDialogName() });
-  fireEvent.click(
-    candidateD()
-      ? within(dialog).getByRole("option", { name: new RegExp(`^${symbol}, `) })
-      : within(dialog).getByText(symbol, { selector: ".token-search-row-symbol" }),
-  );
-  expect(screen.queryByRole("dialog", { name: tokenDialogName() })).toBeNull();
+  fireEvent.click(assetRow(dialog, symbol, chain));
+  expect(screen.queryByRole("dialog")).toBeNull();
+}
+
+/** A token on another network, in one visit to the picker. */
+function pickOn(symbol: string, chain: string) {
+  if (candidateD()) return pickInSteps(symbol, chain);
+  fireEvent.click(tokenTrigger());
+  const dialog = screen.getByRole("dialog", { name: tokenDialogName() });
+  fireEvent.click(within(dialog).getByRole("button", { name: chain }));
+  fireEvent.click(assetRow(dialog, symbol, chain));
+  expect(screen.queryByRole("dialog")).toBeNull();
+}
+
+/** Send's own button, once the recipient is known for the picked network. */
+const enabledSend = () =>
+  waitFor(() => {
+    const button = sendForm().getByRole<HTMLButtonElement>("button", { name: "Send" });
+    expect(button.disabled).toBe(false);
+    return button;
+  }, WAIT);
+
+/** The one transfer the wallet was asked for. */
+function transferAsked(calls: WalletCall[]) {
+  const txs = calls.filter((c) => c.method === "eth_sendTransaction");
+  expect(txs).toHaveLength(1);
+  const [tx] = txs[0].params as { to: string; data: `0x${string}` }[];
+  const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: tx.data });
+  return { token: getAddress(tx.to), functionName, args };
 }
 
 async function fillAddressForm(amount: string, recipient: string) {
@@ -215,86 +338,291 @@ afterEach(() => {
 });
 
 describe("send to an address", () => {
-  it("picks Pay from and Asset in the shared logo modal, in the same order, with Esc closing", async () => {
+  it("switches funding sources and guards against restoring Pay with in the new look", async () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
-    const form = sendForm();
-    expect(form.queryByRole("combobox")).toBeNull();
+    const group = within(screen.getByRole("group", { name: "Funding source" }));
+    if (candidateD()) expect(group.queryByText("Pay with")).toBeNull();
+    const source = (name: string, pressed: boolean) => group.getByRole("button", { name, pressed });
+    source("Wallet", true);
+    fireEvent.click(source("Stealth funds", false));
+    source("Stealth funds", true);
+    fireEvent.click(source("Wallet", false));
+    source("Wallet", true);
+    source("Stealth funds", false);
+  });
 
-    const payFromTrigger = await form.findByRole(
-      "button",
-      { name: `${payFromLabel()} Base` },
-      WAIT,
-    );
-    expect(payFromTrigger.querySelector("img.chain-icon")?.getAttribute("src")).toBeTruthy();
-    // Keyboard open: the trigger has focus, and the modal hands it back on Esc.
-    payFromTrigger.focus();
-    fireEvent.click(payFromTrigger);
-    const networks = screen.getByRole("dialog", { name: networkDialogName() });
-    // The harness configures these chains in this order; Send keeps it.
-    const order = ["Ethereum", "Base", "Arbitrum", "Optimism", "Polygon", "Robinhood"];
+  it("picks the token and its network with Swap's selector: every one Send offers, Esc closing", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    const trigger = tokenTrigger("USDC", "Base");
+    expect(networkTrigger("Base").querySelector("img[src]")).toBeTruthy();
+    expect(sendForm().queryByText(/^(Network|Pay from)$/)).toBeNull();
+
+    // Keyboard open: the trigger has focus, and the picker hands it back on Esc.
+    trigger.focus();
+    fireEvent.click(trigger);
+    const assets = screen.getByRole("dialog", { name: tokenDialogName() });
+    // The harness configures these chains in this order.
+    const order = [1, 8453, 42161, 10, 137, 4663];
+    const offered = order.flatMap((chain) => sendTokens(chain));
     if (candidateD()) {
-      // Candidate D's picker: a listbox, its rows named "Base, Chain ID 8453".
-      const rows = within(networks).getAllByRole("option");
-      expect(rows.map((row) => row.getAttribute("aria-label")?.split(", ")[0])).toEqual(order);
-      expect(
-        within(networks)
-          .getByRole("option", { name: /^Base, / })
-          .getAttribute("aria-selected"),
-      ).toBe("true");
+      const symbols = within(assets)
+        .getAllByRole("gridcell", { name: /, on / })
+        .map((row) => row.getAttribute("aria-label")?.split(", ")[0]);
+      expect(new Set(symbols)).toEqual(new Set(offered.map((token) => token.symbol)));
+    } else {
+      fireEvent.click(within(assets).getByRole("button", { name: "All" }));
+      const pairs = new Set(offered.map((token) => `${token.symbol} ${chainName(token.chainId)}`));
+      for (const token of offered)
+        expect(assetRow(assets, token.symbol, chainName(token.chainId))).toBeTruthy();
+      // And nothing else, held or listed.
+      const rows = [...assets.querySelectorAll(".token-search-row")].map((row) => {
+        const icon = row.querySelector(".token-search-row-chain-icon")?.getAttribute("src");
+        const chain = Object.keys(CHAIN_IDS).find((name) => CHAIN_ICONS[CHAIN_IDS[name]] === icon);
+        return `${row.querySelector(".token-search-row-symbol")?.textContent} ${chain}`;
+      });
+      expect(new Set(rows)).toEqual(pairs);
+      expect(pairs.size).toBe(30);
+    }
+    fireEvent.keyDown(assets, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(networkTrigger("Base"));
+    if (candidateD()) fireEvent.click(option(screen.getByRole("dialog"), "USDC"));
+    const networks = screen.getByRole("dialog", { name: networkDialogName() });
+    const usdcChains = order.filter((chain) => sendTokens(chain).some((t) => t.symbol === "USDC"));
+    if (candidateD()) {
+      const rows = within(networks).getAllByRole("gridcell", { name: /, Chain ID / });
+      expect(rows.map((row) => row.getAttribute("aria-label")?.split(", ")[0]).sort()).toEqual(
+        usdcChains.map(chainName).sort(),
+      );
+      expect(option(networks, "Base").getAttribute("aria-selected")).toBe("true");
+      fireEvent.click(option(networks, "Ethereum"));
     } else {
       const rows = within(networks)
         .getAllByRole("button", { name: /^(?!Close$)/ })
         .filter((button) => button.getAttribute("aria-haspopup") !== "menu");
-      expect(rows.map((row) => row.textContent)).toEqual(order);
+      expect(rows.map((row) => row.textContent)).toEqual(order.map(chainName));
       for (const row of rows) expect(row.querySelector("img")?.getAttribute("src")).toBeTruthy();
-      expect(
-        within(networks).getByRole("button", { name: "Base" }).getAttribute("aria-current"),
-      ).toBe("true");
+      const chosen = rows.filter((row) => row.getAttribute("aria-current") === "true");
+      expect(chosen.map((row) => row.textContent)).toEqual(["Base"]);
+      fireEvent.click(within(networks).getByRole("button", { name: "Ethereum" }));
     }
-    fireEvent.keyDown(networks, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: networkDialogName() })).toBeNull();
-    expect(document.activeElement).toBe(payFromTrigger);
-
-    const assetTrigger = form.getByRole("button", { name: "USDC - Change token" });
-    assetTrigger.focus();
-    fireEvent.click(assetTrigger);
-    const assets = screen.getByRole("dialog", { name: tokenDialogName() });
-    const symbols = candidateD()
-      ? within(assets)
-          .getAllByRole("option")
-          .map((row) => row.getAttribute("aria-label")?.split(", ")[0])
-      : within(assets)
-          .getAllByText(/./, { selector: ".token-search-row-symbol" })
-          .map((symbol) => symbol.textContent);
-    expect(symbols).toEqual(sendTokens(8453).map((token) => token.symbol));
-    fireEvent.keyDown(assets, { key: "Escape" });
-    expect(document.activeElement).toBe(assetTrigger);
-
-    await payFrom("Ethereum");
-    expect(form.getByRole("button", { name: `${payFromLabel()} Ethereum` })).toBeTruthy();
-    expect(form.getByRole("button", { name: "USDC - Change token" })).toBeTruthy();
+    expect(networkTrigger("Ethereum")).toBeTruthy();
+    expect(tokenTrigger("USDC")).toBeTruthy();
   });
 
-  it("shows Stealth help for an empty To field and hides it when a recipient resolves", async () => {
+  it("takes a token on another network in one pick, keeping the amount and the recipient", async () => {
     stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
-    const form = sendForm();
-    const help = candidateD()
-      ? "Paste a Stealth address or name."
-      : "Address, name or Stealth address";
-    expect(form.getByRole("textbox", { name: "To", description: help })).toBeTruthy();
+    await fillAddressForm("2", RECIPIENT);
+    pickOn("DAI", "Ethereum");
+    expect(networkTrigger("Ethereum")).toBeTruthy();
+    expect(tokenTrigger("DAI")).toBeTruthy();
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe("2");
+    expect(sendForm().getByLabelText<HTMLInputElement>("To").value).toBe(RECIPIENT);
+  });
 
+  it("sends what the picked network holds, in the picked token's units", async () => {
+    const calls = stubWallet({ eth_sendTransaction: TX_HASH });
+    harnessReceipts.set(TX_HASH, "success");
+    // 5 USDC on Base, 3 DAI on Ethereum.
+    await openSend({ tokenBalance: { 8453: 5_000_000n, 1: 3n * 10n ** 18n } });
+    await sendForm().findByText("Balance 5 USDC", {}, WAIT);
+    await fillAddressForm("4", RECIPIENT);
+    await sendForm().findByText("Public", {}, WAIT);
+    pickOn("DAI", "Ethereum");
+    expect(sendForm().getByText("Balance 3 DAI")).toBeTruthy();
+    // Base's 5 covered the 4 that stays in the field; Ethereum's 3 does not.
+    fireEvent.click(await enabledSend());
+    expect(sendForm().getByLabelText("Amount").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
+
+    const slider = sendForm().getByRole<HTMLInputElement>("slider");
+    fireEvent.change(slider, { target: { value: "0" } });
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe("3");
+    fireEvent.click(await enabledSend());
+    const review = within(screen.getByRole("region", { name: "Review send" }));
+    expect(review.getByText("3")).toBeTruthy();
+    expect(review.getByRole("img", { name: "DAI on Ethereum" })).toBeTruthy();
+    fireEvent.click(review.getByRole("button", { name: "Confirm in wallet" }));
+    await screen.findByRole("region", { name: "Send submitted" }, WAIT);
+    expect(transferAsked(calls)).toEqual({
+      token: getAddress(findTokenBySymbol(1, "DAI")!.address),
+      functionName: "transfer",
+      args: [getAddress(RECIPIENT), 3n * 10n ** 18n],
+    });
+  });
+
+  it("looks a name up again for the picked network, and sends nowhere until it answers", async () => {
+    const calls = stubWallet({ eth_sendTransaction: TX_HASH });
+    harnessReceipts.set(TX_HASH, "success");
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("1", "moves.eth");
+    await sendForm().findByText("Public", {}, WAIT);
+    let answer = () => {};
+    slowLookup.answer = new Promise((resolve) => (answer = resolve));
+    try {
+      payFrom("Ethereum");
+      expect(sendForm().getByText("Looking up…")).toBeTruthy();
+      expect(sendForm().queryByText("Public")).toBeNull();
+      expect(sendForm().getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(
+        true,
+      );
+      // Enter in a field submits past the button.
+      fireEvent.submit(screen.getByRole("form", { name: "Send" }));
+      expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
+    } finally {
+      answer();
+      slowLookup.answer = undefined;
+    }
+    fireEvent.click(await enabledSend());
+    fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
+    await screen.findByRole("region", { name: "Send submitted" }, WAIT);
+    expect(transferAsked(calls)).toEqual({
+      token: getAddress(USDC_L1.address),
+      functionName: "transfer",
+      args: [getAddress(MOVES[1]), 1_000_000n],
+    });
+  });
+
+  it.each([
+    [undefined, "USDC", "ENS .wei .gwei zk.money Stealth address"],
+    [undefined, "WETH", "ENS .wei .gwei Stealth address"],
+    ["address", "USDC", "ENS .wei .gwei zk.money"],
+    ["stealth", "USDC", "ENS .wei .gwei Stealth address"],
+  ] as const)("marks what To takes, on a host for %s, paying %s", async (only, symbol, names) => {
+    stubWallet();
+    await openSend({ tokenBalance: 10n ** 19n, only });
+    if (symbol !== "USDC") pickAsset(symbol);
+    // Each name once, and read with the field: the marks are no tab stop of their own.
+    const field = sendForm().getByRole("textbox", { name: "To" });
+    const read = () => document.getElementById(field.getAttribute("aria-describedby")!);
+    await waitFor(() => expect(read()?.textContent?.replace(/\s+/g, " ").trim()).toBe(names), WAIT);
+    const marks = document.querySelector(".send-names")!;
+    expect(marks.querySelectorAll(":scope > [data-kind]")).toHaveLength(
+      marks.querySelectorAll(".send-names__note [data-kind]").length,
+    );
+    expect(marks.querySelector("button, a, [tabindex]")).toBeNull();
+
+    fireEvent.change(field, { target: { value: RECIPIENT } });
+    expect(document.querySelector(".send-names")).toBeNull();
+    expect(field.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("says a refused paste on the To line, alone, and keeps the recipient", async () => {
+    stubWallet();
+    refusePaste();
+    await openSend({ tokenBalance: 10_000_000n });
+    const line = () => sendForm().getByText("To").parentElement!;
+    const paste = async () => {
+      fireEvent.click(sendForm().getByRole("button", { name: "Paste" }));
+      const refusal = await sendForm().findByText("Paste into To directly", {}, WAIT);
+      expect(refusal.getAttribute("role")).toBe("status");
+      expect(line().textContent).toBe("ToPaste into To directly");
+    };
+    await paste();
     await fillAddressForm("1", RECIPIENT);
-    await form.findByText("Public", {}, WAIT);
-    expect(form.queryByText(help)).toBeNull();
+    expect(sendForm().queryByText("Paste into To directly")).toBeNull();
+    await sendForm().findByText("Public", {}, WAIT);
+    await paste();
+    expect(sendForm().getByText("Public")).toBeTruthy();
+  });
+
+  // Every way to miss it on the form. Public has a review; with Stealth none follows.
+  it.each([
+    ["Enter in To", undefined, "plain.eth", ["enter"]],
+    ["a refused Paste, then Send", undefined, "plain.eth", ["paste", "send"]],
+    ["amount, To, then Send", undefined, "plain.eth", ["send"]],
+    ["Send with Stealth, back in To, Enter", undefined, "published.gwei", ["stealth", "enter"]],
+    ["Send with Stealth, back in To, Send", undefined, "published.gwei", ["stealth", "to", "send"]],
+    [
+      "Send with Stealth, a refused Paste",
+      undefined,
+      "published.gwei",
+      ["stealth", "paste", "send"],
+    ],
+    ["a Stealth-only host, Enter in To", "stealth", "published.gwei", ["enter"]],
+    ["a Stealth-only host, then Send", "stealth", "published.gwei", ["send"]],
+  ] as const)("says a first send before the wallet asks: %s", async (_, only, name, steps) => {
+    const calls = stubWallet();
+    refusePaste();
+    await openSend({ tokenBalance: 10_000_000n, only });
+    await fillAddressForm("1", name);
+    const form = sendForm();
+    form.getByLabelText("To").focus();
+    for (const step of steps) {
+      if (step === "stealth")
+        fireEvent.click(form.getByRole("button", { name: "Send with Stealth" }));
+      if (step === "to") form.getByLabelText("To").focus();
+      if (step === "paste") {
+        fireEvent.click(form.getByRole("button", { name: "Paste" }));
+        await form.findByText("Paste into To directly", {}, WAIT);
+      }
+      if (step === "enter" || step === "send") {
+        // With Stealth: under the mode, where neither typing nor a refusal takes its place.
+        if (name === "published.gwei")
+          expect(form.getByText("First time sending here").closest(".send-details")).toBeTruthy();
+        if (step === "send") fireEvent.click(await enabledSend());
+        else fireEvent.submit(screen.getByRole("form", { name: "Send" }));
+      }
+    }
+    if (name === "plain.eth") {
+      const review = within(screen.getByRole("region", { name: "Review send" }));
+      expect(review.getByText("First time sending here")).toBeTruthy();
+    } else expect(screen.getByRole("region", { name: "Send quote" })).toBeTruthy();
+    expect(prompts(calls)).toEqual([]);
+  });
+
+  it("no longer says it after a send there", async () => {
+    stubWallet({ eth_sendTransaction: TX_HASH });
+    harnessReceipts.set(TX_HASH, "success");
+    await openSend({ tokenBalance: 10_000_000n });
+    payFrom("Ethereum");
+    await fillAddressForm("1", "plain.eth");
+    expect(sendForm().getByText("First time sending here")).toBeTruthy();
+    fireEvent.click(await enabledSend());
+    fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New send" }, WAIT));
+    await fillAddressForm("1", "plain.eth");
+    expect(sendForm().queryByText("First time sending here")).toBeNull();
+    fireEvent.click(await enabledSend());
+    expect(screen.getByRole("region", { name: "Review send" })).toBeTruthy();
+    expect(screen.queryByText("First time sending here")).toBeNull();
+  });
+
+  it.each([
+    ["zero.eth", undefined, "The zero address cannot receive funds"],
+    ["zero.eth", "stealth", "The zero address cannot receive funds"],
+    ["sealed.eth", undefined, "Can't pay this address."],
+    ["other.eth", undefined, "This name has a different address on Base"],
+    ["other.eth", "stealth", "Unavailable here. Try another recipient."],
+    ["plain.eth", "stealth", "Unavailable here. Try another recipient."],
+  ] as const)("gives %s on a host for %s one reason alone", async (name, only, reason) => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n, only });
+    await fillAddressForm("1", name);
+    const form = sendForm();
+    await form.findByText(reason, {}, WAIT);
+    const reasons = document.querySelectorAll(".send-form .send-field__error");
+    expect([...reasons].map((said) => said.textContent)).toEqual([reason]);
+    expect(form.queryByText("First time sending here")).toBeNull();
+    expect(form.queryByText(/^Arrives on/)).toBeNull();
+    // The one thing that helps on a host for Stealth alone; elsewhere it waits for the reason to clear.
+    const invites = only === "stealth" ? 1 : 0;
+    expect(form.queryAllByRole("button", { name: "Invite a friend" })).toHaveLength(invites);
+    expect(form.queryAllByText("Can't receive Stealth yet")).toHaveLength(invites);
+    expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
   });
 
   it("keeps an address invalid for the chain out of review, asking the wallet nothing", async () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     const panel = sendForm();
-    expect(panel.getByRole("button", { name: `${payFromLabel()} Base` })).toBeTruthy();
+    expect(networkTrigger("Base")).toBeTruthy();
 
     // A mixed-case address whose EIP-55 checksum is wrong.
     await fillAddressForm("1", "0xaBcdef0123456789abcdef0123456789abcdef01");
@@ -322,6 +650,40 @@ describe("send to an address", () => {
     expect(prompts(calls)).toEqual([]);
   });
 
+  it.each([
+    ["The zero address cannot receive funds", "zero.eth", `0x${"0".repeat(40)}`],
+    ["This is a token contract, not a wallet", USDC_BASE, USDC_BASE],
+  ])("reads out the refusal with the recipient: %s", async (refusal, input, address) => {
+    stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("1", input);
+    const said = await sendForm().findByText(refusal, {}, WAIT);
+    const announced = said.closest('[aria-live="polite"]');
+    expect(announced?.textContent).toContain(checkedAddress(getAddress(address)));
+    expect(announced?.getAttribute("aria-atomic")).toBe("true");
+  });
+
+  it("never sends in public to a name whose Stealth address can't be read", async () => {
+    const calls = stubWallet();
+    await openSend({ tokenBalance: 10_000_000n });
+    await fillAddressForm("1", "sealed.eth");
+    const form = sendForm();
+    const refusal = await form.findByText("Can't pay this address.", {}, WAIT);
+    // Read out with the name it refuses.
+    const announced = refusal.closest('[aria-live="polite"]');
+    expect(announced?.textContent).toContain("sealed.eth");
+    expect(form.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
+    expect(form.queryByText(/can't receive Stealth yet/i)).toBeNull();
+    // Nothing says how it would go: it goes nowhere.
+    expect(form.queryByText("Public")).toBeNull();
+    expect(form.queryByText("Recipient and amount visible")).toBeNull();
+    expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    // Enter in a field submits past the button.
+    fireEvent.submit(screen.getByRole("form", { name: "Send" }));
+    expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
+    expect(prompts(calls)).toEqual([]);
+  });
+
   it("refuses more than the wallet holds", async () => {
     stubWallet();
     await openSend({ tokenBalance: 1_000_000n });
@@ -333,12 +695,134 @@ describe("send to an address", () => {
     expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
   });
 
+  it("slides from 0 to the exact balance, and leaves a typed amount over it", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 1_234_567_891n });
+    const amount = sendForm().getByLabelText<HTMLInputElement>("Amount");
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    expect(sendForm().queryByRole("button", { name: "Max" })).toBeNull();
+    sendForm().getByText("Balance 1,234.56 USDC");
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(amount.value).toBe("1,234.567891");
+    fireEvent.change(slider, { target: { value: "1" } });
+    expect(amount.value).toBe("10");
+    fireEvent.change(slider, { target: { value: "0" } });
+    expect(amount.value).toBe("0");
+    fireEvent.change(amount, { target: { value: "5000" } });
+    expect(slider.value).toBe(slider.max);
+    expect(slider.getAttribute("aria-valuetext")).toBe("5,000 USDC");
+    expect(amount.value).toBe("5000");
+  });
+
+  it("never calls a small balance 0, and still slides to all of it", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 4_321n });
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    expect(sendForm().getByText("Balance <0.01 USDC")).toBeTruthy();
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe("0.004321");
+  });
+
+  it("puts the typed text back when a drag turns out to scroll", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 100_000_000n });
+    const amount = sendForm().getByLabelText<HTMLInputElement>("Amount");
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    fireEvent.change(amount, { target: { value: "0.50" } });
+    fireEvent.pointerDown(slider, { clientX: 0, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 50 });
+    fireEvent.change(slider, { target: { value: "40" } });
+    expect(amount.value).toBe("40");
+    fireEvent.pointerCancel(window);
+    expect(amount.value).toBe("0.50");
+  });
+
+  it("ends a drag when the token changes under it", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: { 8453: 5_000_000n, 1: 3n * 10n ** 18n } });
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    fireEvent.pointerDown(slider, { clientX: 0, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 50 });
+    fireEvent.change(slider, { target: { value: "40" } });
+    // A second finger picks; the first still holds the thumb.
+    pickOn("DAI", "Ethereum");
+    const next = sendForm().getByRole<HTMLInputElement>("slider");
+    fireEvent.change(next, { target: { value: String(Number(next.max) / 2) } });
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe("1.5");
+  });
+
+  it("slides to every last digit of an 18-decimal token", async () => {
+    stubWallet();
+    await openSend({ tokenBalance: 1_234_567_890_123_456_789n });
+    payFrom("Ethereum");
+    pickAsset("DAI");
+    const slider = await sendForm().findByRole<HTMLInputElement>("slider", {}, WAIT);
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(sendForm().getByLabelText<HTMLInputElement>("Amount").value).toBe(
+      "1.234567890123456789",
+    );
+  });
+
+  it("shows a recent's name alone, a pasted one's address, and reads out every address", async () => {
+    const entry = (input: string, name: string, digit: string) => ({
+      input,
+      name,
+      address: `0x${digit.repeat(40)}`,
+    });
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify([
+        entry("other.eth", "other.eth", "3"),
+        // Pasted while the name was its own; the name has moved since.
+        entry(`0x${"4".repeat(40)}`, "mira.eth", "4"),
+        entry("Mira.eth", "Mira.eth", "5"),
+        { input: RECIPIENT },
+      ]),
+    );
+    vi.stubGlobal("fetch", apiStub({}));
+    await openSend({ tokenBalance: 10_000_000n });
+    const recent = within(sendForm().getByRole("region", { name: "Recent recipients" }));
+    const chips = recent.getAllByRole("button").map((chip) => {
+      const address = chip.querySelector("small")!;
+      // The hover text sits inside the button: on it, it would be read out twice.
+      expect(chip.title).toBe("");
+      const hover = chip.querySelector<HTMLElement>(".send-recipient")!.title;
+      return [chip.textContent, address.classList.contains("sr-only") && hover];
+    });
+    expect(chips).toEqual([
+      ["other.eth0x33333333…33333333", `0x${"3".repeat(40)}`],
+      ["0x44444444…44444444", false],
+      ["Mira.eth0x55555555…55555555", `0x${"5".repeat(40)}`],
+      [`${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`, false],
+    ]);
+  });
+
+  it("brings a recent recipient into view on keyboard focus, never on a press", async () => {
+    localStorage.setItem("xochi.swap.recentRecipients", JSON.stringify(["other.eth", RECIPIENT]));
+    const shown: unknown[] = [];
+    vi.stubGlobal("fetch", apiStub({}));
+    await openSend({ tokenBalance: 10_000_000n });
+    const recent = within(sendForm().getByRole("region", { name: "Recent recipients" }));
+    const chip = recent.getByRole("button", { name: /^0x/ });
+    expect(chip.textContent).toBe(`${RECIPIENT.slice(0, 10)}…${RECIPIENT.slice(-8)}`);
+    chip.scrollIntoView = (options) => shown.push(options);
+    let keyboard = false;
+    const matches = chip.matches.bind(chip);
+    chip.matches = ((selector: string) =>
+      selector === ":focus-visible" ? keyboard : matches(selector)) as typeof chip.matches;
+    fireEvent.focus(chip);
+    expect(shown).toEqual([]);
+    keyboard = true;
+    fireEvent.focus(chip);
+    expect(shown).toEqual([{ block: "nearest", inline: "nearest" }]);
+  });
+
   it("reviews the exact transfer and sends only on approval", async () => {
     const calls = stubWallet({ eth_sendTransaction: TX_HASH });
     harnessReceipts.set(TX_HASH, "success");
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("1.234567", RECIPIENT);
-    await payFrom("Ethereum");
+    payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
 
@@ -403,7 +887,7 @@ describe("send to an address", () => {
     harnessReceipts.set(TX_HASH, "success");
     await openSend({ tokenBalance: 10_000_000n, hostWallet: true });
     await fillAddressForm("1", RECIPIENT);
-    await payFrom("Ethereum");
+    payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
     expect(prompts(calls)).toEqual([]);
@@ -416,7 +900,7 @@ describe("send to an address", () => {
     const calls = stubWallet();
     await openSend({ tokenBalance: 10_000_000n });
     await fillAddressForm("2", RECIPIENT);
-    await payFrom("Ethereum");
+    payFrom("Ethereum");
     await sendForm().findByText("Public", {}, WAIT);
     fireEvent.click(sendForm().getByRole("button", { name: "Send" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm in wallet" }));
@@ -454,7 +938,7 @@ describe("Receive", () => {
       () => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Receive" })),
       WAIT,
     );
-    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    expect(topTab("Transfer").getAttribute("aria-selected")).toBe("true");
     const receive = () => within(screen.getByRole("region", { name: "Receive" }));
     expect(receive().getByRole("button", { name: "Connect wallet" })).toBeTruthy();
     fireEvent.click(topTab("Trade"));
@@ -500,7 +984,7 @@ describe("Receive", () => {
   it("keeps Receive open as the guest connects a wallet", async () => {
     stubWallet();
     const { config } = await renderTrade(<Trade look={FULL_LOOK} />);
-    fireEvent.click(topTab("Send"));
+    fireEvent.click(topTab("Transfer"));
     fireEvent.click(screen.getByRole("button", { name: "Receive" }));
     expect(await screen.findByText("Connect to receive with Stealth.", {}, WAIT)).toBeTruthy();
 
@@ -530,7 +1014,7 @@ describe("Receive", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
       await renderTrade(<Trade look={FULL_LOOK} />);
-      fireEvent.click(topTab("Send"));
+      fireEvent.click(topTab("Transfer"));
       fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       vi.stubGlobal("location", new URL("https://widget.xochi.fi/embed?ref=PRIVATE"));
       fireEvent.click(screen.getByRole("button", { name: "Invite a friend" }));
@@ -564,7 +1048,7 @@ describe("Receive", () => {
         return rest(input, init);
       });
       await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, config });
-      fireEvent.click(topTab("Send"));
+      fireEvent.click(topTab("Transfer"));
       fireEvent.click(screen.getByRole("button", { name: "Receive" }));
       const setup = await screen.findByRole<HTMLButtonElement>(
         "button",
@@ -700,7 +1184,13 @@ describe("send with Stealth to someone else", () => {
     };
   }
 
-  async function openOther(asset: "USDC" | "WETH" = "USDC", signable = false) {
+  async function openOther(
+    asset: "USDC" | "WETH" = "USDC",
+    signable = false,
+    refusal = "no_liquidity",
+    fields: Record<string, unknown> = {},
+    usdcBalance = 10_000_000n,
+  ) {
     const bodies: Record<string, unknown>[] = [];
     const calls = stubWallet(
       {},
@@ -745,18 +1235,57 @@ describe("send with Stealth to someone else", () => {
             return quoteWire({
               can_solve: false,
               error: "No fill",
-              error_category: "no_liquidity",
+              error_category: refusal,
+              ...(refusal === "amount_too_small" ? { minimum_amount_usd: 6 } : {}),
+              ...fields,
             });
           },
         },
       },
     );
     await openSend({
-      tokenBalance: asset === "WETH" ? 10n ** 19n : 10_000_000n,
+      tokenBalance: asset === "WETH" ? 10n ** 19n : usdcBalance,
       walletChainId: 8453,
     });
     const panel = sendForm();
     return { bodies, calls, panel };
+  }
+
+  /** A failed private send in Activity, and its "Try again". */
+  async function tryAgain(mode: "Stealth" | "Shielded", label: string, retryInput?: string) {
+    upsertLocalSwap(TEST_ACCOUNT, {
+      id: "retry-fixture",
+      type: "swap",
+      timestamp: Date.now(),
+      status: "failed",
+      intentStatus: "failed",
+      data: {
+        fromChainId: 8453,
+        toChainId: 1,
+        fromToken: findTokenBySymbol(8453, "USDC")!.address,
+        toToken: findTokenBySymbol(1, mode === "Shielded" ? "DAI" : "USDC")!.address,
+        fromAmount: "5000000",
+        toAmount: null,
+        tier: "",
+        feeRate: 0,
+        txHash: TX_HASH,
+        receivingTxHash: null,
+        isCrossChain: true,
+        substatus: "not_executed",
+        settlementType: mode === "Stealth" ? "stealth" : "public",
+        sendRecipientDisplay: { mode, label, retryInput },
+      },
+    });
+    await openOther("USDC", true);
+    fireEvent.click(topTab("Activity"));
+    showHistory();
+    await waitFor(
+      () => expect(document.querySelector("button.activity-line")).not.toBeNull(),
+      WAIT,
+    );
+    fireEvent.click(document.querySelector("button.activity-line")!);
+    expect(screen.getByText(`To ${label}`)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   }
 
   it("refuses a malformed meta-address with its reason and reviews nothing", async () => {
@@ -779,7 +1308,7 @@ describe("send with Stealth to someone else", () => {
     expect(panel.getByText("Stealth")).toBeTruthy();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     expect(screen.queryByRole("region", { name: "Review send" })).toBeNull();
-    expect(topTab("Send").getAttribute("aria-selected")).toBe("true");
+    expect(topTab("Transfer").getAttribute("aria-selected")).toBe("true");
     const card = screen.getByRole("region", { name: "Send quote" });
     await waitFor(
       () =>
@@ -792,7 +1321,7 @@ describe("send with Stealth to someone else", () => {
     expect(within(note).getByTitle(META)).toBeTruthy();
     // Candidate D says the mode and the route on one line ("Stealth · Base to Ethereum").
     expect(
-      within(note).getByText(candidateD() ? /Base to Ethereum/ : "From Base to Ethereum"),
+      within(note).getByText(candidateD() ? /Base to Ethereum/ : "· Base to Ethereum"),
     ).toBeTruthy();
     // What the mode hides: on the card, or behind Candidate D's (i) (a portaled tip).
     if (candidateD()) fireEvent.click(within(note).getByRole("button", { name: "About Stealth" }));
@@ -833,7 +1362,13 @@ describe("send with Stealth to someone else", () => {
       expect(panel.queryByRole("button", { name: "Send publicly instead" })).toBeNull();
     }
     expect(panel.getByText(mode).closest('[aria-live="polite"]')).toBeTruthy();
-    expect(panel.getByText("Arrives on Ethereum")).toBeTruthy();
+    // Shielded always arrives there; its one line says the deposit is seen.
+    expect(panel.queryAllByText("Arrives on Ethereum")).toHaveLength(mode === "Stealth" ? 1 : 0);
+    expect(panel.getByText(mode).parentElement?.textContent).toBe(
+      mode === "Stealth"
+        ? "Stealth Recipient hidden, amount visible"
+        : "Shielded Recipient hidden, entry visible",
+    );
     expect(panel.queryByLabelText("Destination network")).toBeNull();
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
     const card = within(screen.getByRole("region", { name: "Send quote" }));
@@ -851,7 +1386,7 @@ describe("send with Stealth to someone else", () => {
     expect(prompts(calls)).toEqual([]);
 
     fireEvent.click(within(modal).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(card.getByRole("button", { name: "Back to Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
     fireEvent.click(topTab("Trade"));
     fireEvent.change(document.querySelector("#swap-pay-amount")!, { target: { value: "5" } });
 
@@ -866,39 +1401,7 @@ describe("send with Stealth to someone else", () => {
     ["Shielded", "@mira", "mira.zk.money"],
     ["Stealth", "st:eth:0x0354…8912", undefined],
   ] as const)("retries a recorded %s send to %s from Send", async (mode, label, retryInput) => {
-    upsertLocalSwap(TEST_ACCOUNT, {
-      id: "retry-fixture",
-      type: "swap",
-      timestamp: Date.now(),
-      status: "failed",
-      intentStatus: "failed",
-      data: {
-        fromChainId: 8453,
-        toChainId: 1,
-        fromToken: findTokenBySymbol(8453, "USDC")!.address,
-        toToken: findTokenBySymbol(1, mode === "Shielded" ? "DAI" : "USDC")!.address,
-        fromAmount: "5000000",
-        toAmount: null,
-        tier: "",
-        feeRate: 0,
-        txHash: TX_HASH,
-        receivingTxHash: null,
-        isCrossChain: true,
-        substatus: "not_executed",
-        settlementType: mode === "Stealth" ? "stealth" : "public",
-        sendRecipientDisplay: { mode, label, retryInput },
-      },
-    });
-    await openOther("USDC", true);
-    fireEvent.click(topTab("Activity"));
-    showHistory();
-    await waitFor(
-      () => expect(document.querySelector("button.activity-line")).not.toBeNull(),
-      WAIT,
-    );
-    fireEvent.click(document.querySelector("button.activity-line")!);
-    expect(screen.getByText(`To ${label}`)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tryAgain(mode, label, retryInput);
     if (retryInput) {
       const card = within(await screen.findByRole("region", { name: "Send quote" }, WAIT));
       expect(
@@ -914,6 +1417,60 @@ describe("send with Stealth to someone else", () => {
     }
   });
 
+  it("names the Stealth address, never the public one, once Stealth is chosen", async () => {
+    const { panel } = await openOther();
+    await fillAddressForm("5", "published.gwei");
+    const field = () => document.querySelector(".send-to")!;
+    const short = checkedAddress(RECIPIENT);
+    expect(field().textContent).toContain(short);
+    fireEvent.click(panel.getByRole("button", { name: "Send with Stealth" }));
+    expect(field().textContent).toContain(checkedAddress(META));
+    expect(screen.getByRole("form", { name: "Send" }).textContent).not.toContain(short);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const payee = await screen.findByRole("region", { name: "Stealth recipient" }, WAIT);
+    expect(payee.textContent).toContain(checkedAddress(META));
+    expect(payee.textContent).not.toContain(short);
+  });
+
+  it("shows no mode or arrival when it refuses a retried Stealth send", async () => {
+    await tryAgain("Stealth", "sealed.eth", "sealed.eth");
+    const form = sendForm();
+    expect(await form.findByText("Can't pay this address.", {}, WAIT)).toBeTruthy();
+    expect(form.queryByText("Stealth", { exact: true })).toBeNull();
+    expect(form.queryByText(/^Arrives on/)).toBeNull();
+    expect(form.queryByRole("combobox", { name: "Destination network" })).toBeNull();
+  });
+
+  it.each(["Stealth", "Shielded"] as const)(
+    "says once that a retried %s send's recipient can't take it",
+    async (mode) => {
+      await tryAgain(mode, "moves.eth", "moves.eth");
+      const form = sendForm();
+      const said = `This recipient can't receive with ${mode}`;
+      expect(await form.findByText(said, {}, WAIT)).toBeTruthy();
+      expect(form.queryByText(/route\. Try another token/)).toBeNull();
+      expect(form.queryByText(/can't receive Stealth yet/i)).toBeNull();
+      expect(form.getByRole("button", { name: "Invite a friend" })).toBeTruthy();
+      expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    },
+  );
+
+  it("closes the token picker when a retried send opens its quote", async () => {
+    let answer = () => {};
+    slowLookup.answer = new Promise((resolve) => (answer = resolve));
+    try {
+      await tryAgain("Stealth", "published.gwei", "published.gwei");
+      await screen.findByRole("form", { name: "Send" }, WAIT);
+      fireEvent.click(tokenTrigger("USDC", "Base"));
+      expect(screen.getByRole("dialog", { name: tokenDialogName() })).toBeTruthy();
+    } finally {
+      answer();
+      slowLookup.answer = undefined;
+    }
+    await screen.findByRole("region", { name: "Send quote" }, WAIT);
+    expect(screen.queryByRole("dialog", { name: tokenDialogName() })).toBeNull();
+  });
+
   it("locks settlement and the payee in the quote and preserves the Send draft", async () => {
     const { panel } = await openOther();
     await fillAddressForm("5", META);
@@ -924,7 +1481,12 @@ describe("send with Stealth to someone else", () => {
     expect(within(card).queryByRole("button", { name: "Pay me instead" })).toBeNull();
     expect(within(card).queryByRole("button", { name: /change network|change token/i })).toBeNull();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Back to Send" }));
+    // A step of Send: the way back stands where the switch did.
+    expect(screen.queryByRole("group", { name: "Send or receive" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
+    const choice = within(screen.getByRole("group", { name: "Send or receive" }));
+    expect(choice.getByRole("button", { name: "Send", pressed: true })).toBeTruthy();
+    expect(choice.getByRole("button", { name: "Receive", pressed: false })).toBeTruthy();
     expect(panel.getByLabelText<HTMLInputElement>("To").value).toBe(META);
     expect(panel.getByLabelText<HTMLInputElement>("Amount").value).toBe("5");
     expect(panel.getByText("Stealth")).toBeTruthy();
@@ -939,7 +1501,7 @@ describe("send with Stealth to someone else", () => {
     const card = screen.getByRole("region", { name: "Send quote" });
     const payee = within(card).getByRole("region", { name: "Shielded recipient" });
     await within(payee).findByText(
-      candidateD() ? /Base to Ethereum/ : "From Base to Ethereum",
+      candidateD() ? /Base to Ethereum/ : "· Base to Ethereum",
       {},
       WAIT,
     );
@@ -951,6 +1513,105 @@ describe("send with Stealth to someone else", () => {
     for (const body of bodies) {
       expect(body.recipient_tag).toBe("mira");
       expect(body).not.toHaveProperty("stealth_meta_address");
+    }
+  });
+
+  // Transfer's quote has no tag field to say it under, so the message is whole here.
+  it.each([
+    ["tag_unresolved", "@mira not found. Check the spelling."],
+    ["tag_resolution_unavailable", "Can't look up @mira. Try again."],
+  ])("says in full on the quote what became of its tag: %s", async (category, words) => {
+    const { panel } = await openOther("USDC", false, category);
+    await fillAddressForm("5", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".error-title")?.textContent).toBe(words), WAIT);
+    if (!candidateD()) expect(card.querySelector(".send-recipient")).toBeNull();
+    const retry = within(card).queryAllByRole("button", { name: "Retry lookup" });
+    expect(retry).toHaveLength(category === "tag_unresolved" ? 0 : 1);
+  });
+
+  it("shows the widget's own wallet once on the quote page, above the tabs before it", async () => {
+    const { panel } = await openOther();
+    const chip = () => document.querySelectorAll(".account-chip").length;
+    expect(chip()).toBe(1);
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await within(card).findByRole("region", { name: "Stealth recipient" }, WAIT);
+    expect(chip()).toBe(candidateD() ? 0 : 1);
+    if (candidateD())
+      expect(card.querySelectorAll(".trade-card--own-wallet .cd-wallet-group")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
+    expect(chip()).toBe(1);
+  });
+
+  it("never says the site sets an amount the user typed", async () => {
+    const { panel } = await openOther("USDC", false, "amount_too_small");
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(card.querySelector(".decline-guidance")?.textContent).toBe(
+      "Amount too small for this route.",
+    );
+  });
+
+  it("keeps the solver floor on Transfer even above a retry limit", async () => {
+    const { panel } = await openOther("USDC", false, "amount_too_small", {
+      minimum_amount_usd: 190,
+      min_fillable_usd: 2.84,
+      max_order_usd: 100,
+    });
+    await fillAddressForm("5", META);
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = within(screen.getByRole("region", { name: "Send quote" }));
+    await card.findByText("Live minimum: about $2.84.", {}, WAIT);
+    expect(card.queryByRole("button", { name: /^Increase/ })).toBeNull();
+  });
+
+  it.each([
+    [{ leg: "destination", max_to_amount: "4900000000000000000000" }, true],
+    [{ leg: "destination", max_order_usd: 4900 }, true],
+    [{ leg: "origin", max_order_usd: 1000 }, false],
+  ])("names the cap of a send to a tag over it: %j", async (fields, atCap) => {
+    const { panel } = await openOther("USDC", false, "amount_too_large", fields, 10n ** 12n);
+    await fillAddressForm("5000", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".error-title")).not.toBeNull(), WAIT);
+    expect(
+      [".error-title", ".error-suggestion"].map((part) => card.querySelector(part)?.textContent),
+    ).toEqual(
+      atCap
+        ? ["Maximum 4,900 DAI per send.", undefined]
+        : ["Amount too large for this route.", "Try a smaller amount."],
+    );
+    expect(
+      within(card).queryByRole("button", { name: /smaller amount|most this route/ }),
+    ).toBeNull();
+  });
+
+  it("keeps the privacy line on a Shielded quote", async () => {
+    const { panel } = await openOther("USDC", true);
+    await fillAddressForm("5", "mira.zk.money");
+    fireEvent.click(panel.getByRole("button", { name: "Send" }));
+    const card = screen.getByRole("region", { name: "Send quote" });
+    await waitFor(() => expect(card.querySelector(".quote-details")).not.toBeNull(), WAIT);
+    if (candidateD()) {
+      expect(card.querySelector(".quote-details")?.textContent).toContain(
+        "Amounts and participants hidden inside zk.money.",
+      );
+    } else {
+      expect(
+        within(card).getByText("Amounts and participants hidden inside zk.money."),
+      ).toBeTruthy();
+      expect(within(card).getByText("Deposit is public on Ethereum.")).toBeTruthy();
+      expect(card.querySelector(".quote-details")?.textContent).not.toContain(
+        "Entry visible on Ethereum.",
+      );
+      expect(card.querySelector(".send-recipient small")).toBeNull();
+      expect(card.querySelector("button")?.textContent).toBe("Report a bug");
     }
   });
 });
@@ -1030,18 +1691,8 @@ describe("recipient input", () => {
 
   it("omits Stealth guidance and actions in an address-only embed", async () => {
     const calls = stubWallet();
-    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["address"] }} />, {
-      connected: true,
-      tokenBalance: 10_000_000n,
-    });
-    fireEvent.click(topTab("Send"));
+    await openSend({ tokenBalance: 10_000_000n, only: "address" });
     const panel = sendForm();
-    expect(
-      panel.getByRole("textbox", {
-        name: "To",
-        description: "Address, ENS, .wei or .gwei",
-      }),
-    ).toBeTruthy();
     await fillAddressForm("3", REGISTERED_RECIPIENT);
     expect(panel.getByText("Public", { exact: true })).toBeTruthy();
     expect(panel.queryByRole("button", { name: "Send with Stealth" })).toBeNull();
@@ -1050,19 +1701,7 @@ describe("recipient input", () => {
 
   it("keeps a registry recipient in Stealth in a Stealth-only embed", async () => {
     const calls = stubWallet();
-    await renderTrade(<Trade look={FULL_LOOK} embed={{ sendDestinations: ["stealth"] }} />, {
-      connected: true,
-      tokenBalance: 10_000_000n,
-    });
-    fireEvent.click(topTab("Send"));
-    expect(
-      sendForm().getByRole("textbox", {
-        name: "To",
-        description: candidateD()
-          ? "Paste a Stealth address or name."
-          : "Stealth address, or a wallet set up for Stealth",
-      }),
-    ).toBeTruthy();
+    await openSend({ tokenBalance: 10_000_000n, only: "stealth" });
     await fillAddressForm("3", "published.gwei");
     const panel = sendForm();
     expect(panel.getByText("Stealth", { exact: true })).toBeTruthy();

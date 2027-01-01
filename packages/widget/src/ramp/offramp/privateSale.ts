@@ -78,7 +78,8 @@ export const SALE_CURRENCY = resolveFiatCurrencyBytes32("USD") as Hex;
 const PAGE = 1000;
 /** Peer had about 1,000 open sales in December 2026. */
 const MAX_PAGES = 10;
-/** What is searched on chain while Peer's list is down: weeks of deposits, open or not. */
+/** The newest deposits, open or not, searched on chain: where the list can trail, and instead of it. */
+const TRAILING = 200;
 const NEWEST = 3_000;
 
 const atomic = z
@@ -218,7 +219,13 @@ export function createPrivatePeer(options: {
     async openSales(addresses) {
       if (addresses.length === 0) return { sales: [], whole: true };
       const all = await listed().catch(() => null);
-      const sales = ownSales(all ?? (await onChain.newest(NEWEST)), addresses);
+      const newest = await onChain.newest(all ? TRAILING : NEWEST).catch((error: unknown) => {
+        if (all) return [];
+        throw error;
+      });
+      const known = new Set(all?.map(({ depositId }) => depositId));
+      const found = [...(all ?? []), ...newest.filter(({ depositId }) => !known.has(depositId))];
+      const sales = ownSales(found, addresses);
       return { sales: onChain.listed(sales), whole: all !== null };
     },
   };

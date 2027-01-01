@@ -15,10 +15,11 @@ export interface SaleRow {
   amount: bigint;
   info: TokenInfo;
   tag: string;
-  onView: () => void;
+  /** Absent where Send, which shows the sale, is not. */
+  onView?: () => void;
 }
 
-export const saleRow = (sale: StealthSale, onView: (sale: StealthSale) => void): SaleRow => {
+export const saleRow = (sale: StealthSale, onView?: (sale: StealthSale) => void): SaleRow => {
   const over = saleOver(sale.facts);
   return {
     id: `sale:${sale.depositId}`,
@@ -26,7 +27,7 @@ export const saleRow = (sale: StealthSale, onView: (sale: StealthSale) => void):
     amount: sale.facts ? BigInt(over ? sale.facts.filled : sale.facts.remaining) : sale.row.amount,
     info: SALE_USDC,
     tag: over ? COPY.sold : COPY.selling,
-    onView: () => onView(sale),
+    ...(onView && { onView: () => onView(sale) }),
   };
 };
 

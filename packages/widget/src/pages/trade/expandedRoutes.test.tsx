@@ -94,10 +94,12 @@ const fixture = (
   advertised: unknown = { [ARBITRUM]: [PINNED] },
   ordinary: Record<string, unknown> = {},
   magic: Record<string, unknown> = {},
+  bounds?: { min: number; max: number },
 ) => ({
   source: "live",
   capabilities: {
     spec_version: spec,
+    order_bounds_usd: bounds,
     long_tail_sellers: advertised,
     stealth_chains: [BASE],
     chains: [
@@ -118,11 +120,10 @@ const fixture = (
         addresses: { [BASE]: fromAsset, [ARBITRUM]: toAsset },
       },
       {
-        ...asset("MAGIC", BASE, MAGIC, 18, false),
-        addresses: { [BASE]: MAGIC, [ARBITRUM]: MAGIC },
+        ...asset("MAGIC", ARBITRUM, MAGIC, 18, false),
         roles: ["origin"],
         origin_class: "long_tail",
-        pull_methods: { [BASE]: "permit2", [ARBITRUM]: "permit2" },
+        pull_methods: { [ARBITRUM]: "permit2" },
         ...magic,
       },
       asset("ETH", ARBITRUM, NATIVE_ETH_ASSET_ID, 18, true),
@@ -224,17 +225,21 @@ async function setup(
   initialSettlement: "public" | "stealth" = "public",
   {
     advertised,
+    bounds,
     chain = BASE,
     connected = true,
     magic,
+    ordinary,
   }: {
     advertised?: unknown;
+    bounds?: { min: number; max: number };
     chain?: number;
     connected?: boolean;
     magic?: Record<string, unknown>;
+    ordinary?: Record<string, unknown>;
   } = {},
 ) {
-  let capabilities = fixture(rows, spec, advertised, {}, magic);
+  let capabilities = fixture(rows, spec, advertised, ordinary, magic, bounds);
   // What the next capabilities answer, and the next signature, wait for.
   const held: { capabilities?: Promise<void>; wallet?: Promise<void> } = {};
   const quotes: Record<string, unknown>[] = [];
@@ -406,12 +411,6 @@ const magicForWeth = (quote: "preview" | "firm" = "firm") => ({
   swap_kinds: ["exact_input"],
 });
 
-const longTail = (quote: "preview" | "firm", execute = quote === "firm") => ({
-  ...payout(ARBITRUM, "USDC", toAsset, quote, execute),
-  origin: { chain_id: BASE, token: "MAGIC", asset_id: MAGIC },
-  settlement: "liquidate_then_pay",
-});
-
 // The picker opens on the leg's own network.
 const showAllNetworks = (picker: HTMLElement) =>
   fireEvent.click(picker.querySelector(".token-search-chain-item")!);
@@ -434,13 +433,13 @@ async function chooseToken(symbol: string, side: "pay" | "receive", allNetworks 
 it("keeps a private selection after selecting a public-only long-tail origin", async () => {
   flags.longTail = true;
   const { quotes, walletMethods } = await setup(
-    [longTail("preview")],
+    [{ ...magicForWeth("preview"), privacy_modes: ["public"] }],
     undefined,
     undefined,
     "stealth",
   );
   // The origin remains available to select while the privacy choice stays Stealth.
-  await chooseToken("MAGIC", "pay");
+  await chooseToken("MAGIC", "pay", true);
   vi.useFakeTimers();
   fireEvent.change(pay(), { target: { value: "100" } });
   await act(async () => vi.advanceTimersByTimeAsync(1_000));
@@ -629,6 +628,59 @@ it.each(["public", "stealth"] as const)(
     const sheet = confirm.closest('[role="dialog"]')!;
     expect(sheet.textContent).toContain("At least 0.021 WETH");
     expect(sheet.textContent).toContain("MAGIC");
+  },
+);
+
+it("shows a payout too small to print as less than, in the field and the quote", async () => {
+  flags.longTail = true;
+  await setup([magicForWeth("preview")], () => previewQuote("400000000000"), undefined, "public", {
+    chain: ARBITRUM,
+  });
+  await chooseToken("MAGIC", "pay", true);
+  fireEvent.change(pay(), { target: { value: "0.1" } });
+  await waitFor(
+    () => expect(screen.getByText("Indicative payout <0.000001 WETH")).toBeTruthy(),
+    WAIT,
+  );
+  const received = screen.getByRole<HTMLInputElement>("textbox", { name: "Amount to receive" });
+  expect(received.value).toBe("<0.000001");
+});
+
+it.each([
+  [1000, 10_000, 1],
+  [100, 10_000, 0],
+  [1000, 100, 0],
+])(
+  "offers a served minimum of 190 USD only under the route's own maximum (%i) and the general one (%i)",
+  async (max_order_usd, general, offered) => {
+    flags.longTail = true;
+    const sentence = "Amount too small for this route.";
+    await setup(
+      [],
+      () =>
+        ({
+          success: true,
+          quote_kind: "firm",
+          intent_id: id,
+          quote_id: id,
+          can_solve: false,
+          expiry: new Date(Date.now() + 60_000).toISOString(),
+          error: sentence,
+          error_category: "amount_too_small",
+          minimum_amount_usd: 190,
+          min_fillable_usd: 2.84,
+          settlement_options: [],
+        }) as unknown as ReturnType<typeof firm>,
+      undefined,
+      "public",
+      { ordinary: { max_order_usd }, bounds: { min: 1, max: general } },
+    );
+    fireEvent.change(pay(), { target: { value: "20" } });
+    await waitFor(() => expect(screen.getByText(sentence)).toBeTruthy(), WAIT);
+    expect(screen.queryAllByText("Live minimum: about $2.84.")).toHaveLength(offered);
+    expect(screen.queryAllByRole("button", { name: "Increase to at least $190.00" })).toHaveLength(
+      offered,
+    );
   },
 );
 
@@ -923,9 +975,9 @@ it.each([
   async (gates) => {
     Object.assign(flags, gates);
     const bought = payout(ARBITRUM, "WETH", weth);
-    const route = { ...longTail("preview"), destination: bought.destination };
-    const { quotes, executions, walletMethods } = await setup([route, bought], () =>
-      previewQuote("2049000000000000"),
+    const { quotes, executions, walletMethods } = await setup(
+      [magicForWeth("preview"), bought],
+      () => previewQuote("2049000000000000"),
     );
 
     if (!gates.longTail) {
@@ -938,7 +990,7 @@ it.each([
       return;
     }
 
-    await chooseToken("MAGIC", "pay");
+    await chooseToken("MAGIC", "pay", true);
     expect(screen.getByRole("button", { name: "WETH - Change token" })).toBeTruthy();
     fireEvent.change(pay(), { target: { value: "100" } });
     await waitFor(
@@ -946,7 +998,7 @@ it.each([
       WAIT,
     );
     expect(quotes).toHaveLength(1);
-    expect(quotes[0]).toMatchObject({ preview: true, from_token: MAGIC, to_token: weth });
+    expect(quotes[0]).toMatchObject({ preview: true, from_token: MAGIC, to_token: wethBase });
     fireEvent.click(submit());
     expect(screen.queryByRole("button", { name: "Confirm swap" })).toBeNull();
     expect(walletMethods).not.toContain("eth_signTypedData_v4");

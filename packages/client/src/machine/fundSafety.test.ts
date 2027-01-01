@@ -312,6 +312,39 @@ describe("tag request bound to the resolved address at ingest", () => {
   });
 });
 
+describe("the intent's signing domain checked at ingest", () => {
+  const served = (chainId: number, settlementPreference = "public") => {
+    const typed = intentTypedData({ settlementPreference });
+    return quote({ eip712Data: { ...typed, domain: { ...typed.domain, chainId } } });
+  };
+
+  it("refuses the quote when the domain is not on the origin chain", () => {
+    const s = new Session();
+    s.quoteWith(served(42161));
+    expect(s.intent).toMatchObject({ status: "failed", error: REFUSED_QUOTE });
+  });
+
+  it("refuses an intent with no domain", () => {
+    const { request } = new Session().requestQuote();
+    const { domain: _, ...bare } = intentTypedData();
+    const check = checkSignableQuote(
+      request,
+      quote({ eip712Data: bare as ReturnType<typeof intentTypedData> }),
+      undefined,
+    );
+    expect(check).toMatchObject({ ok: false, kind: "intent_mismatch" });
+    expect(JSON.stringify(check)).toContain("intent domain.chainId is undefined but 8453");
+  });
+
+  it.each(["public", "stealth", "shielded"] as const)("holds a %s intent to it", (mode) => {
+    const request = { ...new Session().requestQuote().request, settlementPreference: mode };
+    const check = (chainId: number) =>
+      checkSignableQuote(request, served(chainId, mode), undefined);
+    expect(check(8453)).toMatchObject({ ok: true });
+    expect(check(42161)).toMatchObject({ ok: false, kind: "intent_mismatch" });
+  });
+});
+
 describe("origin pull checked against the intent at ingest", () => {
   it("refuses a pull on another chain", () => {
     const pull = erc3009Pull();

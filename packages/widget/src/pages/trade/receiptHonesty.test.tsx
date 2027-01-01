@@ -38,15 +38,14 @@ import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { GLYPH, SEVERITY_GLYPH } from "../../lib/glyphs.js";
 import { paymentSummary } from "../../lib/paymentSummary.js";
-import { renderTrade, apiStub } from "./harness.js";
+import { findTokenBySymbol } from "./config.js";
+import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
 import { candidateD } from "../../test/look.js";
 import { ERC3009_TYPES } from "@xochi/signer";
 
-// Longest test: "names the served minimum and suppresses the generic error
-// (xochi#419)" -- 1 renderTrade, 1 wait. The other SwapPanel test ties at that
-// shape; the QuoteDetails ones render presentationally and wait at most once.
-vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 1 }) });
+// The rounded retry waits for the refusal and the next quote request.
+vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 2 }) });
 
 beforeEach(() => {
   // Nothing stubbed by default: capabilities degrade to FALLBACK_CAPABILITIES
@@ -59,6 +58,7 @@ beforeEach(() => {
   intentAPI.clearQuoteCache();
 });
 afterEach(() => {
+  window.history.replaceState({}, "", "/");
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -126,6 +126,7 @@ const receiptProps = (over: Partial<ReceiptProps> = {}): ReceiptProps => ({
   settlement: "public",
   approval: "none",
   trustScore: 0,
+  look: "classic",
   ...over,
 });
 
@@ -600,11 +601,31 @@ describe("the panel claims exact payout, not a floor (R4)", () => {
   });
 });
 
+describe("the solver's floor, before a quote", () => {
+  it.each([
+    [1, "$1"],
+    [0.5, "$0.50"],
+    [0.25, "$0.25"],
+    [0.1, "$0.10"],
+    [1.5, "$1.50"],
+    [0.004, "$0.01"],
+  ])("a floor of %f reads %s", async (min, reads) => {
+    const live = L1_STEALTH_CAPABILITIES.body as { capabilities: Record<string, unknown> };
+    const capabilities = { ...live.capabilities, order_bounds_usd: { min } };
+    vi.stubGlobal("fetch", apiStub({ "/api/capabilities": { body: { ...live, capabilities } } }));
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 125_430_000n });
+    fireEvent.change(payAmount(), { target: { value: String(min / 2) } });
+    const notice = () =>
+      document.querySelector(candidateD() ? ".cd-note--warn" : ".error-suggestion")?.textContent;
+    await waitFor(() => expect(notice()).toBe(`Minimum order is ${reads}.`), WAIT);
+  });
+});
+
 describe("amount-too-small guidance (R7)", () => {
-  it("names the served minimum and suppresses the generic error (xochi#419)", async () => {
-    // The real wire shape of the worker's cost-guard decline: a 200 with
-    // can_solve false, the machine key, and the smallest order that clears.
-    const declined = QuoteResponseSchema.parse({
+  // The real wire shape of the worker's cost-guard decline: a 200 with
+  // can_solve false, the machine key, and the smallest order that clears.
+  const declined = () =>
+    QuoteResponseSchema.parse({
       success: true,
       intent_id: "33333333-3333-3333-3333-333333333333",
       quote_id: "44444444-4444-4444-4444-444444444444",
@@ -616,7 +637,9 @@ describe("amount-too-small guidance (R7)", () => {
       min_fillable_usd: 10.07,
       settlement_options: [],
     });
-    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined } }));
+
+  it("names the served minimum and suppresses the generic error (xochi#419)", async () => {
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
     await renderTrade(<SwapPanel />);
     fireEvent.change(payAmount(), { target: { value: "20" } });
 
@@ -637,6 +660,194 @@ describe("amount-too-small guidance (R7)", () => {
     // one that has to yield.
     expect(document.querySelectorAll(".error-display").length).toBe(0);
     expect(screen.queryByText("Amount too small")).toBeNull();
+  });
+
+  const main = () => document.querySelector<HTMLButtonElement>(".submit-btn")!;
+  const inBox = () => document.querySelector(".decline-guidance button")?.textContent;
+  it.each([1.0001, 1])(
+    "offers a rounded retry only within the route cap at $%s per USDC",
+    async (price) => {
+      const live = L1_STEALTH_CAPABILITIES.body as { capabilities: { routes: object[] } };
+      const capabilities = {
+        ...live.capabilities,
+        routes: live.capabilities.routes.map((row) => ({ ...row, max_order_usd: 100 })),
+      };
+      const requests: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/capabilities": { body: { ...live, capabilities } },
+          "/api/prices": { body: liveFeed({ USDC: price }) },
+          "/api/intent/quote": {
+            answer: (request) => {
+              requests.push((request as { from_amount: string }).from_amount);
+              return {
+                ...declined(),
+                error: costRatioDeclineMessage(1.5, 100),
+                minimum_amount_usd: 100,
+                min_fillable_usd: 1.5,
+              };
+            },
+          },
+        }),
+      );
+      await renderTrade(<SwapPanel />, {
+        connected: true,
+        walletChainId: 8453,
+        tokenBalance: 125_430_000n,
+      });
+      fireEvent.change(payAmount(), { target: { value: "1" } });
+      await screen.findByText("Amount too small for this route.", {}, WAIT);
+      const button = screen.queryByRole("button", { name: /^Increase to at least/ });
+      expect(screen.queryByText("Live minimum: about $1.50.") !== null).toBe(price === 1);
+      if (price === 1) {
+        expect(button?.textContent).toBe("Increase to at least $100.00");
+        fireEvent.click(button!);
+        await waitFor(() => expect(requests).toEqual(["1000000", "100000000"]), WAIT);
+      } else {
+        expect(button).toBeNull();
+        expect(requests).toEqual(["1000000"]);
+      }
+    },
+  );
+
+  it.each([
+    [0.280000001, 1, 290_000n, "0.29", "0.29"],
+    [0.39, 3000, 130n, "0.39", "0.00013"],
+  ] as const)(
+    "fills the minimum %s on an exact balance",
+    async (minimum, price, tokenBalance, label, amount) => {
+      vi.stubGlobal(
+        "fetch",
+        apiStub({
+          "/api/prices": { body: liveFeed({ USDC: price }) },
+          "/api/intent/quote": {
+            body: { ...declined(), minimum_amount_usd: minimum, min_fillable_usd: 0.01 },
+          },
+        }),
+      );
+      await renderTrade(<SwapPanel />, { connected: true, walletChainId: 8453, tokenBalance });
+      fireEvent.change(payAmount(), { target: { value: "0.00001" } });
+      const button = await screen.findByRole(
+        "button",
+        { name: `Increase to at least $${label}` },
+        WAIT,
+      );
+      fireEvent.click(button);
+      expect(payAmount().value).toBe(amount);
+    },
+  );
+
+  it.each([
+    [
+      "a failed quote",
+      { connected: true, walletChainId: 8453, tokenBalance: 900_000_000n },
+      "main",
+      /^Quote failed$/,
+    ],
+    [
+      "the wrong network",
+      { connected: true, walletChainId: 1, tokenBalance: 900_000_000n },
+      "main",
+      /^Quote failed$/,
+    ],
+    ["no wallet", {}, "box", /^Connect wallet/],
+    // The minimum is over the balance: an increase would only lead to "Max" and back.
+    [
+      "a balance under the amount",
+      { connected: true, walletChainId: 8453, tokenBalance: 10_000_000n },
+      "nowhere",
+      /^Max$/,
+    ],
+    [
+      "no balance",
+      { connected: true, walletChainId: 8453, tokenBalance: 0n },
+      "nowhere",
+      /^Insufficient balance$/,
+    ],
+    [
+      "a balance between the amount and the minimum",
+      { connected: true, walletChainId: 8453, tokenBalance: 100_000_000n },
+      "nowhere",
+      /^Quote failed$/,
+    ],
+  ] as const)("raises to the minimum with %s", async (_, wallet, where, otherwise) => {
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
+    await renderTrade(<SwapPanel />, wallet);
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await waitFor(() => expect(document.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(screen.getByText("Live minimum: about $10.07.")).toBeTruthy();
+    const words = "Increase to at least $672.00";
+    if (candidateD() && where === "main") {
+      expect(inBox()).toBeUndefined();
+      expect([main().textContent, main().disabled]).toEqual([words, false]);
+      fireEvent.click(main());
+      expect(payAmount().value).toMatch(/^67[2-9]/);
+    } else {
+      expect(inBox()).toBe(where === "nowhere" ? undefined : words);
+      expect(main().textContent).toMatch(otherwise);
+    }
+  });
+
+  it.each([
+    ["no figure", "USDC", {}],
+    ["only the floor", "USDC", { min_fillable_usd: 2.84 }],
+    // Dollars cannot be turned into an amount of it.
+    ["a token without a price", "EURe", { minimum_amount_usd: 672, min_fillable_usd: 10.07 }],
+  ])("offers no increase with %s", async (_, symbol, figures) => {
+    const { minimum_amount_usd: _min, min_fillable_usd: _floor, ...body } = declined();
+    const token = findTokenBySymbol(1, symbol)!;
+    const on = (id: 1 | 42161) => findTokenBySymbol(id, symbol)!.address;
+    const capabilities = {
+      cross_chain_only: false,
+      chains: [
+        { chain_id: 1, chain_name: "Ethereum", vm_type: "evm" },
+        { chain_id: 42161, chain_name: "Arbitrum", vm_type: "evm" },
+      ],
+      tokens: [
+        {
+          symbol,
+          decimals: token.decimals,
+          roles: ["origin", "destination"],
+          addresses: { 1: on(1), 42161: on(42161) },
+        },
+      ],
+      conversion_pairs: [{ from: symbol, to: symbol }],
+      routes: [
+        {
+          origin: { chain_id: 1, token: symbol },
+          destination: { kind: "chain", chain_id: 42161, token: symbol },
+          privacy_modes: ["public"],
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      apiStub({
+        "/api/capabilities": { body: { source: "live", capabilities } },
+        "/api/intent/quote": { body: { ...body, ...figures } },
+      }),
+    );
+    window.history.replaceState({}, "", `/?fromChain=1&toChain=42161&sell=${symbol}&buy=${symbol}`);
+    await renderTrade(<SwapPanel />, {
+      connected: true,
+      walletChainId: 1,
+      tokenBalance: 10n ** 24n,
+    });
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await waitFor(() => expect(document.querySelector(".decline-guidance")).not.toBeNull(), WAIT);
+    expect(document.body.textContent?.includes("Live minimum")).toBe("min_fillable_usd" in figures);
+    expect(screen.queryByRole("button", { name: /^Increase/ })).toBeNull();
+    expect(main().textContent).toBe("Quote failed");
+  });
+
+  it("says the site sets the amount where the host locked it, and offers no other", async () => {
+    window.history.replaceState({}, "", "/?amount=20&lock=amount");
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declined() } }));
+    await renderTrade(<SwapPanel />);
+    await screen.findByText("This site sets the amount.", {}, WAIT);
+    expect(screen.getByText("Live minimum: about $10.07.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Increase to at least/ })).toBeNull();
   });
 });
 

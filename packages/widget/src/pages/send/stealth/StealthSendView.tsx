@@ -1,3 +1,4 @@
+import { tokenLabel } from "@xochi/client";
 import { useId, useRef } from "react";
 import { chainName } from "../addressSend.js";
 import { StealthInvite } from "../StealthInvite.js";
@@ -152,7 +153,7 @@ export function StealthSendView({
       )}
       {plain && !warning && (
         <p className="stealth-send__note">
-          {COPY.mustAccept(row.info.symbol, chainName(row.chainId))}
+          {COPY.mustAccept(tokenLabel(row.info.symbol), chainName(row.chainId))}
         </p>
       )}
       {warning && (

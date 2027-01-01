@@ -6,7 +6,7 @@
  * ignores stays visible here with the frame's reason.
  */
 
-import { isCantonDestinationChainId, type SelectableChainId } from "@xochi/client";
+import { tokenLabel, isCantonDestinationChainId, type SelectableChainId } from "@xochi/client";
 import { CANTON_RECEIVE_ROUTE } from "../../constants.js";
 import { type EmbedAllowField } from "@xochi/widget-lib";
 import {
@@ -118,7 +118,7 @@ export function AllowedAssetsSection({
           <CheckList
             legend="Tokens"
             options={legSymbols(offer, chainIds, leg)}
-            label={(symbol) => symbol}
+            label={tokenLabel}
             asked={asked[tokenField]?.map(
               (s) =>
                 legSymbols(offer, chainIds, leg).find((o) => o.toUpperCase() === s.toUpperCase()) ??

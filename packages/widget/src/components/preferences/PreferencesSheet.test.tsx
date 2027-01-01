@@ -64,11 +64,16 @@ describe("PreferencesSheet", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("lists only USD, EUR and CHF", () => {
+  it("lists only USD, EUR, GBP and CHF", () => {
     open();
     fireEvent.click(screen.getByText("EUR - Euro"));
     const labels = screen.getAllByRole("listitem").map((li) => li.textContent);
-    expect(labels).toEqual(["€EUR - Euro", "$USD - US Dollar", "CHFCHF - Swiss Franc"]);
+    expect(labels).toEqual([
+      "€EUR - Euro",
+      "$USD - US Dollar",
+      "CHFCHF - Swiss Franc",
+      "£GBP - British Pound",
+    ]);
   });
 
   it("Escape steps back from a list, then closes", () => {

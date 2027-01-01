@@ -19,7 +19,6 @@ import { getContracts, getGatingServiceAddress, resolveFiatCurrencyBytes32 } fro
 import vectors from "../../ramp/peer/fixtures/peer-maker-calldata.json";
 import riddler from "./fixtures/held_cashout.json";
 import { peerConfiguration } from "../../ramp/peer/discovery.js";
-import { CASHOUT_MARKETS } from "../../ramp/peer/cashoutMarket.js";
 import { heldMoveStub, type StubOptions } from "../../test/heldMoveStub.js";
 import { privateDestination, type HeldPayment } from "../restealth.js";
 import {
@@ -179,27 +178,6 @@ describe("Riddler's vectors", () => {
       feeMax: BigInt(riddler.executeBatch.feeCap),
     },
   } as const;
-  const live = riddler.market;
-  const market = {
-    ...CASHOUT_MARKETS[8453].feeds.EUR,
-    adapter: CASHOUT_MARKETS[8453].adapter,
-    spreadBps: live.sale.spreadBps,
-    maxStaleness: live.sale.maxStaleness,
-  };
-  const marketOpen = (change: Partial<typeof market> = {}) => ({
-    ...action.open,
-    terms: {
-      ...action.open.terms,
-      paymentMethod: live.sale.paymentMethod as Hex,
-      payeeDetails: live.sale.payeeDetails as Hex,
-      currency: live.sale.currency as Hex,
-      amount: BigInt(live.sale.amount),
-      minConversionRate: BigInt(live.sale.minConversionRate),
-      intentMin: BigInt(live.sale.intentMin),
-      intentMax: BigInt(live.sale.intentMax),
-      market: { ...market, ...change },
-    },
-  });
   /** A whole op of Riddler's, checked as if it had just been served. */
   const checked = (wanted: CashoutAction, callData: string) => {
     const { paymaster, feeCap } = riddler.executeBatch;
@@ -230,46 +208,6 @@ describe("Riddler's vectors", () => {
     };
     return verifyCashout({ row: held, action: wanted, prepared }, setup().deps);
   };
-
-  it("proves a market sale with the same bytes, on the pinned adapter and feed", async () => {
-    const { text, digest, signature, details } = live.open;
-    expect(cashoutChallenge(held, marketOpen(), riddler.issuedAt)).toBe(text);
-    expect(text).toContain(details);
-    expect(keccak256(stringToBytes(text))).toBe(digest);
-    expect(await signChallenge(riddler.privateKey as Hex, text)).toBe(signature);
-    const { spreadBps } = live.negativeSpread;
-    expect(cashoutChallenge(held, marketOpen({ spreadBps }), riddler.issuedAt)).toContain(
-      live.negativeSpread.details,
-    );
-  });
-
-  it("asks for a market sale in the same fields", async () => {
-    const { stub, deps } = setup();
-    const { terms: sold, reserve } = marketOpen();
-    const wanted = { kind: "open" as const, terms: sold, reserve };
-    await quoteCashout(row, wanted, keys, { ...deps, balance: async () => held.amount });
-    expect(stub.requests.cashout).toMatchObject([{ action: "open" }]);
-    expect((stub.requests.cashout[0] as { sale: unknown }).sale).toEqual(live.sale);
-  });
-
-  it("accepts exactly a market sale's whole op", () => {
-    expect(createDepositData(riddler.token, marketOpen().terms)).toBe(live.createDeposit);
-    expect(checked(marketOpen(), live.executeBatch)).toEqual({ ok: true, authorization: null });
-    for (const change of [
-      { adapter: EVIL },
-      { feed: EVIL },
-      { invert: false },
-      { spreadBps: 0 },
-      { maxStaleness: market.maxStaleness + 1 },
-    ] as Partial<typeof market>[])
-      expect(checked(marketOpen(change), live.executeBatch), JSON.stringify(change)).toEqual({
-        ok: false,
-        reason: "op does something else",
-      });
-    // Neither kind passes for the other.
-    const { market: _live, ...fixed } = marketOpen().terms;
-    expect(checked({ ...action.open, terms: fixed }, live.executeBatch).ok).toBe(false);
-  });
 
   it.each(["open", "withdraw"] as const)("proves an %s with the same bytes", async (kind) => {
     const { text, digest, signature } = riddler[kind];
@@ -440,40 +378,6 @@ describe("held cash-out", () => {
     });
     expect(prepares).toHaveLength(1);
     expect(deps.sleep).not.toHaveBeenCalled();
-  });
-
-  it("stops a sale at the live rate when its price is gone, unless it may be out", async () => {
-    const market = {
-      ...CASHOUT_MARKETS[8453].feeds.EUR,
-      adapter: CASHOUT_MARKETS[8453].adapter,
-      spreadBps: 0,
-      maxStaleness: 10_800,
-    };
-    const NO_PRICE = [503, "temporarily_unavailable"] as [number, string];
-    const at = async (wanted: SaleTerms, ...served: [number, string][]) => {
-      const { stub, deps } = setup(answers(...served));
-      const quoted = await quoteCashout(row, { ...open, terms: wanted }, keys, deps);
-      if (!quoted.ok) throw new Error("refused");
-      const { status } = await sendCashout(quoted.quote, keys, deps);
-      return [status, stub.requests.submit.length];
-    };
-    const live = { ...terms, market };
-    expect(await at(live, NO_PRICE)).toEqual(["rate_paused", 1]);
-    const submits = async (count: number) => {
-      const { stub, deps } = setup({
-        serveSubmit: (attempt) => (attempt < count ? UNSEEN : undefined),
-      });
-      const quoted = await quoteCashout(row, { ...open, terms: live }, keys, deps);
-      if (!quoted.ok) throw new Error("refused");
-      const { status } = await sendCashout(quoted.quote, keys, deps);
-      const { submit } = stub.requests;
-      return [status, submit.length, new Set(submit.map((body) => JSON.stringify(body))).size];
-    };
-    expect(await submits(2)).toEqual(["landed", 3, 1]);
-    expect(await submits(9)).toEqual(["rate_paused", 3, 1]);
-    const lost = [503, "claim_service_unavailable"] as [number, string];
-    expect(await at(live, lost, NO_PRICE, GONE)).toEqual(["pending", 3]);
-    expect(await at(terms, NO_PRICE, GONE)).toEqual(["pending", 2]);
   });
 
   it("reads a sale whose fee does not fit as a high fee", async () => {

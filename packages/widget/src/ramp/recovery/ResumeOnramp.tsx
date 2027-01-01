@@ -17,8 +17,10 @@
  * `ramp:started`; a summary without one emits nothing (lib/rampLifecycle).
  */
 
+import { tokenLabel } from "@xochi/client";
 import { truncateAddress } from "../../utils/format.js";
-import { useEffect, useMemo, useState } from "react";
+import { RampAttentionContext } from "../../hooks/useRampAttention.js";
+import { useContext, useEffect, useMemo, useState } from "react";
 import type { RampOperationStore, RampSnapshot } from "@xochi/client";
 import type { PublicClient, WalletClient } from "viem";
 import type { PeerOnrampRuntime } from "../peer/onramp.js";
@@ -56,7 +58,7 @@ export interface ResumeOnrampProps {
 
 const short = (address: string) => truncateAddress(address);
 const money = (value: RampOperationSummary["pay"]) =>
-  `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${value.asset.kind === "fiat" ? value.asset.currency : value.asset.symbol}`;
+  `${formatUnits(BigInt(value.atomic), value.asset.decimals)} ${value.asset.kind === "fiat" ? value.asset.currency : tokenLabel(value.asset.symbol)}`;
 
 export function ResumeOnramp({
   summary,
@@ -82,12 +84,13 @@ export function ResumeOnramp({
   // An action under way in the steps below (a cancel's wallet prompt included).
   const [stepsBusy, setStepsBusy] = useState(false);
   const id = summary.operation_id;
+  const observe = useContext(RampAttentionContext);
   // One emitter per operation: the stored reference, deduplicated per fact.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const emitter = useMemo(() => resumeRampEmitter(summary.ramp_ref, undefined, "onramp"), [id]);
   const setSnapshot = (next: RampSnapshot) => {
     setRawSnapshot(next);
-    emitSnapshot(emitter, next, runtime?.cancelled?.(id) === true);
+    emitSnapshot(emitter, next, runtime?.cancelled?.(id) === true, observe);
   };
   /**
    * Store what a status read found. An intent no longer open on-chain

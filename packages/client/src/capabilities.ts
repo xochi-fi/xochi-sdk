@@ -83,8 +83,7 @@ export function destinationTokenSymbols(caps: SolverCapabilities): readonly stri
 
 /**
  * The advertised order bounds with an absent bound read as no bound: a minimum
- * of 0 and a maximum of Infinity. The maximum excludes live inventory, so the
- * UI never gates on it.
+ * of 0 and a maximum of Infinity.
  */
 export function orderBounds(caps: SolverCapabilities): { min: number; max: number } {
   return {

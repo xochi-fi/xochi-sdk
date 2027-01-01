@@ -11,7 +11,8 @@
  * driven by the shared reverse-stealth vectors.
  */
 import type { Hex, PublicClient } from "viem";
-import { hexToBytes } from "viem";
+import { claimEvent } from "../test/claimEvent.js";
+import { concat, sha256, stringToBytes, hexToBytes } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deriveStealthOwner, type StealthAnnouncement } from "@xochi/signer";
 import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
@@ -145,6 +146,52 @@ describe("announcement marks: a final claim from this browser", () => {
   });
 });
 
+describe("v1 announcement marks across reloads", () => {
+  // Reproduce the old writer independently of the current id implementation.
+  const legacy = sha256(
+    concat([
+      stringToBytes("xochi-stealth-settled:v1"),
+      VIEWING,
+      stringToBytes(`${BASE}:${ANNOUNCE_TX}:3:simple_account`),
+    ]),
+  );
+  async function reload(client: PublicClient, history = false) {
+    resetStealthSettledMemory();
+    const disproved: Hex[] = [];
+    const rows = await scan(client, { disproved, ignoreSettled: history });
+    clearStealthSettled(disproved);
+    return rows;
+  }
+
+  it.each([1n, 1_983_259n])("keeps a positive balance of %s visible", async (amount) => {
+    markStealthSettled(legacy);
+    const { client } = countingClient(amount);
+    expect(await reload(client)).toMatchObject([{ amount: amount.toString() }]);
+    expect(readStealthSettled().size).toBe(0);
+    expect(await reload(client)).toHaveLength(1);
+  });
+
+  it("retries an unreadable balance and caches only a verified zero until history finds funds", async () => {
+    markStealthSettled(legacy);
+    const { client, calls } = countingClient(0n);
+    vi.spyOn(client, "readContract")
+      .mockResolvedValueOnce(COUNTERFACTUAL)
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(reload(client)).rejects.toThrow();
+    expect([...readStealthSettled()]).toEqual([legacy]);
+    expect(await reload(client)).toEqual([]);
+    expect(readStealthSettled().has(legacy)).toBe(false);
+    expect(
+      readStealthSettled().has(announcementMarkId(VIEWING, BASE, announcement, "simple_account")),
+    ).toBe(false);
+    expect(await reload(client)).toEqual([]);
+    expect(calls).toEqual(["getAddress", "balanceOf"]);
+    const funded = countingClient(1n);
+    expect(await reload(funded.client, true)).toHaveLength(1);
+    expect(await reload(funded.client)).toHaveLength(1);
+  });
+});
+
 describe("address marks: the service said already claimed", () => {
   const markAddress = () =>
     markStealthSettled(addressMarkId(VIEWING, BASE, announcement.stealthAddress));
@@ -195,11 +242,17 @@ describe("history scan: the reset path", () => {
 
 describe("finality: a claim marks only once it is deep enough", () => {
   const TX = `0x${"34".repeat(32)}` as Hex;
+  const OP = `0x${"56".repeat(32)}` as Hex;
   const ID = announcementMarkId(VIEWING, BASE, announcement, "simple_account");
   const noWait = { pollMs: 0, sleep: () => Promise.resolve() };
 
   function chain(
-    receipts: ({ status: "success" | "reverted"; blockNumber: bigint } | null)[],
+    receipts: ({
+      status: "success" | "reverted";
+      blockNumber: bigint;
+      logs?: unknown;
+      transactionHash?: Hex;
+    } | null)[],
     heads: bigint[],
   ) {
     let r = 0;
@@ -207,7 +260,9 @@ describe("finality: a claim marks only once it is deep enough", () => {
     return {
       getTransactionReceipt: () => {
         const receipt = receipts[Math.min(r++, receipts.length - 1)];
-        return receipt ? Promise.resolve(receipt) : Promise.reject(new Error("not found"));
+        return receipt
+          ? Promise.resolve({ transactionHash: TX, logs: [claimEvent(OP)], ...receipt })
+          : Promise.reject(new Error("not found"));
       },
       getBlockNumber: () => Promise.resolve(heads[Math.min(h++, heads.length - 1)]),
     } as unknown as Pick<PublicClient, "getTransactionReceipt" | "getBlockNumber">;
@@ -216,36 +271,65 @@ describe("finality: a claim marks only once it is deep enough", () => {
   it("writes the mark once the receipt is twelve blocks deep", async () => {
     vi.spyOn(console, "debug").mockImplementation(() => {});
     const client = chain([null, { status: "success", blockNumber: 100n }], [100n, 105n, 111n]);
-    expect(await markSettledWhenFinal(client, TX, ID, noWait)).toBe(true);
+    expect(await markSettledWhenFinal(client, TX, OP, ID, noWait)).toBe(true);
+    resetStealthSettledMemory();
     expect([...readStealthSettled()]).toEqual([ID]);
+    const funded = countingClient(1_983_259n);
+    expect(await scan(funded.client)).toEqual([]);
+    expect(funded.calls).toEqual([]);
+  });
+
+  it.each([
+    ["failed operation", { logs: [claimEvent(OP, false)] }],
+    ["missing event", { logs: [] }],
+    ["malformed logs", { logs: null }],
+    ["malformed event", { logs: [{ ...claimEvent(OP), data: "0x" }] }],
+    ["wrong emitter", { logs: [{ ...claimEvent(OP), address: COUNTERFACTUAL }] }],
+    ["wrong operation", { logs: [claimEvent(TX)] }],
+    ["wrong transaction", { transactionHash: OP }],
+    ["wrong log transaction", { logs: [{ ...claimEvent(OP), transactionHash: OP }] }],
+    ["removed event", { logs: [{ ...claimEvent(OP), removed: true }] }],
+  ] as const)("keeps funded claims discoverable after %s", async (_, override) => {
+    const client = chain([{ status: "success", blockNumber: 100n, ...override }], [111n]);
+    const onFinal = vi.fn();
+    expect(await markSettledWhenFinal(client, TX, OP, ID, { ...noWait, onFinal })).toBe(false);
+    expect(onFinal).not.toHaveBeenCalled();
+    resetStealthSettledMemory();
+    expect(await scan(countingClient(1_983_259n).client)).toHaveLength(1);
   });
 
   it("writes nothing for a reverted receipt", async () => {
     const client = chain([{ status: "reverted", blockNumber: 100n }], [200n]);
-    expect(await markSettledWhenFinal(client, TX, ID, noWait)).toBe(false);
+    expect(await markSettledWhenFinal(client, TX, OP, ID, noWait)).toBe(false);
     expect(readStealthSettled().size).toBe(0);
+    expect(await scan(countingClient(1_983_259n).client)).toHaveLength(1);
   });
 
   it("writes nothing when the claim never gets deep enough before the deadline", async () => {
     let t = 0;
     const client = chain([{ status: "success", blockNumber: 100n }], [100n]);
-    const result = await markSettledWhenFinal(client, TX, ID, {
+    const result = await markSettledWhenFinal(client, TX, OP, ID, {
       ...noWait,
       timeoutMs: 10,
       now: () => (t += 5),
     });
     expect(result).toBe(false);
     expect(readStealthSettled().size).toBe(0);
+    expect(await scan(countingClient(1_983_259n).client)).toHaveLength(1);
   });
 
   it("writes nothing once aborted", async () => {
     const controller = new AbortController();
-    controller.abort();
     const client = chain([{ status: "success", blockNumber: 100n }], [200n]);
+    client.getBlockNumber = async () => {
+      controller.abort();
+      return 200n;
+    };
     expect(
-      await markSettledWhenFinal(client, TX, ID, { ...noWait, signal: controller.signal }),
+      await markSettledWhenFinal(client, TX, OP, ID, { ...noWait, signal: controller.signal }),
     ).toBe(false);
     expect(readStealthSettled().size).toBe(0);
+    expect(await scan(countingClient(1_983_259n).client)).toHaveLength(1);
   });
 });
 

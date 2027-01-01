@@ -13,7 +13,7 @@ import { AZTEC_CHAIN_ID } from "../../constants.js";
 import type { PickerWallet } from "../../lib/heldTokens.js";
 import type { PairAvailability } from "../../lib/pairAvailability.js";
 import type { ExtendedChainId, Token } from "../../types/intent.js";
-import { EXTENDED_CHAIN_NAMES, type SelectableChainId } from "@xochi/client";
+import { tokenLabel, EXTENDED_CHAIN_NAMES, type SelectableChainId } from "@xochi/client";
 import { OPEN_POLICY, type EmbedPolicy } from "./embedParams.js";
 import type { WidgetLook } from "../../look.js";
 
@@ -46,7 +46,7 @@ export interface TokenSelectorProps {
    * (whose network step changes the chain); the network picker when only the
    * chain is free; plain text when both are fixed. Classic is unchanged.
    */
-  look?: WidgetLook;
+  look: WidgetLook;
   /**
    * Candidate D, receive side: the send token and Transfer. The picker offers
    * Transfer on that token's own deployment (D5).
@@ -78,7 +78,7 @@ export function TokenSelector({
   wallet,
   amountInputId,
   onMaxSelect,
-  look = "classic",
+  look,
   transfer,
   pending = false,
 }: TokenSelectorProps) {
@@ -142,6 +142,7 @@ export function TokenSelector({
       : !chainLocked && onChainChange !== undefined
         ? "chain"
         : null;
+  const label = tokenLabel(value.symbol);
   const cdChainName = isShieldedChain ? "zk.money" : EXTENDED_CHAIN_NAMES[chainId];
   // zk.money's face is its token alone: the destination row above it names
   // zk.money, and the user acts on no network (item 545).
@@ -152,7 +153,7 @@ export function TokenSelector({
         {!zkMoneySelected && <img src={CHAIN_ICONS[chainId]} alt="" className="cd-token__badge" />}
       </span>
       <span className="cd-token__text">
-        <span className="cd-token__symbol">{value.symbol}</span>
+        <span className="cd-token__symbol">{label}</span>
         {!zkMoneySelected && <span className="cd-token__chain">{cdChainName}</span>}
       </span>
     </>
@@ -164,7 +165,7 @@ export function TokenSelector({
       <span className="cd-token cd-token--locked cd-token--pending" aria-busy="true">
         <span className="cd-token__icon" aria-hidden="true" />
         <span className="cd-token__text cd-token__ghost" aria-hidden="true">
-          <span className="cd-token__symbol">{value.symbol}</span>
+          <span className="cd-token__symbol">{label}</span>
           {!zkMoneySelected && <span className="cd-token__chain">{cdChainName}</span>}
         </span>
         <Chevron open={false} className="dropdown-arrow cd-token__ghost" />
@@ -180,7 +181,7 @@ export function TokenSelector({
         onClick={() => openPicker(cdTarget)}
         aria-expanded={cdTarget === "token" ? tokenModalOpen : chainModalOpen || tokenModalOpen}
         aria-haspopup="dialog"
-        aria-label={`${value.symbol} on ${cdChainName} - Change ${cdTarget === "token" ? "token" : "network"}`}
+        aria-label={`${label} on ${cdChainName} - Change ${cdTarget === "token" ? "token" : "network"}`}
       >
         {cdFace}
         <Chevron open={tokenModalOpen || chainModalOpen} className="dropdown-arrow" />
@@ -196,7 +197,7 @@ export function TokenSelector({
           <span className="token-btn token-btn--locked token-btn--pending" aria-busy="true">
             <span className="token-btn__token" aria-hidden="true">
               <span className="token-btn__ring" />
-              <span className="token-symbol token-btn__ghost">{value.symbol}</span>
+              <span className="token-symbol token-btn__ghost">{label}</span>
               <Chevron open={false} className="dropdown-arrow token-btn__ghost" />
             </span>
             {showChain && (
@@ -215,7 +216,7 @@ export function TokenSelector({
             {tokenLocked || zkMoneySelected ? (
               <span className="token-btn__token token-btn__token--locked">
                 <TokenIcon symbol={value.symbol} className="token-icon" />
-                <span className="token-symbol">{value.symbol}</span>
+                <span className="token-symbol">{label}</span>
               </span>
             ) : (
               <button
@@ -229,10 +230,10 @@ export function TokenSelector({
                 }}
                 aria-expanded={modalTrigger.current === "token" && tokenModalOpen}
                 aria-haspopup="dialog"
-                aria-label={`${value.symbol} - Change token`}
+                aria-label={`${label} - Change token`}
               >
                 <TokenIcon symbol={value.symbol} className="token-icon" />
-                <span className="token-symbol">{value.symbol}</span>
+                <span className="token-symbol">{label}</span>
                 <Chevron open={tokenModalOpen} className="dropdown-arrow" />
               </button>
             )}

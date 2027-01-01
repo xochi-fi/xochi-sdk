@@ -182,6 +182,7 @@ describe("TokenSelector shared portal", () => {
     const onChainChange = vi.fn();
     render(
       <TokenSelector
+        look="classic"
         chainId={BASE}
         value={usdc}
         chainIds={chainIds}
@@ -209,6 +210,7 @@ describe("TokenSelector shared portal", () => {
   it("restores token-trigger focus after Escape", () => {
     render(
       <TokenSelector
+        look="classic"
         chainId={BASE}
         value={usdc}
         chainIds={chainIds}
