@@ -26,6 +26,8 @@ export type StealthRow =
 
 export interface RowSources {
   held: readonly HeldPayment[];
+  /** Read since the scan; they replace its amounts. */
+  balances?: ReadonlyMap<HeldPayment, bigint>;
   payments: readonly ChainStealthPayment[];
   settled: ReadonlySet<ChainStealthPayment>;
   arriving: readonly ArrivingPayment[];
@@ -65,7 +67,7 @@ export function stealthRows(sources: RowSources): StealthRow[] {
     return info && token && amount > 0n ? { token, info, amount, chainId } : null;
   };
   const held = sources.held.flatMap((row) => {
-    const base = known(row.token, row.chainId, row.amount);
+    const base = known(row.token, row.chainId, sources.balances?.get(row) ?? row.amount);
     return base ? [{ ...base, kind: "held" as const, id: heldId(row), held: row }] : [];
   });
   const payouts = sources.payments.flatMap((payment) => {

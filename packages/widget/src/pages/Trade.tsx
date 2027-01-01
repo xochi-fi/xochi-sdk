@@ -2,6 +2,8 @@ import { heldMoveFlags } from "../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../lib/restealth.js";
 import { useSendMarks } from "./send/stealth/sendMarks.js";
 import { useHeldSends } from "./send/stealth/useHeldSends.js";
+import { saleRows } from "./send/stealth/cashout/saleRows.js";
+import { useStealthSales, type StealthSale } from "./send/stealth/cashout/useStealthSales.js";
 import { BugReport } from "../components/BugReport.js";
 /**
  * Trade -- the widget.
@@ -257,8 +259,15 @@ export function Trade({
   // Effective score: 0 while trust economics is off, so the panel shows Standard.
   const { trustScore, verifyState } = useTrustScore();
   // Server-owned trust launch flags (xochi#656); all off until the server says so.
-  const { features, capabilities, state: capabilityState, credentialUnlocks } = useCapabilities();
+  const {
+    features,
+    capabilities,
+    state: capabilityState,
+    credentialUnlocks,
+    readNow,
+  } = useCapabilities();
   const heldFlags = useMemo(() => heldMoveFlags(capabilities.raw), [capabilities]);
+  const readHeldFlags = useCallback(async () => heldMoveFlags((await readNow()).raw), [readNow]);
 
   const {
     orders,
@@ -762,12 +771,15 @@ export function Trade({
     setSendQuoteRecipient(undefined);
     setRetryPrefill(null);
   };
-  const [selectedHeld, setSelectedHeld] = useState<HeldPayment>();
-  const sendHeld = (row: HeldPayment): void => {
+  const [selectedHeld, setSelectedHeld] = useState<{
+    row: HeldPayment;
+    for: "send" | "cashout" | StealthSale;
+  }>();
+  const openHeld = (row: HeldPayment, to: "send" | "cashout" | StealthSale = "send"): void => {
     cancelSendRetry();
     setSendRetry(undefined);
     closeSendQuote();
-    setSelectedHeld(row);
+    setSelectedHeld({ row, for: to });
     selectNavigation({ tab: "send", receive: false });
   };
   const tradeSwapMount = useRef<HTMLDivElement>(null);
@@ -797,11 +809,21 @@ export function Trade({
 
   const canSendHeld = tabsShown && tabShown("send") && surfaces.destinations.includes("address");
   const sendMarks = useSendMarks();
+  const claimsWatched = fundsInReceive
+    ? selectedTab === "send" && receive
+    : selectedTab === "claims";
+  const stealthSales = useStealthSales({
+    authority: stealthClaim.authority,
+    moved: stealthClaim.moved,
+    watching: claimsWatched || selectedTab === "send",
+  });
   const heldSends = useHeldSends({
     held: stealthClaim.held,
+    moved: stealthClaim.moved,
+    sales: stealthSales,
     flags: heldFlags,
     marks: sendMarks,
-    watching: fundsInReceive ? selectedTab === "send" && receive : selectedTab === "claims",
+    watching: claimsWatched,
   });
   const claimsTitle = useRef<HTMLHeadingElement>(null);
   const returning = useRef(false);
@@ -949,7 +971,14 @@ export function Trade({
           onClaimAll={stealthClaim.claimAll}
           held={heldSends.held}
           heldSendable={canSendHeld ? heldSends.sendable : undefined}
-          onSendHeld={sendHeld}
+          onSendHeld={openHeld}
+          onCashOutHeld={(row) => openHeld(row, "cashout")}
+          sales={saleRows(
+            stealthSales.sales,
+            canSendHeld ? (sale) => openHeld(sale.row, sale) : undefined,
+          )}
+          salesUnchecked={stealthSales.unchecked}
+          onRetrySales={stealthSales.refresh}
           titleRef={claimsTitle}
           arriving={stealthClaim.arriving}
           arrivalFor={stealthClaim.arrivalFor}
@@ -1294,7 +1323,10 @@ export function Trade({
                             scanning: claimsBusy !== null,
                             onConnect: hostOwnsWalletUi ? requestHostConnect : openConnectModal,
                             flags: heldFlags,
-                            selected: selectedHeld,
+                            readFlags: readHeldFlags,
+                            selected: selectedHeld?.row,
+                            selectedFor: selectedHeld?.for,
+                            sales: stealthSales,
                             onSelectedShown: () => setSelectedHeld(undefined),
                             onReturn: returnToClaims,
                             marks: sendMarks,

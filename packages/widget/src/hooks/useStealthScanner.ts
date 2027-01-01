@@ -135,6 +135,8 @@ export interface UseStealthScannerReturn {
   payments: ChainStealthPayment[];
   /** Funds at the user's own restealth destinations (private-default claims). */
   held: HeldPayment[];
+  /** Own restealth addresses that have sent an op, empty or not (`scanRestealth`). */
+  moved: HeldPayment[];
   /** Read-only rows, including unresolved checks after an earlier match. */
   arriving: ArrivingPayment[];
   arrivalChecks: ReadonlyMap<string, Arrival>;
@@ -167,6 +169,8 @@ export interface UseStealthScannerReturn {
 interface ChainScanResult extends ChainCheck {
   payments: ChainStealthPayment[];
   held: HeldPayment[];
+  /** Own restealth addresses that have sent an op, empty or not (`scanRestealth`). */
+  moved: HeldPayment[];
   maxBlock: number;
 }
 
@@ -301,6 +305,7 @@ export function useStealthScanner({
     authority,
     payments: [] as ChainStealthPayment[],
     held: [] as HeldPayment[],
+    moved: [] as HeldPayment[],
     arrivalChecks: new Map<string, Arrival>(),
     isScanning: false,
     lastScannedBlock: null as bigint | null,
@@ -312,6 +317,7 @@ export function useStealthScanner({
       authority,
       payments: [],
       held: [],
+      moved: [],
       arrivalChecks: new Map(),
       isScanning: false,
       lastScannedBlock: null,
@@ -550,6 +556,7 @@ export function useStealthScanner({
         const matchedAnnouncements = new Set<StealthAnnouncement>();
         const payments: ChainStealthPayment[] = [];
         const held: HeldPayment[] = [];
+        const moved: HeldPayment[] = [];
         const arriving: Arrival[] = [];
         // Finality may have arrived while fetching this page. History ignores marks.
         const settled = readStealthSettled();
@@ -595,14 +602,25 @@ export function useStealthScanner({
 
           // Funds a private-default claim parked at the user's own `P''`. An unread
           // hop cannot be reported as empty.
+          const walked: HeldPayment[] = [];
           try {
-            for (const row of await scanRestealth(sources, identity, publicClient, chainId)) {
+            for (const row of await scanRestealth(
+              sources,
+              identity,
+              publicClient,
+              chainId,
+              walked,
+            )) {
               authority.heldOwners.set(row, identity);
               held.push(row);
             }
           } catch (err) {
             incomplete ??=
               err instanceof Error ? err : new Error("Some balances could not be checked.");
+          }
+          for (const row of walked) {
+            authority.heldOwners.set(row, identity);
+            moved.push(row);
           }
 
           // Announced, not final yet: listed as arriving. Keys are dropped at once.
@@ -651,6 +669,7 @@ export function useStealthScanner({
           chainId,
           payments,
           held,
+          moved,
           arriving,
           confirmed,
           empty,
@@ -789,6 +808,7 @@ export function useStealthScanner({
             ...prevState,
             payments: [...latest.values()],
             held: successful.flatMap((result) => result.value.held),
+            moved: successful.flatMap((result) => result.value.moved),
             arrivalChecks,
             error,
             lastScannedBlock: maxBlock > 0 ? BigInt(maxBlock) : prevState.lastScannedBlock,
@@ -827,6 +847,7 @@ export function useStealthScanner({
       ...prev,
       payments: [],
       held: [],
+      moved: [],
       arrivalChecks: new Map(),
       isScanning: false,
       hasScanned: false,
@@ -855,6 +876,7 @@ export function useStealthScanner({
   return {
     payments: state.authority === authority ? state.payments : [],
     held: state.authority === authority ? state.held : [],
+    moved: state.authority === authority ? state.moved : [],
     arrivalChecks,
     arriving: [...arrivalChecks.values()].flatMap((row): ArrivingPayment[] =>
       listed.has(row.id) || row.status === "matched" ? [] : [{ ...row, status: row.status }],

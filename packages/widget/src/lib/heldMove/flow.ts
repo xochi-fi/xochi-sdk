@@ -29,6 +29,7 @@ export interface HeldQuoteInput {
 export interface HeldDeps {
   client: HeldMoveClient;
   balance: (row: HeldPayment) => Promise<bigint>;
+  blockNumber: (chainId: number) => Promise<bigint>;
   trustedDelegates: (chainId: number) => readonly string[];
   paymasters: (chainId: number) => readonly string[];
   now: () => number;
@@ -48,10 +49,12 @@ export type QuoteResult =
   | { ok: false; refusal: null; offline: boolean };
 
 export type SendOutcome =
-  | { status: "landed"; txHash?: string }
+  | { status: "landed"; txHash?: string; depositId?: string }
   | { status: "reverted"; feeCharged: bigint }
   | { status: "pending" }
   | { status: "offline" }
+  /** Withdraw only: this op is given up, whether or not it was sent. Prepare again. */
+  | { status: "expired" }
   | { status: "failed" };
 
 const POLL_MS = 6_000;
@@ -59,20 +62,31 @@ const POLL_MS = 6_000;
  * How a held submit answer reads (Riddler 6c33671c2, every answer within 11 s):
  * - 200 `landed` / `reverted` settle it; 200 `pending` means the op may be out: poll the
  *   same op, then wait for the nonce.
- * - 422 (a bundler refusal included) and 500 `internal_error` are final: never sent.
+ * - 422 (a bundler refusal, or a sale refused by the limits of now) and 500 `internal_error`
+ *   are final: never sent. So is a 503 in `UNSENT`, a sale's own refusal: it asks for a new
+ *   prepare later, not for the same op again.
  * - 503 and 429 wait `retryAfter` and submit the same op again. Only a 503
  *   `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), the
  *   Xochi API's `claim_service_unavailable` (Riddler timed out or was unreachable, maybe
  *   after a send) or a 429 says nothing about an earlier submit of the same hash.
- * - 400, 401, 403 and 410 (`prepare_expired`) stop, and say nothing about an earlier submit.
+ * - A 410 with `details.sent: false` is final: Riddler counts every copy of the op it was
+ *   given, and says so only when none went out.
+ * - 400, 401, 403 and any other 410 (`prepare_expired`) stop, and say nothing about an
+ *   earlier submit.
+ *   For a cash-out (`sendCashout`), a second open could be a second sale, so an open stays
+ *   pending until the chain settles it (`saleSettled`). A second Withdraw is harmless, and a
+ *   buyer coming or leaving is enough for its 410: it is `expired`, to be prepared again.
  * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
  *
- * "Not sent" needs proof: a final answer (422, 500 `internal_error`), or a stop or running
+ * "Not sent" needs proof: a final answer, or a stop or running
  * out of polls when every earlier answer was a 503 `temporarily_unavailable`. Otherwise the
  * send stays pending and settles by the nonce or balance.
  */
 const STOPS: ReadonlySet<number> = new Set([400, 401, 403, 410]);
+const UNSENT: ReadonlySet<HeldCode> = new Set(["sale_paused", "active_intent_blocks_withdrawal"]);
 const POLLS = 20;
+/** Seconds; a longer `retryAfter` is left to the user where the tries are few. */
+export const LONGEST_WAIT = 10;
 const failed = (): QuoteResult => ({ ok: false, refusal: null, offline: false });
 
 export async function quoteHeld(
@@ -162,11 +176,26 @@ export async function sendHeld(
   } catch {
     return { status: "failed" };
   }
+  return submitSigned(prepared, check.authorization, key, deps, () => {
+    if (oneTime) wipeOneTime(oneTime.address);
+  });
+}
+
+/** Signs an op its caller has just verified, then submits it and polls that same op. */
+export async function submitSigned(
+  prepared: HeldPrepared,
+  authorization: Eip7702AuthorizationRequest | null,
+  key: Hex,
+  deps: Pick<HeldDeps, "client" | "sleep">,
+  onSigned?: () => void,
+  /** What to report on a 410 in place of the rules above; `unsent` when it says so. */
+  onExpired?: (unsent: boolean) => SendOutcome,
+): Promise<SendOutcome> {
   const signature = await signHash(prepared.userOpHash as Hex, key);
-  const authorizationSignature = check.authorization
-    ? await signHash(computeEip7702AuthorizationHash(check.authorization) as Hex, key)
+  const authorizationSignature = authorization
+    ? await signHash(computeEip7702AuthorizationHash(authorization) as Hex, key)
     : undefined;
-  if (oneTime) wipeOneTime(oneTime.address);
+  onSigned?.();
   const body = {
     chainId: prepared.chainId,
     userOpHash: prepared.userOpHash,
@@ -183,16 +212,21 @@ export async function sendHeld(
       const status = "status" in answer ? answer.status : undefined;
       if (status === 422) return { status: "failed" };
       if (status === 500 && answer.refusal === "internal_error") return { status: "failed" };
+      if (status === 503 && answer.refusal && UNSENT.has(answer.refusal))
+        return { status: "failed" };
+      const unsent = status === 410 && "unsent" in answer && answer.unsent === true;
+      if (status === 410 && onExpired) return onExpired(unsent);
       if (status !== undefined && STOPS.has(status))
-        return maybeSent ? { status: "pending" } : { status: "failed" };
+        return maybeSent && !unsent ? { status: "pending" } : { status: "failed" };
       if (status !== 503 && status !== 429) return { status: "pending" };
-      if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
+      if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;
     }
-    const { status, txHash, feeCharged } = answer.data;
-    if (status === "landed") return txHash ? { status, txHash } : { status };
+    const { status, txHash, depositId, feeCharged } = answer.data;
+    if (status === "landed")
+      return { status, ...(txHash && { txHash }), ...(depositId && { depositId }) };
     if (status === "reverted") return { status, feeCharged: feeCharged ?? 0n };
     maybeSent = true;
     await deps.sleep(POLL_MS);

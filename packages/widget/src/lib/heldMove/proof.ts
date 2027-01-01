@@ -33,9 +33,10 @@ export async function signHeldMoveProof(
   privateKey: Hex,
   params: Parameters<typeof heldMoveChallenge>[0],
 ): Promise<Hex> {
-  const signature = await sign({
-    hash: keccak256(stringToBytes(heldMoveChallenge(params))),
-    privateKey,
-  });
-  return serializeSignature(signature);
+  return signChallenge(privateKey, heldMoveChallenge(params));
+}
+
+/** keccak256 of the UTF-8 text, signed raw (no EIP-191 prefix). */
+export async function signChallenge(privateKey: Hex, text: string): Promise<Hex> {
+  return serializeSignature(await sign({ hash: keccak256(stringToBytes(text)), privateKey }));
 }

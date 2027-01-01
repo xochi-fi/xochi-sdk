@@ -182,6 +182,26 @@
   color: var(--text-secondary);
 }
 
+/* Words beside the network shrink to stay on its line, to 11 px at most, then wrap: `--chars`
+   letters of 0.65em, less the token's logo, the network's, and View in a sale's row. */
+.stealth-send__chain--beside {
+  --view: 0px;
+  --logo: 0px;
+  font-size: clamp(
+    0.6875rem,
+    (100cqi - 28px - 0.6rem - var(--logo) - var(--view)) / (var(--chars) * 0.65),
+    0.8rem
+  );
+}
+
+.stealth-send__chain--beside:has(> .stealth-send__chain-logo) {
+  --logo: calc(14px + 0.3rem);
+}
+
+.stealth-send__row:has(> .stealth-send__actions) .stealth-send__chain--beside {
+  --view: calc(68px + 0.75rem);
+}
+
 .stealth-send__status {
   flex: 0 1 auto;
   margin-left: auto;
@@ -197,6 +217,67 @@
   /* After the margin reset: Send drops to the right, like a status, when a row wraps. */
   margin-left: auto;
   padding: 0.5rem 1rem;
+}
+
+/* A row's buttons drop to the right together when they do not fit beside the amount. */
+.stealth-send__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.stealth-send .stealth-send__apps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Logo over name: three apps stay whole side by side on a phone. */
+:root:root .stealth-send .stealth-send__apps > .ramp-tile {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.6rem 0.25rem;
+  text-align: center;
+}
+
+@container stealth (max-width: 14rem) {
+  .stealth-send .stealth-send__apps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stealth-send__warnings {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.stealth-send__warnings > p {
+  margin: 0;
+}
+
+/* This sale can already be linked: the line lights up once. Paint only, so nothing moves. */
+.stealth-send__linked {
+  --ss-linked: color-mix(in srgb, var(--ss-warn) 22%, transparent);
+  border-radius: 2px;
+  animation: stealth-send-linked 2.4s ease-in-out;
+}
+
+@keyframes stealth-send-linked {
+  15%,
+  65% {
+    background: var(--ss-linked);
+    box-shadow: 0 0 0 2px var(--ss-linked);
+  }
+}
+
+.stealth-send__unchecked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
 }
 
 /* A row's address (Claims) takes the line under it. */
@@ -301,7 +382,8 @@
     font-size: min(0.85rem, 100cqi / 7.4);
   }
 
-  .stealth-send__input > .send-field__control {
+  .stealth-send__input > .send-field__control,
+  .stealth-send > .send-field__control {
     padding-inline: 0.25rem;
   }
 
@@ -451,5 +533,11 @@
   .stealth-send__progress::after {
     animation: none;
     left: 35%;
+  }
+
+  .stealth-send__linked {
+    background: var(--ss-linked);
+    box-shadow: 0 0 0 2px var(--ss-linked);
+    animation: none;
   }
 }

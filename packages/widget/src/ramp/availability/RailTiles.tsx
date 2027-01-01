@@ -538,7 +538,7 @@ export function RailChoice({
   compact,
   onSelect,
 }: {
-  card: RailCard;
+  card: Pick<RailCard, "id"> & Partial<Pick<RailCard, "status">>;
   name: string;
   /** Replaces the card's own status; empty shows the name alone. */
   status?: string;

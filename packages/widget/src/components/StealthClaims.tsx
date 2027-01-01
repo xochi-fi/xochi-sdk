@@ -46,6 +46,8 @@ import type {
 import { describeWaiting, type WaitingPayout } from "../lib/waitingPayouts.js";
 import { heldId, type TokenInfo } from "../pages/send/stealth/rows.js";
 import { ShortAddress } from "../pages/send/stealth/ShortAddress.js";
+import type { SaleRow } from "../pages/send/stealth/cashout/saleRows.js";
+import { SalesUnchecked } from "../pages/send/stealth/cashout/SalesUnchecked.js";
 import { StealthRowItem } from "../pages/send/stealth/StealthRowItem.js";
 import { STEALTH_SIGN_WARNING } from "../pages/trade/settlementCopy.js";
 
@@ -248,8 +250,14 @@ interface StealthClaimsProps {
   /** Funds at the user's own restealth addresses. */
   held?: readonly HeldPayment[];
   /** Whether a held row can be sent (its status when not now); null offers nothing. */
-  heldSendable?: (row: HeldPayment) => { status: string | null } | null;
+  heldSendable?: (row: HeldPayment) => { status: string | null; cashOut?: boolean } | null;
   onSendHeld?: (row: HeldPayment) => void;
+  onCashOutHeld?: (row: HeldPayment) => void;
+  /** Open cash-outs of held payments. */
+  sales?: readonly SaleRow[];
+  /** An open cash-out may be missing from `sales`. */
+  salesUnchecked?: boolean;
+  onRetrySales?: () => void;
   /** The title: takes focus when the user comes back here. */
   titleRef?: Ref<HTMLHeadingElement>;
   /** Payments announced and not final yet. */
@@ -395,6 +403,10 @@ export function StealthClaims({
   held = [],
   heldSendable,
   onSendHeld,
+  onCashOutHeld,
+  sales = [],
+  salesUnchecked = false,
+  onRetrySales,
   titleRef,
   arriving = [],
   arrivalFor,
@@ -523,6 +535,7 @@ export function StealthClaims({
       return row ? [[payment, row] as const] : [];
     }),
   );
+  const heldShown = held.length + sales.length > 0 || salesUnchecked;
   const inlineCheck = action === "scan" && arriving.length > 0 && payments.length === 0;
   const singleArrival = payments.length === 1 && arrivalRows.size === 1 && !arriving.length;
   const canRetry = scanError !== null && action === "scan";
@@ -534,7 +547,7 @@ export function StealthClaims({
         ? payments.length === 0
           ? arriving.length > 0
             ? CLAIM_COPY.arriving(arriving.length)
-            : held.length > 0
+            : heldShown
               ? null
               : "No stealth payments found"
           : "Scan complete for supported Stealth networks."
@@ -935,11 +948,14 @@ export function StealthClaims({
         </>
       )}
 
-      {held.length > 0 && (
+      {heldShown && (
         <section className="stealth-claim-group" aria-label={CLAIM_COPY.held}>
           <h3 className="assets-strip__sym stealth-claim-group-heading">{CLAIM_COPY.held}</h3>
           <div className="stealth-send">
             <ul className="stealth-send__rows">
+              {sales.map((sale) => (
+                <StealthRowItem key={sale.id} {...sale} />
+              ))}
               {held.map((row) => {
                 const sendable = heldSendable?.(row);
                 return (
@@ -950,12 +966,16 @@ export function StealthClaims({
                     info={tokenInfo(row.token, row.chainId)}
                     status={sendable?.status}
                     onSend={sendable && onSendHeld ? () => onSendHeld(row) : undefined}
+                    onCashOut={
+                      sendable?.cashOut && onCashOutHeld ? () => onCashOutHeld(row) : undefined
+                    }
                   >
                     <ShortAddress value={row.address} />
                   </StealthRowItem>
                 );
               })}
             </ul>
+            {salesUnchecked && <SalesUnchecked onRetry={onRetrySales} />}
           </div>
         </section>
       )}

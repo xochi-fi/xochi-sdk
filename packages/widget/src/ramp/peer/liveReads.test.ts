@@ -101,6 +101,7 @@ class MemoryPublicChain {
   owner = wallet;
   remaining = 25000000n;
   outstanding = 0n;
+  expired = 0n;
   active: string[] = [];
   reads: string[] = [];
   tx: MakerChainTransaction = {
@@ -146,7 +147,7 @@ class MemoryPublicChain {
           if (args.address.toLowerCase() === contracts.addresses.protocolViewerV4?.toLowerCase())
             return {
               depositId: 123n,
-              availableLiquidity: this.remaining,
+              availableLiquidity: this.remaining + this.expired,
               deposit: {
                 depositor: this.owner,
                 token: config.settlement.asset_id,
@@ -262,6 +263,31 @@ function setup() {
   };
 }
 describe("default public maker reads", () => {
+  it("counts a buyer's expired reservation as withdrawable, as Peer does", async () => {
+    const { chain, indexer, defaults } = setup();
+    chain.remaining = 0n;
+    chain.outstanding = 25000000n;
+    chain.active = [intentHash];
+    indexer.remaining = "0";
+    indexer.outstanding = "25000000";
+    indexer.intents = [
+      {
+        intentHash,
+        amount: "25000000",
+        status: "SIGNALED",
+        releasedAmount: null,
+        orchestratorAddress: config.orchestrator,
+      },
+    ];
+    expect(await defaults.reads.deposit("123", wallet)).toMatchObject({ unmatched: "0" });
+    chain.expired = 25000000n;
+    expect(await defaults.reads.deposit("123", wallet)).toMatchObject({
+      remaining: "25000000",
+      unmatched: "25000000",
+    });
+    chain.expired = 25000001n;
+    await expect(defaults.reads.deposit("123", wallet)).rejects.toThrow("peer_in_doubt");
+  });
   it("aborts in-flight indexer requests and never returns their data", async () => {
     const controller = new AbortController();
     let started!: () => void;

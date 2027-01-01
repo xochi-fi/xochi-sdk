@@ -42,7 +42,7 @@ vi.mock("@wagmi/core", () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "getNonce" ? chain.nonce : balance.value,
     getBalance: async () => balance.value,
-    getBlock: async () => ({ timestamp: chain.time }),
+    getBlock: async () => ({ number: 100n, timestamp: chain.time }),
   }),
 }));
 vi.mock("./useSendRecipient.js", async (importOriginal) => ({
@@ -97,6 +97,7 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
     payments: [],
     settledPayments: new Set<ChainStealthPayment>(),
     held: [held],
+    moved: [],
     arriving: [],
     getHeldKeys: () => keys,
     authority: {},
@@ -110,7 +111,15 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
   } satisfies StealthFundsSendProps["claim"];
 }
 
-const ON: HeldMoveFlags = { heldMove: true, heldMoveAnnouncement: true, claimAnnouncement: true };
+const ON: HeldMoveFlags = {
+  heldMove: true,
+  heldMoveAnnouncement: true,
+  claimAnnouncement: true,
+  heldCashout: false,
+  heldCashoutWithdraw: false,
+  cashoutTerms: null,
+  withdrawTerms: null,
+};
 
 function mount(stub: Partial<StubOptions> = {}, claim = claimOf(), flags = ON) {
   balance.value = held.amount;

@@ -616,8 +616,9 @@ export function createDefaultMakerReads(options: {
           outstanding !== BigInt(index.outstandingIntentAmount)
         )
           broken();
+        // Peer counts a buyer's expired reservation as available: a withdrawal reclaims it.
         let unmatched = remaining;
-        if (remaining > 0n) {
+        if (remaining + outstanding > 0n) {
           const viewerAddress = contracts.addresses.protocolViewerV4,
             viewerAbi = contracts.abis.protocolViewerV4;
           if (!viewerAddress || !viewerAbi) broken();
@@ -640,7 +641,8 @@ export function createDefaultMakerReads(options: {
             viewer.depositId !== BigInt(id) ||
             viewer.deposit.remainingDeposits !== remaining ||
             viewer.deposit.outstandingIntentAmount !== outstanding ||
-            viewer.availableLiquidity > remaining
+            viewer.availableLiquidity < remaining ||
+            viewer.availableLiquidity > remaining + outstanding
           )
             broken();
           unmatched = viewer.availableLiquidity;

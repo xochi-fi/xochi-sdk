@@ -11,9 +11,14 @@ export const CONFIRM_GUARD_MS = 500;
 export function HoldToSend({
   disabled,
   describedBy,
+  label = COPY.hold,
+  confirmLabel = COPY.send,
   onConfirm,
 }: {
   disabled: boolean;
+  label?: string;
+  /** The button a tap or a screen reader opens. */
+  confirmLabel?: string;
   describedBy?: string;
   onConfirm: () => void;
 }) {
@@ -60,7 +65,7 @@ export function HoldToSend({
           onConfirm();
         }}
       >
-        {COPY.send}
+        {confirmLabel}
       </button>
     );
 
@@ -98,7 +103,7 @@ export function HoldToSend({
       }}
     >
       <span className="hold-btn__fill" aria-hidden="true" />
-      <span className="hold-btn__label">{holding ? COPY.holding : COPY.hold}</span>
+      <span className="hold-btn__label">{holding ? COPY.holding : label}</span>
     </button>
   );
 }

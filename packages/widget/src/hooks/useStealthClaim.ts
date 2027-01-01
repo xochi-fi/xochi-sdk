@@ -230,6 +230,8 @@ export interface UseStealthClaimReturn {
   scanHistory: (range: StealthHistoryRange) => Promise<void>;
   /** Funds at the user's own restealth destinations. Moved by `useHeldMove`, not claimed. */
   held: HeldPayment[];
+  /** Own restealth addresses that have sent an op, empty or not. */
+  moved: HeldPayment[];
   /** The keys that found a held row, while the scan's scope is current. */
   getHeldKeys: (row: HeldPayment) => StealthKeys | null;
   /** Read-only arrival rows without a listed payment. */
@@ -1729,6 +1731,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
   return {
     payments: scanner.payments,
     held: scanner.held,
+    moved: scanner.moved,
     getHeldKeys: scanner.getHeldKeys,
     arriving: scanner.arriving,
     arrivalFor(payment, action) {

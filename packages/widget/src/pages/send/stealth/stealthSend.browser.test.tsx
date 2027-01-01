@@ -19,6 +19,11 @@ import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StealthRecipient } from "../stealthRecipient.js";
 import { STEALTH_SEND_COPY as COPY } from "./copy.js";
+import { CashoutStatus, type CashoutScreen } from "./cashout/CashoutStatus.js";
+import { CashoutView, type CashoutState } from "./cashout/CashoutView.js";
+import type { SaleFacts } from "../../../ramp/offramp/escrowSales.js";
+import { SALE_USDC, type SaleRow } from "./cashout/saleRows.js";
+import { SaleView, type WithdrawState } from "./cashout/SaleView.js";
 import type { ReadyQuote } from "./quote.js";
 import type { SendableRow, StealthRow } from "./rows.js";
 import { StealthList } from "./StealthList.js";
@@ -33,6 +38,14 @@ function stylesheet(file: string): string {
     stylesheet(resolve(dirname(file), path)),
   );
 }
+
+/** The widget's own font inside the sheet: a page made from a string can't open its address. */
+const withFont = (css: string) =>
+  css.replace(
+    /url\("[^"]*\/(MonaspaceArgon-\w+\.woff2)\?no-inline"\)/g,
+    (_, file: string) =>
+      `url("data:font/woff2;base64,${readFileSync(resolve(SRC, "assets/fonts", file)).toString("base64")}")`,
+  );
 
 const available = await chromium.launch().then(
   async (probe) => {
@@ -152,6 +165,76 @@ const status = (screen: Parameters<typeof StealthSendStatus>[0]["screen"]) => (
   <StealthSendStatus screen={screen} onBack={noop} onRetry={noop} />
 );
 
+const cashout = (
+  state: CashoutState,
+  app: string | null = "revolut",
+  name = "alice",
+  apps = ["revolut", "zelle", "chime"],
+) => (
+  <CashoutView
+    row={rows[0] as SendableRow}
+    apps={apps}
+    app={app}
+    name={name}
+    state={state}
+    onBack={noop}
+    onApp={noop}
+    onName={noop}
+    onContinue={noop}
+    onCashOut={noop}
+  />
+);
+const cashing = (screen: Partial<CashoutScreen>) => (
+  <CashoutStatus
+    screen={
+      {
+        chainId: 8453,
+        amount: 20_000_000n,
+        withdraw: false,
+        kind: "signing",
+        offline: false,
+        ...screen,
+      } as CashoutScreen
+    }
+    onBack={noop}
+    onRetry={noop}
+  />
+);
+const saleFacts = (unmatched: string, filled = "0", activeIntents = 0) => ({
+  remaining: String(19_650_000n - BigInt(filled)),
+  unmatched,
+  filled,
+  withdrawn: "0",
+  swept: "0",
+  activeIntents,
+  stopped: false,
+  block: 1n,
+});
+const sale = (
+  facts: SaleFacts | null,
+  withdraw: WithdrawState = { status: "idle" },
+  canWithdraw = true,
+) => (
+  <SaleView
+    chainId={8453}
+    amount={facts && 19_650_000n}
+    facts={facts}
+    withdraw={withdraw}
+    canWithdraw={canWithdraw}
+    onBack={noop}
+    onQuote={noop}
+    onWithdraw={noop}
+  />
+);
+const SELLING: SaleRow = {
+  id: "sale:123",
+  chainId: 8453,
+  amount: 19_650_000n,
+  info: SALE_USDC,
+  tag: COPY.selling,
+  onView: noop,
+};
+
 const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> = [
   { name: "01-list", markup: list() },
   { name: "02-send", markup: form({ status: "empty" }, "") },
@@ -215,6 +298,58 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
   { name: "09-not-found", markup: form({ status: "not_found" }, "alise.eth") },
   { name: "10-locked", markup: list({ locked: true }) },
   { name: "11-empty", markup: list({ rows: [] }) },
+  {
+    name: "20-cash-out-list",
+    markup: list({
+      rows: rows.slice(0, 2),
+      sales: [SELLING],
+      canCashOut: (r) => r.kind === "held" && r.chainId === 8453,
+      onCashOut: noop,
+    }),
+  },
+  {
+    name: "20a-sale-unread",
+    markup: list({ rows: rows.slice(0, 1), sales: [{ ...SELLING, amount: null }] }),
+  },
+  {
+    name: "20c-stop-selling-first",
+    markup: list({ rows: rows.slice(0, 1), sales: [SELLING], status: () => COPY.stopSellingFirst }),
+  },
+  {
+    name: "20b-sales-unchecked",
+    markup: list({ rows: rows.slice(0, 1), salesUnchecked: true, onRetrySales: noop }),
+  },
+  { name: "21-cash-out-app", markup: cashout({ status: "editing" }, null, "") },
+  { name: "22-cash-out-name", markup: cashout({ status: "editing" }, "revolut", "") },
+  { name: "22b-cash-out-checking", markup: cashout({ status: "working" }) },
+  {
+    name: "22c-cash-out-refused",
+    markup: cashout({ status: "refused", words: COPY.nameRefused, retry: false }),
+  },
+  {
+    name: "23-cash-out-hold",
+    markup: cashout({ status: "ready", fee: 13_700n, stays: 336_300n, gets: "≈ 19.65 USD" }),
+  },
+  { name: "24-cashing-out", markup: cashing({}) },
+  { name: "24b-not-cashed-out", markup: cashing({ kind: "failed", feeTaken: 0n }) },
+  { name: "25-sale", markup: sale(saleFacts("19650000")) },
+  { name: "25b-sale-opening", markup: sale(null) },
+  { name: "25c-sale-buyer-paying", markup: sale(saleFacts("0", "0", 1)) },
+  { name: "25d-sale-partly-paid", markup: sale(saleFacts("9650000", "10000000")) },
+  { name: "25e-withdraw-off", markup: sale(saleFacts("19650000"), { status: "idle" }, false) },
+  {
+    name: "26-withdraw",
+    markup: sale(saleFacts("19650000"), { status: "ready", fee: 10_000n, returns: 19_640_000n }),
+  },
+  { name: "27-withdrawing", markup: cashing({ withdraw: true, amount: 19_640_000n }) },
+  {
+    name: "28-withdrawn",
+    markup: cashing({ withdraw: true, amount: 19_640_000n, kind: "done" }),
+  },
+  {
+    name: "28b-not-withdrawn",
+    markup: cashing({ withdraw: true, kind: "failed", feeTaken: 0n }),
+  },
   { name: "12-not-sent", markup: status({ kind: "not_sent", feeTaken: 12_000n, info: USDC }) },
 ];
 
@@ -229,15 +364,19 @@ const SHOT_THEMES: Record<string, string> = { dim: "dark", light: "light" };
 /** Logos are module paths under vitest: inline them so the page shows them. */
 const ROOT = resolve(SRC, "..");
 const withImages = (html: string) =>
-  html.replace(/src="([^"]+)"/g, (match, path: string) => {
-    const file = resolve(ROOT, `.${path.replace(/\?.*$/u, "")}`);
-    const type = file.endsWith(".png") ? "image/png" : "image/svg+xml";
-    try {
-      return `src="data:${type};base64,${readFileSync(file).toString("base64")}"`;
-    } catch {
-      return match;
-    }
-  });
+  html.replace(
+    /(src=|url\()(?:"|&quot;)([^"&]+)(?:"|&quot;)/g,
+    (match, kind: string, path: string) => {
+      const file = resolve(ROOT, `.${path.replace(/\?.*$/u, "")}`);
+      const type = file.endsWith(".png") ? "image/png" : "image/svg+xml";
+      try {
+        const data = `data:${type};base64,${readFileSync(file).toString("base64")}`;
+        return kind === "src=" ? `src="${data}"` : `url(${data}`;
+      } catch {
+        return match;
+      }
+    },
+  );
 
 type Rgba = [number, number, number, number];
 const luminance = ([r, g, b]: Rgba) => {
@@ -266,7 +405,8 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
   const css = stylesheet(resolve(SRC, "index.css"));
 
   beforeAll(async () => {
-    browser = await chromium.launch();
+    // Letters keep their exact widths, as on a phone; Chromium on Linux rounds them by default.
+    browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
   });
   afterAll(async () => {
     await browser.close();
@@ -344,7 +484,8 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
           ];
           return edges.reduce((room, edge) => room - parseFloat(edge), el.offsetWidth) - width;
         }),
-        rowSends: [...card.querySelectorAll(".stealth-send__row-send")].map((el) => {
+        appNames: [...card.querySelectorAll(".ramp-tile__name")].map((el) => lines(el)),
+        rowSends: [...card.querySelectorAll(".stealth-send__actions")].map((el) => {
           const row = el.closest(".stealth-send__row")!.getBoundingClientRect();
           return row.right - el.getBoundingClientRect().right;
         }),
@@ -353,6 +494,7 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
           warnEdge: style(".stealth-send__warn", "borderTopColor"),
           ok: [...style(".stealth-send__ok", "color"), ...style(".stealth-send__check", "color")],
           error: style(".stealth-send__error", "color"),
+          warnings: style(".stealth-send__warnings", "color"),
           quiet: [
             ...style(".stealth-send__note", "color"),
             ...style(".stealth-send__chain", "color"),
@@ -382,8 +524,9 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
     // 10 + 8 characters at normal text on a phone; 6 + 4 only at large text.
     for (const long of layout.longAddresses) expect(long, "10 + 8 address").toBe(scale === 1);
     for (const room of layout.placeholders) expect(room, "placeholder").toBeGreaterThanOrEqual(0);
-    // Row Send sits at the row's right edge, wrapped or not.
-    for (const gap of layout.rowSends) expect(gap, "row Send right edge").toBeLessThan(1);
+    for (const count of layout.appNames) expect(count, "app name on one line").toBe(1);
+    // A row's buttons sit at the row's right edge, wrapped or not.
+    for (const gap of layout.rowSends) expect(gap, "row buttons right edge").toBeLessThan(1);
 
     const [page, cardFill] = layout.surfaces as [Rgba, Rgba];
     const card = over(cardFill, page);
@@ -393,12 +536,152 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
     };
     check(layout.text.warn as Rgba[], 3, "warning icon");
     check(layout.text.warnEdge as Rgba[], 3, "warning edge");
+    check(layout.text.warnings as Rgba[], 4.5, "warning text");
     check(layout.text.ok as Rgba[], 4.5, "ok text");
     check(layout.text.error as Rgba[], 4.5, "error text");
     check(layout.text.quiet as Rgba[], 4.5, "quiet text");
 
     await context.close();
   });
+
+  it.each(THEMES)("highlights the linked line without moving anything (%s)", async (theme) => {
+    const ready = { status: "ready", fee: 13_700n, stays: 336_300n, gets: "≈ 19.65 USD" } as const;
+    const measure = async (linked: boolean, reducedMotion: "reduce" | "no-preference") => {
+      const tab = await browser.newPage({ viewport: { width: 360, height: 900 }, reducedMotion });
+      await tab.setContent(
+        `<!doctype html><html data-look="candidate-d" data-theme="${theme}"><head><style>${css}</style></head>` +
+          `<body style="margin:0;background:var(--obsidian)"><div class="send-card">` +
+          `${withImages(renderToStaticMarkup(cashout({ ...ready, linked })))}</div></body></html>`,
+      );
+      const seen = await tab.evaluate(() => {
+        // Its middle, where the tint is full.
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 1_000;
+        }
+        const canvas = document.createElement("canvas").getContext("2d", {
+          willReadFrequently: true,
+        })!;
+        const paint = (layers: Element[], text?: Element) => {
+          for (const el of layers) {
+            canvas.fillStyle = getComputedStyle(el).backgroundColor;
+            canvas.fillRect(0, 0, 1, 1);
+          }
+          if (text) {
+            canvas.fillStyle = getComputedStyle(text).color;
+            canvas.fillRect(0, 0, 1, 1);
+          }
+          return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        };
+        const line = document.querySelectorAll(".stealth-send__warnings > p")[1]!;
+        const card = document.querySelector(".send-card")!;
+        const layers = [document.body, card, line];
+        return {
+          boxes: [...card.querySelectorAll("*")].map((el) =>
+            JSON.stringify(el.getBoundingClientRect()),
+          ),
+          plain: paint([document.body, card]),
+          back: paint(layers),
+          text: paint(layers, line),
+        };
+      });
+      await tab.close();
+      return seen;
+    };
+    const plain = await measure(false, "no-preference");
+    expect(plain.back).toEqual(plain.plain);
+    for (const motion of ["no-preference", "reduce"] as const) {
+      const lit = await measure(true, motion);
+      expect(lit.boxes).toEqual(plain.boxes);
+      expect(lit.back).not.toEqual(lit.plain);
+      const [text, back] = [lit.text, lit.back].map((rgb) => [...rgb, 1] as Rgba);
+      expect(contrast(text!, back!), motion).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // A classic deployment whose frame asks for Candidate D has its attribute and the embed's.
+  it.each(
+    [
+      ["classic", ""],
+      ["candidate-d", ` data-look="candidate-d"`],
+      ["mixed", ` data-look="candidate-d" data-embedded`],
+    ].flatMap(([look, attributes]) => [344, 304, 288].map((width) => [look, width, attributes])),
+  )(
+    "keeps Selling and Stop selling first on the network's line (%s, %i px)",
+    async (_look, width, attr) => {
+      const { transfer } = JSON.parse(
+        readFileSync(resolve(SRC, "test/fixtures/candidate-d-sweep-dom.json"), "utf8"),
+      ) as { transfer: string };
+      const height = width === 344 ? 542 : 515;
+      const tab = await browser.newPage({ viewport: { width: Number(width), height } });
+      await tab.setContent(
+        `<!doctype html><html${attr} data-theme="dim"><head><style>${withFont(css)}</style></head>` +
+          `<body style="margin:0">${transfer}</body></html>`,
+      );
+      const loaded = await tab.evaluate(async () => {
+        const mono = getComputedStyle(document.body).getPropertyValue("--font-mono");
+        return (await document.fonts.load(`12px ${mono}`)).map(({ family }) => family);
+      });
+      expect(loaded.join()).toContain("Monaspace Argon");
+      const measure = (chainId: number, network: string) =>
+        tab.evaluate(
+          (markup) => {
+            document.querySelector(".send-card")!.innerHTML = markup;
+            return {
+              sideways: document.documentElement.scrollWidth - window.innerWidth,
+              rows: [...document.querySelectorAll(".stealth-send__row")].map((row) => {
+                const line = row.querySelector(".stealth-send__chain")!;
+                const text = document.createRange();
+                text.selectNodeContents(line.lastChild!);
+                const [a, b] = [row.getBoundingClientRect(), text.getBoundingClientRect()];
+                return {
+                  text: line.textContent,
+                  lines: text.getClientRects().length,
+                  height: a.height,
+                  readable: parseFloat(getComputedStyle(line).fontSize) >= 11,
+                  inside: b.left >= a.left && b.right <= a.right && b.bottom <= a.bottom,
+                };
+              }),
+            };
+          },
+          // The testnet has no name here ("Chain 84532"): "Base Sepolia" is a letter longer.
+          renderToStaticMarkup(
+            list({
+              rows: [row("a", chainId, 5_340_000n)],
+              sales: [{ ...SELLING, chainId }],
+              status: () => COPY.stopSellingFirst,
+            }),
+          )
+            .replaceAll(`Chain ${chainId}`, network)
+            .replace(
+              /--chars:(\d+)/g,
+              (_, n) => `--chars:${Number(n) + (chainId === 8453 ? 0 : 1)}`,
+            ),
+        );
+      const fits = { lines: 1, readable: true, inside: true };
+      const seen = await measure(8453, "Base");
+      expect(seen).toMatchObject({
+        sideways: 0,
+        rows: [
+          { text: "Base · Selling", ...fits },
+          { text: "Base · Stop selling first.", ...fits },
+        ],
+      });
+      // No taller than a payment with Send alone.
+      expect(seen.rows[1]!.height).toBeLessThanOrEqual(66);
+      // "Base Sepolia" leaves these words no room at 304 px and less: they wrap, inside the row.
+      const lines = Number(width) < 344 ? {} : { lines: 1 };
+      const staging = { readable: true, inside: true, ...lines };
+      expect(await measure(84532, "Base Sepolia")).toMatchObject({
+        sideways: 0,
+        rows: [
+          { text: "Base Sepolia · Selling", ...staging },
+          { text: "Base Sepolia · Stop selling first.", ...staging },
+        ],
+      });
+      await tab.close();
+    },
+  );
 
   // Classic nests the claims in Receive's card: phones leave them 160 to 210 px.
   it("keeps numbers whole in narrow cards at double text", async () => {

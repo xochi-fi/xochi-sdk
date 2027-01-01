@@ -106,10 +106,11 @@ them in deployment configuration and out of embed URLs and snippet defaults.
 
 - `peerEnvironment`: `production` (default), `preproduction` or `staging`.
   These select Peer endpoints. Peer has no testnet, so staging still uses Base
-  mainnet funds. Live transaction checks require explicit approval.
+  mainnet funds, but for Cash out from a Stealth payment (`deployment`). Live transaction checks require explicit approval.
 - `deployment`: `"production"` or `"staging"`. A staging build admits the
   staging-only surfaces (the deployment `look`, World ID in `credentialProof`)
-  whatever `peerEnvironment` it trades on. Unset, a build counts as staging
+  whatever `peerEnvironment` it trades on, and sells Stealth payments on Base
+  Sepolia only. Unset, a build counts as staging
   only when `peerEnvironment` is `"staging"`.
   `widgetLook()` returns the look the settings resolved to.
 

@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- Cash out on a Stealth payment held as USDC on Base: pick Revolut, Zelle or Chime, type the payout name, hold to cash out. The private address itself sells on Peer; the connected wallet signs nothing and is never sent to Peer. The fee comes out of the USDC, and a little stays at the address to pay for a withdrawal.
+  - Before the private key signs, the whole operation is checked against the terms on screen: Peer's escrow, amount, payout hash, app, currency, rate, fee, and no change of delegate (`src/lib/heldMove/cashout.ts`). For Revolut, the payout hash Peer answers must be the typed tag's own, as in the public Cash out (`registerPayee`).
+  - An open sale shows in Stealth funds and the claims list as "Selling", found and followed in Peer's escrow on chain, so it is there after a reload or on another device, and while the solver's switches are off. Peer is not contacted for it, and Withdraw (or "Stop selling" while a buyer pays) works while Peer's index is down. After a reload, a partly sold sale shows what is left of it. Withdraw returns the unsold USDC to the same address, where Send still works. "Sales not checked." says when the chain could not be read, so a sale may be missing. While a sale is known to be open and can be withdrawn, nothing is sent from its address, and the row says "Stop selling first.": a Send moves everything there, and "Stop selling" is paid from it. A sale search that runs or fails never holds a Send, only Cash out.
+  - "All sales to this account are publicly linked." lights up briefly when the solver says that another address already listed the payout account (`payeeSeen: "elsewhere"`); with reduced motion it stays lit instead. Nothing moves, and the sale is never held back.
+  - No second cash-out is offered while an unanswered first one can still land (rules: `src/lib/heldMove/flow.ts`).
+  - Off until the solver's `/capabilities` sets `heldCashout` with `heldCashoutTerms` (its apps, smallest and largest sale, buyers per sale, rate band, fee limit and the amount left behind); `heldCashoutWithdraw` with `heldCashoutWithdrawTerms` (its fee limit) keeps withdrawals on when new sales are off. No limit is kept here: both are read again, past the HTTP cache, before a sale or a withdrawal is quoted (`useCapabilities().readNow`). A fee a little over the limit last read makes it read them once more before refusing.
+  - USD sells at 1, and only while that is in the server's band around what Chainlink's USDC/USD feed says, read through Peer's adapter (`src/ramp/peer/oracle.ts`).
+  - A staging build (`deployment: "staging"`) sells only on Base Sepolia, in USD, in Riddler's own copy of Peer's escrow, and reads its sales from that escrow alone; every other build sells only on Base. The addresses for each chain are one table (`src/ramp/peer/cashoutMarket.ts`). Where the solver serves its own (`heldCashoutMarkets`) and they differ, Cash out is off; Withdraw is off only when the escrow or USDC differs.
+
+### Fixed
+
+- A sent Stealth payment settles from its nonce and balance read at one block, and stays "Sending" for the page when the browser's storage is full or blocked.
+- Cash out: a sale with a buyer's expired reservation is read again instead of failing. Peer counts the expired amount as available, which the check refused.
+
 ## [0.22.1] - 2027-01-01
 
 Pins `@xochi/client` 0.17.0 for the read-only `USDC_E_ADDRESSES` export.
