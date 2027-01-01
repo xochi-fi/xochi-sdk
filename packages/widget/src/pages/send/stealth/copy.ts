@@ -53,7 +53,6 @@ export const STEALTH_SEND_COPY = {
   offlineShort: "Offline.",
   /** The clipboard button's label, as in SendForm. */
   paste: "Paste",
-  // Cash out (item 719): drafts, waiting for the owner.
   cashOut: "Cash out",
   cashOutTitle: "Cash out",
   payoutApp: "Payout app",
@@ -82,14 +81,6 @@ export const STEALTH_SEND_COPY = {
   stopSelling: "Stop selling",
   returns: "Returns",
   staysHere: "Stays here",
-  // A sale at the live rate (EUR), approved by the owner.
-  /** Beside the rate now. */
-  market: "Market",
-  /** Beside the least the sale can bring. */
-  min: "Min",
-  rateAtSale: "Rate set at sale.",
-  /** No buyer can come until the price feed answers again. */
-  ratePaused: "Rate paused.",
   amountHigh: "Amount too high.",
   buyerPaying: "Buyer is paying. Try later.",
   withdrawn: "Withdrawn",

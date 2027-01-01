@@ -93,6 +93,28 @@ function isRegistrationSetupRefusal(error: APIError): boolean {
   return Object.hasOwn(fields, "code") && isSetupCode(fields.code);
 }
 
+/** The payee hash Peer answers for `account`: the deposit pays whoever it names. */
+export async function registerPayee(
+  sdk: Pick<UnsignedMakerSDK, "registerPayeeDetails">,
+  rail: string,
+  account: string,
+): Promise<string> {
+  // The SDK posts to /v2/makers/create.
+  const { hashedOnchainIds } = await sdk.registerPayeeDetails({
+    processorNames: [rail],
+    payeeData: [{ offchainId: account }],
+  });
+  const [hash] = hashedOnchainIds;
+  if (
+    hashedOnchainIds.length !== 1 ||
+    !/^0x[0-9a-fA-F]{64}$/.test(hash!) ||
+    // Checked where the rule is known.
+    (HASHED_AS_SENT.includes(rail) && hash!.toLowerCase() !== peerPayeeHash(account))
+  )
+    throw new Error("provider_declined");
+  return hash!;
+}
+
 /**
  * Construct the SDK-backed write preparation port. The application's trusted read layer supplies
  * authoritative chain/indexer reconciliation and oracle/account reads. Missing reads fail closed;
@@ -151,22 +173,8 @@ export function createSDKMakerIO(options: {
       };
     },
     registerOwnPayee(rail, ownAccount) {
-      return guarded(async () => {
-        // The SDK posts to /v2/makers/create; response and original account stay in this port.
-        const registered = await options.sdk.registerPayeeDetails({
-          processorNames: [rail],
-          payeeData: [{ offchainId: ownAccount }],
-        });
-        const [hash] = registered.hashedOnchainIds;
-        if (
-          registered.hashedOnchainIds.length !== 1 ||
-          !/^0x[0-9a-fA-F]{64}$/.test(hash) ||
-          // The deposit pays whoever this hash names: check it where the rule is known.
-          (HASHED_AS_SENT.includes(rail) && hash.toLowerCase() !== peerPayeeHash(ownAccount))
-        )
-          throw new Error("provider_declined");
-        return hash;
-      }, true);
+      // The response and the original account stay in this port.
+      return guarded(() => registerPayee(options.sdk, rail, ownAccount), true);
     },
     async prepareApproval(amount): Promise<MakerPreparedTransaction> {
       return {

@@ -1,7 +1,7 @@
 import { useId, useRef } from "react";
 import { StepProgress } from "../../../../components/StepProgress.js";
 import { CASH_OUT_STEPS, cashOutProgress } from "../../../../ramp/offramp/model.js";
-import { salePhase, saleSold, type SaleFacts } from "../../../../ramp/offramp/privateSale.js";
+import { salePhase, saleSold, type SaleFacts } from "../../../../ramp/offramp/escrowSales.js";
 import { chainName } from "../../addressSend.js";
 import { Amount } from "../Amount.js";
 import { BackButton } from "../BackButton.js";
@@ -71,11 +71,6 @@ export function SaleView({
         </h2>
       </div>
       <StepProgress name={COPY.cashOut} steps={CASH_OUT_STEPS} {...saleProgress(facts)} />
-      {returnable && !stopped && facts.ratePaused && (
-        <p className="stealth-send__note" role="status">
-          {COPY.ratePaused}
-        </p>
-      )}
       {withdraw.status === "working" && (
         <div
           className="stealth-send__progress"

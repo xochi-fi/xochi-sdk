@@ -288,13 +288,6 @@ describe("default public maker reads", () => {
     chain.expired = 25000001n;
     await expect(defaults.reads.deposit("123", wallet)).rejects.toThrow("peer_in_doubt");
   });
-  it("finds a deposit by its event when a bundler sent the transaction", async () => {
-    const { chain, defaults } = setup();
-    chain.tx = { ...chain.tx, from: `0x${"b0".repeat(20)}`, to: `0x${"e0".repeat(20)}` };
-    expect(await defaults.createdDeposit(txHash)).toBe("123");
-    chain.receipt = { ...chain.receipt, status: "reverted" };
-    await expect(defaults.createdDeposit(txHash)).rejects.toThrow();
-  });
   it("aborts in-flight indexer requests and never returns their data", async () => {
     const controller = new AbortController();
     let started!: () => void;

@@ -1,6 +1,6 @@
 /**
- * Live rates from the Chainlink feeds a Stealth cash-out uses (item 719), read as Peer's
- * escrow reads them: through the pinned oracle adapter (`cashoutMarket.ts`).
+ * What a USDC is worth, from the Chainlink feed a Stealth cash-out goes by (item 719), read
+ * through Peer's pinned oracle adapter (`cashoutMarket.ts`).
  */
 
 import { encodeAbiParameters, isAddressEqual, parseAbi, size, slice, type Hex } from "viem";
@@ -15,14 +15,10 @@ const ABI = parseAbi([
 /** How far a feed's clock may be ahead of ours, as Riddler allows. */
 const AHEAD_S = 30;
 
-/** The adapter's config as `createDeposit` takes it. */
-export const feedConfig = ({ feed, invert }: RateFeed): Hex =>
+const feedConfig = ({ feed, invert }: RateFeed): Hex =>
   encodeAbiParameters([{ type: "address" }, { type: "bool" }], [feed, invert]);
 
-/** The feed has no answer fresh enough to sell by. */
-export class RatePaused extends Error {}
-
-/** The feed's rate, times 1e18: `RatePaused` when invalid or older than `maxAge` seconds. */
+/** The feed's rate, times 1e18; rejects when it is invalid or older than `maxAge` seconds. */
 export async function feedRate(
   client: Pick<MakerPublicClient, "readContract">,
   source: RateFeed,
@@ -48,6 +44,7 @@ export async function feedRate(
     args: [config],
   });
   const age = Math.floor(now / 1000) - Number(updatedAt);
-  if (!valid || rate <= 0n || age > maxAge || age < -AHEAD_S) throw new RatePaused();
+  if (!valid || rate <= 0n || age > maxAge || age < -AHEAD_S)
+    throw new Error("capability_unavailable");
   return rate;
 }

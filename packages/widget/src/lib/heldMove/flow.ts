@@ -55,8 +55,6 @@ export type SendOutcome =
   | { status: "offline" }
   /** Withdraw only: this op is given up, whether or not it was sent. Prepare again. */
   | { status: "expired" }
-  /** A sale at the live rate only: the rate can't be had now, and nothing was sent. */
-  | { status: "rate_paused" }
   | { status: "failed" };
 
 const POLL_MS = 6_000;
@@ -71,14 +69,13 @@ const POLL_MS = 6_000;
  *   `temporarily_unavailable` proves nothing went out; a plain 503 (load shedding), the
  *   Xochi API's `claim_service_unavailable` (Riddler timed out or was unreachable, maybe
  *   after a send) or a 429 says nothing about an earlier submit of the same hash.
- *   A sale at the live rate gives up after `PAUSED_TRIES` of them (`onUnavailable`), at once
- *   if the wait is long: nodes that disagree may soon agree, a price that is gone is not back
- *   within a poll or two.
  * - A 410 with `details.sent: false` is final: Riddler counts every copy of the op it was
  *   given, and says so only when none went out.
  * - 400, 401, 403 and any other 410 (`prepare_expired`) stop, and say nothing about an
  *   earlier submit.
- *   What a 410 means for a cash-out is `sendCashout`'s rule.
+ *   For a cash-out (`sendCashout`), a second open could be a second sale, so an open stays
+ *   pending until the chain settles it (`saleSettled`). A second Withdraw is harmless, and a
+ *   buyer coming or leaving is enough for its 410: it is `expired`, to be prepared again.
  * - Anything else (another 5xx, a body that does not parse) says nothing: pending.
  *
  * "Not sent" needs proof: a final answer, or a stop or running
@@ -88,7 +85,6 @@ const POLL_MS = 6_000;
 const STOPS: ReadonlySet<number> = new Set([400, 401, 403, 410]);
 const UNSENT: ReadonlySet<HeldCode> = new Set(["sale_paused", "active_intent_blocks_withdrawal"]);
 const POLLS = 20;
-const PAUSED_TRIES = 3;
 /** Seconds; a longer `retryAfter` is left to the user where the tries are few. */
 export const LONGEST_WAIT = 10;
 const failed = (): QuoteResult => ({ ok: false, refusal: null, offline: false });
@@ -192,13 +188,8 @@ export async function submitSigned(
   key: Hex,
   deps: Pick<HeldDeps, "client" | "sleep">,
   onSigned?: () => void,
-  /** What to report in place of the rules above. */
-  instead: {
-    /** On a 410; `unsent` when it says that the op never went out. */
-    onExpired?: (unsent: boolean) => SendOutcome;
-    /** On a lasting 503 `temporarily_unavailable` while nothing can have been sent. */
-    onUnavailable?: SendOutcome;
-  } = {},
+  /** What to report on a 410 in place of the rules above; `unsent` when it says so. */
+  onExpired?: (unsent: boolean) => SendOutcome,
 ): Promise<SendOutcome> {
   const signature = await signHash(prepared.userOpHash as Hex, key);
   const authorizationSignature = authorization
@@ -224,16 +215,12 @@ export async function submitSigned(
       if (status === 503 && answer.refusal && UNSENT.has(answer.refusal))
         return { status: "failed" };
       const unsent = status === 410 && "unsent" in answer && answer.unsent === true;
-      if (status === 410 && instead.onExpired) return instead.onExpired(unsent);
+      if (status === 410 && onExpired) return onExpired(unsent);
       if (status !== undefined && STOPS.has(status))
         return maybeSent && !unsent ? { status: "pending" } : { status: "failed" };
       if (status !== 503 && status !== 429) return { status: "pending" };
       const wait = "retryAfter" in answer ? answer.retryAfter : undefined;
       if (status !== 503 || answer.refusal !== "temporarily_unavailable") maybeSent = true;
-      else if (instead.onUnavailable && !maybeSent) {
-        const last = attempt + 1 >= PAUSED_TRIES || wait === undefined || wait > LONGEST_WAIT;
-        if (last) return instead.onUnavailable;
-      }
       await deps.sleep(wait === undefined ? POLL_MS : wait * 1000);
       continue;
     }

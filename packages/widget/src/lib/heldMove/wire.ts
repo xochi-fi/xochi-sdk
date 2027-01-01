@@ -89,18 +89,8 @@ export interface HeldPrepareRequest {
   proofIssuedAt: number;
 }
 
-/** What a sale at the live rate adds, all of it. */
-export interface HeldMarketRequest {
-  rateMode: "market";
-  spreadBps: number;
-  maxStaleness: number;
-  oracleAdapter: string;
-  oracleFeed: string;
-  oracleInvert: boolean;
-}
-
 /** A sale's terms as Riddler encodes them. */
-export interface HeldSaleRequest extends Partial<HeldMarketRequest> {
+export interface HeldSaleRequest {
   escrow: string;
   paymentMethod: string;
   payeeDetails: string;

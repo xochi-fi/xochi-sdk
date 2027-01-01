@@ -35,12 +35,6 @@ const seconds = z
   .positive()
   .max(2 ** 32 - 1);
 
-/** A currency sold at the live rate: how far under it the floor goes, and the feed's age. */
-const marketSchema = z.object({
-  floor: z.object({ defaultBelowBps: share }),
-  maxStaleness: z.object({ default: seconds }),
-});
-
 /**
  * Each fee limit comes in dollars and in base units at Riddler's own USDC price, which it
  * checks a fee by. The units are null while it has no price: it then takes USDC for a dollar.
@@ -58,27 +52,17 @@ const termsSchema = z
     maxAboveReferenceBps: z.number().int().nonnegative(),
     usdFeedMaxStaleness: seconds,
     rateModes: z.record(z.string(), z.array(z.string())),
-    market: marketSchema.nullable().catch(null),
     openMaxFeeUsd: dollars,
     openMaxFee: feeUnits,
     maxFeeBps: share,
   })
-  .transform(({ apps, rateModes, market, openMaxFeeUsd, openMaxFee, ...limits }) => {
-    const sold = (currency: string, mode: string) =>
-      Object.keys(apps).filter(
-        (app) => apps[app]!.includes(currency) && rateModes[currency]?.includes(mode),
-      );
-    return {
-      ...limits,
-      openMaxFee: openMaxFee ?? openMaxFeeUsd,
-      apps: sold("USD", "fixed"),
-      euro: market && {
-        apps: sold("EUR", "market"),
-        floorBelowBps: market.floor.defaultBelowBps,
-        maxStaleness: market.maxStaleness.default,
-      },
-    };
-  });
+  .transform(({ apps, rateModes, openMaxFeeUsd, openMaxFee, ...limits }) => ({
+    ...limits,
+    openMaxFee: openMaxFee ?? openMaxFeeUsd,
+    apps: Object.keys(apps).filter(
+      (app) => apps[app]!.includes("USD") && rateModes.USD?.includes("fixed"),
+    ),
+  }));
 
 const withdrawTermsSchema = z
   .object({
@@ -111,19 +95,9 @@ export interface CashoutTerms {
   maxAboveReferenceBps: number;
   /** The oldest answer of the USDC/USD feed, that reference, to go by, in seconds. */
   usdFeedMaxStaleness: number;
-  /** Sales in EUR at the live rate; null while there are none. */
-  euro: EuroTerms | null;
   /** What opening may cost: this share of the balance, in basis points, at most `openMaxFee`. */
   maxFeeBps: number;
   openMaxFee: bigint;
-}
-
-export interface EuroTerms {
-  apps: readonly string[];
-  /** How far under the live rate the least a buyer pays is set, in basis points. */
-  floorBelowBps: number;
-  /** Buyers can come while the feed's answer is at most this old, in seconds. */
-  maxStaleness: number;
 }
 
 /**

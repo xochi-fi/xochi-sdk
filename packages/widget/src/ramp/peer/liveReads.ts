@@ -685,16 +685,6 @@ export function createDefaultMakerReads(options: {
   const result = {
     reads,
     makerEvidence,
-    /**
-     * The deposit `hash` opened for this wallet, from the escrow's event alone: a smart
-     * account's transaction is sent by a bundler, so `from` and `to` say nothing.
-     */
-    async createdDeposit(hash: Hex): Promise<string> {
-      await block();
-      const receipt = await client.getTransactionReceipt({ hash });
-      if (receipt.status !== "success" || !same(receipt.transactionHash, hash)) broken();
-      return creationId(receipt.logs, options.wallet).depositId;
-    },
     async executionTerms(intent: RampIntent, rail: string) {
       const request = parseRamp(intent);
       if (!request.ok || request.value.kind !== "intent") broken();
@@ -773,8 +763,6 @@ export function createDefaultMakerReads(options: {
       deposit: (id: string, owner: string, signal?: AbortSignal) =>
         scoped(signal, (s) => s.reads.deposit(id, owner)),
     },
-    createdDeposit: (hash: Hex, signal?: AbortSignal) =>
-      scoped(signal, (s) => s.createdDeposit(hash)),
     executionTerms: (intent: RampIntent, rail: string, signal?: AbortSignal) =>
       scoped(signal, (s) => s.executionTerms(intent, rail)),
     makerEvidence: (

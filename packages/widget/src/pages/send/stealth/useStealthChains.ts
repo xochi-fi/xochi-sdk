@@ -5,7 +5,7 @@ import type { PublicClient } from "viem";
 import { listedTokenInfo } from "../../../lib/tokenInfo.js";
 import { ERC5564_NATIVE_TOKEN } from "@xochi/signer";
 import { pendingReads } from "../../../lib/heldMove/deps.js";
-import { openedDeposits } from "../../../ramp/offramp/privateSale.js";
+import { openedDeposits } from "../../../ramp/offramp/escrowSales.js";
 import { isCashoutUsdc } from "../../../ramp/peer/cashoutMarket.js";
 import { SALE_USDC } from "./cashout/saleRows.js";
 import type { TokenInfo } from "./rows.js";

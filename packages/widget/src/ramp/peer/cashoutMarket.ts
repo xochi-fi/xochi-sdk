@@ -21,10 +21,10 @@ export interface CashoutMarket {
   escrow: Address;
   usdc: Address;
   gatingService: Address;
-  /** Peer's Chainlink adapter: the escrow and this app both read the feeds through it. */
+  /** Peer's Chainlink adapter: this app reads the feed through it. */
   adapter: Address;
-  /** Fiat per dollar or, for USD, dollars per USDC. A currency without one is not sold. */
-  feeds: { USD: RateFeed; EUR?: RateFeed };
+  /** Dollars per USDC. */
+  usdFeed: RateFeed;
 }
 
 export const CASHOUT_MARKETS = {
@@ -36,10 +36,7 @@ export const CASHOUT_MARKETS = {
     // The one Peer's SDK sells with (`getSpreadOracleConfig`) and the only one Riddler takes.
     // `getContracts` lists another with the same code.
     adapter: "0xfc81D1b5841e697973AF3072fc8E03Af76cb39EF",
-    feeds: {
-      USD: { feed: "0x7e860098F58bBFC8648a4311b374B1D669a2bc6B", invert: false },
-      EUR: { feed: "0xc91D87E81faB8f93699ECf7Ee9B44D11e1D53F0F", invert: true },
-    },
+    usdFeed: { feed: "0x7e860098F58bBFC8648a4311b374B1D669a2bc6B", invert: false },
   },
   84532: {
     chainId: 84532,
@@ -49,7 +46,7 @@ export const CASHOUT_MARKETS = {
     usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     gatingService: zeroAddress,
     adapter: "0x43608D2aC2B25D58F16F7C113cC64e4DE8567FB9",
-    feeds: { USD: { feed: "0xd30e2101a97dcbAeBCBC04F14C3f624E67A35165", invert: false } },
+    usdFeed: { feed: "0xd30e2101a97dcbAeBCBC04F14C3f624E67A35165", invert: false },
   },
 } satisfies Record<typeof CASHOUT_CHAIN, CashoutMarket>;
 
@@ -79,7 +76,7 @@ const servedSchema = z.object({
  */
 export function servedMarket(markets: unknown): { opens: boolean; withdraws: boolean } {
   if (markets === undefined || markets === null) return { opens: true, withdraws: true };
-  const { chainId, escrow, usdc, gatingService, adapter, feeds } = cashoutMarket();
+  const { chainId, escrow, usdc, gatingService, adapter, usdFeed } = cashoutMarket();
   const market = (markets as Record<string, unknown>)[chainId];
   const back = servedSchema.pick({ escrow: true, token: true }).safeParse(market);
   const withdraws =
@@ -92,7 +89,7 @@ export function servedMarket(markets: unknown): { opens: boolean; withdraws: boo
       served.success &&
       isSame(served.data.gatingService, gatingService) &&
       isSame(served.data.oracleAdapter, adapter) &&
-      isSame(served.data.oracleFeeds.USD.address, feeds.USD.feed) &&
-      served.data.oracleFeeds.USD.invert === feeds.USD.invert,
+      isSame(served.data.oracleFeeds.USD.address, usdFeed.feed) &&
+      served.data.oracleFeeds.USD.invert === usdFeed.invert,
   };
 }

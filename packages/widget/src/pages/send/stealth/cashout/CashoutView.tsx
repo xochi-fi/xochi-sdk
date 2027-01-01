@@ -15,17 +15,9 @@ export type CashoutState =
   | { status: "refused"; words: string; retry: boolean }
   /**
    * `stays` is left at the address; `gets` is what the sale brings, as shown ("≈ 19.98 USD").
-   * At the live rate that is only today's value: `market` has the rate now and the floor.
    * `linked`: another address already sold to this account, so that warning is highlighted.
    */
-  | {
-      status: "ready";
-      fee: bigint;
-      stays: bigint;
-      gets: string;
-      linked?: boolean;
-      market?: { rate: string; min: string };
-    };
+  | { status: "ready"; fee: bigint; stays: bigint; gets: string; linked?: boolean };
 
 export function CashoutView({
   row,
@@ -113,12 +105,6 @@ export function CashoutView({
       )}
       {state.status === "ready" && (
         <dl className="stealth-send__facts">
-          {state.market && (
-            <div>
-              <dt>{COPY.market}</dt>
-              <dd>{state.market.rate}</dd>
-            </div>
-          )}
           <div>
             <dt>{COPY.fee}</dt>
             <dd>
@@ -135,16 +121,7 @@ export function CashoutView({
             <dt>{COPY.youGet}</dt>
             <dd>{state.gets}</dd>
           </div>
-          {state.market && (
-            <div>
-              <dt>{COPY.min}</dt>
-              <dd>{state.market.min}</dd>
-            </div>
-          )}
         </dl>
-      )}
-      {state.status === "ready" && state.market && (
-        <p className="stealth-send__note">{COPY.rateAtSale}</p>
       )}
       {app !== null && (
         <div id={`${id}-warn`} className="stealth-send__warn">

@@ -5,12 +5,11 @@
  * `P''` is the depositor, so an unsold sale returns only to it. Every call is rebuilt here
  * from the terms the screen shows and compared byte for byte: the approve to the pinned
  * paymaster for exactly `feeCap`, the approve to Peer's escrow for exactly the amount sold,
- * and `createDeposit` with one payout hash, app, currency and minimum rate, the pinned price
- * feed or none, no deposit delegate and no attribution suffix (a referral code would publicly mark the sale as ours).
+ * and `createDeposit` with one payout hash, app, currency and fixed rate, no price
+ * feed, no deposit delegate and no attribution suffix (a referral code would publicly mark the sale as ours).
  */
 
 import {
-  concat,
   encodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
@@ -21,8 +20,7 @@ import {
   type Hex,
 } from "viem";
 import type { Eip7702AuthorizationRequest, StealthKeys } from "@xochi/signer";
-import { isCashoutUsdc, type RateFeed } from "../../ramp/peer/cashoutMarket.js";
-import { feedConfig } from "../../ramp/peer/oracle.js";
+import { isCashoutUsdc } from "../../ramp/peer/cashoutMarket.js";
 import type { HeldPayment } from "../restealth.js";
 import type { CashoutTerms, WithdrawTerms } from "./capabilities.js";
 import type { HeldAnswer } from "./client.js";
@@ -76,15 +74,7 @@ const ESCROW_ABI = parseAbi([
   "function withdrawDeposit(uint256 depositId)",
 ]);
 
-/** A sale at the live rate: the escrow asks the feed when each buyer comes. */
-export interface MarketRate extends RateFeed {
-  adapter: Address;
-  spreadBps: number;
-  /** No new buyer can come while the feed's answer is older, in seconds. */
-  maxStaleness: number;
-}
-
-/** A sale as shown and signed. Escrow, gating service, guardian, adapter and feed are pins. */
+/** A sale as shown and signed. Escrow, gating service and guardian are pins. */
 export interface SaleTerms {
   escrow: Address;
   paymentMethod: Hex;
@@ -97,8 +87,6 @@ export interface SaleTerms {
   intentMin: bigint;
   intentMax: bigint;
   intentGuardian: Address;
-  /** Absent for a fixed rate, `minConversionRate`; else that is the least a buyer pays. */
-  market?: MarketRate;
 }
 
 export type CashoutAction =
@@ -163,14 +151,12 @@ export const createDepositData = (token: string, terms: SaleTerms): Hex =>
             {
               code: terms.currency,
               minConversionRate: terms.minConversionRate,
-              oracleRateConfig: terms.market
-                ? {
-                    adapter: terms.market.adapter,
-                    adapterConfig: feedConfig(terms.market),
-                    spreadBps: terms.market.spreadBps,
-                    maxStaleness: terms.market.maxStaleness,
-                  }
-                : { adapter: zeroAddress, adapterConfig: "0x", spreadBps: 0, maxStaleness: 0 },
+              oracleRateConfig: {
+                adapter: zeroAddress,
+                adapterConfig: "0x",
+                spreadBps: 0,
+                maxStaleness: 0,
+              },
             },
           ],
         ],
@@ -241,13 +227,10 @@ export function verifyCashout({ row, action, prepared }: CashoutQuote, pins: Pin
   );
 }
 
-const MARKET_MODE = 1;
-
 /** What the ownership proof binds of the action: the deposit, or a hash of every sale term. */
 function details(action: CashoutAction): string {
   if (action.kind === "withdraw") return `${action.escrow.toLowerCase()}:${action.depositId}`;
   const { terms } = action;
-  const { market } = terms;
   const sale = encodeAbiParameters(
     [
       { type: "address" },
@@ -274,34 +257,12 @@ function details(action: CashoutAction): string {
       terms.intentGuardian,
     ],
   );
-  if (!market) return keccak256(sale);
-  // Every value is static, so the two encodings joined are the encoding of all sixteen.
-  const live = encodeAbiParameters(
-    [
-      { type: "uint8" },
-      { type: "int16" },
-      { type: "uint32" },
-      { type: "address" },
-      { type: "address" },
-      { type: "bool" },
-    ],
-    [
-      MARKET_MODE,
-      market.spreadBps,
-      market.maxStaleness,
-      market.adapter,
-      market.feed,
-      market.invert,
-    ],
-  );
-  return keccak256(concat([sale, live]));
+  return keccak256(sale);
 }
 
 export const cashoutChallenge = (row: HeldPayment, action: CashoutAction, issuedAt: number) =>
   [
-    action.kind === "open" && action.terms.market
-      ? "xochi-held-cashout-v2"
-      : "xochi-held-cashout-v1",
+    "xochi-held-cashout-v1",
     String(row.chainId),
     row.address.toLowerCase(),
     row.token.toLowerCase(),
@@ -318,7 +279,6 @@ function requestBody(action: CashoutAction) {
       depositId: action.depositId.toString(),
     };
   const { terms } = action;
-  const { market } = terms;
   return {
     action: "open" as const,
     sale: {
@@ -332,14 +292,6 @@ function requestBody(action: CashoutAction) {
       intentMin: terms.intentMin.toString(),
       intentMax: terms.intentMax.toString(),
       intentGuardian: terms.intentGuardian.toLowerCase(),
-      ...(market && {
-        rateMode: "market" as const,
-        spreadBps: market.spreadBps,
-        maxStaleness: market.maxStaleness,
-        oracleAdapter: market.adapter.toLowerCase(),
-        oracleFeed: market.feed.toLowerCase(),
-        oracleInvert: market.invert,
-      }),
     },
   };
 }
@@ -420,13 +372,8 @@ export async function quoteCashout(
 }
 
 /**
- * Checks the whole op again, then signs exactly it with the held key and sends it.
- *
- * A 410 says nothing about whether the op was sent, unless it says `sent: false`: an open has
- * then failed, and a fresh one is safe. Otherwise a second open could be a second sale, so an
- * open stays pending until the chain settles it (`saleSettled`). A second Withdraw is
- * harmless, and a buyer coming or leaving is enough for its 410: it is `expired`, for the
- * caller to prepare and sign again.
+ * Checks the whole op again, then signs exactly it with the held key and sends it. What each
+ * answer means: `flow.ts`.
  */
 export async function sendCashout(
   quote: CashoutQuote,
@@ -443,11 +390,7 @@ export async function sendCashout(
   }
   const authorization: Eip7702AuthorizationRequest | null = check.authorization;
   const { action } = quote;
-  return submitSigned(quote.prepared, authorization, key, deps, undefined, {
-    onExpired: (unsent) => ({
-      status: action.kind === "withdraw" ? "expired" : unsent ? "failed" : "pending",
-    }),
-    ...(action.kind === "open" &&
-      action.terms.market && { onUnavailable: { status: "rate_paused" } }),
-  });
+  return submitSigned(quote.prepared, authorization, key, deps, undefined, (unsent) => ({
+    status: action.kind === "withdraw" ? "expired" : unsent ? "failed" : "pending",
+  }));
 }

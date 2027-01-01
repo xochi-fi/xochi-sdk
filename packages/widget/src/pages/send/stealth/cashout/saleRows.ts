@@ -2,7 +2,7 @@ import type { TokenInfo } from "../rows.js";
 import { STEALTH_SEND_COPY as COPY } from "../copy.js";
 import type { CashoutTerms, HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
 import { isCashoutUsdc } from "../../../../ramp/peer/cashoutMarket.js";
-import { PRIVATE_SALE_APPS, type SaleCurrency } from "../../../../ramp/offramp/privateSale.js";
+import { PRIVATE_SALE_APPS } from "../../../../ramp/offramp/privateSale.js";
 import type { StealthRow } from "../rows.js";
 import { saleOver, type StealthSale } from "./useStealthSales.js";
 
@@ -31,10 +31,8 @@ export const saleRow = (sale: StealthSale, onView: (sale: StealthSale) => void):
 };
 
 /** The apps offered here that the server takes too, in tile order. */
-export const saleApps = (terms: CashoutTerms | null, currency: SaleCurrency = "USD"): string[] => {
-  const taken = currency === "EUR" ? terms?.euro?.apps : terms?.apps;
-  return Object.keys(PRIVATE_SALE_APPS).filter((app) => taken?.includes(app));
-};
+export const saleApps = (terms: CashoutTerms | null): string[] =>
+  Object.keys(PRIVATE_SALE_APPS).filter((app) => terms?.apps.includes(app));
 
 /** A held payment this build can sell, once the server takes cash-outs. Its Send status still applies. */
 export const canCashOut = (row: StealthRow, flags: HeldMoveFlags): boolean =>
