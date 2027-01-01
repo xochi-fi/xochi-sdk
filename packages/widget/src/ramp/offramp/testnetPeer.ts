@@ -13,15 +13,11 @@ import { escrowSales } from "./escrowSales.js";
 import {
   type createPrivatePeer,
   NO_GUARDIAN,
-  ownSales,
   PRIVATE_SALE_APPS,
   SALE_CURRENCY,
   SaleTooSmall,
   type PrivatePeer,
 } from "./privateSale.js";
-
-/** How many of the newest deposits are searched for ours: only our own tests open any. */
-const NEWEST = 200;
 
 export function createTestnetPeer(options: {
   publicClient: Parameters<typeof createPrivatePeer>[0]["publicClient"];
@@ -29,9 +25,9 @@ export function createTestnetPeer(options: {
   const client = options.publicClient as unknown as PublicClient;
   const { chainId, escrow, gatingService, usdFeed } = cashoutMarket();
   if (chainId !== 84532) throw new Error("capability_unavailable");
-  const onChain = escrowSales(client);
 
   return {
+    ...escrowSales(client),
     escrow,
     async terms(_address, app, _name, amount, limits) {
       const method = getPaymentMethodsCatalog(8453, "production")[app]?.paymentMethodHash;
@@ -52,13 +48,6 @@ export function createTestnetPeer(options: {
         ...range,
         intentGuardian: NO_GUARDIAN,
       };
-    },
-    opened: onChain.opened,
-    facts: onChain.facts,
-    async openSales(addresses) {
-      if (addresses.length === 0) return { sales: [], whole: true };
-      const sales = ownSales(await onChain.newest(NEWEST), addresses);
-      return { sales: onChain.listed(sales), whole: true };
     },
   };
 }

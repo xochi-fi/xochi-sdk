@@ -238,6 +238,7 @@ function chain() {
           depositor: ours ? depositor : OTHER,
           remainingDeposits: ours ? left : 9n,
           outstandingIntentAmount: ours ? held : 0n,
+          acceptingIntents: left + held > 0n,
         };
       case "getDepositIntentHashes":
         return held > 0n ? [HASH] : [];
@@ -320,7 +321,7 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
   const peer = createTestnetPeer({ publicClient: client });
   const sale = { address: HELD.toLowerCase(), depositId: "1" };
   expect(await peer.opened(HELD, HASH)).toBe("1");
-  expect(await peer.openSales([HELD])).toEqual({ sales: [sale], whole: true });
+  expect(await peer.openSales([HELD])).toEqual([sale]);
 
   state.sale = { depositor: HELD, left: 3_000_000n, held: 2_000_000n };
   expect(await peer.facts(sale)).toEqual({
@@ -330,6 +331,7 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
     withdrawn: "0",
     swept: "0",
     activeIntents: 1,
+    stopped: false,
     block: 100n,
   });
 
@@ -347,6 +349,7 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
     withdrawn: "2999999",
     swept: "1",
     activeIntents: 0,
+    stopped: true,
     block: 5_000n,
   };
   expect(await peer.facts(sale)).toEqual(over);
@@ -355,7 +358,7 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
   // A node behind has nothing new to say.
   state.block = 5_009n;
   await expect(peer.facts(sale)).rejects.toThrow("peer_in_doubt");
-  expect(await peer.openSales([HELD])).toEqual({ sales: [], whole: true });
+  expect(await peer.openSales([HELD])).toEqual([]);
   // A page that never saw the sale open knows only that it is over, and nothing from a node
   // that has not seen it open either.
   const fresh = () => createTestnetPeer({ publicClient: client }).facts(sale);

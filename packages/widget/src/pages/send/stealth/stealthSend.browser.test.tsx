@@ -199,6 +199,7 @@ const saleFacts = (unmatched: string, filled = "0", activeIntents = 0) => ({
   withdrawn: "0",
   swept: "0",
   activeIntents,
+  stopped: false,
   block: 1n,
 });
 const sale = (

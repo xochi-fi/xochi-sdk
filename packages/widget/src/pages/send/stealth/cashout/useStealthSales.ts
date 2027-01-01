@@ -18,7 +18,7 @@ export interface StealthSale {
 export interface StealthSales {
   peer: PrivatePeer | null;
   sales: readonly StealthSale[];
-  /** Peer's list could not be read: an older open sale may be missing. */
+  /** The escrow could not be read: an open sale may be missing. */
   unchecked: boolean;
   refresh: () => void;
   /** An address a cash-out was just signed for: looked up from now on, landed or not. */
@@ -50,15 +50,15 @@ export const saleOver = (facts: SaleFacts | null): boolean => {
 };
 
 /**
- * The row holds only what opening its sale left behind: less than was put up, with nothing
- * withdrawn to it yet. It is listed again once the sale is over.
+ * The row holds only what opening its sale left behind: less than was put up, from a sale no
+ * Withdraw has stopped yet. It is listed again once one has, or the sale is over.
  */
 export const isSaleDust = (row: HeldPayment, sales: readonly StealthSale[]): boolean =>
   sales.some(
     ({ row: seller, facts }) =>
       heldId(seller) === heldId(row) &&
       !saleOver(facts) &&
-      (!facts || (BigInt(facts.withdrawn) === 0n && row.amount < saleSold(facts))),
+      (!facts || (!facts.stopped && row.amount < saleSold(facts))),
   );
 
 /**
@@ -79,8 +79,9 @@ export function heldNow(
 
 /**
  * Open sales of the user's held addresses, found again on any device: every address that
- * ever sent an op (`moved`) is matched against the open sales on Peer. Nothing is stored. This does not wait for the server to
- * take cash-outs: money on sale shows while its switches are off or can't be read.
+ * ever sent an op (`moved`) is looked up in the escrow on chain. Nothing is stored. This does
+ * not wait for the server to take cash-outs: money on sale shows while its switches are off or
+ * can't be read.
  */
 export function useStealthSales({
   authority,
@@ -164,9 +165,8 @@ export function useStealthSales({
     if (!peer || !key) return;
     let stale = false;
     peer.openSales(latest.current.map((row) => row.address)).then(
-      ({ sales: open, whole }) => {
+      (open) => {
         if (stale) return;
-        setUnchecked(!whole);
         for (const { address, depositId } of open) {
           const row = latest.current.find((row) => row.address.toLowerCase() === address);
           if (!row) continue;

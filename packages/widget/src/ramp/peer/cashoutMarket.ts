@@ -19,6 +19,11 @@ export interface RateFeed {
 export interface CashoutMarket {
   chainId: number;
   escrow: Address;
+  /**
+   * The oldest deposit searched for ours, pinned by hand: no build sold before it. Raising it
+   * hides older sales that are still open.
+   */
+  firstDeposit: bigint;
   usdc: Address;
   gatingService: Address;
   /** Peer's Chainlink adapter: this app reads the feed through it. */
@@ -31,6 +36,8 @@ export const CASHOUT_MARKETS = {
   8453: {
     chainId: 8453,
     escrow: "0x777777779d229cdF3110e9de47943791c26300Ef",
+    // The escrow's `depositCounter` on 1 January 2027, before any release could sell.
+    firstDeposit: 12_025n,
     usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     gatingService: "0x396D31055Db28C0C6f36e8b36f18FE7227248a97",
     // The one Peer's SDK sells with (`getSpreadOracleConfig`) and the only one Riddler takes.
@@ -42,6 +49,7 @@ export const CASHOUT_MARKETS = {
     chainId: 84532,
     // Riddler's copy of EscrowV2, and its CREATE2 copy of Peer's adapter (f62b2f1).
     escrow: "0x1867ca7B74d3143b80fA74b93f0Ae51Ebacf19Bc",
+    firstDeposit: 0n,
     // Circle's test USDC: symbol USDC, 6 decimals.
     usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     gatingService: zeroAddress,

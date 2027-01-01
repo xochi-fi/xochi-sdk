@@ -86,10 +86,14 @@ const ON: HeldMoveFlags = {
   withdrawTerms: { maxFeeBps: 500, feeFloor: 50_000n, reserve: 100_000n, maxFee: 250_000n },
 };
 
-/** Base and Peer, with at most one sale: 123, the held address's. */
+/** Our sale, in the second call that reads all deposits. */
+const FIRST = CASHOUT_MARKETS[8453].firstDeposit;
+const SALE = FIRST + 1_003n;
+
+/** Base and Peer, with at most one sale: the held address's. */
 class World {
   balance = held.amount;
-  sale: { remaining: bigint; outstanding: bigint } | null = null;
+  sale: { remaining: bigint; outstanding: bigint; stopped?: boolean } | null = null;
   /** What a Withdraw returned, and the block it did. */
   returned: { amount: bigint; block: bigint } | null = null;
   height = 100_000n;
@@ -104,9 +108,10 @@ class World {
   refuseName = false;
   /** Peer answers with another account's payout hash. */
   wrongPayee = false;
-  indexDown = false;
-  /** Peer's list of open sales does not have ours yet. */
-  indexLags = false;
+  /** The node refuses the read of all deposits. */
+  scanDown = false;
+  /** The first deposit ids of the calls that read all deposits. */
+  scans: bigint[] = [];
   nonce = 0n;
   /** Finality trails the latest block. */
   finalTime = 0;
@@ -122,7 +127,7 @@ class World {
   withdraw() {
     const { remaining, outstanding } = this.sale!;
     this.balance += remaining - 5_000n;
-    this.sale = { remaining: 0n, outstanding };
+    this.sale = { remaining: 0n, outstanding, stopped: true };
     this.returned = { amount: remaining, block: ++this.height };
   }
   /** The escrow forgets a deposit once it is empty. */
@@ -132,6 +137,7 @@ class World {
       depositor: remaining + outstanding > 0n ? held.address : zero,
       remainingDeposits: remaining,
       outstandingIntentAmount: outstanding,
+      acceptingIntents: remaining + outstanding > 0n && !this.sale?.stopped,
     };
   }
 
@@ -145,8 +151,11 @@ class World {
       blockTag === "finalized"
         ? { number: 100_400n, timestamp: BigInt(this.finalTime) }
         : { number: 101_000n, timestamp: 2n ** 40n },
-    multicall: async ({ contracts }: { contracts: { args: readonly [bigint] }[] }) =>
-      contracts.map(({ args }) => (args[0] === 123n ? this.deposit : OTHERS)),
+    multicall: async ({ contracts }: { contracts: { args: readonly [bigint] }[] }) => {
+      this.scans.push(contracts[0]!.args[0]);
+      if (this.scanDown) throw new Error("down");
+      return contracts.map(({ args }) => (args[0] === SALE ? this.deposit : OTHERS));
+    },
     getLogs: async ({
       event,
       ...query
@@ -158,7 +167,7 @@ class World {
       }
       this.logQueries.push(query);
       const inside = query.fromBlock <= this.openedAt && this.openedAt <= query.toBlock;
-      return this.sale && inside ? [{ args: { depositId: 123n } }] : [];
+      return this.sale && inside ? [{ args: { depositId: SALE } }] : [];
     },
     getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
       const event = contracts.abis.escrowV2!.find(
@@ -174,7 +183,7 @@ class World {
             topics: encodeEventTopics({
               abi: [event],
               eventName: "DepositReceived",
-              args: { depositId: 123n, depositor: held.address, token: USDC },
+              args: { depositId: SALE, depositor: held.address, token: USDC },
             }),
             data: encodeAbiParameters(
               event.inputs.filter((input) => !input.indexed),
@@ -213,7 +222,7 @@ class World {
         paused: false,
         balanceOf: this.balance,
         getNonce: this.nonce,
-        depositCounter: 124n,
+        depositCounter: SALE + 1n,
         getDeposit: this.deposit,
         getDepositIntentHashes: this.sale?.outstanding ? [HASH] : [],
         getExpiredIntents: [[], 0n],
@@ -235,28 +244,7 @@ class World {
       return this.refuseName
         ? Response.json({ success: false, message: "not found" }, { status: 400 })
         : Response.json({ success: true, responseObject: { hashedOnchainId: this.payee(body) } });
-    if (!url.includes("indexer")) throw new Error(`unexpected request ${url}`);
-    if (this.indexDown) return new Response("", { status: 500 });
-    if (!body.includes("OpenSales")) throw new Error(`unexpected query ${body}`);
-    const { depositor, remainingDeposits, outstandingIntentAmount } = this.deposit;
-    const row = (depositId: string, depositor: string, left = [9n, 0n]) => ({
-      depositId,
-      depositor,
-      remainingDeposits: String(left[0]),
-      outstandingIntentAmount: String(left[1]),
-      totalAmountTaken: "0",
-      totalWithdrawn: String(this.returned?.amount ?? 0n),
-    });
-    return Response.json({
-      data: {
-        Deposit: [
-          ...(depositor === held.address && !this.indexLags
-            ? [row("123", depositor, [remainingDeposits, outstandingIntentAmount])]
-            : []),
-          row("122", SOURCE),
-        ],
-      },
-    });
+    throw new Error(`unexpected request ${url}`);
   };
 
   /** Peer hashes a Revolut tag as sent; its rule for the others is not public. */
@@ -393,7 +381,7 @@ describe("cash out", () => {
     const names = world.requests.filter((r) => r.url.endsWith("/v2/makers/create"));
     expect(names).toHaveLength(1);
     expect(names[0]!.body).toContain('"alice"');
-    // Peer's server, its index, this device's storage and Riddler's request.
+    // Peer's server, this device's storage and Riddler's request.
     for (const { url, headers, body } of world.requests)
       expect(holds(url + headers + body, WALLET), url).toBe(false);
     expect(holds(stored(), WALLET)).toBe(false);
@@ -401,14 +389,8 @@ describe("cash out", () => {
     expect(holds(JSON.stringify(riddler.requests), WALLET)).toBe(false);
     // Riddler gets the payout hash, never the name.
     expect(JSON.stringify(riddler.requests).toLowerCase()).not.toContain("alice");
-    // Nor does its index learn which addresses or sales are ours: it only lists them all.
-    const listed = world.requests.filter((r) => r.url.includes("indexer"));
-    expect(listed.length).toBeGreaterThan(0);
-    for (const { body } of listed) {
-      expect(body).toContain("OpenSales");
-      expect(body).not.toContain("123");
-      expect(holds(body, held.address)).toBe(false);
-    }
+    // Peer's index is not asked at all.
+    expect(world.requests).toEqual(names);
 
     press("Back");
     expect(screen.getByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
@@ -452,7 +434,9 @@ describe("cash out", () => {
     // What opening left behind is not a payment of its own.
     press("Withdraw");
     expect(await screen.findByText("19.645 USDC")).toBeTruthy();
-    expect(riddler.requests.cashout).toMatchObject([{ action: "withdraw", depositId: "123" }]);
+    expect(riddler.requests.cashout).toMatchObject([
+      { action: "withdraw", depositId: String(SALE) },
+    ]);
     await act(async () => press("Withdraw"));
     expect(await screen.findByRole("status")).toHaveProperty(
       "textContent",
@@ -500,29 +484,44 @@ describe("cash out", () => {
     fireEvent.click(await screen.findByRole("button", { name: "View 19.65 USDC, Base" }));
   };
 
-  it.each([
-    ["down", { indexDown: true }, true],
-    ["behind", { indexLags: true }, false],
-  ])("finds a sale on chain and withdraws it while Peer's index is %s", async (_n, peer, says) => {
+  it("finds a sale with no request to Peer, by reading every deposit since the pinned one", async () => {
     world.open();
-    Object.assign(world, peer);
-    mount({ rows: empty, stub: { feeCap: 5_000n } });
+    mount({ rows: empty });
     await openSale();
-    press("Back");
-    expect(screen.queryByText("Sales not checked.") !== null).toBe(says);
-    await openSale();
-    press("Withdraw");
-    expect(await screen.findByText("19.645 USDC")).toBeTruthy();
-    await act(async () => press("Withdraw"));
-    expect(await screen.findByText("Withdrawn", { exact: false })).toBeTruthy();
+    expect(world.scans).toEqual([FIRST, FIRST + 1_000n]);
+    expect(world.requests).toEqual([]);
   });
 
-  it("says when older sales could not be read, and reads them again", async () => {
+  it("asks Peer nothing and says nothing for someone who never sold", async () => {
+    const { view } = mount({ rows: { held: [held], moved: [{ ...held, amount: 0n }] } });
+    await waitFor(() => expect(world.scans).toHaveLength(2));
+    await act(async () => undefined);
+    expect(view.container.textContent).not.toMatch(/Sales not checked|Selling/);
+    cleanup();
+    // Nothing ever left a private address: the escrow is not read either.
+    world.scanDown = true;
+    const { view: fresh } = mount();
+    await act(async () => undefined);
+    expect(fresh.container.textContent).not.toContain("Sales not checked.");
+    expect(world.scans).toHaveLength(2);
+    expect(world.requests).toEqual([]);
+  });
+
+  it("shows only what is left of a partly sold sale after a reload", async () => {
     world.open();
-    world.indexDown = true;
+    world.sale = { remaining: 5_000_000n, outstanding: 0n };
+    mount({ rows: empty });
+    fireEvent.click(await screen.findByRole("button", { name: "View 5 USDC, Base" }));
+    expect(screen.getByText("Finding a buyer")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+  });
+
+  it("says when sales could not be read, and reads them again", async () => {
+    world.open();
+    world.scanDown = true;
     mount({ rows: empty });
     await screen.findByText("Sales not checked.");
-    world.indexDown = false;
+    world.scanDown = false;
     press("Try again");
     expect(await screen.findByRole("button", { name: "View 19.65 USDC, Base" })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Sales not checked.")).toBeNull());
@@ -562,37 +561,6 @@ describe("cash out", () => {
     expect(await terms("revolut", "@Alice")).toMatchObject({
       payeeDetails: "0x9c0257114eb9399a2985f8e75dad7600c5d89fe3824ffa99ec1c3eb8bf3b0501",
     });
-  });
-
-  it("misses no sale when another one closes between two pages of Peer's list", async () => {
-    const all = Array.from({ length: 1_001 }, (_, i) => 5_000 - i);
-    const before: string[] = [];
-    const fetchPage = async (_url: unknown, init?: RequestInit) => {
-      const { variables } = JSON.parse(String(init!.body)) as { variables: { before: string } };
-      before.push(variables.before);
-      const Deposit = all
-        .filter((id) => BigInt(id) < BigInt(variables.before))
-        .slice(0, 1_000)
-        .map((id) => ({
-          depositId: String(id),
-          depositor: id === 4_000 ? held.address : SOURCE,
-          remainingDeposits: "9",
-          outstandingIntentAmount: "0",
-          totalAmountTaken: "0",
-          totalWithdrawn: "0",
-        }));
-      all.shift();
-      return Response.json({ data: { Deposit } });
-    };
-    const peer = createPrivatePeer({
-      publicClient: world.client as never,
-      fetch: fetchPage as typeof fetch,
-    });
-    expect(await peer.openSales([held.address])).toEqual({
-      sales: [{ address: held.address, depositId: "4000" }],
-      whole: true,
-    });
-    expect(before[1]).toBe("4001");
   });
 
   it("signs nothing when Peer refuses the name or USDC is far from a dollar", async () => {
@@ -675,9 +643,8 @@ describe("cash out", () => {
     expect(ranges()).toEqual([[100_000n, 100_400n]]);
   });
 
-  it.each(["early", "final"])("finds the sale a 410 hid, index lagging (%s)", async (when) => {
+  it.each(["early", "final"])("finds the sale a 410 hid (%s)", async (when) => {
     const { until } = await signedThenGone();
-    world.indexLags = true;
     world.open();
     if (when === "early") world.nonce = 1n;
     else world.finalTime = until + 1;
@@ -862,8 +829,7 @@ describe("cash out", () => {
 
   it("lists what a partial Withdraw brought back while the sale is still open", async () => {
     world.open();
-    world.sale = { remaining: 0n, outstanding: 15_000_000n };
-    world.returned = { amount: 4_650_000n, block: 99_000n };
+    world.sale = { remaining: 0n, outstanding: 15_000_000n, stopped: true };
     world.balance = 4_990_000n;
     const row = { ...held, amount: world.balance };
     mount({ rows: { held: [row], moved: [row] } });

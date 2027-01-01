@@ -1,7 +1,6 @@
 /**
- * Sales as Peer's escrow itself has them (item 719), on Base and on Riddler's copy. Withdraw
- * needs nothing else, so it works while Peer's index is down or behind, and following a sale
- * tells Peer nothing.
+ * Sales as Peer's escrow itself has them (item 719), on Base and on Riddler's copy: finding,
+ * following and withdrawing one needs nothing else, and tells Peer nothing.
  */
 
 import {
@@ -31,6 +30,8 @@ export interface SaleFacts {
   /** A last bit the escrow sent to Peer when it closed the sale. */
   swept: string;
   activeIntents: number;
+  /** Closed to new buyers, as a Withdraw leaves a sale that one still holds a part of. */
+  stopped: boolean;
   /** The block all this is from. */
   block: bigint;
 }
@@ -39,9 +40,6 @@ export interface OpenSale {
   address: string;
   depositId: string;
 }
-
-/** An open sale as a list has it: what is left, and what has moved out of it. */
-export type ListedSale = OpenSale & { left: bigint; filled: bigint; withdrawn: bigint };
 
 const VIEWS = parseAbi([
   "struct Range { uint256 min; uint256 max; }",
@@ -55,7 +53,7 @@ const VIEWS = parseAbi([
 /** Under the range every public RPC takes for one `eth_getLogs`; about an hour of blocks. */
 const LOG_BLOCKS = 2_000n;
 /** Deposits read in one call. */
-const BATCH = 1_000;
+const BATCH = 1_000n;
 
 /** The escrow's events `name` matching `args` in these blocks, both included. */
 async function escrowEvents<Args>(
@@ -106,15 +104,15 @@ export async function openedDeposits(
 const least = (a: bigint, b: bigint) => (a < b ? a : b);
 
 export function escrowSales(client: PublicClient) {
-  const { escrow } = cashoutMarket();
+  const { escrow, firstDeposit } = cashoutMarket();
   const views = { address: escrow, abi: VIEWS } as const;
   /**
-   * Each sale as last read here or, without a block, as a list had it. The escrow keeps no
-   * history and forgets a deposit once it is empty, so what moved since is told by its events.
+   * Each sale as last read here. The escrow keeps no history and forgets a deposit once it is
+   * empty, so what moved since is told by its events; what moved before is not known.
    */
   const known = new Map<
     string,
-    { block?: bigint; left: bigint; filled: bigint; withdrawn: bigint; swept: bigint }
+    { block: bigint; left: bigint; filled: bigint; withdrawn: bigint; swept: bigint }
   >();
 
   return {
@@ -131,38 +129,33 @@ export function escrowSales(client: PublicClient) {
       return own.args.depositId.toString();
     },
 
-    /** Takes a list's word for what moved before this page read the sale. */
-    listed(sales: readonly ListedSale[]): OpenSale[] {
-      return sales.map(({ address, depositId, left, filled, withdrawn }) => {
-        if (!known.has(depositId)) known.set(depositId, { left, filled, withdrawn, swept: 0n });
-        return { address, depositId };
-      });
-    },
-
-    /** The open ones of the newest `count` deposits, whoever's. */
-    async newest(count: number): Promise<ListedSale[]> {
-      const next = Number(await client.readContract({ ...views, functionName: "depositCounter" }));
-      const ids = Array.from({ length: Math.min(count, next) }, (_, i) => BigInt(next - 1 - i));
-      const found: ListedSale[] = [];
-      for (let at = 0; at < ids.length; at += BATCH) {
-        const batch = ids.slice(at, at + BATCH);
+    /**
+     * The open sales of `addresses`: every deposit since `firstDeposit` is read and matched here,
+     * so the search tells the node nothing of ours (following a sale does). Rejects when any
+     * could not be read.
+     */
+    async openSales(addresses: readonly string[]): Promise<OpenSale[]> {
+      if (addresses.length === 0) return [];
+      const own = new Set(addresses.map((address) => address.toLowerCase()));
+      const next = await client.readContract({ ...views, functionName: "depositCounter" });
+      if (next < firstDeposit) throw new Error("peer_in_doubt");
+      const found: OpenSale[] = [];
+      for (let from = firstDeposit; from < next; from += BATCH) {
+        const ids = Array.from(
+          { length: Number(least(BATCH, next - from)) },
+          (_, i) => from + BigInt(i),
+        );
         const deposits = await client.multicall({
           allowFailure: false,
           batchSize: 0,
-          contracts: batch.map(
+          contracts: ids.map(
             (id) => ({ ...views, functionName: "getDeposit", args: [id] }) as const,
           ),
         });
         deposits.forEach(({ depositor, remainingDeposits, outstandingIntentAmount }, i) => {
-          const left = remainingDeposits + outstandingIntentAmount;
-          if (left > 0n)
-            found.push({
-              address: depositor.toLowerCase(),
-              depositId: String(batch[i]),
-              left,
-              filled: 0n,
-              withdrawn: 0n,
-            });
+          const address = depositor.toLowerCase();
+          if (own.has(address) && remainingDeposits + outstandingIntentAmount > 0n)
+            found.push({ address, depositId: String(ids[i]) });
         });
       }
       return found;
@@ -193,17 +186,15 @@ export function escrowSales(client: PublicClient) {
       let { filled, withdrawn, swept } = last ?? { filled: 0n, withdrawn: 0n, swept: 0n };
       const gone = last ? last.left - left : 0n;
       // A node behind the last read has nothing new to say.
-      if (last && (gone < 0n || block < (last.block ?? 0n))) throw new Error("peer_in_doubt");
+      if (last && (gone < 0n || block < last.block)) throw new Error("peer_in_doubt");
       let told = true;
-      if (gone > 0n) {
-        // A list can trail the chain, but not by an hour.
-        const from = last?.block === undefined ? block - LOG_BLOCKS + 1n : last.block + 1n;
+      if (last && gone > 0n) {
         const sum = (name: string) =>
           escrowEvents<{ amount?: bigint; dustAmount?: bigint }>(
             client,
             name,
             { depositId: id },
-            from,
+            last.block + 1n,
             block,
           ).then((events) => events.reduce((n, e) => n + (e.amount ?? e.dustAmount ?? 0n), 0n));
         try {
@@ -227,6 +218,7 @@ export function escrowSales(client: PublicClient) {
         withdrawn: String(withdrawn),
         swept: String(swept),
         activeIntents: hashes.length,
+        stopped: !now.acceptingIntents,
         block,
       };
     },
@@ -245,6 +237,6 @@ export function salePhase(facts: SaleFacts): MakerPhase {
   return facts.activeIntents > 0 ? "matched" : "awaiting_buyer";
 }
 
-/** What was put up for sale. */
+/** What was put up for sale, as far as this page saw it: after a reload, what was left by then. */
 export const saleSold = (facts: SaleFacts) =>
   BigInt(facts.remaining) + BigInt(facts.filled) + BigInt(facts.withdrawn) + BigInt(facts.swept);
