@@ -544,6 +544,30 @@
   animation: errorSlide 0.2s ease-out;
 }
 
+/* Keep short answers beside Retry. The unbroken tag sets the wrap point,
+   then breaks inside the full row once Retry has moved below it. */
+.error-display--tag-lookup {
+  flex-wrap: wrap;
+  margin-top: 4px;
+  padding-top: 6px;
+  row-gap: 6px;
+
+  & .error-title {
+    line-height: 17px;
+  }
+
+  & .error-content {
+    flex-basis: min-content;
+    min-width: 0;
+  }
+
+  & .error-text {
+    margin-top: 0;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+}
+
 /* Guidance, not a failure. The user asked for something they can have and this
    says how to reach it, so it takes the gold accent this system uses for
    available things instead of the negative wash above. Rendering "here is how

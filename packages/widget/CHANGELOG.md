@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- On small phones, the Candidate D Swap review keeps approval details above the buttons, highlights network checks and offers Refresh with Confirm disabled when the quote expires.
+- In classic Swap, long zk.money tag lookup errors wrap above the Retry lookup button so it stays in view.
+
 ## [0.22.1] - 2027-01-01
 
 Pins `@xochi/client` 0.17.0 for the read-only `USDC_E_ADDRESSES` export.

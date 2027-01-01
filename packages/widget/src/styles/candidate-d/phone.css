@@ -634,6 +634,167 @@
   }
 }
 
+/* SwapPanel selects the compact approval markup through 400px. Keep the
+   sheet's sticky header, sticky actions and native scroll on shorter hosts. */
+:root[data-look="candidate-d"] .swap-flow-modal--confirm.swap-flow-modal.cd-approval {
+  & > .modal-header {
+    padding: 4px 12px;
+    gap: 8px;
+  }
+  & .modal-title {
+    margin-right: auto;
+  }
+  & > .swap-flow-notice {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 0;
+    border-width: 0 0 1px;
+    justify-content: space-between;
+    color: var(--cd-warn);
+    text-wrap: balance;
+  }
+  & > .swap-flow-notice:has(button) {
+    padding: 4px 8px 4px 12px;
+  }
+  & .swap-flow-notice .btn--primary {
+    padding-inline: 14px;
+    min-height: 44px;
+  }
+  & > .tx-preview-body {
+    padding: 9px 12px 0;
+  }
+
+  /* Keep the reading order. Both badges occupy the first column, alongside
+     the full debit and the qualified payout, even when either wraps. */
+  & .flow-line {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 0 10px;
+  }
+  & .flow-line > b:first-of-type {
+    grid-area: 1/2;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+  & .flow-line > .token-mark {
+    grid-area: 1/1;
+  }
+  & .flow-arrow {
+    grid-area: 2/1;
+    transform: rotate(90deg);
+    justify-self: start;
+    margin: 5px 0 3px 6px;
+  }
+  & .tx-preview-payout {
+    display: contents;
+  }
+  & .tx-preview-payout .token-mark {
+    grid-area: 3/1;
+  }
+  & .cd-approval__receive {
+    grid-area: 3/2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  & .cd-approval__receive b {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & .flow-money {
+    margin-top: 8px;
+  }
+  & .tx-preview-summary:not(:empty) {
+    margin-top: 5px;
+    gap: 4px;
+  }
+  & .tx-preview-approval {
+    padding: 0;
+    border-top: 1px solid var(--cd-hairline);
+    margin-top: 3px;
+  }
+  & .tx-preview-approval-choice {
+    font-weight: 600;
+    gap: 10px;
+  }
+  & .tx-preview-approval-choice input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+  }
+  & .tx-preview-approval-note {
+    margin: 0;
+  }
+  & .tx-preview-approval-note + p {
+    margin-top: 3px;
+    color: var(--cd-warn);
+    font-weight: 500;
+  }
+  & .modal-note,
+  & .swap-flow-notice,
+  & .quote-gap,
+  & .swap-flow-notice button {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  & > .modal-note {
+    padding: 8px 5px;
+    text-wrap: balance;
+    color: var(--cd-t4);
+    letter-spacing: -0.02em;
+  }
+  & .modal-note span {
+    white-space: nowrap;
+  }
+  & > .modal-actions {
+    padding: 8px 12px 10px;
+    gap: 10px;
+  }
+  & .modal-btn--confirm:disabled:not(:has(.spinner)) {
+    background: var(--cd-sel-bg);
+    color: var(--cd-t2);
+    opacity: 1;
+    cursor: default;
+  }
+  &:has(.cd-approval__recheck) .swap-flow-notice {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  & .modal-btn.cd-approval__recheck:not(:disabled) {
+    background: color-mix(in srgb, var(--cd-warn) 10%, transparent);
+    color: var(--cd-warn);
+    border-color: currentColor;
+  }
+  /* Leave room for Refresh and the market warning together. */
+  &:has(.quote-gap) {
+    & > .modal-header {
+      padding-block: 3px;
+    }
+    & .flow-arrow {
+      margin-block: 3px 2px;
+    }
+    & > .swap-flow-notice {
+      padding: 6px 8px;
+    }
+    & > .swap-flow-notice:has(button) {
+      padding-block: 1px;
+    }
+    & > .modal-note {
+      padding-block: 6px 2px;
+    }
+    & > .modal-actions {
+      padding-block: 6px 8px;
+    }
+  }
+  @media (max-width: 303px) {
+    & > .tx-preview-body,
+    & > .modal-header {
+      padding-inline: 8px;
+    }
+  }
+}
+
 @media (min-width: 370px) and (max-width: 400px) {
   /* 374 and 390 px frames have 280 px free: the amount and the fee get room. */
   :root[data-look="candidate-d"] .trade-card .cd-field--folds {

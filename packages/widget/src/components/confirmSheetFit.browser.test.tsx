@@ -6,7 +6,9 @@
  * line. The sheet scrolls inside itself with its header (title, Close) and
  * actions (Cancel, Confirm) pinned (swap-flow.css), so both stay on screen at
  * every scroll position, the sale rows can be scrolled into view, and the page
- * itself never scrolls. swapFlowFit.browser.test.tsx covers the host frames.
+ * itself never scrolls. The ordinary two-signature approval must fit the
+ * 304 × 495 Candidate D card even before its web fonts arrive (item 939).
+ * swapFlowFit.browser.test.tsx covers the host frames.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
  * it; fails in CI.
@@ -19,8 +21,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mapQuoteResponse, type QuoteResponseWire } from "@xochi/client";
-import type { VerifiedLongTailQuote } from "@xochi/signer";
+import { isQuoteResponseWire, mapQuoteResponse, QuoteResponseSchema } from "@xochi/client";
+import {
+  computeIntentIdHash,
+  PERMIT2_ADDRESS,
+  PERMIT2_TYPES,
+  XOCHI_TYPES,
+  type VerifiedLongTailQuote,
+} from "@xochi/signer";
+import { findTokenBySymbol } from "../pages/trade/config.js";
 import { quoteWire } from "../test/intentHarness.js";
 import { DEFAULT_DESTINATION } from "../types/intent.js";
 import { SwapFlowModal, type IntentView } from "./SwapFlowModal.js";
@@ -74,9 +83,13 @@ const TERMS: VerifiedLongTailQuote = {
 };
 
 function sheet(paid?: string, payout?: string): string {
-  const quote = mapQuoteResponse(quoteWire() as unknown as QuoteResponseWire);
+  const quote = mapQuoteResponse(QuoteResponseSchema.parse(quoteWire()));
   if (payout) Object.assign(quote, { delivery: "at_least", toAmount: payout });
-  const intent: IntentView = {
+  return render(confirmIntent(quote), paid);
+}
+
+function confirmIntent(quote: NonNullable<IntentView["quote"]>): IntentView {
+  return {
     status: "quoted",
     error: null,
     refundReason: null,
@@ -103,17 +116,33 @@ function sheet(paid?: string, payout?: string): string {
     attestedDeposit: null,
     pollExhausted: false,
     receipt: { phase: "confirm", signing: { kind: "ready", signatures: 2 } },
-  } as IntentView;
+  };
+}
+
+type Route = Partial<
+  Pick<
+    React.ComponentProps<typeof SwapFlowModal>,
+    | "compactApproval"
+    | "fromSymbol"
+    | "fromChainId"
+    | "toSymbol"
+    | "toDecimals"
+    | "receivedAmount"
+    | "isCrossChain"
+  >
+>;
+
+function render(intent: IntentView, paid?: string, route: Route = {}): string {
   // The modal renders only where a document exists (its portal target).
   vi.stubGlobal("document", { body: {} });
   try {
-    return render(intent, paid);
+    return markup(intent, paid, route);
   } finally {
     vi.unstubAllGlobals();
   }
 }
 
-function render(intent: IntentView, paid?: string): string {
+function markup(intent: IntentView, paid: string | undefined, route: Route): string {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <SwapFlowModal
@@ -133,12 +162,13 @@ function render(intent: IntentView, paid?: string): string {
         onCancelSign={() => {}}
         onRetry={() => {}}
         onClose={() => {}}
+        {...route}
       />
     </QueryClientProvider>,
   );
 }
 
-describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667", () => {
+describe.skipIf(!available)("swap confirm sheet", () => {
   let browser: Browser;
   const css = stylesheet(resolve(SRC, "index.css"));
   const html = sheet();
@@ -149,6 +179,145 @@ describe.skipIf(!available)("confirm sheet with long-tail sale rows at 375x667",
   afterAll(async () => {
     await browser.close();
   });
+
+  it.each([
+    { fonts: true, state: "ready" },
+    { fonts: true, state: "wrong chain" },
+    { fonts: false, state: "expired" },
+  ])(
+    "fits the $state approval in the 304 × 495 card (fonts loaded: $fonts)",
+    async ({ fonts, state }) => {
+      const paid = "123456789123456789123456789";
+      // Synthetic full-precision stress order, with a matching firm payout floor.
+      const deadline = Math.floor(Date.now() / 1000) + 60;
+      const token = findTokenBySymbol(4663, "RAXOL")!.address;
+      const wallet = "0x0000000000000000000000000000000000000001";
+      const wire = quoteWire({
+        quote_kind: "firm",
+        expires_at: deadline,
+        expiry: new Date(deadline * 1000).toISOString(),
+        eip712: {
+          domain: { name: "Xochi", version: "3", chainId: 4663 },
+          types: XOCHI_TYPES,
+          primaryType: "XochiIntent",
+          message: {
+            quoteId: "22222222-2222-2222-2222-222222222222",
+            wallet,
+            fromChainId: 4663,
+            toChainId: 42161,
+            fromToken: token,
+            toToken: findTokenBySymbol(42161, "USDC")!.address,
+            fromAmount: paid,
+            toAmount: "19951200",
+            recipient: wallet,
+            settlementPreference: "public",
+            deadline,
+          },
+        },
+        payment_method: "permit2",
+        market_impact: {
+          status: "ok",
+          bps: 900,
+          prices_observed_at: Math.floor(Date.now() / 1000),
+        },
+        cost_bps: 150,
+        delivery: "at_least",
+        expected_to_amount: "20000000",
+        guaranteed_to_amount: "19951200",
+        to_amount: "19951200",
+        min_to_amount: "19951200",
+      });
+      const firm = QuoteResponseSchema.parse({
+        ...wire,
+        pull_authorization: {
+          primaryType: "PermitWitnessTransferFrom",
+          types: PERMIT2_TYPES,
+          domain: { name: "Permit2", chainId: 4663, verifyingContract: PERMIT2_ADDRESS },
+          message: {
+            permitted: { token, amount: paid },
+            spender: SELLER,
+            nonce: "1",
+            deadline,
+            witness: { orderId: computeIntentIdHash(String(wire.intent_id)) },
+          },
+        },
+      });
+      expect(isQuoteResponseWire(firm)).toBe(true);
+      const quote = mapQuoteResponse(firm);
+      const approval = render(
+        {
+          ...confirmIntent(quote),
+          ...(state === "wrong chain" && {
+            receipt: {
+              phase: "confirm",
+              signing: { kind: "refused", refusal: { kind: "wrong_chain", chainId: 4663 } },
+            } as const,
+          }),
+          ...(state === "expired" && ({ status: "expired", quoteExpiresIn: 0 } as const)),
+          longTailTerms: null,
+          approvalMayNeedReset: false,
+          unlimitedApproval: true,
+        },
+        paid,
+        {
+          compactApproval: true,
+          fromSymbol: "RAXOL",
+          fromChainId: 4663,
+          toSymbol: "USDC",
+          toDecimals: 6,
+          receivedAmount: "19.9512",
+          isCrossChain: true,
+        },
+      );
+      const page = await browser.newPage({
+        viewport: { width: 304, height: 495 },
+        reducedMotion: "reduce",
+      });
+      try {
+        await page.route("**/*", (route) =>
+          fonts && route.request().url().startsWith("https://widget.test/assets/fonts/")
+            ? route.fulfill({ path: resolve(SRC, "." + new URL(route.request().url()).pathname) })
+            : route.abort(),
+        );
+        await page.setContent(
+          `<!doctype html><html data-look="candidate-d" data-embedded><base href="https://widget.test/"><style>${css}</style><body>${approval}</body></html>`,
+        );
+        expect(await page.locator(".tx-preview-amount-value").allTextContents()).toEqual([
+          "123,456,789.123456789123456789",
+          "19.9512",
+        ]);
+        expect(await page.locator(".tx-preview-approval-choice input").isChecked()).toBe(true);
+        expect(await page.locator(".flow-line__word").allTextContents()).toEqual(["at least"]);
+        expect(await page.locator(".quote-gap").allTextContents()).toEqual([
+          expect.stringContaining("Market impact 9.00%"),
+        ]);
+        expect(await page.locator(".modal-note").textContent()).toBe(
+          "Next: approve RAXOL (gas), sign twice.",
+        );
+        if (state !== "ready") {
+          expect(await page.locator(".swap-flow-notice").innerText()).toContain(
+            state === "expired" ? "Quote expired." : "Switch to Robinhood, then confirm.",
+          );
+        }
+        const fit = await page.locator(".swap-flow-modal").evaluate(async (panel) => {
+          await document.fonts.ready;
+          return {
+            fonts: Array.from(document.fonts).some((font) => font.status === "loaded"),
+            note: getComputedStyle(panel.querySelector(".modal-note")!).fontSize,
+            x: panel.scrollWidth - panel.clientWidth,
+            y: panel.scrollHeight - panel.clientHeight,
+            targets: Array.from(
+              panel.querySelectorAll(".modal-close,.tx-preview-approval-choice,.modal-btn"),
+              (el) => el.getBoundingClientRect().height,
+            ),
+          };
+        });
+        expect(fit).toEqual({ fonts, note: "12px", x: 0, y: 0, targets: [44, 44, 44, 44] });
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   it.each([
     [288, "10,000"],

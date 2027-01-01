@@ -27,7 +27,6 @@ configureWidget({
  * components keep one markup in both looks.
  */
 const RERUN_ONLY: Record<string, string> = {
-  "signRefusal.test.tsx": "SwapFlowModal: one markup; the look restyles it by CSS only",
   "flowDisclosure.test.tsx": "SwapFlowModal and IntentView: one markup, restyled by CSS only",
   "executionProof.test.tsx": "SwapFlowModal, SwapResult and SolverRace: one markup, CSS only",
   "flowCapture.test.tsx":

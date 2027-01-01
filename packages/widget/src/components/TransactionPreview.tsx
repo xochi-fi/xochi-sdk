@@ -44,6 +44,7 @@ const usdLabel = (usd: number | null): string => (usd == null ? "--" : `$${usd.t
 // ============================================================
 
 interface TransactionPreviewProps {
+  compactApproval?: "ready" | "recheck" | "unavailable";
   quote: QuoteResponse;
   fromAmount: string;
   fromSymbol: string;
@@ -82,7 +83,16 @@ interface TransactionPreviewProps {
 // Component
 // ============================================================
 
+export function previewMode(destination: IntentDestination) {
+  return destination.recipientTag !== undefined || destination.type === "aztec"
+    ? "Shielded"
+    : destination.type === "stealth"
+      ? "Stealth"
+      : "Public";
+}
+
 export function TransactionPreview({
+  compactApproval,
   quote,
   fromAmount,
   fromSymbol,
@@ -122,7 +132,9 @@ export function TransactionPreview({
   // then, and its numbers; when none lands, the count reaches 0.
   // Hidden while signing; at 0 the modal's expired notice takes over.
   const secondsLeft =
-    !isLoading && quoteExpiresIn != null && quoteExpiresIn > 0 ? quoteExpiresIn : null;
+    !isLoading && compactApproval !== "unavailable" && quoteExpiresIn != null && quoteExpiresIn > 0
+      ? quoteExpiresIn
+      : null;
 
   // Parse amounts
   const fromBigInt = safeBigInt(fromAmount);
@@ -160,13 +172,7 @@ export function TransactionPreview({
         ? "unavailable"
         : fees.label;
 
-  const mode =
-    sendRecipientDisplay?.mode ??
-    (destination.recipientTag !== undefined || destination.type === "aztec"
-      ? "Shielded"
-      : destination.type === "stealth"
-        ? "Stealth"
-        : "Public");
+  const mode = sendRecipientDisplay?.mode ?? previewMode(destination);
 
   // A deposit route first (the solver's own value is wrong there), then the
   // server-supplied method, then permit inference.
@@ -198,15 +204,22 @@ export function TransactionPreview({
   // from the same field, so on every well-formed quote the two agree anyway.
   const isDepositRoute = !!quote.depositAddress;
   // What the confirm button starts, and what it costs.
-  const nextStep = isDepositRoute
-    ? `Next: a ${tokenLabel(fromSymbol)} deposit address. Nothing to sign.`
-    : approvalFirst === "required"
-      ? `Next: approve ${tokenLabel(fromSymbol)} (gas), sign ${signCount}.`
-      : approvalFirst === "unknown"
-        ? `Next: sign ${signCount}. May need an approval (gas).`
-        : paysNoGas(paymentMethod, approval)
-          ? `No gas. Sign ${signCount}.`
-          : `${paymentSummary(paymentMethod, Boolean(quote.pullAuthorization), approval)}. Sign ${signCount}.`;
+  const signStep = `sign ${signCount}.`;
+  const signatures = compactApproval ? <span>{signStep}</span> : signStep;
+  const nextStep = isDepositRoute ? (
+    `Next: a ${tokenLabel(fromSymbol)} deposit address. Nothing to sign.`
+  ) : approvalFirst === "required" ? (
+    <>
+      {`Next: approve ${tokenLabel(fromSymbol)} (gas), `}
+      {signatures}
+    </>
+  ) : approvalFirst === "unknown" ? (
+    <>Next: {signatures} May need an approval (gas).</>
+  ) : paysNoGas(paymentMethod, approval) ? (
+    `No gas. Sign ${signCount}.`
+  ) : (
+    `${paymentSummary(paymentMethod, Boolean(quote.pullAuthorization), approval)}. Sign ${signCount}.`
+  );
   const confirmName = sendRecipientDisplay ? confirmSend(sendRecipientDisplay) : "Confirm swap";
   // The name a person gave; an address alone is on its own line below.
   const payeeName =
@@ -214,18 +227,42 @@ export function TransactionPreview({
       ? undefined
       : recipientLabel;
 
+  const decimal = fromFormatted.indexOf(".");
+  const minimum = quote.delivery === "at_least" && (
+    <span className="flow-line__word">at least</span>
+  );
+  const payout = <b className="tx-preview-amount-value">{toLabel}</b>;
+  const note = <p className="modal-note">{nextStep}</p>;
+
   return (
     <>
       <div className="tx-preview-body">
         <div className="flow-line">
           <span className="sr-only">You pay</span>
-          <b className="tx-preview-amount-value">{fromFormatted}</b>
+          <b className="tx-preview-amount-value">
+            {compactApproval && decimal > 0 ? (
+              <>
+                {fromFormatted.slice(0, decimal)}
+                <wbr />
+                {fromFormatted.slice(decimal)}
+              </>
+            ) : (
+              fromFormatted
+            )}
+          </b>
           <TokenMark symbol={fromSymbol} chainId={fromChainId} />
           <FlowArrow />
           <span className="sr-only">You get</span>
-          {quote.delivery === "at_least" && <span className="flow-line__word">at least</span>}
+          {!compactApproval && minimum}
           <span className="tx-preview-payout">
-            <b className="tx-preview-amount-value">{toLabel}</b>
+            {compactApproval ? (
+              <span className="cd-approval__receive">
+                {minimum}
+                {payout}
+              </span>
+            ) : (
+              payout
+            )}
             <TokenMark
               symbol={toSymbol}
               chainId={
@@ -235,7 +272,7 @@ export function TransactionPreview({
               }
             />
           </span>
-          <ModeTag mode={mode} />
+          {!compactApproval && <ModeTag mode={mode} />}
         </div>
         {(payeeName || recipientValue) && (
           <div className="flow-payee">
@@ -337,14 +374,15 @@ export function TransactionPreview({
         {/* /tx-preview-summary */}
       </div>
 
+      {compactApproval && note}
       <div className="modal-actions">
         <button className="modal-btn modal-btn--cancel" onClick={onCancel} disabled={isLoading}>
           Cancel
         </button>
         <button
-          className="modal-btn modal-btn--confirm"
+          className={`modal-btn modal-btn--confirm${compactApproval === "recheck" ? " cd-approval__recheck" : ""}`}
           onClick={onConfirm}
-          disabled={isLoading}
+          disabled={isLoading || compactApproval === "unavailable"}
           aria-label={isDepositRoute || isLoading ? undefined : confirmName}
         >
           {isLoading && <span className="spinner spinner--small" />}
@@ -357,7 +395,7 @@ export function TransactionPreview({
           )}
         </button>
       </div>
-      <p className="modal-note">{nextStep}</p>
+      {!compactApproval && note}
     </>
   );
 }

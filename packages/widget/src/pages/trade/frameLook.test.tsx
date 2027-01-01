@@ -6,7 +6,7 @@
  * deployment is its own copy of the widget: a document is configured once.
  */
 
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import type { WidgetSettings } from "../../config.js";
@@ -90,15 +90,12 @@ async function deploy(settings: Partial<WidgetSettings>, frame: string) {
   };
 }
 
-let staging: Awaited<ReturnType<typeof deploy>>;
-let xochi: typeof staging;
-beforeAll(async () => {
-  staging = await deploy({ deployment: "staging", look: "candidate-d" }, "");
-  xochi = await deploy(
-    { deployment: "production", embedPresentations: ["candidate-d"] },
-    "&presentation=candidate-d",
-  );
-});
+// Collect both harness copies here so their RainbowKit teardown hooks belong to this suite.
+const staging = await deploy({ deployment: "staging", look: "candidate-d" }, "");
+const xochi = await deploy(
+  { deployment: "production", embedPresentations: ["candidate-d"] },
+  "&presentation=candidate-d",
+);
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: RECORDED_AT }));
 afterEach(() => {
   staging.reset();
