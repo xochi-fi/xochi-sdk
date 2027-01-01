@@ -598,8 +598,8 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
       ["mixed", ` data-look="candidate-d" data-embedded`],
     ].flatMap(([look, attributes]) => [344, 304, 288].map((width) => [look, width, attributes])),
   )(
-    "fits a row blocked by its sale, at most one line taller (%s, %i px)",
-    async (look, width, attr) => {
+    "keeps Selling and Stop selling first on the network's line (%s, %i px)",
+    async (_look, width, attr) => {
       const { transfer } = JSON.parse(
         readFileSync(resolve(SRC, "test/fixtures/candidate-d-sweep-dom.json"), "utf8"),
       ) as { transfer: string };
@@ -608,60 +608,62 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
         `<!doctype html><html${attr} data-theme="dim"><head><style>${css}</style></head>` +
           `<body style="margin:0">${transfer}</body></html>`,
       );
-      // Classic nests the claims in Receive's card, 84 px narrower than the frame.
-      const measure = (words: string, nested = false) =>
+      const measure = (chainId: number, network: string) =>
         tab.evaluate(
-          ({ markup, room }) => {
-            const card = document.querySelector<HTMLElement>(".send-card")!;
-            card.innerHTML = `<div style="width:${room}">${markup}</div>`;
-            const item = document.querySelector(".stealth-send__status")!;
-            const row = item.closest(".stealth-send__row")!;
-            const text = document.createRange();
-            text.selectNodeContents(item);
-            const [a, b] = [row.getBoundingClientRect(), text.getBoundingClientRect()];
+          (markup) => {
+            document.querySelector(".send-card")!.innerHTML = markup;
             return {
-              text: item.textContent,
-              size: parseFloat(getComputedStyle(item).fontSize),
-              lines: text.getClientRects().length,
-              height: a.height,
-              inside: b.left >= a.left && b.right <= a.right + 0.5 && b.bottom <= a.bottom,
               sideways: document.documentElement.scrollWidth - window.innerWidth,
-              rowSideways: row.scrollWidth - row.clientWidth,
+              rows: [...document.querySelectorAll(".stealth-send__row")].map((row) => {
+                const line = row.querySelector(".stealth-send__chain")!;
+                const text = document.createRange();
+                text.selectNodeContents(line.lastChild!);
+                const [a, b] = [row.getBoundingClientRect(), text.getBoundingClientRect()];
+                return {
+                  text: line.textContent,
+                  lines: text.getClientRects().length,
+                  height: a.height,
+                  readable: parseFloat(getComputedStyle(line).fontSize) >= 11,
+                  inside: b.left >= a.left && b.right <= a.right && b.bottom <= a.bottom,
+                };
+              }),
             };
           },
-          {
-            room: nested ? `${Number(width) - 84}px` : "auto",
-            markup: renderToStaticMarkup(
-              list({
-                rows: [row("a", 8453, 5_340_000n)],
-                sales: [SELLING],
-                status: () => words,
-              }),
+          // The testnet has no name here ("Chain 84532"): "Base Sepolia" is a letter longer.
+          renderToStaticMarkup(
+            list({
+              rows: [row("a", chainId, 5_340_000n)],
+              sales: [{ ...SELLING, chainId }],
+              status: () => COPY.stopSellingFirst,
+            }),
+          )
+            .replaceAll(`Chain ${chainId}`, network)
+            .replace(
+              /--chars:(\d+)/g,
+              (_, n) => `--chars:${Number(n) + (chainId === 8453 ? 0 : 1)}`,
             ),
-          },
         );
-      const before = await measure(COPY.tryLater);
-      const nested = await measure(COPY.stopSellingFirst, true);
-      const now = await measure(COPY.stopSellingFirst);
-      if (process.env.STEALTH_SEND_SHOTS) {
-        console.log(
-          JSON.stringify({ look, width, before: before.height, nested: nested.height, ...now }),
-        );
-        await tab.screenshot({
-          path: resolve(process.env.STEALTH_SEND_SHOTS, `blocked-${look}-${width}.png`),
-        });
-      }
-      for (const seen of [now, nested]) {
-        expect(seen).toMatchObject({
-          text: "Stop selling first.",
-          lines: 1,
-          inside: true,
-          sideways: 0,
-          rowSideways: 0,
-        });
-        expect(seen.size).toBeGreaterThanOrEqual(11);
-        expect(seen.height - before.height).toBeLessThanOrEqual(30);
-      }
+      const fits = { lines: 1, readable: true, inside: true };
+      const seen = await measure(8453, "Base");
+      expect(seen).toMatchObject({
+        sideways: 0,
+        rows: [
+          { text: "Base · Selling", ...fits },
+          { text: "Base · Stop selling first.", ...fits },
+        ],
+      });
+      // No taller than a payment with Send alone.
+      expect(seen.rows[1]!.height).toBeLessThanOrEqual(66);
+      // "Base Sepolia" leaves these words no room at 304 px and less: they wrap, inside the row.
+      const lines = Number(width) < 344 ? {} : { lines: 1 };
+      const staging = { readable: true, inside: true, ...lines };
+      expect(await measure(84532, "Base Sepolia")).toMatchObject({
+        sideways: 0,
+        rows: [
+          { text: "Base Sepolia · Selling", ...staging },
+          { text: "Base Sepolia · Stop selling first.", ...staging },
+        ],
+      });
       await tab.close();
     },
   );

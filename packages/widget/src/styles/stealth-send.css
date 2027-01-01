@@ -182,6 +182,26 @@
   color: var(--text-secondary);
 }
 
+/* Words beside the network shrink to stay on its line, to 11 px at most, then wrap: `--chars`
+   letters of 0.63em, less the token's logo, the network's, and View in a sale's row. */
+.stealth-send__chain--beside {
+  --view: 0px;
+  --logo: 0px;
+  font-size: clamp(
+    0.6875rem,
+    (100cqi - 28px - 0.6rem - var(--logo) - var(--view)) / (var(--chars) * 0.63),
+    0.8rem
+  );
+}
+
+.stealth-send__chain--beside:has(> .stealth-send__chain-logo) {
+  --logo: calc(14px + 0.3rem);
+}
+
+.stealth-send__row:has(> .stealth-send__actions) .stealth-send__chain--beside {
+  --view: calc(68px + 0.75rem);
+}
+
 .stealth-send__status {
   flex: 0 1 auto;
   margin-left: auto;

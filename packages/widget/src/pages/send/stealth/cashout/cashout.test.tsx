@@ -742,7 +742,7 @@ describe("cash out", () => {
     expect(await screen.findByRole("button", { name: "View 14.641 USDC, Base" })).toBeTruthy();
     // A Send moves all of it, with what stopping the second sale would cost.
     expect(screen.getByText("5.34 USDC")).toBeTruthy();
-    expect(screen.getByText("Stop selling first.")).toBeTruthy();
+    expect(screen.getByText("Base · Stop selling first.")).toBeTruthy();
     expect(screen.queryByText("Try later.")).toBeNull();
     expect(screen.queryByRole("button", { name: /^(Send|Cash out)/ })).toBeNull();
     world.sale = { remaining: 0n, outstanding: 5_000_000n, stopped: true };

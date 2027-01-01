@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { tokenLabel } from "@xochi/client";
 import { TokenIcon } from "../../../components/TokenIcon.js";
 import { chainName } from "../addressSend.js";
@@ -37,6 +37,10 @@ export function StealthRowItem({
     { label: COPY.send, className: "submit-btn send-cta", onClick: onSend },
     { label: COPY.view, className: "send-secondary", onClick: onView },
   ].filter((action) => action.onClick);
+  // Beside the network, as "Selling" is: on a line of its own it pushes lists past the fold.
+  const blocked = status === COPY.stopSellingFirst;
+  const beside = blocked ? status : tag;
+  const line = beside ? `${chainName(chainId)} · ${beside}` : chainName(chainId);
   return (
     <li className="stealth-send__row">
       <span className="stealth-send__lead">
@@ -47,13 +51,16 @@ export function StealthRowItem({
               <Amount amount={amount} info={info} />
             </span>
           )}
-          <span className="stealth-send__chain">
+          <span
+            className={`stealth-send__chain${beside ? " stealth-send__chain--beside" : ""}`}
+            {...(beside && { style: { "--chars": line.length } as CSSProperties })}
+          >
             <ChainLogo chainId={chainId} />
-            {tag ? `${chainName(chainId)} · ${tag}` : chainName(chainId)}
+            {line}
           </span>
         </span>
       </span>
-      {status ? (
+      {blocked ? null : status ? (
         <span className="stealth-send__status">{status}</span>
       ) : (
         info &&
