@@ -15,9 +15,8 @@ export type WithdrawState =
   | { status: "ready"; fee: bigint; returns: bigint };
 
 function saleProgress(facts: SaleFacts | null) {
-  const phase = facts && salePhase(facts);
-  if (!facts || !phase) return { step: 0, state: "running" as const, label: COPY.openingSale };
-  const { timed: _timed, ...progress } = cashOutProgress(phase, 0, {
+  if (!facts) return { step: 0, state: "running" as const, label: COPY.openingSale };
+  const { timed: _timed, ...progress } = cashOutProgress(salePhase(facts), 0, {
     deposited: saleSold(facts).toString(),
     filled: facts.filled,
     withdrawable: facts.unmatched,

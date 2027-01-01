@@ -18,7 +18,7 @@ import {
 import { ManageSale } from "./stealth/cashout/ManageSale.js";
 import { OpenSale } from "./stealth/cashout/OpenSale.js";
 import type { CashoutFlowDeps } from "./stealth/cashout/cashoutFlow.js";
-import { canCashOut, saleRow } from "./stealth/cashout/saleRows.js";
+import { canCashOut, saleRows } from "./stealth/cashout/saleRows.js";
 import { heldId, stealthRows, type SendableRow } from "./stealth/rows.js";
 import { sendStatus, useSendMarks, type SendMarks } from "./stealth/sendMarks.js";
 import { StealthList } from "./stealth/StealthList.js";
@@ -329,7 +329,7 @@ export function StealthFundsSend({
       onSend={(row) => setScreen({ kind: "form", row })}
       canCashOut={(row) => canCashOut(row, flags)}
       onCashOut={(row) => row.kind === "held" && setScreen({ kind: "cashout", row })}
-      sales={sales.sales.map((sale) => saleRow(sale, () => setScreen({ kind: "sale", sale })))}
+      sales={saleRows(sales.sales, (sale) => setScreen({ kind: "sale", sale }))}
       salesUnchecked={sales.unchecked}
       onRetrySales={sales.refresh}
     />

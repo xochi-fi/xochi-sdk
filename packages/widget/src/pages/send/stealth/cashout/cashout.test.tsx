@@ -690,6 +690,29 @@ describe("cash out", () => {
     expect([dust(world.balance), dust(held.amount)]).toEqual([when === "final", false]);
   });
 
+  it.each(["early", "final"])(
+    "shows the money of a sale withdrawn before this page ever read it (%s)",
+    async (when) => {
+      const { until } = await signedThenGone();
+      world.open();
+      world.withdraw();
+      world.nonce = 1n;
+      if (when === "final") world.finalTime = until + 1;
+      cleanup();
+      const row = { ...held, amount: world.balance };
+      const { view } = mount({ rows: { held: [row], moved: [row] } });
+      await waitFor(() => expect(ranges()).toHaveLength(1));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(view.container.textContent).toContain("19.991");
+      expect(view.container.textContent).not.toMatch(/Selling|Sold/);
+      // The mark still waits for its own proof.
+      expect(screen.queryByText("Sending") !== null).toBe(when === "early");
+      expect(screen.queryByRole("button", { name: "Send 19.991 USDC, Base" }) !== null).toBe(
+        when === "final",
+      );
+    },
+  );
+
   const withdrawing = async (stub: Partial<StubOptions>) => {
     world.open();
     const { riddler, view } = mount({

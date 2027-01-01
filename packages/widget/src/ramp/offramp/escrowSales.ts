@@ -178,9 +178,17 @@ export function escrowSales(client: PublicClient) {
         client.readContract({ ...at, functionName: "getExpiredIntents" }),
       ]);
       const last = known.get(depositId);
-      const forgotten = isAddressEqual(now.depositor, zeroAddress);
-      if (forgotten ? !last : !isAddressEqual(now.depositor, address as Address))
-        throw new Error("peer_in_doubt");
+      // No depositor: closed, or not opened yet as far as this node knows.
+      const ours = isAddressEqual(now.depositor, zeroAddress)
+        ? last ||
+          id <
+            (await client.readContract({
+              ...views,
+              functionName: "depositCounter",
+              blockNumber: block,
+            }))
+        : isAddressEqual(now.depositor, address as Address);
+      if (!ours) throw new Error("peer_in_doubt");
       const left = now.remainingDeposits + now.outstandingIntentAmount;
       let { filled, withdrawn, swept } = last ?? { filled: 0n, withdrawn: 0n, swept: 0n };
       const gone = last ? last.left - left : 0n;
@@ -225,11 +233,14 @@ export function escrowSales(client: PublicClient) {
   };
 }
 
-/** Where a sale is; the public cash-out's own rules. */
-export function salePhase(facts: SaleFacts): MakerPhase | undefined {
+/**
+ * Where a sale is; the public cash-out's own rules. One that closed before it was ever read
+ * counts as returned: its address is read again and the sale is not listed.
+ */
+export function salePhase(facts: SaleFacts): MakerPhase {
   const filled = BigInt(facts.filled) > 0n;
   if (BigInt(facts.remaining) === 0n && facts.activeIntents === 0)
-    return filled ? "delivered" : BigInt(facts.withdrawn) > 0n ? "returned" : undefined;
+    return filled ? "delivered" : "returned";
   if (filled) return "delivering";
   return facts.activeIntents > 0 ? "matched" : "awaiting_buyer";
 }

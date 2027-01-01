@@ -218,6 +218,8 @@ it("prepares, checks and proves a sale on 84532 in a staging build", async () =>
 function chain() {
   const state = {
     block: 100n,
+    /** `depositCounter`. */
+    opened: 2n,
     sale: { depositor: HELD as Address, left: 5_000_000n, held: 0n },
     events: {} as Record<string, { block: bigint; args: Record<string, bigint> }[]>,
   };
@@ -230,7 +232,7 @@ function chain() {
       case "getRate":
         return [true, 999n * 10n ** 15n, BigInt(Math.floor(Date.now() / 1000) - 60)];
       case "depositCounter":
-        return 2n;
+        return state.opened;
       case "getDeposit":
         return {
           depositor: ours ? depositor : OTHER,
@@ -354,7 +356,12 @@ it("finds our sale and follows it from the escrow until it closes", async () => 
   state.block = 5_009n;
   await expect(peer.facts(sale)).rejects.toThrow("peer_in_doubt");
   expect(await peer.openSales([HELD])).toEqual({ sales: [], whole: true });
-  // A page that never saw the sale open can't tell what became of it.
-  await expect(createTestnetPeer({ publicClient: client }).facts(sale)).rejects.toThrow();
+  // A page that never saw the sale open knows only that it is over, and nothing from a node
+  // that has not seen it open either.
+  const fresh = () => createTestnetPeer({ publicClient: client }).facts(sale);
+  const { salePhase } = await import("./escrowSales.js");
+  expect(salePhase(await fresh())).toBe("returned");
+  state.opened = 1n;
+  await expect(fresh()).rejects.toThrow("peer_in_doubt");
   expect(fetch).not.toHaveBeenCalled();
 });

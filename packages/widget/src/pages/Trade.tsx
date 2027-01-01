@@ -2,7 +2,7 @@ import { heldMoveFlags } from "../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../lib/restealth.js";
 import { useSendMarks } from "./send/stealth/sendMarks.js";
 import { useHeldSends } from "./send/stealth/useHeldSends.js";
-import { saleRow } from "./send/stealth/cashout/saleRows.js";
+import { saleRows } from "./send/stealth/cashout/saleRows.js";
 import { useStealthSales, type StealthSale } from "./send/stealth/cashout/useStealthSales.js";
 import { BugReport } from "../components/BugReport.js";
 /**
@@ -973,8 +973,9 @@ export function Trade({
           heldSendable={canSendHeld ? heldSends.sendable : undefined}
           onSendHeld={openHeld}
           onCashOutHeld={(row) => openHeld(row, "cashout")}
-          sales={stealthSales.sales.map((sale) =>
-            saleRow(sale, canSendHeld ? () => openHeld(sale.row, sale) : undefined),
+          sales={saleRows(
+            stealthSales.sales,
+            canSendHeld ? (sale) => openHeld(sale.row, sale) : undefined,
           )}
           salesUnchecked={stealthSales.unchecked}
           onRetrySales={stealthSales.refresh}
