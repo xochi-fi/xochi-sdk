@@ -7,8 +7,8 @@
  * wallet's RainbowKit details (`rkDetails`), never de-duplicated by id.
  *
  * A wallet offered over WalletConnect (MetaMask without its extension, the
- * generic WalletConnect option, Rainbow, Ledger) has no UI of its own: its
- * connector runs with `showQrModal: false` and only emits the pairing URI as a
+ * generic WalletConnect option, mobile shortcuts, Rainbow, Ledger) has no UI
+ * of its own: its connector runs with `showQrModal: false` and emits the URI as a
  * `display_uri` message. This picker draws that URI as a QR code on desktop,
  * and on mobile opens the wallet's deep link (`mobile.getUri`), with a link to
  * tap if the browser blocks the navigation.
@@ -80,6 +80,17 @@ export function pickerWallets(connectors: readonly PickerConnector[]): {
       const details = connector.rkDetails as WalletDetails;
       if (details.isWalletConnectModalConnector) return false;
       if (details.rdns !== undefined && discoveredIds.has(details.rdns)) return false;
+      // RainbowKit 2.2.10 omits rdns for these two. Suppress only their
+      // duplicate row when an extension announces the same display name.
+      if (
+        details.rdns === undefined &&
+        (details.id === "safepal" || details.id === "uniswap") &&
+        discovered.some(
+          ({ name }) =>
+            typeof name === "string" && name.replace(/ Wallet$/i, "").toLowerCase() === details.id,
+        )
+      )
+        return false;
       return details.installed !== false || connector.type === "walletConnect";
     })
     .sort((a, b) => {
