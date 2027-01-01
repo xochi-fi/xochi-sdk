@@ -73,13 +73,11 @@ export function useHeldSends({
     };
   }, [open, reads, setBalance, drop]);
   return {
-    held: heldNow({ held, moved }, marks.balances, sales.sales, flags.cashoutTerms).flatMap(
-      (row) => {
-        const balance = marks.balances.get(row);
-        if (balance === undefined) return [row];
-        return balance > 0n ? [{ ...row, amount: balance }] : [];
-      },
-    ),
+    held: heldNow({ held, moved }, marks.balances, sales.sales, flags).flatMap((row) => {
+      const balance = marks.balances.get(row);
+      if (balance === undefined) return [row];
+      return balance > 0n ? [{ ...row, amount: balance }] : [];
+    }),
     /** Null when the list leaves the payment out: a token or network the widget doesn't know. */
     sendable: (payment: HeldPayment): { status: string | null; cashOut: boolean } | null => {
       const [row] = stealthRows({
@@ -90,7 +88,7 @@ export function useHeldSends({
         tokenInfo,
       });
       return row
-        ? { status: sendStatus(row, marks, flags, sales), cashOut: canCashOut(row, flags) }
+        ? { status: sendStatus(row, marks, flags, sales), cashOut: canCashOut(row, flags, sales) }
         : null;
     },
   };

@@ -58,7 +58,7 @@ export function sendStatus(
   if (row.kind === "arriving") return COPY.arriving;
   if (isSent(row.id)) return COPY.sending;
   if (row.kind === "held") {
-    if (paysForStop(row.held, sales)) return COPY.tryLater;
+    if (flags.heldMove && paysForStop(row.held, sales, flags)) return COPY.stopSellingFirst;
     const hint = marks.feeHints.get(feeKey(row));
     if (isDust(row.id, now, row.amount) || (hint !== undefined && hint * 20n > row.amount))
       return COPY.tooSmall;

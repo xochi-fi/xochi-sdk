@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getPublicClient } from "@wagmi/core";
 import { useConfig } from "wagmi";
-import type { CashoutTerms } from "../../../../lib/heldMove/capabilities.js";
+import type { HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
 import type { HeldPayment } from "../../../../lib/restealth.js";
 import { salePhase, type SaleFacts } from "../../../../ramp/offramp/escrowSales.js";
 import { createPrivatePeer, type PrivatePeer } from "../../../../ramp/offramp/privateSale.js";
@@ -55,8 +55,10 @@ export const saleOver = (facts: SaleFacts | null): boolean => {
   return phase === "delivered" || phase === "returned";
 };
 
+type SaleFlags = Pick<HeldMoveFlags, "cashoutTerms" | "heldCashoutWithdraw">;
+
 /** A sale of this address that is still to be stopped, or not read yet. */
-const sellsFrom = (row: HeldPayment, sales: readonly StealthSale[]): boolean =>
+export const sellsFrom = (row: HeldPayment, sales: readonly StealthSale[]): boolean =>
   sales.some(
     ({ row: seller, facts }) =>
       heldId(seller) === heldId(row) && !saleOver(facts) && !facts?.stopped,
@@ -64,23 +66,32 @@ const sellsFrom = (row: HeldPayment, sales: readonly StealthSale[]): boolean =>
 
 /**
  * A Send moves all an address holds, and "Stop selling" is paid from there when buyers hold the
- * whole sale. So none leaves while the address has such a sale, or may have one not found yet.
+ * whole sale. So none leaves beside a sale read to be open, while its Withdraw is offered. A sale
+ * not found or not read yet blocks nothing: a node that fails must not hold the money.
  */
 export const paysForStop = (
   row: HeldPayment,
-  { sales, unsearched }: Pick<StealthSales, "sales" | "unsearched">,
-): boolean => unsearched.has(heldId(row)) || sellsFrom(row, sales);
+  { sales }: Pick<StealthSales, "sales">,
+  flags: Pick<HeldMoveFlags, "heldCashoutWithdraw">,
+): boolean =>
+  flags.heldCashoutWithdraw &&
+  sellsFrom(
+    row,
+    sales.filter(({ facts }) => facts),
+  );
 
 /**
  * The row holds only what opening its sale left behind: no more than an open can leave. It is
- * listed again once a Withdraw has stopped the sale, or it is over.
+ * listed again once a Withdraw has stopped the sale, or it is over, and while none is offered.
  */
 const isSaleDust = (
   row: HeldPayment,
   sales: readonly StealthSale[],
-  terms: CashoutTerms | null,
+  { cashoutTerms: terms, heldCashoutWithdraw }: SaleFlags,
 ): boolean =>
-  row.amount <= (terms ? terms.openMaxFee + terms.reserve : OPEN_LEAVES) && sellsFrom(row, sales);
+  heldCashoutWithdraw &&
+  row.amount <= (terms ? terms.openMaxFee + terms.reserve : OPEN_LEAVES) &&
+  sellsFrom(row, sales);
 
 /**
  * Held rows as the lists show them: at their last read balance, with a row a Withdraw
@@ -90,12 +101,12 @@ export function heldNow(
   { held, moved }: { held: readonly HeldPayment[]; moved: readonly HeldPayment[] },
   balances: ReadonlyMap<HeldPayment, bigint>,
   sales: readonly StealthSale[],
-  terms: CashoutTerms | null,
+  flags: SaleFlags,
 ): HeldPayment[] {
   const refilled = moved.filter((row) => balances.has(row) && !held.includes(row));
   return [...held, ...refilled].filter((row) => {
     const amount = balances.get(row) ?? row.amount;
-    return amount > 0n && !isSaleDust({ ...row, amount }, sales, terms);
+    return amount > 0n && !isSaleDust({ ...row, amount }, sales, flags);
   });
 }
 

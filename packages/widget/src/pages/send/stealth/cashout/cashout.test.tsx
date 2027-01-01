@@ -653,19 +653,64 @@ describe("cash out", () => {
     expect(screen.queryByRole("button", { name: /^(Send|Cash out)/ })).toBeNull();
   });
 
-  it("sends nothing from an address until it is known to have no sale to stop", async () => {
-    world.open();
+  const noCashOut = { heldCashout: false, cashoutTerms: null };
+  const noWithdraw = { ...noCashOut, heldCashoutWithdraw: false, withdrawTerms: null };
+  const beside = (amount = 5_340_000n) => {
+    world.balance = amount;
+    const row = { ...held, amount };
+    return { held: [row], moved: [row] };
+  };
+
+  it.each([
+    ["on", ON],
+    ["off", { ...ON, ...noCashOut, ...noWithdraw }],
+    ["off, with Withdraw on", { ...ON, ...noCashOut }],
+  ])("offers Send while the search runs and once it is refused, Cash out %s", async (on, flags) => {
     world.scanDown = true;
-    const { view } = mount({ rows: leftBehind() });
-    const offered = () => screen.queryByRole("button", { name: /^(Send|Cash out)/ });
-    expect(offered()).toBeNull();
+    const { riddler, view } = mount({
+      rows: beside(),
+      flags,
+      stub: { balance: 5_340_000n },
+    });
+    const send = { name: "Send 5.34 USDC, Base" };
+    expect(screen.getByRole("button", send)).toBeTruthy();
+    expect(cashOutButton()).toBeNull();
     await screen.findByText("Sales not checked.");
-    expect(offered()).toBeNull();
+    expect(screen.getByRole("button", send)).toBeTruthy();
+    expect(cashOutButton()).toBeNull();
+    press(send.name);
+    press("My wallet");
+    await screen.findByRole("button", { name: "Hold to send" });
+    await confirm("Hold to send", "Send");
+    await waitFor(() => expect(riddler.requests.submit).toHaveLength(1));
+    if (on !== "on") return;
+    // Cash out waits for a search that finds no sale.
+    view.unmount();
+    localStorage.clear();
+    mount({ rows: beside(), flags });
+    await screen.findByText("Sales not checked.");
     world.sale = null;
     world.scanDown = false;
     press("Try again");
-    expect(await screen.findByRole("button", { name: "Send 0.346 USDC, Base" })).toBeTruthy();
-    expect(view.container.textContent).not.toContain("Try later.");
+    expect(await screen.findByRole("button", { name: "Cash out 5.34 USDC, Base" })).toBeTruthy();
+  });
+
+  it.each([5_340_000n, 346_000n])(
+    "offers Send of %i beside an open sale while no Withdraw is offered",
+    async (amount) => {
+      world.open();
+      const { view } = mount({ rows: beside(amount), flags: { ...ON, ...noWithdraw } });
+      await screen.findByRole("button", { name: "View 19.65 USDC, Base" });
+      expect(screen.getByRole("button", { name: /^Send (5\.34|0\.346) USDC, Base$/ })).toBeTruthy();
+      expect(view.container.textContent).not.toContain("first");
+    },
+  );
+
+  it("says Try later, not Stop selling first, while the server takes no Send at all", async () => {
+    world.open();
+    const { view } = mount({ rows: beside(), flags: { ...ON, heldMove: false } });
+    await screen.findByRole("button", { name: "View 19.65 USDC, Base" });
+    expect(view.container.textContent).toMatch(/5\.34 USDCBaseTry later\.$/);
   });
 
   it("does not sign a Send reviewed before the address was seen to have a sale", async () => {
@@ -681,6 +726,8 @@ describe("cash out", () => {
     world.sale = { remaining: 14_641_000n, outstanding: 0n };
     rescan({ held: [row], moved: [row] });
     await waitFor(() => expect(world.scans).toHaveLength(2));
+    // Its details too: only a sale known to be open stops a Send.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     await confirm("Hold to send", "Send");
     expect(await screen.findByRole("button", { name: "View 14.641 USDC, Base" })).toBeTruthy();
     expect(riddler.requests.submit).toEqual([]);
@@ -695,7 +742,8 @@ describe("cash out", () => {
     expect(await screen.findByRole("button", { name: "View 14.641 USDC, Base" })).toBeTruthy();
     // A Send moves all of it, with what stopping the second sale would cost.
     expect(screen.getByText("5.34 USDC")).toBeTruthy();
-    expect(screen.getByText("Try later.")).toBeTruthy();
+    expect(screen.getByText("Stop selling first.")).toBeTruthy();
+    expect(screen.queryByText("Try later.")).toBeNull();
     expect(screen.queryByRole("button", { name: /^(Send|Cash out)/ })).toBeNull();
     world.sale = { remaining: 0n, outstanding: 5_000_000n, stopped: true };
     await act(() => vi.advanceTimersByTimeAsync(16_000));
@@ -709,8 +757,9 @@ describe("cash out", () => {
     world.balance = row.amount;
     const { view } = mount({ rows: { held: [row], moved: [row] } });
     await screen.findByText("Sales not checked.");
-    // Listed, as its own screen has it; whether it still needs the address's USDC is not known.
-    expect(view.container.textContent).toMatch(/Base · SellingView.*4\.99 USDCBaseTry later\./);
+    // Listed, as its own screen has it. Not known to be open, so it holds no Send, only Cash out.
+    expect(view.container.textContent).toMatch(/Base · SellingView.*4\.99 USDCBaseSend/);
+    expect(cashOutButton()).toBeNull();
     world.factsDown = false;
     press("Try again");
     expect(await screen.findByRole("button", { name: "View 15 USDC, Base" })).toBeTruthy();

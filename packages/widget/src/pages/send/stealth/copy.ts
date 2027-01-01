@@ -79,6 +79,8 @@ export const STEALTH_SEND_COPY = {
   offlineWithdraw: "Offline. Don't withdraw again.",
   /** When buyers hold the whole rest, Withdraw returns nothing yet but takes no new buyer. */
   stopSelling: "Stop selling",
+  /** A Send would take what stopping the address's open sale costs. For no other reason. */
+  stopSellingFirst: "Stop selling first.",
   returns: "Returns",
   staysHere: "Stays here",
   amountHigh: "Amount too high.",

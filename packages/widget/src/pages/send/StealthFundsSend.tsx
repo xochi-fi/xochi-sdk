@@ -136,7 +136,7 @@ export function StealthFundsSend({
   );
 
   const rows = stealthRows({
-    held: heldNow(claim, balances, sales.sales, flags.cashoutTerms),
+    held: heldNow(claim, balances, sales.sales, flags),
     balances,
     payments: claim.payments,
     settled: claim.settledPayments,
@@ -183,7 +183,7 @@ export function StealthFundsSend({
     setScreen(
       !open
         ? { kind: "list" }
-        : selectedFor === "cashout" && canCashOut(row, flags)
+        : selectedFor === "cashout" && canCashOut(row, flags, sales)
           ? { kind: "cashout", row }
           : { kind: "form", row },
     );
@@ -216,7 +216,8 @@ export function StealthFundsSend({
   const send = async (row: SendableRow, quote: ReadyQuote, to: SentTo, typed: Typed) => {
     if (busy.current || isSent(row.id)) return;
     // A sale found since the review.
-    if (row.kind === "held" && paysForStop(row.held, sales)) return setScreen({ kind: "list" });
+    if (row.kind === "held" && paysForStop(row.held, sales, flags))
+      return setScreen({ kind: "list" });
     busy.current = true;
     const money = { amount: row.amount, info: row.info, chainId: row.chainId };
     markSent(
@@ -330,7 +331,7 @@ export function StealthFundsSend({
       onUnlock={scan}
       onShare={onShare}
       onSend={(row) => setScreen({ kind: "form", row })}
-      canCashOut={(row) => canCashOut(row, flags)}
+      canCashOut={(row) => canCashOut(row, flags, sales)}
       onCashOut={(row) => row.kind === "held" && setScreen({ kind: "cashout", row })}
       sales={saleRows(sales.sales, (sale) => setScreen({ kind: "sale", sale }))}
       salesUnchecked={sales.unchecked}

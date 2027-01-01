@@ -304,6 +304,10 @@ const SCREENS: Array<{ name: string; markup: ReactElement; holding?: boolean }> 
     markup: list({ rows: rows.slice(0, 1), sales: [{ ...SELLING, amount: null }] }),
   },
   {
+    name: "20c-stop-selling-first",
+    markup: list({ rows: rows.slice(0, 1), sales: [SELLING], status: () => COPY.stopSellingFirst }),
+  },
+  {
     name: "20b-sales-unchecked",
     markup: list({ rows: rows.slice(0, 1), salesUnchecked: true, onRetrySales: noop }),
   },
@@ -585,6 +589,82 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
       expect(contrast(text!, back!), motion).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  // A classic deployment whose frame asks for Candidate D has its attribute and the embed's.
+  it.each(
+    [
+      ["classic", ""],
+      ["candidate-d", ` data-look="candidate-d"`],
+      ["mixed", ` data-look="candidate-d" data-embedded`],
+    ].flatMap(([look, attributes]) => [344, 304, 288].map((width) => [look, width, attributes])),
+  )(
+    "fits a row blocked by its sale, at most one line taller (%s, %i px)",
+    async (look, width, attr) => {
+      const { transfer } = JSON.parse(
+        readFileSync(resolve(SRC, "test/fixtures/candidate-d-sweep-dom.json"), "utf8"),
+      ) as { transfer: string };
+      const tab = await browser.newPage({ viewport: { width: Number(width), height: 542 } });
+      await tab.setContent(
+        `<!doctype html><html${attr} data-theme="dim"><head><style>${css}</style></head>` +
+          `<body style="margin:0">${transfer}</body></html>`,
+      );
+      // Classic nests the claims in Receive's card, 84 px narrower than the frame.
+      const measure = (words: string, nested = false) =>
+        tab.evaluate(
+          ({ markup, room }) => {
+            const card = document.querySelector<HTMLElement>(".send-card")!;
+            card.innerHTML = `<div style="width:${room}">${markup}</div>`;
+            const item = document.querySelector(".stealth-send__status")!;
+            const row = item.closest(".stealth-send__row")!;
+            const text = document.createRange();
+            text.selectNodeContents(item);
+            const [a, b] = [row.getBoundingClientRect(), text.getBoundingClientRect()];
+            return {
+              text: item.textContent,
+              size: parseFloat(getComputedStyle(item).fontSize),
+              lines: text.getClientRects().length,
+              height: a.height,
+              inside: b.left >= a.left && b.right <= a.right + 0.5 && b.bottom <= a.bottom,
+              sideways: document.documentElement.scrollWidth - window.innerWidth,
+              rowSideways: row.scrollWidth - row.clientWidth,
+            };
+          },
+          {
+            room: nested ? `${Number(width) - 84}px` : "auto",
+            markup: renderToStaticMarkup(
+              list({
+                rows: [row("a", 8453, 5_340_000n)],
+                sales: [SELLING],
+                status: () => words,
+              }),
+            ),
+          },
+        );
+      const before = await measure(COPY.tryLater);
+      const nested = await measure(COPY.stopSellingFirst, true);
+      const now = await measure(COPY.stopSellingFirst);
+      if (process.env.STEALTH_SEND_SHOTS) {
+        console.log(
+          JSON.stringify({ look, width, before: before.height, nested: nested.height, ...now }),
+        );
+        await tab.screenshot({
+          path: resolve(process.env.STEALTH_SEND_SHOTS, `blocked-${look}-${width}.png`),
+        });
+      }
+      for (const seen of [now, nested]) {
+        expect(seen).toMatchObject({
+          text: "Stop selling first.",
+          lines: 1,
+          inside: true,
+          sideways: 0,
+          rowSideways: 0,
+        });
+        expect(seen.size).toBeGreaterThanOrEqual(11);
+        expect(seen.height - before.height).toBeLessThanOrEqual(30);
+      }
+      await tab.close();
+    },
+  );
 
   // Classic nests the claims in Receive's card: phones leave them 160 to 210 px.
   it("keeps numbers whole in narrow cards at double text", async () => {

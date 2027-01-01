@@ -3,9 +3,9 @@ import { STEALTH_SEND_COPY as COPY } from "../copy.js";
 import type { CashoutTerms, HeldMoveFlags } from "../../../../lib/heldMove/capabilities.js";
 import { isCashoutUsdc } from "../../../../ramp/peer/cashoutMarket.js";
 import { PRIVATE_SALE_APPS } from "../../../../ramp/offramp/privateSale.js";
-import type { StealthRow } from "../rows.js";
+import { heldId, type StealthRow } from "../rows.js";
 import { salePhase } from "../../../../ramp/offramp/escrowSales.js";
-import type { StealthSale } from "./useStealthSales.js";
+import { sellsFrom, type StealthSale, type StealthSales } from "./useStealthSales.js";
 
 export const SALE_USDC: TokenInfo = { symbol: "USDC", decimals: 6 };
 
@@ -44,9 +44,18 @@ export const saleRows = (
 export const saleApps = (terms: CashoutTerms | null): string[] =>
   Object.keys(PRIVATE_SALE_APPS).filter((app) => terms?.apps.includes(app));
 
-/** A held payment this build can sell, once the server takes cash-outs. Its Send status still applies. */
-export const canCashOut = (row: StealthRow, flags: HeldMoveFlags): boolean =>
+/**
+ * A held payment this build can sell, once the server takes cash-outs and its address is known to
+ * have no sale to stop. Its Send status still applies.
+ */
+export const canCashOut = (
+  row: StealthRow,
+  flags: HeldMoveFlags,
+  { sales, unsearched }: Pick<StealthSales, "sales" | "unsearched">,
+): boolean =>
   flags.heldCashout &&
   saleApps(flags.cashoutTerms).length > 0 &&
   row.kind === "held" &&
-  isCashoutUsdc(row);
+  isCashoutUsdc(row) &&
+  !unsearched.has(heldId(row.held)) &&
+  !sellsFrom(row.held, sales);
