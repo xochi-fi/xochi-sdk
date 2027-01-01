@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.23.0] - 2027-01-01
+
 ### Added
 
 - Cash out on a Stealth payment held as USDC on Base: pick Revolut, Zelle or Chime, type the payout name, hold to cash out. The private address itself sells on Peer; the connected wallet signs nothing and is never sent to Peer. The fee comes out of the USDC, and a little stays at the address to pay for a withdrawal.
