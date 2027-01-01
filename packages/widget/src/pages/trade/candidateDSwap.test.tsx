@@ -22,6 +22,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
+import { startHostBridge } from "../../lib/hostBridge.js";
+import type { ViewportInsets } from "@xochi/widget-lib";
+import { setHostCeiling } from "../../lib/frameCeiling.js";
+import { frameExtent } from "../../lib/frameExtent.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
@@ -584,6 +588,157 @@ describe("Candidate D swap card", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "USDC - Change token" })[0]!);
     await waitFor(() => expect(document.querySelector(".token-search-modal")).not.toBeNull(), WAIT);
     expect(document.querySelector(".cd-picker")).toBeNull();
+  });
+
+  it("does not hold the frame open when the host shrinks during approval", async () => {
+    const body = QuoteResponseSchema.parse(
+      quoteWire({ payment_method: "permit2", to_amount: "19951200", min_to_amount: "19900000" }),
+    );
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body } }));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 400px)",
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    vi.stubGlobal("innerHeight", 495);
+    await renderTrade(<SwapPanelD />, {
+      connected: true,
+      hostWallet: true,
+      walletChainId: 8453,
+      tokenBalance: 125_430_000n,
+    });
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    await screen.findByRole("timer", { name: /^New quote/ }, WAIT);
+    const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(544);
+    try {
+      act(() => setHostCeiling(544));
+      fireEvent.click(document.querySelector<HTMLButtonElement>(".submit-btn")!);
+      await screen.findByRole("checkbox", { name: "Unlimited approval" }, WAIT);
+      expect(document.querySelector(".cd-approval .modal-header")?.textContent).toContain("Public");
+      act(() => setHostCeiling(507));
+      expect(frameExtent()).toBe(0);
+      act(() => setHostCeiling(null));
+      expect(frameExtent()).toBe(0);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      height.mockRestore();
+      act(() => setHostCeiling(null));
+    }
+  });
+
+  it.each(["before", "after"])("bounds an approval rotated %s expiry", async (order) => {
+    vi.stubGlobal("parent", { postMessage: vi.fn() });
+    const phone = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(max-width: 400px)" ? phone : Object.assign(new EventTarget(), { matches: false }),
+    );
+    vi.stubGlobal("innerHeight", 482);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const lease = startHostBridge();
+    const stub = apiStub({
+      "/api/intent/quote": {
+        answer: () =>
+          QuoteResponseSchema.parse(
+            quoteWire({
+              payment_method: "permit2",
+              to_amount: "19951200",
+              min_to_amount: "19900000",
+              expiry: new Date(Date.now() + 6500).toISOString(),
+            }),
+          ),
+      },
+    });
+    let quoted = false;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/intent/quote")) {
+        if (quoted) return new Promise<Response>(() => {});
+        quoted = true;
+      }
+      return stub(input, init);
+    });
+    try {
+      await renderTrade(
+        <div id="root">
+          <SwapPanelD />
+        </div>,
+        {
+          connected: true,
+          hostWallet: true,
+          walletChainId: 8453,
+          tokenBalance: 125_430_000n,
+        },
+      );
+      fireEvent.change(payAmount(), { target: { value: "20" } });
+      await screen.findByRole("timer", { name: /^New quote/ }, WAIT);
+      // Like the bridge, replay the latest report on a new subscription.
+      let latest: ViewportInsets = { top: 0, bottom: 0, room: 25 };
+      let notify: ((value: ViewportInsets) => void) | undefined;
+      const viewport = (value: ViewportInsets) => {
+        latest = value;
+        act(() => notify?.(value));
+      };
+      vi.spyOn(lease.bridge!, "onViewport").mockImplementation((listener) => {
+        notify = listener;
+        listener(latest);
+        return () => {
+          notify = undefined;
+        };
+      });
+      fireEvent.click(document.querySelector<HTMLButtonElement>(".submit-btn")!);
+      await screen.findByRole("checkbox", { name: "Unlimited approval" }, WAIT);
+      const root = document.getElementById("root")!;
+      const panel = document.querySelector<HTMLElement>(".cd-approval")!;
+      expect(root.querySelector(".trade-card__receipt")).not.toBeNull();
+      // jsdom has no layout. Model a 465px sheet including its two margins.
+      Object.defineProperty(panel, "scrollHeight", { value: 449 });
+      panel.style.margin = "8px";
+      const resize = (matches: boolean) => {
+        phone.matches = matches;
+        act(() => {
+          phone.dispatchEvent(new Event("change"));
+        });
+      };
+      viewport(latest);
+      if (order === "before") resize(false);
+      const refresh = await screen.findByRole("button", { name: "Refresh" }, WAIT);
+      expect(root.querySelector(".trade-card__receipt")).toBeNull();
+      if (order === "before") {
+        expect(root.style.minHeight).toBe("");
+        vi.stubGlobal("innerHeight", 434);
+        viewport({ top: 0, bottom: 0, room: 73 });
+        resize(true);
+        expect(root.style.minHeight).toBe("");
+        viewport({ top: 0, bottom: 0, room: 81 });
+      }
+      expect(root.style.minHeight).toBe("465px");
+      viewport({ top: 0, bottom: 0, room: 0 });
+      expect(root.style.minHeight).toBe("");
+      vi.stubGlobal("innerHeight", 434);
+      viewport({ top: 0, bottom: 0, room: 20 });
+      expect(root.style.minHeight).toBe("453px");
+      viewport({ top: 4, bottom: 0, room: 20 });
+      expect(root.style.minHeight).toBe("");
+      viewport({ top: 0, bottom: 0, room: 73 });
+      expect(root.style.minHeight).toBe("465px");
+      resize(false);
+      expect(root.style.minHeight).toBe("");
+      resize(true);
+      expect(root.style.minHeight).toBe("");
+      viewport({ top: 0, bottom: 0, room: 81 });
+      expect(root.style.minHeight).toBe("465px");
+      fireEvent.click(refresh);
+      expect(root.querySelector(".trade-card__receipt")).not.toBeNull();
+      expect(root.style.minHeight).toBe("");
+    } finally {
+      lease.stop();
+    }
   });
 
   it("counts down to the next quote as a timer, not a live region", async () => {

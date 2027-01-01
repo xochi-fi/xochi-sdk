@@ -13,6 +13,7 @@ import type { CantonConnectResult, HostCantonRecipient } from "@xochi/widget-lib
  * the transaction log.
  */
 
+import { useMediaQuery } from "../configurator/useMediaQuery.js";
 import { TokenIcon } from "../../components/TokenIcon.js";
 import { WarningIcon } from "../../components/Icons.js";
 import { estimateUsdFrom, usePrices } from "../../hooks/usePrices.js";
@@ -415,6 +416,7 @@ export function SwapPanel({
     ? (swapRecipient.name ?? recipientLabel(swapRecipient.input))
     : undefined;
   const candidateD = look === "candidate-d";
+  const phone = useMediaQuery("(max-width: 400px)", false);
   const [firstStealthSwap, setFirstStealthSwap] = useState(false);
   const [guideProven, setGuideProven] = useState(false);
   const [trustOpenRequest, setTrustOpenRequest] = useState(0);
@@ -2495,6 +2497,7 @@ export function SwapPanel({
           -> done/failed, all in one surface. */}
       <SwapFlowModal
         open={flowOpen}
+        compactApproval={candidateD && phone}
         // One object, not eighteen drilled fields. `useIntent`'s return
         // structurally satisfies IntentView, so a new intent field the flow
         // needs is a one-file edit instead of four -- and the modal can no

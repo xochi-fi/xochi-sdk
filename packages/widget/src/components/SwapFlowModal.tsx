@@ -11,7 +11,7 @@
  * (it would drop the WebSocket subscription); reset only on a terminal phase.
  */
 
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
   IntentStatus,
@@ -32,9 +32,11 @@ import {
   type SwapPhase,
 } from "@xochi/client";
 import { buildFailureRef } from "../lib/swapFlowPhase.js";
+import { hostBridge } from "../lib/hostBridge.js";
 import { useFocusTrap } from "../hooks/useFocusTrap.js";
 import { useCapabilities } from "../hooks/useCapabilities.js";
-import { TransactionPreview } from "./TransactionPreview.js";
+import { ModeTag } from "./Marks.js";
+import { TransactionPreview, previewMode } from "./TransactionPreview.js";
 import { IntentTimeline } from "./IntentTimeline.js";
 import { SolverRace } from "./SolverRace.js";
 import { shouldOfferInAppBrowser } from "../lib/mobileWallet.js";
@@ -168,6 +170,7 @@ export interface IntentView {
 }
 
 interface SwapFlowModalProps {
+  compactApproval?: boolean;
   open: boolean;
   /** Everything the flow renders about the intent itself. */
   intent: IntentView;
@@ -252,7 +255,22 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
     pollExhausted,
     receipt,
   } = intent;
-  const trapRef = useFocusTrap<HTMLDivElement>();
+  const swapQuote =
+    receipt.phase === "confirm" &&
+    !!quote &&
+    !quote.depositAddress &&
+    !props.destination.sendRecipientDisplay &&
+    permitType === "permit2"
+      ? quote
+      : null;
+  const compact =
+    !!props.compactApproval && !!swapQuote && (approval === "required" || approval === "unknown");
+  // Preserve the trap for mounts that start open. On later openings only a
+  // compact approval takes focus. Keep that decision until dismissal so a
+  // resize, allowance update or phase change cannot restore focus behind it.
+  const [opening, setOpening] = useState({ open, trap: open });
+  if (opening.open !== open) setOpening({ open, trap: open && compact });
+  const trapRef = useFocusTrap<HTMLDivElement>(opening.trap);
   const { originTokens } = useCapabilities();
 
   // Both derived from the intent rather than passed in beside it. They were
@@ -364,6 +382,91 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
     ],
   );
 
+  const softRejected =
+    phase === "confirm" && !!errorMessage && /reject|denied|cancel/i.test(errorMessage);
+  const expired =
+    phase === "confirm" && (status === "expired" || /expired/i.test(errorMessage ?? ""));
+
+  // Observe room even before the allowance is known. A quote may first need
+  // an approval after expiry, when Trade has already removed its receipt.
+  const phoneQuote =
+    open && props.compactApproval && (status === "quoted" || status === "expired")
+      ? swapQuote
+      : null;
+  const [ceiling, setCeiling] = useState(0);
+  useLayoutEffect(() => {
+    if (!phoneQuote || !hostBridge) return;
+    // onViewport synchronously replays the last insets without the frame
+    // height they were measured at. Only convert live reports, once each.
+    let live = false;
+    const unsubscribe = hostBridge.onViewport(({ top, bottom, room }) => {
+      if (!live) return;
+      // Leave one pixel spare: zero room can also mean an overflowing page.
+      setCeiling(!top && !bottom && room ? window.innerHeight + room - 1 : 0);
+    });
+    live = true;
+    return () => {
+      unsubscribe();
+      setCeiling(0);
+    };
+  }, [phoneQuote]);
+
+  useLayoutEffect(() => {
+    if (!phoneQuote || !compact || status !== "expired" || !ceiling) return;
+    const root = document.getElementById("root");
+    const panel = contentRef.current;
+    if (!root || !panel || root.querySelector(".launch-screen--fixed")) return;
+
+    const previous = root.style.minHeight;
+    const fit = () => {
+      const style = getComputedStyle(panel);
+      const margins = parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+      const needed = panel.scrollHeight + panel.offsetHeight - panel.clientHeight + margins;
+      root.style.minHeight = `${Math.min(needed, ceiling)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    for (const child of panel.children) observer.observe(child);
+    return () => {
+      observer.disconnect();
+      root.style.minHeight = previous;
+    };
+  }, [phoneQuote, compact, status, ceiling]);
+
+  const approvalAction =
+    expired || status === "quoting"
+      ? "unavailable"
+      : !softRejected && refusal?.kind === "wrong_chain"
+        ? "recheck"
+        : "ready";
+  // React detaches the ref before removing Refresh. An inactive iframe can
+  // still report that button as its active element.
+  const restoreClose = useRef(false);
+  const refreshRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      restoreClose.current = document.activeElement === button && document.hasFocus();
+    };
+  }, []);
+
+  // A review can become compact after opening. Hand off a disabled Confirm
+  // before the browser blurs it, independently of who owns the focus trap.
+  useLayoutEffect(() => {
+    const fromRefresh = restoreClose.current;
+    restoreClose.current = false;
+    const panel = contentRef.current;
+    if (!open || !compact || !panel) return;
+    if (
+      expired &&
+      document.hasFocus() &&
+      panel.querySelector(".modal-btn--confirm:disabled") === document.activeElement
+    ) {
+      panel.querySelector<HTMLButtonElement>(".swap-flow-notice button")?.focus();
+    } else if (fromRefresh && status === "quoted" && document.activeElement === document.body) {
+      panel.querySelector<HTMLButtonElement>(".modal-close")?.focus();
+    }
+  }, [open, compact, expired, status]);
+
   if (!open) return null;
   // Portal to <body>: the modal is rendered inside .trade-card, which sets
   // backdrop-filter. That establishes a containing block for fixed-position
@@ -371,11 +474,6 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
   // (not the viewport) and the page behind bleeds through undimmed. Escaping to
   // body lets the overlay dim + blur the whole screen during confirm/execution.
   if (typeof document === "undefined") return null;
-
-  const softRejected =
-    phase === "confirm" && !!errorMessage && /reject|denied|cancel/i.test(errorMessage);
-  const expired =
-    phase === "confirm" && (status === "expired" || /expired/i.test(errorMessage ?? ""));
 
   /**
    * The deposit facts to render, from the live quote or from the resumed record.
@@ -428,13 +526,14 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
     >
       <div
         ref={contentRef}
-        className={`modal-content swap-flow-modal swap-flow-modal--${phase}${sendRecipientDisplay ? " swap-flow-modal--send" : ""}`}
+        className={`modal-content swap-flow-modal swap-flow-modal--${phase}${sendRecipientDisplay ? " swap-flow-modal--send" : ""}${compact ? " cd-approval" : ""}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <h3 id="swap-flow-title" className="modal-title">
             {cantonEscrowPhase ? "Canton delivery" : title}
           </h3>
+          {compact && <ModeTag mode={previewMode(props.destination)} />}
           <button className="modal-close" onClick={onClose} aria-label="Close">
             <svg
               viewBox="0 0 12 12"
@@ -491,7 +590,8 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
                     <span>Quote expired.</span>
                     <button
                       type="button"
-                      className="btn btn--ghost btn--sm"
+                      ref={refreshRef}
+                      className={compact ? "btn btn--primary btn--sm" : "btn btn--ghost btn--sm"}
                       onClick={props.onRetry}
                     >
                       Refresh
@@ -520,6 +620,7 @@ export function SwapFlowModal(props: SwapFlowModalProps) {
               <p className="swap-recipient-flow">Only the recipient can claim it.</p>
             )}
             <TransactionPreview
+              compactApproval={compact ? approvalAction : undefined}
               quote={swapToStealthPayee ? { ...quote, claimInfo: undefined } : quote}
               fromAmount={props.fromAmount}
               fromSymbol={props.fromSymbol}
