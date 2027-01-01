@@ -9,6 +9,14 @@ import {
   ledgerWallet,
   safeheronWallet,
   bitskiWallet,
+  trustWallet,
+  okxWallet,
+  bitgetWallet,
+  binanceWallet,
+  uniswapWallet,
+  zerionWallet,
+  safepalWallet,
+  tokenPocketWallet,
 } from "@rainbow-me/rainbowkit/wallets";
 // Gnosis (id 100, native xDAI) ships in viem/wagmi chains; registered only
 // under GNOSIS_ENABLED so the wallet network menu matches the trade selectors.
@@ -44,6 +52,7 @@ import {
   WALLETCONNECT_PROJECT_ID,
 } from "./config.js";
 import { isFirstPartyHost } from "./lib/hostBridge.js";
+import { isIosUserAgent, isMobileUserAgent } from "./lib/mobileWallet.js";
 import type { HostConnection } from "@xochi/widget-lib";
 
 // Robinhood Chain is an Arbitrum Orbit L2 (native gas ETH, stablecoin USDG). It
@@ -172,6 +181,36 @@ const walletConnectQrWallet: typeof walletConnectWallet = (params) => ({
   id: WALLETCONNECT_QR_WALLET_ID,
   mobile: { getUri: (uri: string) => uri },
 });
+
+// Both pickers must be in mobile mode. RainbowKit also recognises touch
+// iPads posing as Macs, but a bare "Mobile" token doesn't switch its modal.
+// In particular, RainbowKit 2.2.10's SafePal has no qrCode.getUri.
+function mobileShortcuts(): (typeof trustWallet)[] {
+  if (typeof navigator === "undefined" || !isMobileUserAgent()) return [];
+  if (
+    !isIosUserAgent() &&
+    !/android/i.test(navigator.userAgent) &&
+    !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  )
+    return [];
+  const wallets = [
+    trustWallet,
+    okxWallet,
+    bitgetWallet,
+    binanceWallet,
+    uniswapWallet,
+    zerionWallet,
+    safepalWallet,
+    tokenPocketWallet,
+  ];
+  // Only add pairing links. A factory can instead select an injected
+  // provider, registering a second reconnect identity and listening for
+  // accounts even in the standalone config created inside a frame.
+  return wallets.map((create) => (params) => {
+    const wallet = create(params);
+    return wallet.mobile?.getUri ? wallet : { ...wallet, hidden: () => true };
+  });
+}
 
 // dApp metadata origin for WalletConnect. metadata.url must match the serving
 // origin or the WC Verify API flags a domain mismatch, so prefer the live origin
@@ -691,7 +730,7 @@ export function createWagmiConfig(bridge: HostConnection | null = null): Config 
       },
       {
         groupName: "More",
-        wallets: [safeWallet, rainbowWallet, baseAccount],
+        wallets: [safeWallet, rainbowWallet, baseAccount, ...mobileShortcuts()],
       },
       {
         groupName: "Institutional",

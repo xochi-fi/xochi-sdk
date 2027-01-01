@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Both mobile pickers now offer WalletConnect shortcuts for Trust Wallet, OKX Wallet, Bitget Wallet, Binance Wallet, Uniswap Wallet, Zerion, SafePal Wallet and TokenPocket when the wallet supplies a pairing link. On Android, OKX, Bitget, Binance and Zerion use the system WalletConnect handler, which may open a default wallet or show a chooser.
+
 ## [0.23.0] - 2027-01-01
 
 ### Added
