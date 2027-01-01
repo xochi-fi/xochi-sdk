@@ -39,6 +39,14 @@ function stylesheet(file: string): string {
   );
 }
 
+/** The widget's own font inside the sheet: a page made from a string can't open its address. */
+const withFont = (css: string) =>
+  css.replace(
+    /url\("[^"]*\/(MonaspaceArgon-\w+\.woff2)\?no-inline"\)/g,
+    (_, file: string) =>
+      `url("data:font/woff2;base64,${readFileSync(resolve(SRC, "assets/fonts", file)).toString("base64")}")`,
+  );
+
 const available = await chromium.launch().then(
   async (probe) => {
     await probe.close();
@@ -397,7 +405,8 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
   const css = stylesheet(resolve(SRC, "index.css"));
 
   beforeAll(async () => {
-    browser = await chromium.launch();
+    // Letters keep their exact widths, as on a phone; Chromium on Linux rounds them by default.
+    browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
   });
   afterAll(async () => {
     await browser.close();
@@ -603,11 +612,17 @@ describe.skipIf(!available)("stealth send screens in Chromium", () => {
       const { transfer } = JSON.parse(
         readFileSync(resolve(SRC, "test/fixtures/candidate-d-sweep-dom.json"), "utf8"),
       ) as { transfer: string };
-      const tab = await browser.newPage({ viewport: { width: Number(width), height: 542 } });
+      const height = width === 344 ? 542 : 515;
+      const tab = await browser.newPage({ viewport: { width: Number(width), height } });
       await tab.setContent(
-        `<!doctype html><html${attr} data-theme="dim"><head><style>${css}</style></head>` +
+        `<!doctype html><html${attr} data-theme="dim"><head><style>${withFont(css)}</style></head>` +
           `<body style="margin:0">${transfer}</body></html>`,
       );
+      const loaded = await tab.evaluate(async () => {
+        const mono = getComputedStyle(document.body).getPropertyValue("--font-mono");
+        return (await document.fonts.load(`12px ${mono}`)).map(({ family }) => family);
+      });
+      expect(loaded.join()).toContain("Monaspace Argon");
       const measure = (chainId: number, network: string) =>
         tab.evaluate(
           (markup) => {

@@ -183,13 +183,13 @@
 }
 
 /* Words beside the network shrink to stay on its line, to 11 px at most, then wrap: `--chars`
-   letters of 0.63em, less the token's logo, the network's, and View in a sale's row. */
+   letters of 0.65em, less the token's logo, the network's, and View in a sale's row. */
 .stealth-send__chain--beside {
   --view: 0px;
   --logo: 0px;
   font-size: clamp(
     0.6875rem,
-    (100cqi - 28px - 0.6rem - var(--logo) - var(--view)) / (var(--chars) * 0.63),
+    (100cqi - 28px - 0.6rem - var(--logo) - var(--view)) / (var(--chars) * 0.65),
     0.8rem
   );
 }
