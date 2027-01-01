@@ -691,13 +691,17 @@ describe("the Trust row's picker", () => {
 
   it.each(["Back", "Escape"])("returns focus to the row after %s", async (how) => {
     await renderTrustRow();
-    const row = await screen.findByRole("button", { name: /^Trust:/ });
+    // The proof read can finish before the picker opens or while it is open.
+    const name =
+      /^(Trust: reading your proof|Optional; lowers your fee for 24h\. Open to prove\.)$/;
+    const row = await screen.findByRole("button", { name });
     fireEvent.click(row);
     const back = await screen.findByRole("button", { name: "Back" });
     if (how === "Back") fireEvent.click(back);
     else fireEvent.keyDown(back, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Trust:/ }));
+    expect(document.activeElement).toBe(row);
+    expect(screen.getByRole("button", { name })).toBe(row);
   });
 });
 

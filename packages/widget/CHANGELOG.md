@@ -2,8 +2,6 @@
 
 ## [Unreleased]
 
-Pins `@xochi/client` 0.17.0 for the read-only `USDC_E_ADDRESSES` export.
-
 ### Added
 
 - Cash out on a Stealth payment held as USDC on Base: pick Revolut, Zelle or Chime, type the payout name, hold to cash out. The private address itself sells on Peer; the connected wallet signs nothing and is never sent to Peer. The fee comes out of the USDC, and a little stays at the address to pay for a withdrawal.
@@ -19,6 +17,14 @@ Pins `@xochi/client` 0.17.0 for the read-only `USDC_E_ADDRESSES` export.
 
 - A sent Stealth payment settles from its nonce and balance read at one block, and stays "Sending" for the page when the browser's storage is full or blocked.
 - Cash out: a sale with a buyer's expired reservation is read again instead of failing. Peer counts the expired amount as available, which the check refused.
+
+## [0.22.1] - 2027-01-01
+
+Pins `@xochi/client` 0.17.0 for the read-only `USDC_E_ADDRESSES` export.
+
+### Fixed
+
+- Stealth claims now count as settled only when the matching operation succeeds. The widget rechecks balances for older claims marked settled on bundle success alone and retries unreadable balances.
 - Cash out checks Base Ambire escrow receipts. If the original order cannot be verified after reload, the receipt is read-only. Check status never resends it.
 - Cash out can verify supported Base smart-wallet USDC approvals. Check status reuses the saved transaction hash. Recovered approvals wait for an explicit deposit click.
 
