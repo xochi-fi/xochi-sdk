@@ -556,6 +556,28 @@ it.each([
   expect(extension.opens).toBe(0);
 });
 
+it.each([
+  ["26.1", "26.10", "0.5", "0.50"],
+  ["26", "26", "1", "1"],
+  // Never fewer digits than Peer quotes.
+  ["26.123", "26.123", "0.239777", "0.239777"],
+])("notes a %s USD quote as %s, and a fiat fee alike", async (pay, exact, fee, noted) => {
+  const h = await buyerHarness(Date.now());
+  runtimes.push(h.runtime);
+  const atomic = (figure: string) => String(Math.round(Number(figure) * 1e6));
+  const { asset } = h.preview.pay;
+  Object.assign(h.preview, {
+    pay: { asset, atomic: atomic(pay) },
+    fees: [{ code: "peer_fee", money: { asset, atomic: atomic(fee) } }],
+  });
+  render(<BuyOnramp intent={h.intent} offer={h.offer} runtime={h.runtime} />);
+  await screen.findByText("You pay");
+  fireEvent.click(screen.getByRole("button", { name: "Quote details" }));
+  expect(screen.getByRole("dialog", { name: "Quote details" }).textContent).toMatch(
+    new RegExp(`Exact quote${exact} USDFeesPeer fee: ${noted} USD$`),
+  );
+});
+
 it("reviews exact economics, names wallet actions and waits for receipt confirmation", async () => {
   const h = await buyerHarness(Date.now());
   runtimes.push(h.runtime);

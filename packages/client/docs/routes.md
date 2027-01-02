@@ -57,14 +57,15 @@ closed. Typed `zk_money` destinations remain distinct from chain destinations.
 
 The required `options.chainEnabledForRole(chainId, role)` applies the consuming
 application's launch gates. `options.presentationTokens` supplies names and
-optional logos only; addresses, decimals and route authority always come from
-capabilities. A token whose stated decimals differ from the registry's at its
-address is dropped. `RouteToken`, `RouteLeg`, `ExecutableRouteDestination`,
-`ResolvedRouteModel` and `ResolvedRouteAvailability` describe this model.
-A long-tail sale (`expandedRoutes.longTail`) is listed only for a token the
-registry has under that address and symbol. A preview, which cannot be signed,
-may also name one the registry has under neither. A firm sale also needs every
-seller window advertised for its origin chain inside `longTailSellers` and
+optional logos only; route authority always comes from capabilities. A token is
+listed, on either side and in a preview too, only when capabilities state the
+chain, address, symbol and decimals this client holds for it (`tradedToken` in
+`src/shared/tokens.ts`); any other is dropped with its routes. `RouteToken`,
+`RouteLeg`, `ExecutableRouteDestination`, `ResolvedRouteModel` and
+`ResolvedRouteAvailability` describe this model. An available route's
+`maxOrderUsd` is its row's own limit on one order; the general one is
+`orderBounds`. A firm long-tail sale (`expandedRoutes.longTail`) also needs
+every seller window advertised for its origin chain inside `longTailSellers` and
 `longTailDeployment`, the machine's own settings. `TokenInfo.longTail` marks a
 token to offer for such sales only: with the option off the model lists it
 nowhere, and a host that lists `TOKENS` itself must filter it (MAGIC today). A

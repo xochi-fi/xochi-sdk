@@ -2,11 +2,13 @@ import { z } from "zod";
 /** The held-move client: two POSTs, every answer parsed before use. */
 
 import {
+  HELD_CASHOUT_PREPARE_PATH,
   HELD_PREPARE_PATH,
   HELD_SUBMIT_PATH,
   heldPrepareSchema,
   heldRefusalSchema,
   heldSubmitSchema,
+  type HeldCashoutRequest,
   type HeldPrepared,
   type HeldPrepareRequest,
   type HeldCode,
@@ -18,12 +20,24 @@ export type HeldPost = (path: string, body: unknown) => Promise<{ status: number
 
 export type HeldAnswer<T> =
   | { ok: true; data: T }
-  | { ok: false; refusal: HeldCode; retryAfter?: number; status: number }
+  /**
+   * `field`: the sale field a `sale_invalid` names. `unsent`: the answer says
+   * `details.sent: false`, that no submit of this op ever went out.
+   */
+  | {
+      ok: false;
+      refusal: HeldCode;
+      retryAfter?: number;
+      status: number;
+      field?: string;
+      unsent?: true;
+    }
   | { ok: false; refusal: null; offline: true }
   | { ok: false; refusal: null; offline: false; retryAfter?: number; status?: number };
 
 export interface HeldMoveClient {
   prepare: (request: HeldPrepareRequest) => Promise<HeldAnswer<HeldPrepared>>;
+  prepareCashout: (request: HeldCashoutRequest) => Promise<HeldAnswer<HeldPrepared>>;
   submit: (request: HeldSubmitRequest) => Promise<HeldAnswer<HeldSubmitted>>;
 }
 
@@ -60,8 +74,18 @@ function refusalOf(status: number, body: unknown): HeldAnswer<never> {
     .map((value) => retryAfterSchema.safeParse(value))
     .find((parsed) => parsed.success)?.data;
   const after = wait === undefined ? {} : { retryAfter: wait };
+  const detail = (key: string) =>
+    field(field(body, "details"), key) ?? field(field(error, "details"), key);
+  const named = detail("field");
   return code?.success
-    ? { ok: false, refusal: code.data, status, ...after }
+    ? {
+        ok: false,
+        refusal: code.data,
+        status,
+        ...after,
+        ...(typeof named === "string" && { field: named }),
+        ...(detail("sent") === false && { unsent: true as const }),
+      }
     : { ok: false, refusal: null, offline: false, status, ...after };
 }
 
@@ -88,6 +112,8 @@ export function createHeldMoveClient(post: HeldPost): HeldMoveClient {
   return {
     prepare: (request) =>
       call(post, HELD_PREPARE_PATH, request, (value) => heldPrepareSchema.safeParse(value)),
+    prepareCashout: (request) =>
+      call(post, HELD_CASHOUT_PREPARE_PATH, request, (value) => heldPrepareSchema.safeParse(value)),
     submit: (request) =>
       call(post, HELD_SUBMIT_PATH, request, (value) => heldSubmitSchema.safeParse(value)),
   };

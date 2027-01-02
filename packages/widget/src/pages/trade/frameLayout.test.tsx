@@ -30,7 +30,7 @@ import type { SwapActivityItem } from "../../types/activity.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 import { CLAIM_IN_XOCHI_APP } from "../../components/widgetTabsContext.js";
 import { parseEmbedParams } from "@xochi/widget-lib";
-import { FULL_LOOK, claimsPath, embedLook, type EmbedLook } from "./embedParams.js";
+import { FULL_LOOK, embedLook, type EmbedLook } from "./embedParams.js";
 import { candidateD } from "../../test/look.js";
 
 // Longest test: "keeps a way to claim after the receipt closes, with no wallet
@@ -171,12 +171,18 @@ describe("layout=swap", () => {
       },
     });
     seedStealthOrder();
-    await renderTrade(<Trade look={look("layout=swap&theme=light")} />, { connected: true });
+    await renderTrade(
+      <Trade look={look("layout=swap&theme=light")} embed={{ presentation: "candidate-d" }} />,
+      { connected: true },
+    );
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy(), WAIT);
 
     fireEvent.click(await screen.findByRole("button", { name: "Claim payment" }, WAIT));
-    expect(open).toHaveBeenCalledWith(claimsPath("light"), "_blank", "noopener,noreferrer");
-    expect(claimsPath("light")).toBe("/embed?theme=light#claims");
+    expect(open).toHaveBeenCalledWith(
+      "/embed?theme=light&presentation=candidate-d#claims",
+      "_blank",
+      "noopener,noreferrer",
+    );
     // The receipt stays behind the tab it opened, and no tab row appeared.
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.queryByRole("tab")).toBeNull();
@@ -275,7 +281,7 @@ describe("legacy Claims links", () => {
 
       expect(
         screen
-          .getByRole("tab", { name: new RegExp(`^${candidateD() ? "Claim" : "Send"}`) })
+          .getByRole("tab", { name: new RegExp(`^${candidateD() ? "Claim" : "Transfer"}`) })
           .getAttribute("aria-selected"),
       ).toBe("true");
       expect(await screen.findByRole("region", { name: "Stealth funds" }, WAIT)).toBeTruthy();

@@ -37,5 +37,8 @@ export function paysOut(
   );
 }
 
+/** The least one buyer may take, in USDC atomic units: the least a cash-out may hold too. */
+export const SMALLEST_PURCHASE = 1_000_000n;
+
 /** Rails Peer gates on an identity attestation the widget cannot produce. */
 export const IDENTITY_RAILS: readonly string[] = ["paypal", "alipay"];

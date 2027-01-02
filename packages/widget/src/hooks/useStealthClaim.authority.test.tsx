@@ -11,6 +11,7 @@ import {
   bytesToHex,
   encodeFunctionData,
   getAddress,
+  isHex,
   keccak256,
   parseAbi,
   recoverAddress,
@@ -18,6 +19,7 @@ import {
   zeroAddress,
   type Hex,
 } from "viem";
+import { claimEvent } from "../test/claimEvent.js";
 import { privateKeyToAddress } from "viem/accounts";
 import {
   computeMetaAddressFromKeys,
@@ -34,12 +36,20 @@ import {
 import { SIMPLE_ACCOUNT_FACTORY, trustedStealthChains } from "@xochi/client";
 import { STORAGE_KEYS } from "../constants.js";
 import { hasStealthClaim } from "../lib/stealthClaimMarks.js";
-import { readStealthSettled, SETTLED_CONFIRMATIONS } from "../lib/stealthSettled.js";
+import * as history from "../lib/stealthHistory.js";
+import { fillKey } from "../lib/claimReceipts.js";
+import {
+  announcementMarkId,
+  markStealthSettled,
+  readStealthSettled,
+  SETTLED_CONFIRMATIONS,
+} from "../lib/stealthSettled.js";
 import { clearWalletSession } from "../lib/walletSession.js";
 import {
   apiStub,
   harnessChain,
   harnessReceipts,
+  harnessReceiptLogs,
   harnessTokenBalance,
   makeTestConfig,
   signAsTestAccount,
@@ -278,6 +288,7 @@ function claimRoutes(submitted: unknown[] = [], prepared: unknown[] = []) {
 afterEach(() => {
   cleanup();
   harnessReceipts.clear();
+  harnessReceiptLogs.clear();
   harnessChain.head = 1n;
   harnessTokenBalance.override = undefined;
   localStorage.clear();
@@ -1391,8 +1402,272 @@ describe("settled marks from a claim", () => {
     return { fetch, submits };
   }
 
-  it("writes the announcement mark once the claim is final, and the next scan skips it", async () => {
+  function bundle(success: boolean, hash = preparedClaim(TEST_ACCOUNT).userOpHash) {
     harnessReceipts.set(CLAIM_TX, "success");
+    if (!isHex(hash)) throw new Error("Missing synthetic operation hash");
+    harnessReceiptLogs.set(CLAIM_TX, [claimEvent(hash, success)]);
+  }
+
+  it.each(["disconnect", "switch", "session"])(
+    "clears a confirmed receipt on %s",
+    async (change) => {
+      bundle(true);
+      harnessChain.head = SETTLED_CONFIRMATIONS;
+      const { result, config } = await renderClaims(claimRoutes());
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      await act(async () => {
+        await result.current.claim.claim(payment, TEST_ACCOUNT);
+      });
+      await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+      await act(() => result.current.claim.scan());
+      const [receipt] = result.current.claim.receipts;
+      expect(receipt).toMatchObject({ chainId: 1, amount: "0.000001", symbol: "USDC" });
+      for (const secret of [
+        TEST_ACCOUNT,
+        zeroAddress,
+        CLAIM_TX,
+        announcement.txHash,
+        TOKEN,
+        announcement.ephemeralPubKey,
+      ])
+        expect(JSON.stringify(receipt).toLowerCase()).not.toContain(secret.toLowerCase());
+      await act(async () => {
+        if (change === "disconnect") await disconnect(config);
+        else if (change === "switch") switchWallet(config);
+        else {
+          clearWalletSession();
+          setSession(TEST_ACCOUNT);
+        }
+      });
+      expect(result.current.claim.receipts).toEqual([]);
+    },
+  );
+
+  it.each(["failed operation", "different operation", "late finality"])(
+    "omits a receipt for %s",
+    async (kind) => {
+      bundle(
+        kind !== "failed operation",
+        kind === "different operation" ? `0x${"21".repeat(32)}` : undefined,
+      );
+      const { result, config } = await renderClaims(claimRoutes());
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+      if (kind !== "late finality") harnessChain.head = SETTLED_CONFIRMATIONS;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      await act(async () => {
+        await result.current.claim.claim(payment, TEST_ACCOUNT);
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      if (kind === "late finality") {
+        act(() => switchWallet(config));
+        harnessChain.head = SETTLED_CONFIRMATIONS;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5000);
+        });
+      }
+      expect(result.current.claim.receipts).toEqual([]);
+      expect(readStealthSettled().size).toBe(0);
+      if (kind !== "late finality") {
+        await act(() => result.current.claim.scan());
+        expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(true);
+      }
+    },
+  );
+
+  it.each([
+    "sole",
+    "settled sibling",
+    "pending sibling",
+    "partial",
+    "later sibling",
+    "omitted sibling",
+    "previously settled sibling",
+  ] as const)("matches a swap only with sole-announcement evidence (%s)", async (scenario) => {
+    bundle(true);
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const sibling = { ...announcement, logIndex: 1 };
+    if (scenario.endsWith("sibling") && scenario !== "pending sibling") {
+      const keys = deriveStealthKeys(
+        signAsTestAccount(STEALTH_DERIVE_MESSAGE, { account: TEST_ACCOUNT }),
+      );
+      markStealthSettled(announcementMarkId(keys.viewingKey, 1, sibling, "simple_account"));
+    }
+    const rest = claimRoutes();
+    let onlySibling = scenario === "previously settled sibling";
+    let showSibling =
+      scenario === "settled sibling" ||
+      scenario === "pending sibling" ||
+      scenario === "omitted sibling";
+    const fetch: FetchStub = (input, init) => {
+      if (!String(input).includes("/api/stealth/announcements?chainId=1&"))
+        return rest(input, init);
+      const announcements = onlySibling
+        ? [sibling]
+        : showSibling
+          ? [announcement, { ...sibling, pending: scenario === "pending sibling" }]
+          : [announcement];
+      return Promise.resolve(
+        json({
+          success: true,
+          announcements,
+          count:
+            announcements.length +
+            Number(scenario === "partial" || (scenario === "omitted sibling" && showSibling)),
+        }),
+      );
+    };
+    const { result } = await renderClaims(fetch);
+    await act(() => result.current.claim.scan());
+    if (onlySibling) {
+      expect(result.current.claim.payments.some((row) => row.chainId === 1)).toBe(false);
+      onlySibling = false;
+      await act(() => result.current.claim.scan());
+    }
+    if (scenario === "omitted sibling") {
+      showSibling = false;
+      await act(() => result.current.claim.scan());
+    }
+    const payments = result.current.claim.payments.filter((row) => row.chainId === 1);
+    expect(payments).toHaveLength(1);
+    await act(async () => {
+      expect((await result.current.claim.claim(payments[0], TEST_ACCOUNT)).success).toBe(true);
+    });
+    await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+    const key = fillKey(1, announcement.txHash, TOKEN, "1");
+    expect(key).not.toBeNull();
+    const matched = scenario === "sole" || scenario === "later sibling";
+    expect(result.current.claim.receipts[0].fill).toBe(matched ? key : null);
+    if (scenario === "later sibling" || scenario === "settled sibling") {
+      showSibling = true;
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+      showSibling = false;
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+    }
+  });
+
+  it.each([
+    "duplicate",
+    "wrong network",
+    "malformed sibling",
+    "invalid log index",
+    "unrelated transaction",
+  ] as const)(
+    "keeps the receipt but never infers a sole fill after discarded evidence (%s)",
+    async (kind) => {
+      bundle(true);
+      harnessChain.head = SETTLED_CONFIRMATIONS;
+      const final = { ...announcement, chainId: 1, pending: false };
+      const sibling = { ...final, logIndex: 1 };
+      const discarded = {
+        duplicate: [sibling, { ...sibling, pending: true }],
+        "wrong network": [{ ...sibling, chainId: 8453 }],
+        "malformed sibling": [{ ...sibling, metadata: "invalid" }],
+        "invalid log index": [{ ...sibling, logIndex: null }],
+        "unrelated transaction": [
+          { ...sibling, chainId: 8453, txHash: payoutB.announcement.txHash },
+        ],
+      }[kind];
+      let rows: readonly unknown[] = discarded;
+      const rest = claimRoutes();
+      const { result } = await renderClaims((input, init) => {
+        if (!String(input).includes("/api/stealth/announcements?chainId=1&"))
+          return rest(input, init);
+        return Promise.resolve(json({ success: true, announcements: rows, count: rows.length }));
+      });
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.hasScanned).toBe(false);
+      expect(result.current.claim.payments.some((p) => p.chainId === 1)).toBe(false);
+      rows = [{ ...final, pending: true }];
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.arriving[0]?.status).toBe("waiting");
+      rows = [final];
+      await act(() => result.current.claim.scan());
+      const payment = result.current.claim.payments.find((p) => p.chainId === 1)!;
+      expect(result.current.claim.arrivalFor?.(payment, "claim")?.status).toBe("ready");
+      await act(async () => {
+        expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(true);
+      });
+      await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+      expect(result.current.claim.receipts[0].fill).toBe(
+        kind === "unrelated transaction" ? fillKey(1, announcement.txHash, TOKEN, "1") : null,
+      );
+      // A discarded sibling alone also has to invalidate an existing positive match.
+      rows = [{ ...sibling, chainId: 8453 }];
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+      expect(result.current.claim.arriving).toEqual([]);
+      rows = [final];
+      await act(() => result.current.claim.scan());
+      expect(result.current.claim.receipts[0].fill).toBeNull();
+      expect(result.current.claim.arriving).toEqual([]);
+    },
+  );
+
+  it("retains ambiguity from an empty sibling across finalized history and index refreshes", async () => {
+    bundle(true);
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const rest = claimRoutes();
+    let rows = [{ ...announcement, logIndex: 1, pending: false }];
+    const { result } = await renderClaims((input, init) => {
+      if (!String(input).includes("/api/stealth/announcements?chainId=1&"))
+        return rest(input, init);
+      return Promise.resolve(json({ success: true, announcements: rows, count: rows.length }));
+    });
+    harnessTokenBalance.override = 0n;
+    await act(() => result.current.claim.scan());
+    expect(result.current.claim.payments).toHaveLength(0);
+    harnessTokenBalance.override = 1n;
+    rows = [{ ...announcement, pending: false }];
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((p) => p.chainId === 1)!;
+    await act(async () => {
+      expect((await result.current.claim.claim(payment, TEST_ACCOUNT)).success).toBe(true);
+    });
+    await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+    expect(result.current.claim.receipts[0].fill).toBeNull();
+    vi.spyOn(history, "readStealthHistory").mockResolvedValue([announcement]);
+    await act(() => result.current.claim.scanHistory({ chainId: 1, fromBlock: 10n, toBlock: 10n }));
+    expect(result.current.claim.receipts[0].fill).toBeNull();
+    await act(() => result.current.claim.scan());
+    expect(result.current.claim.receipts[0].fill).toBeNull();
+  });
+
+  it("deduplicates repeated confirmations for the same announcement", async () => {
+    bundle(true);
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { result } = await renderClaims(claimRoutes());
+    await act(() => result.current.claim.scan());
+    const payment = result.current.claim.payments.find((row) => row.chainId === 1)!;
+    await act(async () => {
+      for (let i = 0; i < 2; i++) {
+        const outcome = await result.current.claim.claim(payment, TEST_ACCOUNT);
+        expect(outcome.success).toBe(true);
+      }
+    });
+    await waitFor(() => expect(result.current.claim.receipts).toHaveLength(1));
+  });
+
+  it("records only the verified member of a mixed claim-all", async () => {
+    bundle(true);
+    harnessChain.head = SETTLED_CONFIRMATIONS;
+    const { result } = await renderClaims(claimRoutes());
+    await act(() => result.current.claim.scan());
+    expect(result.current.claim.payments.length).toBeGreaterThan(1);
+    await act(async () => {
+      await result.current.claim.claimAll(TEST_ACCOUNT, { now: true });
+    });
+    await waitFor(() =>
+      expect(result.current.claim.receipts.map((row) => row.chainId)).toEqual([1]),
+    );
+    expect(readStealthSettled().size).toBe(1);
+  });
+
+  it("writes the announcement mark once the claim is final, and the next scan skips it", async () => {
+    bundle(true);
     harnessChain.head = SETTLED_CONFIRMATIONS;
     const { fetch } = submitAnswering(() =>
       json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
@@ -1415,7 +1690,7 @@ describe("settled marks from a claim", () => {
   });
 
   it("writes nothing while the claim is shallower than the confirmation depth", async () => {
-    harnessReceipts.set(CLAIM_TX, "success");
+    bundle(true);
     const { fetch } = submitAnswering(() =>
       json({ txHash: CLAIM_TX, opHash: preparedClaim(TEST_ACCOUNT).userOpHash }),
     );
@@ -1428,6 +1703,7 @@ describe("settled marks from a claim", () => {
     // Head 1, receipt in block 1: one confirmation of twelve.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(readStealthSettled().size).toBe(0);
+    expect(result.current.claim.receipts).toEqual([]);
   });
 
   it.each([
@@ -1455,6 +1731,7 @@ describe("settled marks from a claim", () => {
     });
     expect(submits.length).toBeGreaterThan(0);
     expect(readStealthSettled().size).toBe(0);
+    expect(result.current.claim.receipts).toEqual([]);
   });
 
   it("writes no mark when the claim stays pending until its window closes", async () => {
@@ -1483,5 +1760,6 @@ describe("settled marks from a claim", () => {
     expect(await outcome).toMatchObject({ success: false, pending: true });
     expect(submits.length).toBeGreaterThan(1);
     expect(readStealthSettled().size).toBe(0);
+    expect(result.current.claim.receipts).toEqual([]);
   });
 });

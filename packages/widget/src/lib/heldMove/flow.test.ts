@@ -61,6 +61,7 @@ function setup(options: Partial<StubOptions> = {}, held = row()) {
   const deps: HeldDeps = {
     client: createHeldMoveClient(stub.post),
     balance: async () => held.amount,
+    blockNumber: async () => 50n,
     trustedDelegates: (chainId) => HELD_MOVE_7702_DELEGATES[chainId] ?? [],
     paymasters: (chainId) => TRUSTED_ERC20_PAYMASTERS[chainId] ?? [],
     now: () => 1_766_000_000_000,

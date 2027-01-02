@@ -22,6 +22,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent,
@@ -39,11 +40,14 @@ export function InfoTip({
   label,
   children,
   className,
+  onFocusLost,
 }: {
   /** The button's accessible name ("About the record"). */
   label: string;
   children: ReactNode;
   className?: string;
+  /** The icon is being removed with keyboard focus on it. */
+  onFocusLost?: () => void;
 }) {
   const id = useId();
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -57,6 +61,18 @@ export function InfoTip({
     noteRef: note,
     place,
   } = usePortaledNote<HTMLButtonElement, HTMLDivElement>({ open, onClose: close });
+
+  const focusLost = useRef(onFocusLost);
+  useLayoutEffect(() => {
+    focusLost.current = onFocusLost;
+  });
+  // Runs before the icon leaves the page, while it still has focus.
+  useLayoutEffect(() => {
+    const icon = button.current;
+    return () => {
+      if (icon !== null && document.activeElement === icon) focusLost.current?.();
+    };
+  }, [button]);
 
   // A hover-opened note closes a moment after the pointer leaves the icon,
   // unless it reaches the note first (WCAG 1.4.13: hoverable).

@@ -1,3 +1,5 @@
+import { ReviewName } from "./ReviewName.js";
+import type { ReactNode } from "react";
 import type { PrimaryName, ResolvedRecipient } from "../../lib/recipient/index.js";
 import { AddressMark } from "../../components/AddressMark.js";
 import { useNameAvatar } from "../../hooks/useNameAvatar.js";
@@ -19,29 +21,60 @@ function verifiedName(recipient: ResolvedRecipient, stored: boolean): PrimaryNam
   return { name: recipient.name, service: SERVICES[recipient.kind as keyof typeof SERVICES] };
 }
 
+/** With Stealth, the address it goes to is the Stealth one: never the public one beside the mode. */
+export const payeeShown = (
+  recipient: ResolvedRecipient,
+  mode: "Public" | "Stealth" | "Shielded",
+): ResolvedRecipient =>
+  mode === "Stealth" && recipient.stealthMetaAddress
+    ? { ...recipient, address: undefined }
+    : recipient;
+
 /**
  * A recipient's mark and name. Someone else's avatar loads only through ENS's
  * metadata service, never a host the payee chooses (lib/recipient/avatar.ts);
- * `stored` (a Recent recipients entry) draws the jazzicon and reads nothing.
+ * `stored` (a Recent recipients entry) draws the jazzicon and reads nothing, and
+ * shows a named recipient's address on hover only: it is still read out.
  */
 export function RecipientChip({
   recipient,
   stored = false,
+  review = false,
+  address,
 }: {
   recipient: ResolvedRecipient;
   stored?: boolean;
+  /** On a Classic review the name opens separately from the address. */
+  review?: boolean;
+  /** In place of the short address: one to check and copy. */
+  address?: ReactNode;
 }) {
   const avatar = useNameAvatar(verifiedName(recipient, stored), recipient.address, "counterparty");
   const value =
     recipient.address ?? recipient.stealthMetaAddress ?? recipient.shieldedAlias ?? recipient.input;
   const short =
     value.startsWith("0x") || value.startsWith("st:eth:") ? checkedAddress(value) : value;
+  const nameOnly = stored && Boolean(recipient.name);
   return (
-    <span className="send-recipient">
+    // On the span, not the button around it, where it would be read out as well.
+    <span className="send-recipient" title={nameOnly ? value : undefined}>
       <AddressMark value={value} className="send-identicon" shape="round" sources={avatar} />
       <span>
-        {recipient.name && <strong>{recipient.name}</strong>}
-        {short !== recipient.name && <small title={value}>{short}</small>}
+        {review && recipient.name ? (
+          <ReviewName name={recipient.name} address={recipient.shieldedAlias ? undefined : value} />
+        ) : (
+          recipient.name && (
+            <strong title={address ? recipient.name : undefined}>{recipient.name}</strong>
+          )
+        )}
+        {address}
+        {!address &&
+          !(review && recipient.shieldedAlias && recipient.name === short + ".zk.money") &&
+          short !== recipient.name && (
+            <small title={value} className={nameOnly ? "sr-only" : undefined}>
+              {short}
+            </small>
+          )}
       </span>
     </span>
   );

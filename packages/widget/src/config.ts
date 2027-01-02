@@ -218,6 +218,8 @@ export interface WorldIdSetting {
 }
 
 export let PEER_ENVIRONMENT: NonNullable<WidgetSettings["peerEnvironment"]> = "production";
+/** The chain held Stealth addresses sell on: Base Sepolia in a staging build. Read at call time. */
+export let CASHOUT_CHAIN: 8453 | 84532 = 8453;
 export let PEER_REFERRAL_CODE: string | undefined;
 export let OFFRAMP_CANARY_CAP_ATOMIC: string | undefined;
 export let ONRAMP_CANARY_CAP_ATOMIC: string | undefined;
@@ -331,6 +333,7 @@ export function configureWidget(settings: WidgetSettings): void {
           return [chainId, address] as const;
         });
   PEER_ENVIRONMENT = settings.peerEnvironment ?? "production";
+  CASHOUT_CHAIN = staging ? 84532 : 8453;
   PEER_REFERRAL_CODE = settings.peerReferralCode;
   OFFRAMP_CANARY_CAP_ATOMIC = settings.offrampCanaryCapAtomic;
   ONRAMP_CANARY_CAP_ATOMIC = settings.onrampCanaryCapAtomic;

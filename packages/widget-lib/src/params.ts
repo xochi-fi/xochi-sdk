@@ -107,7 +107,7 @@ export const EMBED_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
  */
 export interface EmbedParams {
   readonly initialTab?: WidgetTab;
-  /** Open the Receive view when the Send tab is entered. */
+  /** Open the Receive view when the Transfer tab (`send`) is entered. */
   readonly receive?: true;
   /** Narrowing only: never grants availability. */
   readonly tabs?: readonly WidgetTab[];

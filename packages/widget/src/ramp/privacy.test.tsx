@@ -367,7 +367,7 @@ describe("Send with Stealth to someone else", () => {
     await renderTrade(<Trade look={FULL_LOOK} />, { connected: true, tokenBalance: 10_000_000n });
     fireEvent.click(
       within(screen.getByRole("tablist", { name: "Widget sections" })).getByRole("tab", {
-        name: /^Send/,
+        name: "Transfer",
       }),
     );
     const name = "resolver-input-sentinel.gwei";

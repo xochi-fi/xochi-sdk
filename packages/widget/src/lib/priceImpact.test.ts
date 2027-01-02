@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   calculatePriceImpact,
+  quoteValues,
+  excessiveLoss,
+  excessiveLossCopy,
   servedCostSeverity,
   marketGapSeverity,
   formatPriceAge,
@@ -263,6 +266,32 @@ describe("formatImpliedRate", () => {
   });
 });
 
+describe("excessiveLossCopy", () => {
+  it.each([
+    [1000n, 499n, 22, "rate"],
+    [2500n, 499n, 22, "rate"],
+    [100n, 49n, 4000, "costs"],
+    [100n, 40n, 2999.999, "rate"],
+    [100n, 40n, 3000, "rate"],
+    [100n, 40n, 3000.001, "costs"],
+    [100n, 20n, 5000, "costs"],
+    [100n, 0n, 10000, "costs"],
+    [100n, 0n, 22, "rate"],
+    [100n, 10n, undefined, "rate"],
+    [100n, 10n, 0, "rate"],
+    [100n, 10n, -1, "rate"],
+    [100n, 10n, Infinity, "rate"],
+    [100n, 10n, NaN, "rate"],
+  ] as const)("%s to %s at %s bps names %s", (paid, received, fee, cause) => {
+    expect(excessiveLossCopy({ paid, received }, fee).cause).toBe(cause);
+  });
+  it("uses the market loss when the two prices differ", () => {
+    const values = quoteValues("100", "80", 6, 6, 2, 1);
+    expect(excessiveLossCopy(values, 3000).cause).toBe("rate");
+    expect(excessiveLossCopy(values, 3000.01).cause).toBe("costs");
+  });
+});
+
 describe("formatCostPct", () => {
   it("renders the served bps as a two-place percent", () => {
     expect(formatCostPct(22)).toBe("0.22%");
@@ -273,4 +302,14 @@ describe("formatCostPct", () => {
   it("never rounds a real sub-0.01% cost down to zero", () => {
     expect(formatCostPct(0.4)).toBe("<0.01%");
   });
+});
+
+it("compares decimal market values before rounding, including exponential prices", () => {
+  const below = (out: string) => excessiveLoss(quoteValues("1000000", out, 6, 18, 3e-7, 2e-7));
+  expect(below("749999999999999999")).toBe(true);
+  expect(below("750000000000000000")).toBe(false);
+  expect(below("750000000000000001")).toBe(false);
+  for (const price of [0, -1, Infinity, NaN, undefined]) {
+    expect(excessiveLoss(quoteValues("1000000", "1", 6, 18, price, 1))).toBe(false);
+  }
 });

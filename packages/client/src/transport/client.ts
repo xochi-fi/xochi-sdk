@@ -49,6 +49,7 @@ import {
   type QuoteRequest,
   type QuoteResponse,
 } from "../machine/wire.js";
+import { validateTradedTokens } from "../machine/validateRequest.js";
 import {
   parseJsonObject,
   readCappedBytes,
@@ -649,7 +650,16 @@ export interface XochiClient {
   invalidateQuote(request: QuoteRequest): void;
   clearQuoteCache(): void;
   /** Execute a signed intent. Single attempt: a failure is in doubt, resolve it by polling status. */
-  execute(request: ExecuteRequest): Promise<ExecuteResponse>;
+  execute(
+    request: ExecuteRequest,
+    options?: {
+      /**
+       * Synchronous last check before fetch. Only `true` sends: anything else,
+       * a promise included, withholds the request and rejects with AbortError.
+       */
+      canSend?: () => boolean;
+    },
+  ): Promise<ExecuteResponse>;
   /**
    * One intent record, or null on a 404. A stealth intent read without its
    * `readToken`, and a shielded one read without an owner session (token or
@@ -768,6 +778,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     signal?: AbortSignal,
     proofFetch?: ReturnType<typeof createRelayProofFetch>,
     authority?: QuoteAuthority,
+    canSend?: () => boolean,
   ): Promise<T> {
     assertQuoteAuthority(authority);
     const token = authority ? authority.token : (options.getAuthToken?.() ?? null);
@@ -796,6 +807,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         signal: controller.signal,
         ...(carriesToken ? { redirect: "manual" as const } : {}),
       };
+      if (canSend && canSend() !== true) throw new DOMException("Execute withheld", "AbortError");
       let fetched = proofFetch
         ? await proofFetch(requestUrl, requestInit, () => assertQuoteAuthority(authority))
         : await doFetch(requestUrl, requestInit);
@@ -938,12 +950,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
     // carry its `read_token`, held for the thrown error
     // (`takeApiErrorReadToken`) and never on it, or the not-accepted marker
     // (`ApiError.notAccepted`).
-    executedIntentId?: string,
+    execute?: { intentId: string; canSend?: () => boolean },
     // The caller's own cancel: never retried, never logged as a failure.
     signal?: AbortSignal,
     proofFetch?: ReturnType<typeof createRelayProofFetch>,
     authority?: QuoteAuthority,
   ): Promise<{ data: T; response: Response }> {
+    const executedIntentId = execute?.intentId;
     let lastError: Error | null = null;
     const isQuote = path.split("?", 1)[0] === QUOTE_PATH;
     const submitsHighFeeToken = isQuote && init.redirect === "error";
@@ -1044,6 +1057,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           signal,
           proofFetch,
           authority,
+          execute?.canSend,
         );
         assertQuoteAuthority(authority);
         if (!validator(data)) {
@@ -1229,11 +1243,13 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
           )
             return false;
         }
-        return (
-          !request.expandedQuote ||
-          ("quote_kind" in value && value.quote_kind === (request.preview ? "preview" : "firm")) ||
-          executableReview
-        );
+        if (!request.expandedQuote) return true;
+        // A stated kind is always the one asked for. A refusal may leave it out:
+        // it offers nothing to sign, and the user is owed its reason.
+        const kind = "quote_kind" in value ? value.quote_kind : undefined;
+        return kind === undefined
+          ? !value.can_solve
+          : kind === (request.preview ? "preview" : "firm");
       },
       timeouts.requestTimeoutMs,
       request.highFeeAcknowledgementToken === undefined ? retry.maxAttempts : 1,
@@ -1295,6 +1311,8 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
       ) {
         throw new Error("Invalid high-fee acknowledgement token");
       }
+      const [refusal] = validateTradedTokens(request);
+      if (refusal) throw new Error(refusal);
       const signal = opts?.signal;
       if (signal?.aborted) throw abortReason(signal);
       const authority = {
@@ -1386,7 +1404,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
 
     clearQuoteCache,
 
-    async execute(request) {
+    async execute(request, options) {
       const { data: wire, response: http } = await sendWithRetry<ExecuteResponseWire>(
         "/api/intent/execute",
         {
@@ -1406,7 +1424,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         timeouts.executeTimeoutMs,
         // Single attempt: execute is non-idempotent (one-time pull authorization).
         1,
-        request.intentId,
+        { intentId: request.intentId, canSend: options?.canSend },
       );
       const { readToken, ...response } = mapExecuteResponse(wire);
       // Bound to the executed intent, exactly as on the failure path

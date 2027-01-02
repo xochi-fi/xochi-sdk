@@ -1,0 +1,50 @@
+/**
+ * What a USDC is worth, from the Chainlink feed a Stealth cash-out goes by (item 719), read
+ * through Peer's pinned oracle adapter (`cashoutMarket.ts`).
+ */
+
+import { encodeAbiParameters, isAddressEqual, parseAbi, size, slice, type Hex } from "viem";
+import { cashoutMarket, type RateFeed } from "./cashoutMarket.js";
+import type { MakerPublicClient } from "./liveReads.js";
+
+const ABI = parseAbi([
+  "function validateConfig(bytes config) view returns (bytes)",
+  "function getRate(bytes config) view returns (bool valid, uint256 rate, uint256 updatedAt)",
+]);
+
+/** How far a feed's clock may be ahead of ours, as Riddler allows. */
+const AHEAD_S = 30;
+
+const feedConfig = ({ feed, invert }: RateFeed): Hex =>
+  encodeAbiParameters([{ type: "address" }, { type: "bool" }], [feed, invert]);
+
+/** The feed's rate, times 1e18; rejects when it is invalid or older than `maxAge` seconds. */
+export async function feedRate(
+  client: Pick<MakerPublicClient, "readContract">,
+  source: RateFeed,
+  maxAge: number,
+  now: number = Date.now(),
+): Promise<bigint> {
+  const read = { address: cashoutMarket().adapter, abi: ABI } as const;
+  // `getRate` takes only the short form: feed, its decimals, invert.
+  const config = await client.readContract({
+    ...read,
+    functionName: "validateConfig",
+    args: [feedConfig(source)],
+  });
+  if (
+    size(config) !== 22 ||
+    !isAddressEqual(slice(config, 0, 20), source.feed) ||
+    slice(config, 21) !== (source.invert ? "0x01" : "0x00")
+  )
+    throw new Error("capability_unavailable");
+  const [valid, rate, updatedAt] = await client.readContract({
+    ...read,
+    functionName: "getRate",
+    args: [config],
+  });
+  const age = Math.floor(now / 1000) - Number(updatedAt);
+  if (!valid || rate <= 0n || age > maxAge || age < -AHEAD_S)
+    throw new Error("capability_unavailable");
+  return rate;
+}

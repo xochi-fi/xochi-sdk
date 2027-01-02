@@ -8,6 +8,7 @@ import {
 import type { ExpandedRoutePolicy } from "../routeModel.js";
 import { sellerPins } from "../longTailPins.js";
 import { trustedProceedsTokens, type ProceedsTokenNarrowing } from "../shared/longTailProceeds.js";
+import { NEEDS_WALLET } from "../shared/quoteErrors.js";
 import { getTokenInfoForChain } from "../shared/tokens.js";
 /**
  * The quote -> sign -> execute -> status lifecycle as a pure state machine.
@@ -56,6 +57,7 @@ import {
   canSignQuote,
   computeRefreshDelayMs,
   executeDeadline,
+  executeDeadlineMs,
   decideExecuteResend,
   decideExecuteResult,
   decideSignPreflight,
@@ -388,7 +390,13 @@ export type MsgBody =
    * machine itself decides failed vs in doubt; a reply it cannot read
    * as an execute response for this intent is in doubt, like a thrown execute.
    */
-  | { type: "ExecuteReplied"; flow: string; result: Outcome<{ response: ExecuteReply }> }
+  | {
+      type: "ExecuteReplied";
+      flow: string;
+      result: Outcome<{ response: ExecuteReply }>;
+      /** First attempt only. Set solely when the host explicitly withheld fetch, never from an error. */
+      withheld?: true;
+    }
   | {
       type: "StatusReplied";
       gen: number;
@@ -436,6 +444,8 @@ export interface SignFlow {
   origin: "sign" | "pull";
   stage: "intent" | "approval" | "pull" | "execute";
   intentSignature: string | null;
+  /** Absolute host time (ms) for the current intent or pull prompt only. */
+  promptDueAt?: number;
   /** Stage `execute`: the request dispatched and its not-accepted resends. */
   execute?: ExecuteAttempt;
 }
@@ -572,7 +582,10 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
     case "ContextChanged": {
       const tradeChanged = tradeKey(msg.ctx) !== tradeKey(m.ctx);
       const next = { ...m, ctx: msg.ctx, allocationKey: tradeChanged ? null : m.allocationKey };
-      if (tradeChanged && m.intent.status === "signing") {
+      if (
+        m.intent.status === "signing" &&
+        (tradeChanged || m.ctx.wallet.stepwise !== msg.ctx.wallet.stepwise)
+      ) {
         return refuseStaleSigning(supersedeFlights(next, fx), fx);
       }
       if (msg.ctx.quotesSuspended) {
@@ -682,8 +695,8 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       return beginSign(m, fx, msg.now);
 
     case "CancelSignRequested":
-      if (m.intent.status !== "signing" || !m.sign) return m;
-      return transition(abandonSign(m, fx), fx, "quoted", { error: "Signature cancelled" });
+      if (m.intent.status !== "signing") return m;
+      return transition(m, fx, "quoted", { error: "Signature cancelled" });
 
     case "PullSignRequested":
       return beginPullSign(m, fx, msg.now);
@@ -747,6 +760,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
 
     case "VisibilityChanged": {
       if (msg.hidden) return m;
+      if (m.intent.status === "signing") return checkPromptTimeout(m, fx, msg.now);
       let next = m;
       // A backgrounded tab stops refreshing quotes, so a returning user could be
       // looking at a stale or expired price: pull one fresh quote now.
@@ -803,7 +817,7 @@ function step(m: Model, msg: Msg, fx: Effect[]): Model {
       return onApproval(m, fx, msg.flow, msg.result, msg.now);
 
     case "ExecuteReplied":
-      return onExecuted(m, fx, msg.flow, msg.result, msg.now);
+      return onExecuted(m, fx, msg.flow, msg.result, msg.now, msg.withheld);
 
     case "StatusReplied":
       return onStatus(m, fx, msg.gen, msg.attempt, msg.result, msg.now);
@@ -974,6 +988,16 @@ function receiveCeiling(m: Model, ctx: Context, opts: QuoteOpts): string | undef
     : undefined;
 }
 
+/**
+ * A quote refused before anything was sent. No answer is coming, so a form that
+ * was loading one goes back to idle, without the quote it was replacing.
+ */
+function refuseUnsent(m: Model, fx: Effect[], opts: QuoteOpts, error: string): Model {
+  endAllocation(fx, opts, false);
+  const loading = m.intent.status === "quoting";
+  return patch(m, loading ? { status: "idle", quote: null, error } : { error });
+}
+
 function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model {
   // "May have moved" holds until Reset: no quote lands over it and offers the
   // trade again before the user has checked what the last order did.
@@ -1016,8 +1040,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   }
   if (shieldedLongTail(ctx)) {
     log(fx, "error", `${LOG} ${SHIELDED_LONG_TAIL}`);
-    endAllocation(fx, opts, false);
-    return patch(m, { error: "This route is not available right now." });
+    return refuseUnsent(m, fx, opts, "This route is not available right now.");
   }
   const access = quoteAccessDecision({
     connected: !!address,
@@ -1027,8 +1050,7 @@ function startQuote(m: Model, fx: Effect[], now: number, opts: QuoteOpts): Model
   });
   const firmCorridor = ctx.expandedRoute?.quote === "firm" && ctx.expandedRoute.newCorridor;
   if (access === "needs_wallet" || (!address && firmCorridor)) {
-    endAllocation(fx, opts, false);
-    return patch(m, { error: "Connect a wallet to quote this route" });
+    return refuseUnsent(m, fx, opts, NEEDS_WALLET);
   }
   const preview = ctx.expandedRoute?.quote === "preview" || access === "preview";
   const ceiling = receiveCeiling(m, ctx, opts);
@@ -1623,7 +1645,7 @@ function acceptQuote(
   if (next.intent.quote === quote) {
     next = { ...next, quotedTrade: tradeKey(flight.ctx) };
     // A firm quote for the form as it stands answers a re-ask still waiting to go out.
-    if (flight.silent && !quote.preview && holdsCurrentQuote(next)) clearTimer(fx, "debounce");
+    if (flight.silent && !quote.preview) clearTimer(fx, "debounce");
   }
 
   const refreshMs = computeRefreshDelayMs(quote.expiry, now, QUOTE_REFRESH_BUFFER_MS);
@@ -1649,20 +1671,12 @@ function acceptQuote(
 // ============================================================
 
 /**
- * The preview upgrade already asked the firm quote the form now asks for: that
- * request answers the form, failures shown, since each firm quote takes a venue
- * hold. Null when none is in the air.
+ * A firm quote in the air already asks what the form now asks for (a changed
+ * amount or trade drops every flight): that request answers the form, failures
+ * shown, since each firm quote takes a venue hold. Null when none is in the air.
  */
 function adoptFirmFlight(m: Model, fx: Effect[]): Model | null {
-  const flight = m.flights.find(
-    (f) =>
-      f.silent &&
-      !f.preview &&
-      f.receiveCeiling === undefined &&
-      f.amount === m.amount &&
-      f.side === m.amountSide &&
-      tradeKey(f.ctx) === tradeKey(m.ctx),
-  );
+  const flight = m.flights.find((f) => !f.allocate && !f.preview && f.receiveCeiling === undefined);
   return flight ? putFlight(transition(m, fx, "quoting"), { ...flight, silent: false }) : null;
 }
 
@@ -1701,34 +1715,49 @@ function onTimer(m: Model, fx: Effect[], timer: TimerName, now: number): Model {
     }
 
     case "expiry":
-      return tickExpiry(m, fx, now);
+      // Also cover an early one-shot timer and delayed foreground delivery.
+      return m.intent.status === "signing"
+        ? checkPromptTimeout(m, fx, now)
+        : tickExpiry(m, fx, now);
 
     case "poll":
       if (awaitingResend(m)) return resendBackstop(m, fx, now);
       return m.poll && !m.poll.stopped ? pollTick(m, fx, true) : m;
 
     case "signPrompt":
-      // A wallet prompt that never resolved. The flow still owns the prompt;
-      // `signFlowFailed` makes any reply arriving after this timer inert.
-      return m.sign
-        ? signFlowFailed(m, fx, {
-            rejected: false,
-            value: "wallet_prompt_timeout",
-            detail: "wallet_prompt_timeout",
-          })
-        : m;
+      return checkPromptTimeout(m, fx, now);
 
     case "execute":
       return resendExecute(m, fx, now);
   }
 }
 
+function checkPromptTimeout(m: Model, fx: Effect[], now: number): Model {
+  const flow = m.sign;
+  // A cleared timer can still arrive during approval, another prompt or
+  // reconciliation. Only the current prompt's own deadline can end it.
+  if (
+    !flow ||
+    (flow.stage !== "intent" && flow.stage !== "pull") ||
+    flow.promptDueAt === undefined ||
+    // More than the full limit left means the clock was set back: end it too.
+    (now < flow.promptDueAt && flow.promptDueAt - now <= SIGN_PROMPT_TIMEOUT_MS)
+  )
+    return m;
+  return signFlowFailed(m, fx, {
+    rejected: false,
+    value: "wallet_prompt_timeout",
+    detail: "wallet_prompt_timeout",
+  });
+}
+
 function tickExpiry(m: Model, fx: Effect[], now: number): Model {
-  const expiry = m.intent.quote?.expiry;
-  if (!expiry) return m;
-  const remaining = Math.max(0, Math.floor((new Date(expiry).getTime() - now) / 1000));
+  if (m.intent.status !== "quoted" || !m.intent.quote) return m;
+  const deadline = executeDeadlineMs(m.intent.quote) ?? 0;
+  const remaining = Math.max(0, Math.floor((deadline - now) / 1000));
   const next = { ...m, quoteExpiresIn: remaining };
-  return remaining === 0 ? transition(next, fx, "expired", { error: "Quote expired" }) : next;
+  // The displayed whole seconds can reach zero before the actual deadline.
+  return now >= deadline ? transition(next, fx, "expired", { error: "Quote expired" }) : next;
 }
 
 // ============================================================
@@ -1736,7 +1765,8 @@ function tickExpiry(m: Model, fx: Effect[], now: number): Model {
 // ============================================================
 
 function signPreflight(m: Model, now: number): SignPreflight {
-  const expiry = m.intent.quote?.expiry;
+  const expiryMs = executeDeadlineMs(m.intent.quote);
+  if (!expiryMs) return { kind: "reject", to: "expired", error: "Quote expired" };
   return decideSignPreflight({
     hasDepositAddress: false,
     hasEip712: true,
@@ -1744,7 +1774,7 @@ function signPreflight(m: Model, now: number): SignPreflight {
     quotedAddress: m.intent.quotedAddress,
     chainId: m.ctx.wallet.chainId ?? undefined,
     originChainId: m.ctx.fromChainId,
-    expiryMs: expiry ? new Date(expiry).getTime() : 0,
+    expiryMs,
     now,
   });
 }
@@ -1824,7 +1854,7 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
   if (!longTailSellerAuthorized(m, fx, now))
     return patch(m, { refusal: { kind: "pull_unpinned" } });
 
-  const signing = transition(m, fx, "signing", { refusal: null });
+  const signing = transition(m, fx, "signing", { refusal: null, error: null });
   if (signing.intent.status !== "signing") return signing;
   const [id, next] = nextId(signing, "s");
   fx.push({
@@ -1841,10 +1871,20 @@ function beginSign(m: Model, fx: Effect[], now: number): Model {
   // particular). Bound every prompt, including signature 1, so the ceremony
   // always returns to an actionable surface.
   setTimer(fx, "signPrompt", SIGN_PROMPT_TIMEOUT_MS, false);
-  return { ...next, sign: { id, origin: "sign", stage: "intent", intentSignature: null } };
+  return {
+    ...next,
+    sign: {
+      id,
+      origin: "sign",
+      stage: "intent",
+      intentSignature: null,
+      promptDueAt: now + SIGN_PROMPT_TIMEOUT_MS,
+    },
+  };
 }
 
 function beginPullSign(m: Model, fx: Effect[], now: number): Model {
+  if (m.intent.status !== "signing" || !m.awaitingPull) return m;
   if (!holdsSigningAuthority(m, now)) return refuseStaleSigning(m, fx);
   const signature = m.pendingIntentSig;
   if (!signature || !m.intent.quote?.pullAuthorization || m.isSigningPull || m.sign) return m;
@@ -1855,7 +1895,7 @@ function beginPullSign(m: Model, fx: Effect[], now: number): Model {
     // countdown in this same update.
     return transition({ ...m, awaitingPull: false }, fx, "quoted", { error: preflight.error });
   }
-  const [id, next] = nextId({ ...m, isSigningPull: true }, "s");
+  const [id, next] = nextId({ ...patch(m, { error: null }), isSigningPull: true }, "s");
   return completePull(
     next,
     fx,
@@ -1882,7 +1922,7 @@ function holdsSigningAuthority(m: Model, now: number): boolean {
     m.ctx.expandedRoute?.execute !== false &&
     m.quotedTrade === tradeKey(m.ctx) &&
     (!m.ctx.expandedRoute || quotesFormAmount(m)) &&
-    Date.parse(m.intent.quote?.expiry ?? "") > now
+    (executeDeadlineMs(m.intent.quote) ?? 0) > now
   );
 }
 
@@ -2040,7 +2080,7 @@ function onApproval(
   // Bound the prompt: a deep-link that never re-opens the wallet would
   // otherwise wait forever.
   setTimer(fx, "signPrompt", SIGN_PROMPT_TIMEOUT_MS, false);
-  return { ...m, sign: { ...flow, stage: "pull" } };
+  return { ...m, sign: { ...flow, stage: "pull", promptDueAt: now + SIGN_PROMPT_TIMEOUT_MS } };
 }
 
 function onSigned(
@@ -2057,6 +2097,9 @@ function onSigned(
   // open; its signature then belongs to no ceremony.
   if (m.intent.status !== "signing" || !holdsSigningAuthority(m, now))
     return refuseStaleSigning(m, fx);
+  // A suspended tab may deliver the wallet result before the overdue timer.
+  const checked = checkPromptTimeout(m, fx, now);
+  if (checked !== m) return checked;
   clearTimer(fx, "signPrompt");
   if (!result.ok) return signFlowFailed(m, fx, result.error);
 
@@ -2147,10 +2190,31 @@ function onExecuted(
   flowId: string,
   result: Outcome<{ response: ExecuteReply }>,
   now: number,
+  withheld?: true,
 ): Model {
   const flow = m.sign;
   // While a resend is pending no request is in flight, so nothing answers.
   if (!flow || flow.id !== flowId || flow.stage !== "execute" || awaitingResend(m)) return m;
+  // A local veto of the initial handoff is the only pre-dispatch failure.
+  // Keep the signed-nonce record, drop both signatures and let armExpiry
+  // apply the original deadline, just as on a cancelled wallet prompt.
+  if (
+    withheld === true &&
+    result?.ok === false &&
+    flow.execute?.resends === 0 &&
+    m.intent.status === "executing" &&
+    !m.intent.reconciling &&
+    !m.intent.mayHaveMoved
+  ) {
+    return abandonSign(
+      {
+        ...m,
+        submittedAt: null,
+        intent: { ...m.intent, status: "quoted", error: "Trade changed. Request a fresh quote." },
+      },
+      fx,
+    );
+  }
   const report = notAcceptedReport(result);
   const handled = report ? onNotAccepted(m, fx, flow, report, now) : null;
   if (handled) return handled;
@@ -2896,14 +2960,19 @@ function upgradePreview(m: Model, fx: Effect[], now: number): Model {
  */
 function armExpiry(m: Model, fx: Effect[], now: number): Model {
   const quote = m.intent.quote;
-  const key =
-    m.intent.status === "quoted" && quote?.expiry && !quote.depositAddress ? quote.expiry : null;
+  // Keep the expiry timer alive across the gap between taps, even when the
+  // host has dismissed the dialog. Signing has no direct edge to expired.
+  const signing = m.intent.status === "signing";
+  const held = m.intent.status === "quoted" && quote && !quote.depositAddress;
+  const deadline = signing || held ? executeDeadlineMs(quote) : null;
+  if (signing && (deadline === null || deadline <= now)) return transition(m, fx, "quoted");
+  const key = signing ? "signing" : held ? String(deadline) : null;
   if (key === m.watched.expiry) return m;
   const next = { ...m, watched: { ...m.watched, expiry: key } };
   if (m.watched.expiry !== null) clearTimer(fx, "expiry");
   if (key === null) return { ...next, quoteExpiresIn: null };
   setTimer(fx, "expiry", 1000, true);
-  return tickExpiry(next, fx, now);
+  return signing ? { ...next, quoteExpiresIn: null } : tickExpiry(next, fx, now);
 }
 
 /**

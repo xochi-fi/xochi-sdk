@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { RAMP_REF_PATTERN, type XochiWidgetEvent } from "@xochi/widget-lib";
 import type { RampSnapshot } from "@xochi/client";
-import { createRampEmitter, emitSnapshot, resumeRampEmitter } from "./rampLifecycle.js";
+import {
+  createRampEmitter,
+  emitSnapshot,
+  resumeRampEmitter,
+  rampRecoveryReasons,
+  type ObserveRamp,
+} from "./rampLifecycle.js";
 
 it("mints one reference per Peer lifecycle and emits only public fields", () => {
   const events: XochiWidgetEvent[] = [];
@@ -117,6 +123,61 @@ describe("emitSnapshot: recoverable failures need recovery, refusals end", () =>
     emitSnapshot(emitter, next);
     return events.filter((e) => e.name.startsWith("ramp:") && e.name !== "ramp:started");
   };
+
+  it("shares both leg reasons but ends the mark in the same update as terminal", () => {
+    const next = snap({ name: "peer", state: "failed", recoverable: true });
+    const both = {
+      ...next,
+      xochi: { name: "xochi", state: "in_doubt", recoverable: true },
+    } as const;
+    expect(rampRecoveryReasons(both)).toEqual([
+      ["peer", "internal"],
+      ["xochi", "xochi_in_doubt"],
+    ]);
+    const changes: Parameters<ObserveRamp>[2][] = [];
+    const observe: ObserveRamp = (_, __, reasons) => changes.push(reasons);
+    for (const state of ["in_doubt", "processing"] as const) {
+      const current = snap({ name: "peer", state, recoverable: false });
+      emitSnapshot(resumeRampEmitter(undefined), current, false, observe);
+    }
+    const finished = snap({ name: "peer", state: "completed", recoverable: false }, true);
+    const failed = {
+      ...finished,
+      xochi: { name: "xochi", state: "failed", recoverable: false },
+    } as const;
+    emitSnapshot(null, failed, false, observe);
+    expect(changes).toEqual([[["peer", "peer_in_doubt"]], [], []]);
+    expect(run(failed).map((e) => e.name)).toEqual([
+      "ramp:status",
+      "ramp:recovery-required",
+      "ramp:terminal",
+    ]);
+  });
+
+  it("marks a late move even after the host emitter finished the Buy", () => {
+    const events: XochiWidgetEvent[] = [];
+    const emitter = createRampEmitter("onramp", { emit: (e) => void events.push(e) });
+    const done = {
+      ...snap({ name: "peer", state: "completed", recoverable: false }, true),
+      direction: "onramp",
+    } as const;
+    emitSnapshot(emitter, done);
+    const before = events.slice();
+    const seen: Parameters<ObserveRamp>[] = [];
+    emitSnapshot(
+      emitter,
+      {
+        ...done,
+        terminal: false,
+        leg_order: ["peer", "xochi"],
+        xochi: { name: "xochi", state: "failed", recoverable: true },
+      },
+      false,
+      (...args) => seen.push(args),
+    );
+    expect(seen).toEqual([["onramp", "op", [["xochi", "route_failed"]]]]);
+    expect(events).toEqual(before);
+  });
 
   it("raises recovery-required for a failed leg with USDC still at stake", () => {
     // A reverted withdrawal: the deposit still holds USDC and recover_peer is offered.

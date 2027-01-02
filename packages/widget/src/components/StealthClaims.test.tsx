@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChainStealthPayment } from "../hooks/useStealthScanner.js";
 import { belowAnnouncedPayout } from "../lib/stealthPaymentAmount.js";
@@ -34,6 +34,7 @@ function payment(chainId: number, tokenAddress: string, amount: string, logIndex
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -578,6 +579,72 @@ describe("Stealth funds", () => {
     expect(onStopClaimAll).toHaveBeenCalledOnce();
   });
 
+  it("ages a local check to stale and only offers Claim after an eligible scan", () => {
+    vi.useFakeTimers();
+    const props = {
+      payments: [],
+      isClaiming: false,
+      action: "scan" as const,
+      busy: null,
+      onAction: vi.fn(),
+      walletAddress: wallet,
+      authority: {},
+      waiting: [],
+      error: null,
+      scanError: null,
+      hasScanned: true,
+      onClaim: vi.fn().mockResolvedValue({ success: true }),
+      onClaimAll: vi.fn(),
+    };
+    const arrival = {
+      id: "one",
+      chainId: 42161,
+      status: "waiting" as const,
+      checkedAt: Date.now(),
+    };
+    const { rerender } = render(<StealthClaims {...props} arriving={[arrival]} />);
+    act(() => vi.advanceTimersByTime(180000));
+    expect(screen.getByText("Status out of date")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
+    rerender(<StealthClaims {...props} arriving={[arrival]} busy="scanning" />);
+    expect(screen.getByRole("button", { name: "Checking…" })).toHaveProperty("disabled", true);
+    const matched = payment(42161, "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "25000000", 0);
+    const confirmed = { ...arrival, status: "confirmed" as const, checkedAt: Date.now() };
+    rerender(<StealthClaims {...props} arriving={[confirmed]} />);
+    expect(screen.getByText("Payment not yet verified")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
+    const ready = {
+      ...confirmed,
+      status: "ready" as const,
+      token: matched.tokenAddress,
+      amount: matched.amount,
+    };
+    rerender(
+      <StealthClaims
+        {...props}
+        walletAddress={undefined}
+        payments={[matched]}
+        arrivalFor={() => ready}
+      />,
+    );
+    expect(screen.getByText(/Reconnect your wallet/)).toBeTruthy();
+    expect(screen.queryByText("Payment not yet verified")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
+    rerender(
+      <StealthClaims
+        {...props}
+        hasScanned={false}
+        scanError="Base unavailable"
+        payments={[matched]}
+        arrivalFor={() => ready}
+      />,
+    );
+    expect(screen.getByText(/Scan incomplete/)).toBeTruthy();
+    expect(screen.getByText("Ready to claim")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Claim" }));
+    expect(props.onClaim).toHaveBeenCalledWith(matched, "private");
+  });
+
   it("says a payment is arriving instead of nothing found, and lists held funds", () => {
     const props = {
       payments: [],
@@ -597,11 +664,21 @@ describe("Stealth funds", () => {
     const { rerender } = render(<StealthClaims {...props} />);
     expect(screen.getByText("No stealth payments found")).toBeTruthy();
 
-    rerender(<StealthClaims {...props} arriving={[{ chainId: 42161 }]} />);
-    expect(screen.getByText("Payment arriving")).toBeTruthy();
+    const arrival = {
+      chainId: 42161,
+      id: "first",
+      status: "waiting" as const,
+      checkedAt: Date.now(),
+    };
+    rerender(<StealthClaims {...props} arriving={[arrival]} />);
+    expect(screen.getByText("Waiting for Ethereum")).toBeTruthy();
+    expect(screen.getByText(/No need to resend/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(props.onAction).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Claim" })).toBeNull();
     expect(screen.queryByText("No stealth payments found")).toBeNull();
-    rerender(<StealthClaims {...props} arriving={[{ chainId: 42161 }, { chainId: 42161 }]} />);
-    expect(screen.getByText("2 payments arriving")).toBeTruthy();
+    rerender(<StealthClaims {...props} arriving={[arrival, { ...arrival, id: "second" }]} />);
+    expect(screen.getAllByText("Waiting for Ethereum")).toHaveLength(2);
 
     rerender(
       <StealthClaims
@@ -639,6 +716,9 @@ describe("Stealth funds", () => {
     const sending = row(8_000_000n, `0x${"5".repeat(40)}`);
     const held = [row(3_000_000n, oneTimeAddress), row(5_000_000n, wallet), sending, unknown];
     const onSendHeld = vi.fn();
+    const onCashOutHeld = vi.fn();
+    const onView = vi.fn();
+    const onRetrySales = vi.fn();
     render(
       <StealthClaims
         payments={[]}
@@ -656,9 +736,24 @@ describe("Stealth funds", () => {
         onClaimAll={vi.fn()}
         held={held}
         heldSendable={(row) =>
-          row === unknown ? null : { status: row === sending ? "Sending" : null }
+          row === unknown
+            ? null
+            : { status: row === sending ? "Sending" : null, cashOut: row !== held[0] }
         }
         onSendHeld={onSendHeld}
+        onCashOutHeld={onCashOutHeld}
+        sales={[
+          {
+            id: "sale:1",
+            chainId: 8453,
+            amount: 9_000_000n,
+            info: { symbol: "USDC", decimals: 6 },
+            tag: "Selling",
+            onView,
+          },
+        ]}
+        salesUnchecked
+        onRetrySales={onRetrySales}
       />,
     );
     const region = within(screen.getByRole("region", { name: CLAIM_COPY.held }));
@@ -668,5 +763,13 @@ describe("Stealth funds", () => {
     expect(region.getByText("Sending")).toBeTruthy();
     fireEvent.click(region.getByRole("button", { name: "Send 5 USDC, Base" }));
     expect(onSendHeld).toHaveBeenCalledExactlyOnceWith(held[1]);
+    // One payment can be cashed out: not the one being sent, nor one the list refuses.
+    fireEvent.click(region.getByRole("button", { name: /^Cash out/ }));
+    expect(onCashOutHeld).toHaveBeenCalledExactlyOnceWith(held[1]);
+    fireEvent.click(region.getByRole("button", { name: "View 9 USDC, Base" }));
+    expect(onView).toHaveBeenCalledOnce();
+    expect(region.getByText("Sales not checked.")).toBeTruthy();
+    fireEvent.click(region.getByRole("button", { name: "Try again" }));
+    expect(onRetrySales).toHaveBeenCalledOnce();
   });
 });

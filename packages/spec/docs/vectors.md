@@ -77,6 +77,8 @@ version:**` header); makers gate on `SOLVER_RFC_VERSION` from `@xochi/solver-sdk
 - **`conformance/shielded-readiness.json`** + `.schema.json`: the pxe-bridge readiness
   attestations (`Membership`, `RecipientDeployment`, `RootUpdate`) under the
   `Xochi Shielded Readiness` domain, with replay and record-parse refusals. Public test key.
+- **`conformance/token-permit.json`** + `.schema.json` cover the four token permit forms,
+  exact and unlimited approval to Permit2 and four invalid signatures (§3.10).
 - **`conformance/claim-sweep.json`** + `.schema.json`: the full stealth sweep and the
   full-balance claim (Riddler item 535, PROVISIONAL): the `action: "sweep"` ownership proof (the
   v2 claim-prepare challenge), `executeBatch` sweeps against `sweep.calls` and the client's own
@@ -182,6 +184,8 @@ A changed vector is a wire change. Never regenerate one to make a check pass.
   every v2 identity's keys follow from it. When ERC-8441 changes its parameter set, the signer's
   `STEALTH_V2_ML_KEM` and `ERC8441_REVISION` move together with a regenerated file; the master
   secret and the 128-byte seed do not change.
+- **`token-permit.json`** is generated offline with ethers and public test keys
+  (`npm run generate:token-permit -w @xochi/spec`), independently of `@xochi/signer`.
 - **`claim-sweep.json`** is generated here (`npm run generate:claim-sweep -w @xochi/spec`) with
   ethers and viem, importing nothing from `@xochi/signer`, whose `claim-verify.ts` is tested
   against it. Its `proofs` mirror a challenge Riddler is authoritative for: once Riddler's

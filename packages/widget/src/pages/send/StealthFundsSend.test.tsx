@@ -42,7 +42,7 @@ vi.mock("@wagmi/core", () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "getNonce" ? chain.nonce : balance.value,
     getBalance: async () => balance.value,
-    getBlock: async () => ({ timestamp: chain.time }),
+    getBlock: async () => ({ number: 100n, timestamp: chain.time }),
   }),
 }));
 vi.mock("./useSendRecipient.js", async (importOriginal) => ({
@@ -97,9 +97,10 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
     payments: [],
     settledPayments: new Set<ChainStealthPayment>(),
     held: [held],
+    moved: [],
     arriving: [],
     getHeldKeys: () => keys,
-    authority: {},
+    authority: { revoked: false },
     keysReady: true,
     hasScanned: true,
     scanError: null,
@@ -110,7 +111,15 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
   } satisfies StealthFundsSendProps["claim"];
 }
 
-const ON: HeldMoveFlags = { heldMove: true, heldMoveAnnouncement: true, claimAnnouncement: true };
+const ON: HeldMoveFlags = {
+  heldMove: true,
+  heldMoveAnnouncement: true,
+  claimAnnouncement: true,
+  heldCashout: false,
+  heldCashoutWithdraw: false,
+  cashoutTerms: null,
+  withdrawTerms: null,
+};
 
 function mount(stub: Partial<StubOptions> = {}, claim = claimOf(), flags = ON) {
   balance.value = held.amount;
@@ -152,15 +161,91 @@ describe("list", () => {
       {},
       claimOf({
         payments: [payment],
-        arriving: [{ chainId: 8453, token: USDC, amount: "12000000" }],
+        arriving: [
+          {
+            chainId: 8453,
+            token: USDC,
+            amount: "12123456",
+            id: "pending",
+            status: "waiting",
+            checkedAt: Date.now(),
+          },
+        ],
       }),
     );
     expect(screen.queryByText("Separate from your wallet.")).toBeNull();
     expect(screen.getByRole("heading", { name: "Stealth" }).className).toBe("sr-only");
     expect(screen.getByRole("button", { name: "Send 20 USDC, Base" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send 1.25 USDC, Base" })).toBeTruthy();
-    expect(screen.getByText("12 USDC")).toBeTruthy();
-    expect(screen.getByText("Arriving")).toBeTruthy();
+    expect(screen.getByText("12.123456 USDC")).toBeTruthy();
+    expect(screen.getByText("Waiting for confirmation")).toBeTruthy();
+    expect(screen.queryByText(/Ethereum/)).toBeNull();
+  });
+
+  it("keeps a failed check read-only and retryable without unlocking other payments", () => {
+    const { scan } = mount(
+      {},
+      claimOf({
+        hasScanned: false,
+        scanError: "Scan incomplete",
+        payments: [payment],
+        arriving: [
+          { id: "pending", chainId: 42161, status: "failed", checkedAt: Date.now() - 120000 },
+        ],
+      }),
+    );
+    expect(screen.getByText("Couldn’t check status")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(scan).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { reason: "a different network failed", scanError: "Arbitrum unavailable" },
+    { reason: "only history was scanned", scanError: null },
+  ])("explains the complete-scan gate when $reason", ({ scanError }) => {
+    const { scan } = mount(
+      {},
+      claimOf({
+        hasScanned: false,
+        scanError,
+        payments: [payment],
+        arrivalFor: () => ({
+          id: "payout",
+          chainId: 8453,
+          token: USDC,
+          amount: payment.amount,
+          status: "ready",
+          checkedAt: Date.now(),
+        }),
+      }),
+    );
+    expect(screen.getByText("Balance verified")).toBeTruthy();
+    expect(screen.getByText(/Send needs a complete scan/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(scan).toHaveBeenCalledOnce();
+  });
+
+  it("opens the Send form only for an eligible arrival", () => {
+    mount(
+      {},
+      claimOf({
+        held: [],
+        payments: [payment],
+        arrivalFor: () => ({
+          id: "payout",
+          chainId: 8453,
+          token: USDC,
+          amount: payment.amount,
+          status: "ready",
+          checkedAt: Date.now(),
+        }),
+      }),
+    );
+    expect(screen.getByText("Ready to send")).toBeTruthy();
+    fireEvent.click(sendButton());
+    expect(screen.getByRole("textbox", { name: "Name or address" })).toBeTruthy();
   });
 
   it("asks to unlock, then scans", () => {

@@ -3,7 +3,7 @@
  * stylesheet, on the real picker markup (`candidate-d-picker-dom.json`, kept
  * current by candidateDPickerDom.test.tsx): the From token step, its network
  * step, the To network step with Transfer possible, and the network-only
- * step, at 440 and 360 px and a 360 px widget at 125 % (288 CSS px), in the
+ * step, at 440, 360 and 344 px and a 360 px widget at 125 % (288 CSS px), in the
  * dim, light and dark (high contrast) themes, plus two long variants (the
  * network step with PYUSD on Robinhood and a seven-digit balance; the token
  * step with PYUSD, "+12" badges and an eight-digit balance):
@@ -11,11 +11,16 @@
  *     sideways; a short viewport scrolls the list, never the page;
  *   - Back, the Popular chips, the search and every row are at least 44 px
  *     in both directions;
- *   - no symbol or network name is cut, the title included; text is 11 px or
+ *   - no symbol or network name is cut, the chosen token's included; text is 11 px or
  *     more;
  *   - a row that can't be picked has a dashed edge, not only a colour, and
  *     its reason wraps rather than being cut;
- *     Transfer possible shows its icon beside its words.
+ *     Transfer possible shows its icon beside its words;
+ *   - a row's name, figures and copy button never overlap, its copy button
+ *     fills it, its figures line up with the other rows', and a one-network
+ *     token's address is whole or absent.
+ *   - after a refused copy the whole address is inside its row, between the
+ *     logo and the copy button, and no row moves.
  * Classic is held unchanged by candidateDShell.browser.test.tsx.
  *
  * `npm run test:browser`; needs Playwright's Chromium. Skips locally without
@@ -50,7 +55,14 @@ if (!available && process.env.CI) {
 const PICKERS = JSON.parse(
   readFileSync(resolve(SRC, "test/fixtures/candidate-d-picker-dom.json"), "utf8"),
 ) as Record<string, string>;
-const CAPTURED = ["from-token", "from-network", "to-network", "chain"] as const;
+const CAPTURED = [
+  "from-token",
+  "from-network",
+  "to-network",
+  "chain",
+  "one-network",
+  "refused",
+] as const;
 const STATES = [...CAPTURED, "long", "long-token"] as const;
 
 /** The network step at its longest: PYUSD on Robinhood with a large balance. */
@@ -58,17 +70,18 @@ const long = (html: string): string =>
   html
     .replace(/class="cd-picker__symbol">Ethereum</, 'class="cd-picker__symbol">Robinhood<')
     .replaceAll("USDC", "PYUSD")
-    .replace(/(cd-picker__balance-word">Balance <\/span>)125\.43/g, "$11,234,567");
+    .replaceAll('cd-picker__amount">125.43<', 'cd-picker__amount">1,234,567<');
 
 /**
  * The token step at its longest: PYUSD, three badges and "+12", and an
- * eight-digit balance on every row.
+ * eight-digit balance over its value in francs on every row.
  */
 const longToken = (html: string): string =>
   html
     .replaceAll("USDC", "PYUSD")
     .replace(/cd-picker__more">\+\d+</g, 'cd-picker__more">+12<')
-    .replace(/(cd-picker__balance-word">Balance <\/span>)[\d.,]+/g, "$112,345,678");
+    .replace(/(cd-picker__amount">)[^<]+/g, "$112,345,678")
+    .replace(/(cd-picker__value">)[^<]+/g, "$1CHF 12,345,678.90");
 
 const picker = (state: (typeof STATES)[number]): string =>
   state === "long"
@@ -79,9 +92,11 @@ const picker = (state: (typeof STATES)[number]): string =>
 
 const TARGETS = [
   ".cd-picker__back",
-  ".cd-picker__chip",
+  ".cd-picker__chain",
+  ".cd-picker__close",
   ".cd-picker__search",
-  '.cd-picker__list [role="option"]',
+  ".cd-picker__row",
+  ".cd-picker__copy button",
 ].join(", ");
 
 describe.skipIf(!available)("Candidate D picker", () => {
@@ -117,8 +132,8 @@ describe.skipIf(!available)("Candidate D picker", () => {
   it("has every state captured", () => {
     expect(Object.keys(PICKERS).sort()).toEqual([...CAPTURED].sort());
     expect(picker("long")).toContain(">Robinhood<");
-    expect(picker("long")).toContain("1,234,567 PYUSD");
-    expect(picker("long-token")).toContain("12,345,678 PYUSD");
+    expect(picker("long")).toContain(">1,234,567<");
+    expect(picker("long-token")).toContain(">CHF 12,345,678.90<");
     expect(picker("long-token")).toContain('cd-picker__more">+12<');
     expect(picker("to-network")).toContain("Transfer possible");
   });
@@ -175,7 +190,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
 
   it.each(
     STATES.flatMap((state) =>
-      [440, 360, 320, 288].flatMap((width) =>
+      [440, 360, 344, 320, 288].flatMap((width) =>
         (["dim", "light", "dark"] as const).map((theme) => ({ state, width, theme })),
       ),
     ),
@@ -185,14 +200,15 @@ describe.skipIf(!available)("Candidate D picker", () => {
       const box = (element: Element) => element.getBoundingClientRect();
       const panel = document.querySelector(".cd-picker__panel") as HTMLElement;
       const list = document.querySelector(".cd-picker__list") as HTMLElement;
-      const small = Array.from(document.querySelectorAll(selector))
+      const targets = Array.from(document.querySelectorAll(selector));
+      const small = targets
         .filter((element) => box(element).width < 44 || box(element).height < 44)
         .map(
           (element) =>
             `${element.className} ${Math.round(box(element).width)}x${Math.round(box(element).height)}`,
         );
       const clipped = Array.from(
-        document.querySelectorAll<HTMLElement>(".cd-picker__symbol, .cd-picker__title"),
+        document.querySelectorAll<HTMLElement>(".cd-picker__symbol, .cd-picker__chosen"),
       )
         .filter((element) => element.scrollWidth > element.clientWidth + 0.5)
         .map((element) => element.textContent);
@@ -205,20 +221,20 @@ describe.skipIf(!available)("Candidate D picker", () => {
         .map((element) => element.className);
       const reasonsCut = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[role="option"][aria-disabled="true"] .cd-picker__muted',
+          '.cd-picker__row[aria-disabled="true"] .cd-picker__muted',
         ),
       )
         .filter((element) => element.scrollWidth > element.clientWidth + 0.5)
         .map((element) => element.textContent);
       const disabled = Array.from(
-        document.querySelectorAll<HTMLElement>('[role="option"][aria-disabled="true"]'),
+        document.querySelectorAll<HTMLElement>('.cd-picker__row[aria-disabled="true"]'),
       ).map((row) => getComputedStyle(row).borderTopStyle);
       // Every balance and badge group inside its row, never cut.
       const spilled = Array.from(
-        document.querySelectorAll<HTMLElement>(".cd-picker__balance, .cd-picker__badges"),
+        document.querySelectorAll<HTMLElement>(".cd-picker__holding, .cd-picker__badges"),
       )
         .filter((element) => {
-          const row = element.closest('[role="option"]');
+          const row = element.closest(".cd-picker__row");
           if (!row) return false;
           const r = box(row);
           const e = box(element);
@@ -229,6 +245,43 @@ describe.skipIf(!available)("Candidate D picker", () => {
           );
         })
         .map((element) => element.textContent);
+      const rowFaults = Array.from(document.querySelectorAll(".cd-picker__item")).flatMap(
+        (item) => {
+          const parts = Array.from(
+            item.querySelectorAll(
+              ".cd-picker__symbol, .cd-picker__badges > *, .cd-picker__amount, .cd-picker__value, .cd-picker__chevron, .icon-btn",
+            ),
+          )
+            // What a row has no room for is under its edge, unseen.
+            .filter((part) => {
+              const line = part.closest(".cd-picker__badges");
+              return line === null || box(part).top < box(line).bottom;
+            });
+          const over = parts.flatMap((a, index) =>
+            parts
+              .slice(index + 1)
+              .filter(
+                (b) =>
+                  Math.min(box(a).right, box(b).right) - Math.max(box(a).left, box(b).left) > 0.5 &&
+                  Math.min(box(a).bottom, box(b).bottom) - Math.max(box(a).top, box(b).top) > 0.5,
+              )
+              .map((b) => `${a.className} over ${b.className}`),
+          );
+          const button = item.querySelector(".icon-btn");
+          const row = box(item.querySelector(".cd-picker__row")!);
+          const line = item.querySelector(".cd-picker__badges");
+          return [
+            ...over,
+            ...(button && box(button).height < row.height - 0.5 ? ["copy shorter than row"] : []),
+            ...(line && box(line).height > 16.5 ? [`badges ${box(line).height}`] : []),
+          ];
+        },
+      );
+      const amountEdges = new Set(
+        Array.from(document.querySelectorAll(".cd-picker__amount"), (e) =>
+          Math.round(box(e).right),
+        ),
+      ).size;
       const transfer = document.querySelector(".cd-picker__transfer");
       // Network badges: 16 px marks with a gap, never overlapped (item 527).
       const badgeFaults = Array.from(
@@ -246,6 +299,9 @@ describe.skipIf(!available)("Candidate D picker", () => {
       });
       return {
         badgeFaults,
+        rowFaults,
+        amountEdges,
+        controls: targets.map((target) => target.classList[0]),
         panelWidth: box(panel).width,
         panelInside: box(panel).left >= 0 && box(panel).right <= window.innerWidth,
         pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -270,6 +326,13 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.panelInside).toBe(true);
     expect(result.pageOverflow).toBeLessThanOrEqual(0);
     expect(result.listOverflow).toBeLessThanOrEqual(0);
+    const tokenStep = ["from-token", "one-network", "long-token"].includes(state);
+    expect(result.controls).toContain("cd-picker__search");
+    expect(result.controls).toContain("cd-picker__row");
+    expect(result.controls).toContain(tokenStep ? "cd-picker__close" : "cd-picker__back");
+    if (tokenStep) expect(result.controls).toContain("cd-picker__chain");
+    if (!["from-token", "long-token", "chain"].includes(state))
+      expect(result.controls).toContain("icon-btn");
     expect(result.small).toEqual([]);
     expect(result.clipped).toEqual([]);
     expect(result.tiny).toEqual([]);
@@ -277,10 +340,103 @@ describe.skipIf(!available)("Candidate D picker", () => {
     expect(result.reasonsCut).toEqual([]);
     expect(result.spilled).toEqual([]);
     expect(result.badgeFaults).toEqual([]);
+    expect(result.rowFaults).toEqual([]);
+    expect(result.amountEdges).toBeLessThanOrEqual(1);
     if (state === "chain") expect(result.disabled.length).toBeGreaterThan(0);
     if (state === "to-network")
       expect(result.transfer).toEqual({ icon: true, text: "Transfer possible" });
   });
+
+  it.each(["from-token", "from-network"] as const)(
+    "keeps the arrow beside a CHF balance and the address suffix intact at 288 px (%s)",
+    async (step) => {
+      const html = picker(step).replaceAll(
+        'cd-picker__value">--',
+        'cd-picker__value">CHF 2,028.82',
+      );
+      const { tab, context } = await open(288, 507, "light", html);
+      // The shipped digits are wider than Chromium's fallback monospace.
+      const font = readFileSync(resolve(SRC, "assets/fonts/MonaspaceArgon-Regular.woff2"));
+      await tab.addStyleTag({
+        content: `@font-face { font-family: "Monaspace Argon"; src: url(data:font/woff2;base64,${font.toString("base64")}); }`,
+      });
+      await tab.evaluate(() => document.fonts.ready);
+      const row = tab.locator(
+        step === "from-token"
+          ? '.cd-picker__row[aria-label^="USDC,"]'
+          : '.cd-picker__row[aria-label^="Base,"]',
+      );
+      expect(await row.locator(".cd-picker__value").innerText()).toContain("2,028.82");
+      expect((await row.boundingBox())?.height).toBe(52);
+      if (step === "from-token") {
+        const arrow = await row.locator(".cd-picker__chevron").boundingBox();
+        const value = await row.locator(".cd-picker__holding").boundingBox();
+        expect(arrow!.x).toBeGreaterThan(value!.x + value!.width);
+      } else {
+        const address = row.locator(".cd-picker__muted");
+        expect(await address.innerText()).toBe("0x8335…2913");
+        expect(await address.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+      }
+      await row.locator(".cd-picker__value").evaluate((value, token) => {
+        value.textContent = token ? "CHF 148,148,146.67" : "CHF 74,073.33";
+      }, step === "from-token");
+      for (const width of [288, 303, 304, 305]) {
+        await tab.setViewportSize({ width, height: 507 });
+        const bounds = (await row.boundingBox())!;
+        const holding = (await row.locator(".cd-picker__holding").boundingBox())!;
+        expect(holding.x + holding.width).toBeLessThanOrEqual(bounds.x + bounds.width - 44);
+        if (step === "from-token") {
+          const arrow = (await row.locator(".cd-picker__chevron").boundingBox())!;
+          expect(arrow.x).toBeGreaterThan(holding.x + holding.width);
+          expect(arrow.y + arrow.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
+        } else {
+          expect(
+            await row.locator(".cd-picker__muted").evaluate((e) => e.scrollWidth - e.clientWidth),
+          ).toBe(0);
+        }
+      }
+      await context.close();
+    },
+  );
+
+  it.each([440, 402, 374, 344, 288])(
+    "shows a refused copy's whole address in its row and moves none (%i px)",
+    async (width) => {
+      const { tab, context } = await open(width, 800, "dim", picker("refused"));
+      const result = await tab.evaluate(() => {
+        const boxes = () =>
+          Array.from(
+            document.querySelectorAll(".cd-picker__panel, .cd-picker__item"),
+            (element) => {
+              const { top, bottom } = element.getBoundingClientRect();
+              return [top, bottom];
+            },
+          );
+        const whole = document.querySelector(".cd-picker__whole")!;
+        const row = whole.parentElement!;
+        const range = document.createRange();
+        range.selectNodeContents(whole);
+        const text = range.getBoundingClientRect();
+        const icon = row.querySelector(".cd-picker__icon")!.getBoundingClientRect();
+        const button = row.querySelector(".icon-btn")!.getBoundingClientRect();
+        const bounds = row.getBoundingClientRect();
+        const inside =
+          text.left >= icon.right &&
+          text.right <= button.left + 0.5 &&
+          text.top >= bounds.top &&
+          text.bottom <= bounds.bottom;
+        const under = getComputedStyle(row.querySelector(".cd-picker__text")!).visibility;
+        const refused = boxes();
+        whole.remove();
+        return { characters: whole.textContent?.length, inside, under, refused, idle: boxes() };
+      });
+      await context.close();
+      expect(result.characters).toBe(42);
+      expect(result.inside).toBe(true);
+      expect(result.under).toBe("hidden");
+      expect(result.refused).toEqual(result.idle);
+    },
+  );
 
   it.each([440, 288])("scrolls the list, not the page, in a short frame (%i px)", async (width) => {
     const { tab, context } = await open(width, 320, "dim", picker("from-token"));
@@ -293,9 +449,7 @@ describe.skipIf(!available)("Candidate D picker", () => {
         row.removeAttribute("id");
         list.append(row);
       }
-      const controls = panel.querySelectorAll(
-        ".cd-picker__title, .cd-picker__back, .cd-picker__search",
-      );
+      const controls = panel.querySelectorAll(".cd-picker__close, .cd-picker__search");
       const tops = () => Array.from(controls, (control) => control.getBoundingClientRect().top);
       const before = tops();
       list.scrollTop = list.scrollHeight;

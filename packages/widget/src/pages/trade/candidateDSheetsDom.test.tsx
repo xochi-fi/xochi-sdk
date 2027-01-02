@@ -11,7 +11,7 @@
  *
  * States: the To card's form with the recipient menu open; the menu with a
  * recipient set and no wallet (Use my wallet); the recipient
- * sub-page; the zk.money sub-page with its QR scan; the wallet sheet's
+ * sub-page, empty and with five recent recipients; the zk.money sub-page with its QR scan; the wallet sheet's
  * network list (an unsupported network); the wallet sheet; its Disconnect
  * question; the quote rows with the served fee layers open.
  */
@@ -19,11 +19,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { intentAPI } from "../../lib/intentAPI.js";
-import { renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
-import { SwapPanel } from "./SwapPanel.js";
+import { renderAfterPublicSwitch, renderTrade, apiStub, TEST_ACCOUNT } from "./harness.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
 import { RecipientSheet } from "./RecipientSheet.js";
 import { RecipientMenu } from "./RecipientMenu.js";
 import { QuoteDetails } from "../../components/QuoteDetails.js";
@@ -55,6 +55,7 @@ type State =
   | "menuWallet"
   | "menuStealth"
   | "recipient"
+  | "recipientRecents"
   | "scan"
   | "scanConsent"
   | "network"
@@ -91,8 +92,8 @@ const check = (state: State, element: Element | null): void => {
 
 const panel = async ({ receive = false }: { receive?: boolean } = {}): Promise<void> => {
   vi.stubGlobal("fetch", apiStub({}));
-  await renderTrade(
-    <SwapPanel look="candidate-d" onStealthReceive={receive ? () => undefined : undefined} />,
+  await renderAfterPublicSwitch(
+    <SwapPanelD onStealthReceive={receive ? () => undefined : undefined} />,
     {
       connected: true,
       walletChainId: 8453,
@@ -160,6 +161,35 @@ describe("Candidate D sheets fixture", () => {
     check("recipient", document.querySelector(".cd-sheet"));
   });
 
+  it("matches the recipient sub-page with five recent recipients", async () => {
+    localStorage.setItem(
+      "xochi.swap.recentRecipients",
+      JSON.stringify(
+        // As a sent payment stores them: a name keeps its address.
+        [
+          ["contractor-invoices.studio.eth", "7"],
+          ["a-very-long-recipient-name.with-subdomain.mismatch.eth", "6"],
+          ["0x2222222222222222222222222222222222222222"],
+          ["other.eth", "3"],
+          ["mira.gwei", "4"],
+        ].map(([input, digit]) =>
+          digit ? { input, name: input, address: `0x${digit.repeat(40)}` } : { input },
+        ),
+      ),
+    );
+    try {
+      await panel();
+      fireEvent.click(recipientButton());
+      fireEvent.click(await screen.findByRole("menuitemradio", { name: "Enter name or address" }));
+      const sheet = await screen.findByRole("dialog", { name: "Recipient, To" }, WAIT);
+      const recents = within(sheet).getByRole("region", { name: "Recent recipients" });
+      expect(within(recents).getAllByRole("button")).toHaveLength(5);
+      check("recipientRecents", document.querySelector(".cd-sheet"));
+    } finally {
+      localStorage.removeItem("xochi.swap.recentRecipients");
+    }
+  });
+
   it("matches the zk.money sub-page with its QR scan and camera disclosure", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     await renderTrade(
@@ -184,7 +214,7 @@ describe("Candidate D sheets fixture", () => {
 
   it("matches the wallet sheet's network list", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    await renderTrade(<SwapPanelD />, { connected: true, walletChainId: 31337 });
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
     fireEvent.click(
       await screen.findByRole(
@@ -268,7 +298,6 @@ describe("Candidate D sheets fixture", () => {
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Fee breakdown" }));
-    await waitFor(() => expect(document.querySelector(".cd-quote__lines[hidden]")).toBeNull());
     check("quote", document.querySelector(".trade-card"));
   });
 });

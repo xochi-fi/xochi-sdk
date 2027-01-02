@@ -687,22 +687,45 @@ export function decideExecuteResend(input: {
 }
 
 /**
- * The earliest deadline (unix seconds) a resent execute carries: the quote's
- * expiry, the signed intent's `deadline` and the origin pull's `validBefore` /
- * `deadline`. Null without a readable quote expiry, which never resends.
+ * First instant (epoch ms) at which the order may no longer be signed or
+ * submitted. Read the actual pull, independent of the payment method hint.
+ * Keep the quote's millisecond precision until a resend needs whole seconds.
  */
-export function executeDeadline(quote: QuoteResponse | null): number | null {
-  const expiryMs = quote ? new Date(quote.expiry).getTime() : NaN;
+export function executeDeadlineMs(quote: QuoteResponse | null): number | null {
+  const expiryMs = quote ? Date.parse(quote.expiry) : NaN;
   if (!quote || !Number.isFinite(expiryMs)) return null;
-  const signed = [
-    quote.eip712Data?.message?.deadline,
-    quote.pullAuthorization?.message?.validBefore,
-    quote.pullAuthorization?.message?.deadline,
-  ].flatMap((v) => {
-    const n = typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v;
-    return typeof n === "number" && Number.isFinite(n) ? [n] : [];
-  });
-  return Math.min(Math.floor(expiryMs / 1000), ...signed);
+  const pull = quote.pullAuthorization;
+  const fields = [
+    [quote.eip712Data?.message, "deadline"],
+    [pull?.message, pull?.primaryType === "PermitWitnessTransferFrom" ? "deadline" : "validBefore"],
+  ] as const;
+  let earliest = expiryMs;
+  for (const [message, key] of fields) {
+    if (!message || !Object.prototype.hasOwnProperty.call(message, key)) continue;
+    // Match the signer's integer interpretation (including hex). An unreadable
+    // field cannot safely be ignored in favour of a later quote expiry.
+    const value = message[key];
+    if (
+      !(typeof value === "string" && value.trim()) &&
+      !(typeof value === "number" && Number.isSafeInteger(value)) &&
+      typeof value !== "bigint"
+    )
+      return null;
+    try {
+      const seconds = BigInt(value);
+      if (seconds < 0n || seconds >= 1n << 256n) return null;
+      earliest = Math.min(earliest, Number(seconds) * 1000);
+    } catch {
+      return null;
+    }
+  }
+  return earliest;
+}
+
+/** Earliest deadline in Unix seconds for resends. Never resend without a readable expiry. */
+export function executeDeadline(quote: QuoteResponse | null): number | null {
+  const ms = executeDeadlineMs(quote);
+  return ms === null ? null : Math.floor(ms / 1000);
 }
 
 // ============================================================

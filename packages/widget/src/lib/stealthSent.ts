@@ -4,8 +4,9 @@
  * Stored: a random per-install salt and salted SHA-256 row ids. A sent entry keeps what
  * settles it: the op's validity end (`until`, unix seconds) when it has one, and the
  * EntryPoint nonce and the held balance it was sent from. No address or hash.
+ * Without storage the marks last as long as the page.
  * Marks go when the chain settles them (`lib/heldMove/pending.ts`), when the outcome is
- * known, or after 7 days at the outside; dust marks after a year.
+ * known, or after 7 days at the outside; dust and cash-out marks after a year.
  */
 
 import { sha256, toHex } from "viem";
@@ -21,6 +22,10 @@ export interface SentRecord {
   until?: number;
   nonce?: string;
   balance?: string;
+  /** A cash-out: Base's height before its prepare. Kept until `saleSettled` ends it. */
+  sale?: number;
+  /** A cash-out: the most its open leaves at the address. */
+  left?: string;
 }
 
 interface Entry extends SentRecord {
@@ -44,13 +49,19 @@ function storage(): Storage | undefined {
 
 function entry(value: unknown, now: number): Entry | null {
   if (typeof value !== "object" || value === null) return null;
-  const { at, until, nonce, balance, dust } = value as Record<string, unknown>;
-  if (typeof at !== "number" || at <= now - (dust === true ? DUST_MS : SENT_MS)) return null;
+  const { at, until, nonce, balance, sale, left, dust } = value as Record<string, unknown>;
+  if (
+    typeof at !== "number" ||
+    at <= now - (dust === true || sale !== undefined ? DUST_MS : SENT_MS)
+  )
+    return null;
   return {
     at,
     ...(typeof until === "number" && Number.isSafeInteger(until) && { until }),
     ...(typeof nonce === "string" && DIGITS.test(nonce) && { nonce }),
     ...(typeof balance === "string" && DIGITS.test(balance) && { balance }),
+    ...(typeof sale === "number" && Number.isSafeInteger(sale) && { sale }),
+    ...(typeof left === "string" && DIGITS.test(left) && { left }),
     ...(dust === true && { dust: true as const }),
   };
 }
@@ -82,10 +93,17 @@ const write = (store: Storage, value: Store) => {
 const digest = (salt: string, rowId: string) =>
   sha256(new TextEncoder().encode(`${salt}:${rowId}`));
 
+/** Marks storage did not take. */
+let unsaved: Store | undefined;
+
+const load = (now: number): Store | undefined => {
+  const store = unsaved ? undefined : storage();
+  return unsaved ?? (store && read(store, now));
+};
+
 function update(rowId: string, now: number, change: (entry: Entry | undefined) => Entry | null) {
   const store = storage();
-  if (!store) return false;
-  const value = read(store, now) ?? {
+  const value = load(now) ?? {
     v: 2 as const,
     salt: toHex(crypto.getRandomValues(new Uint8Array(32))),
     rows: {},
@@ -94,12 +112,13 @@ function update(rowId: string, now: number, change: (entry: Entry | undefined) =
   const next = change(value.rows[id]);
   if (next) value.rows[id] = next;
   else delete value.rows[id];
-  return write(store, value);
+  const saved = store !== undefined && write(store, value);
+  unsaved = saved ? undefined : value;
+  return saved;
 }
 
 function lookup(rowId: string, now: number): Entry | undefined {
-  const store = storage();
-  const value = store && read(store, now);
+  const value = load(now);
   return value ? value.rows[digest(value.salt, rowId)] : undefined;
 }
 
@@ -119,9 +138,19 @@ export const clearSent = (rowId: string, now: number = Date.now()) => {
   update(rowId, now, () => null);
 };
 
-/** The row holds only what a move leaves behind (self-pay's unused fee cap). */
-export const markDust = (rowId: string, now: number = Date.now()) =>
-  update(rowId, now, () => ({ at: now, dust: true }));
+/**
+ * The row holds only what a move leaves behind (self-pay's unused fee cap). With `balance`
+ * (atomic), only while it holds no more than that: a cash-out can return to the same address.
+ */
+export const markDust = (rowId: string, now: number = Date.now(), balance?: bigint) =>
+  update(rowId, now, () => ({
+    at: now,
+    dust: true,
+    ...(balance !== undefined && { balance: balance.toString() }),
+  }));
 
-export const isDust = (rowId: string, now: number = Date.now()) =>
-  lookup(rowId, now)?.dust === true;
+export const isDust = (rowId: string, now: number = Date.now(), amount?: bigint) => {
+  const found = lookup(rowId, now);
+  if (found?.dust !== true) return false;
+  return found.balance === undefined || amount === undefined || amount <= BigInt(found.balance);
+};

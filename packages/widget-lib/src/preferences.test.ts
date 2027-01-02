@@ -43,7 +43,9 @@ describe("lists", () => {
     expect(currencyForCountry("FR")).toBe("EUR");
     expect(currencyForCountry("BG")).toBe("EUR");
     expect(currencyForCountry("CH")).toBe("CHF");
-    expect(currencyForCountry("GB")).toBe("USD");
+    for (const code of ["GB", "JE", "GG", "IM"]) expect(currencyForCountry(code)).toBe("GBP");
+    // Every other country whose money is a pound shows USD, as before.
+    for (const code of ["GI", "FK", "SH", "EG"]) expect(currencyForCountry(code)).toBe("USD");
     expect(currencyForCountry("constructor")).toBe("USD");
   });
 });
@@ -119,6 +121,28 @@ describe("detect and resolve", () => {
     });
   });
 
+  it.each([
+    ["GB", "Europe/London"],
+    ["JE", "Europe/Jersey"],
+    ["GG", "Europe/Guernsey"],
+    ["IM", "Europe/Isle_of_Man"],
+  ])("recommends GBP in %s, by time zone, then by the language's region", (country, timeZone) => {
+    expect(detectPreferences({ languages: ["en-US"], timeZone })).toEqual({
+      country,
+      locale: "en-US",
+      currency: "GBP",
+    });
+    const byRegion = { languages: ["en", `en-${country}`], timeZone: "UTC" };
+    expect(detectPreferences(byRegion)).toMatchObject({ country, currency: "GBP" });
+    // The time zone wins over the region.
+    expect(detectPreferences({ ...byRegion, timeZone: "Europe/Paris" }).currency).toBe("EUR");
+    expect(detectPreferences({ ...byRegion, timeZone: "America/New_York" }).currency).toBe("USD");
+    // A choice wins over the default.
+    expect(resolvePreferences({ currency: "USD" }, { languages: [], timeZone }).currency).toBe(
+      "USD",
+    );
+  });
+
   it("keeps explicit choices over detection, field by field", () => {
     const settings = { languages: ["de-DE"], timeZone: "Europe/Berlin" };
     expect(resolvePreferences({}, settings)).toEqual({
@@ -140,6 +164,7 @@ describe("detect and resolve", () => {
     expect(
       parsePreferences({ country: "IR", locale: "zh-Hant", currency: "BTC", extra: 1 }),
     ).toEqual({});
+    expect(parsePreferences({ currency: "GBP" })).toEqual({ currency: "GBP" });
     expect(parsePreferences({ country: "FR", locale: "zh", currency: "EUR" })).toEqual({
       country: "FR",
       locale: "zh",

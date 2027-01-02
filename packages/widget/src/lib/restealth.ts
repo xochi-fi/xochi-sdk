@@ -48,13 +48,21 @@ export function privateDestination(keys: RestealthKeys, owner: string): Hex {
   return restealthDestination(keys, owner).stealthAddress as Hex;
 }
 
-export async function balanceAt(client: PublicClient, token: string, holder: Hex): Promise<bigint> {
-  if (token.toLowerCase() === ERC5564_NATIVE_TOKEN) return client.getBalance({ address: holder });
+export async function balanceAt(
+  client: PublicClient,
+  token: string,
+  holder: Hex,
+  blockNumber?: bigint,
+): Promise<bigint> {
+  const at = blockNumber === undefined ? {} : { blockNumber };
+  if (token.toLowerCase() === ERC5564_NATIVE_TOKEN)
+    return client.getBalance({ address: holder, ...at });
   return client.readContract({
     address: token as Hex,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: [holder],
+    ...at,
   });
 }
 
@@ -67,6 +75,11 @@ export async function scanRestealth(
   keys: RestealthKeys,
   client: PublicClient,
   chainId: number,
+  /**
+   * Filled with every hop that has sent an op, holding a balance or not: the only
+   * addresses an open Peer sale can belong to (item 719).
+   */
+  moved?: HeldPayment[],
 ): Promise<HeldPayment[]> {
   const held: HeldPayment[] = [];
   const seen = new Set<string>();
@@ -78,19 +91,19 @@ export async function scanRestealth(
     for (let hop = 0; hop < MAX_RESTEALTH_HOPS; hop++) {
       const next = privateDestination(keys, from);
       const amount = await balanceAt(client, source.token, next);
-      if (amount > 0n) {
-        held.push({
-          chainId,
-          address: next.toLowerCase(),
-          source: from.toLowerCase(),
-          token: source.token,
-          amount,
-        });
-      }
+      const row = {
+        chainId,
+        address: next.toLowerCase(),
+        source: from.toLowerCase(),
+        token: source.token,
+        amount,
+      };
+      if (amount > 0n) held.push(row);
       // A claimed hop has sent at least one op (its nonce moved); an unclaimed one
       // ends the walk.
       const nonce = await client.getTransactionCount({ address: next });
       if (nonce === 0) break;
+      moved?.push(row);
       from = next;
     }
   }

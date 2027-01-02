@@ -280,6 +280,16 @@ describe("neutral text scale", () => {
   });
 });
 
+/** Classic's main button under the mouse, over its darkest gold: white on the light theme's cream was 1.27:1. */
+it("keeps the light theme's main button readable under the mouse", () => {
+  const css = read("./trade-layout.css").replace(/\s+\.submit-btn/g, " .submit-btn");
+  const rule = block(css, ':root[data-theme="light"]:not([data-look]) .submit-btn:hover');
+  expect(rule).toMatch(/\n\s*color: var\(--pearl-cream\);/);
+  const gold = resolve("light", "coral-30");
+  const surface = composite(gold.rgb, cardSurface("light"), gold.alpha);
+  expect(contrast(surfaceHex("light", "pearl-cream"), surface)).toBeGreaterThanOrEqual(AA_NORMAL);
+});
+
 /**
  * The aliases only follow the active theme because of a load order, and a load
  * order is one line in a file this test was not otherwise reading.

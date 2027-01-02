@@ -1,11 +1,22 @@
-import { CANTON_COIN_MAINNET } from "@xochi/signer";
+import {
+  BITCOIN_MAINNET_CHAIN_ID,
+  CANTON_COIN_MAINNET,
+  NATIVE_ETH_ASSET_ID,
+  SOLANA_MAINNET_CHAIN_ID,
+} from "@xochi/signer";
 import type { ChainId } from "./chains.js";
 import {
+  CHAIN_NATIVE_CURRENCY,
   SUPPORTED_CHAIN_IDS,
   isCantonDestinationChainId,
   isChainId,
   isTronChainId,
 } from "./chains.js";
+
+/** Display name only. Keep the original symbol in requests and stored data. */
+export function tokenLabel(symbol: string): string {
+  return symbol === "USDC_E" ? "USDC.e" : symbol;
+}
 
 /** Address, symbol, name, and base-unit precision for a known token contract. */
 export interface TokenInfo {
@@ -300,6 +311,13 @@ export const WETH_ADDRESSES = addressesBySymbol("WETH");
 /** Native USDC addresses on chains where the registry knows a USDC deployment. */
 export const USDC_ADDRESSES = addressesBySymbol("USDC");
 
+/** Bridged USDC (USDC.e) contracts recognized by {@link tradedToken} outside {@link TOKENS}. */
+export const USDC_E_ADDRESSES = Object.freeze({
+  10: "0x7F5c764cBc14f9669B88837ca1490cCa17c31607",
+  137: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+  42161: "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8",
+} as const);
+
 /** USDG addresses on chains where the registry knows a USDG deployment. */
 export const USDG_ADDRESSES = addressesBySymbol("USDG");
 
@@ -353,18 +371,59 @@ export function getTokenInfoForChain(
   chainId: number,
 ): Pick<TokenInfo, "symbol" | "decimals"> | undefined {
   if (!address) return undefined;
-  if (isTronChainId(chainId)) {
-    const token = TRON_TOKENS_BY_ADDRESS[address];
-    return token ? { symbol: token.symbol, decimals: token.decimals } : undefined;
-  }
+  const token = registeredToken(chainId, address);
+  return token && { symbol: token.symbol, decimals: token.decimals };
+}
+
+function registeredToken(chainId: number, address: string): TokenInfo | undefined {
+  if (isTronChainId(chainId)) return TRON_TOKENS_BY_ADDRESS[address];
   if (isCantonDestinationChainId(chainId)) {
-    return address === CANTON_COIN.address
-      ? { symbol: CANTON_COIN.symbol, decimals: CANTON_COIN.decimals }
-      : undefined;
+    return address === CANTON_COIN.address ? CANTON_COIN : undefined;
   }
-  if (!isChainId(chainId)) return undefined;
-  const token = findTokenByAddress(chainId, address);
-  return token ? { symbol: token.symbol, decimals: token.decimals } : undefined;
+  return isChainId(chainId) ? findTokenByAddress(chainId, address) : undefined;
+}
+
+type ListedToken = Pick<TokenInfo, "address" | "symbol" | "decimals" | "longTail">;
+
+const bridgedUsdc = (address: string): ListedToken => ({ address, symbol: "USDC_E", decimals: 6 });
+
+/**
+ * What trades but is not in {@link TOKENS}, which also feeds balances and pickers: bridged USDC
+ * (`USDC_E` on the wire, `USDC` on its contract), and the payouts no registry chain lists.
+ */
+const UNREGISTERED_TOKENS: readonly (readonly [chainId: number, token: ListedToken])[] = [
+  [10, bridgedUsdc(USDC_E_ADDRESSES[10])],
+  [137, bridgedUsdc(USDC_E_ADDRESSES[137])],
+  [42161, bridgedUsdc(USDC_E_ADDRESSES[42161])],
+  ...SUPPORTED_CHAIN_IDS.filter((id) => CHAIN_NATIVE_CURRENCY[id] === "ETH").map(
+    (id) => [id, { address: NATIVE_ETH_ASSET_ID, symbol: "ETH", decimals: 18 }] as const,
+  ),
+  [BITCOIN_MAINNET_CHAIN_ID, { address: "native", symbol: "BTC", decimals: 8 }],
+  [SOLANA_MAINNET_CHAIN_ID, { address: "native", symbol: "SOL", decimals: 9 }],
+  [
+    SOLANA_MAINNET_CHAIN_ID,
+    { address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", decimals: 6 },
+  ],
+];
+
+/**
+ * The token this client trades at `address` on `chainId`, on either side of a trade. Given what a
+ * server states about it, `undefined` unless the symbol and the decimals are that token's too.
+ */
+export function tradedToken(
+  chainId: number,
+  address: string,
+  stated?: { readonly symbol: string; readonly decimals: number | null },
+): ListedToken | undefined {
+  const spelled = (value: string) => (isChainId(chainId) ? value.toLowerCase() : value);
+  const token =
+    registeredToken(chainId, address) ??
+    UNREGISTERED_TOKENS.find(
+      ([id, entry]) => id === chainId && spelled(entry.address) === spelled(address),
+    )?.[1];
+  return !stated || (stated.symbol === token?.symbol && stated.decimals === token.decimals)
+    ? token
+    : undefined;
 }
 
 /** Find a registry token by its case-sensitive wire symbol. */

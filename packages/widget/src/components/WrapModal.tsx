@@ -18,6 +18,7 @@ import type { ChainId } from "@xochi/client";
 import { WETH_ADDRESSES } from "@xochi/client";
 import { useWrapEth, type WrapDirection } from "../hooks/useWrapEth.js";
 import { usePublicBalances } from "../hooks/usePublicBalances.js";
+import { AmountSlider } from "./AmountSlider.js";
 import { useToast } from "./Toast.js";
 import { useFocusTrap } from "../hooks/useFocusTrap.js";
 import { GLYPH } from "../lib/glyphs.js";
@@ -93,14 +94,7 @@ export function WrapModal({ open, onClose, unwrapOnly = false }: WrapModalProps)
 
   if (!open) return null;
 
-  const handleMax = (): void => {
-    if (maxBalance === null) return;
-    if (isWrap) {
-      setAmount(formatEther(maxBalance > GAS_HEADROOM_WEI ? maxBalance - GAS_HEADROOM_WEI : 0n));
-    } else {
-      setAmount(formatEther(maxBalance));
-    }
-  };
+  const spendable = maxBalance !== null && isWrap ? maxBalance - GAS_HEADROOM_WEI : maxBalance;
 
   const handleSubmit = async (): Promise<void> => {
     try {
@@ -176,14 +170,9 @@ export function WrapModal({ open, onClose, unwrapOnly = false }: WrapModalProps)
               <label className="input-label" htmlFor="wrap-amount">
                 {isWrap ? "Wrap" : "Unwrap"} amount
               </label>
-              <button
-                type="button"
-                className="balance-display"
-                onClick={handleMax}
-                disabled={!isConnected || maxBalance === null || maxBalance === 0n}
-              >
+              <span className="balance-display">
                 {maxBalance === null ? "--" : fmt(maxBalance)} {fromSym}
-              </button>
+              </span>
             </div>
             <div className="input-row">
               <input
@@ -197,6 +186,18 @@ export function WrapModal({ open, onClose, unwrapOnly = false }: WrapModalProps)
               />
               <span className="token-symbol">{fromSym}</span>
             </div>
+            {isConnected && spendable !== null && spendable > 0n && (
+              <AmountSlider
+                low={0n}
+                high={spendable}
+                text={amount}
+                amount={amountWei > 0n ? amountWei : undefined}
+                format={formatEther}
+                symbol={fromSym}
+                onAmount={(value) => setAmount(formatEther(value))}
+                onCancel={setAmount}
+              />
+            )}
           </div>
 
           <p className="modal-note">

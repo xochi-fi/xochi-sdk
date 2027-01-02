@@ -19,13 +19,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QuoteResponseSchema } from "@xochi/client";
 import { quoteWire } from "../../test/intentHarness.js";
 import { intentAPI } from "../../lib/intentAPI.js";
 import { renderTrade, apiStub, L1_STEALTH_CAPABILITIES, TEST_ACCOUNT } from "./harness.js";
 import { SwapPanel } from "./SwapPanel.js";
-import { SettlementSegments } from "./CandidateDSwap.js";
+import { SwapPanelD } from "../../test/SwapPanelD.js";
+import { SettlementSegments, UsdNote } from "./CandidateDSwap.js";
 import { WAIT, testBudget } from "../../test/waitBudget.js";
 
 vi.setConfig({ testTimeout: testBudget({ renders: 1, waits: 3 }) });
@@ -94,7 +95,7 @@ describe("Candidate D swap card", () => {
         ? new Promise<Response>(() => undefined)
         : fetch(input, init),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       awaitCapabilities: false,
     });
@@ -151,6 +152,85 @@ describe("Candidate D swap card", () => {
     );
   });
 
+  it.each(["automatic", "manual", "passing", "cancel"] as const)(
+    "highlights only a settled automatic switch to Public (%s)",
+    async (scenario) => {
+      // Earlier renders pin Arbitrum in the URL. Exercise an unconfigured opening.
+      window.history.replaceState({}, "", "/");
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const held = Promise.withResolvers<void>();
+      const api = apiStub({});
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/api/capabilities")) await held.promise;
+        return api(input, init);
+      });
+      const changes = vi.fn();
+      const observer = new MutationObserver(changes);
+      try {
+        await renderTrade(<SwapPanelD />, {
+          connected: true,
+          automaticRoute: true,
+          awaitCapabilities: false,
+        });
+        const radio = (name: string) => screen.getByRole("radio", { name: new RegExp("^" + name) });
+        const pub = radio("Public");
+        observer.observe(pub, { attributeFilter: ["data-public-switch"] });
+        expect(radio("Stealth").getAttribute("aria-checked")).toBe("true");
+        if (scenario === "manual") fireEvent.click(pub);
+        if (scenario !== "passing") fireEvent.change(payAmount(), { target: { value: "25" } });
+        held.resolve();
+        await waitFor(() => expect(document.querySelector(".cd-token--pending")).toBeNull(), WAIT);
+        if (scenario === "passing" || scenario === "manual") {
+          expect(
+            radio(scenario === "passing" ? "Stealth" : "Public").getAttribute("aria-checked"),
+          ).toBe("true");
+          expect(changes).not.toHaveBeenCalled();
+          return;
+        }
+        expect(pub.getAttribute("aria-checked")).toBe("true");
+        expect(pub.hasAttribute("data-public-switch")).toBe(true);
+        if (scenario === "cancel") fireEvent.click(radio("Stealth"));
+        else
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);
+          });
+        expect(pub.hasAttribute("data-public-switch")).toBe(false);
+      } finally {
+        observer.disconnect();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["flip", "background read"] as const)(
+    "highlights a later automatic change from Stealth after a %s",
+    async (cause) => {
+      window.history.replaceState({}, "", "/?fromChain=42161&toChain=1");
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const live = structuredClone(L1_STEALTH_CAPABILITIES.body) as {
+          capabilities: { stealth_chains: number[] };
+        };
+        vi.stubGlobal("fetch", apiStub({ "/api/capabilities": { body: live } }));
+        await renderTrade(<SwapPanelD />, { connected: true });
+        const pub = screen.getByRole("radio", { name: /^Public/ });
+        expect(screen.getByRole("radio", { name: /^Stealth/, checked: true })).toBeTruthy();
+        if (cause === "flip") {
+          fireEvent.change(payAmount(), { target: { value: "25" } });
+          fireEvent.click(screen.getByRole("button", { name: "Swap direction" }));
+        } else {
+          live.capabilities.stealth_chains = [];
+          await act(async () => vi.advanceTimersByTimeAsync(300_000));
+        }
+        await waitFor(() => expect(pub.getAttribute("aria-checked")).toBe("true"), WAIT);
+        expect(pub.hasAttribute("data-public-switch")).toBe(true);
+      } finally {
+        window.history.replaceState({}, "", "/");
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("keeps Public when a background capabilities refetch is in flight", async () => {
     // Live data says this route cannot settle privately, so the unchosen
     // default is Public. The 300 s refetch (react-query isFetching) must not
@@ -176,7 +256,7 @@ describe("Candidate D swap card", () => {
         }
         return base(input, init);
       });
-      await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+      await renderTrade(<SwapPanelD />, { connected: true });
       const group = screen.getByRole("radiogroup", { name: "Settlement privacy" });
       const checked = () =>
         within(group)
@@ -189,6 +269,7 @@ describe("Candidate D swap card", () => {
       hangCapabilities = true;
       await vi.advanceTimersByTimeAsync(300_000);
       expect(capabilityReads).toBeGreaterThan(readsBefore);
+      expect(group.querySelector("[data-public-switch]")).toBeNull();
       expect(checked()).toEqual([expect.stringMatching(/^Public/)]);
     } finally {
       vi.useRealTimers();
@@ -197,7 +278,7 @@ describe("Candidate D swap card", () => {
 
   it("skips an option that cannot be chosen", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />);
+    await renderTrade(<SwapPanelD />);
     const radios = within(
       screen.getByRole("radiogroup", { name: "Settlement privacy" }),
     ).getAllByRole("radio") as HTMLButtonElement[];
@@ -217,7 +298,7 @@ describe("Candidate D swap card", () => {
     );
   });
 
-  it("moves from the focused radio when a choice is refused", () => {
+  it("confirms only checked Stealth and moves from the focused radio when a choice is refused", () => {
     // The panel can refuse a choice (it keeps the old one): keys go on from
     // the radio that has focus, so focus is never held in place.
     const options = (["public", "stealth", "shielded"] as const).map((id) => ({
@@ -229,12 +310,23 @@ describe("Candidate D swap card", () => {
       disabled: false,
     }));
     const onChoose = vi.fn();
-    render(<SettlementSegments options={options} selected="public" onChoose={onChoose} />);
+    const segments = (selected: "public" | "stealth" | "shielded") => (
+      <SettlementSegments options={options} selected={selected} onChoose={onChoose} />
+    );
+    const { rerender } = render(segments("public"));
     const [publicRadio, stealthRadio, shieldedRadio] = screen.getAllByRole("radio") as [
       HTMLElement,
       HTMLElement,
       HTMLElement,
     ];
+    fireEvent.click(publicRadio);
+    rerender(segments("shielded"));
+    fireEvent.click(shieldedRadio);
+    rerender(segments("stealth"));
+    fireEvent.click(stealthRadio);
+    expect(onChoose.mock.calls).toEqual([["stealth"]]);
+    onChoose.mockClear();
+    rerender(segments("public"));
     publicRadio.focus();
     fireEvent.keyDown(publicRadio, { key: "ArrowRight" });
     expect(document.activeElement).toBe(stealthRadio);
@@ -248,7 +340,7 @@ describe("Candidate D swap card", () => {
 
   it("waits for a wallet-scoped first-swap guide and omits the unused order row", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />);
+    await renderTrade(<SwapPanelD />);
     expect(screen.queryByRole("button", { name: /First swap guide/ })).toBeNull();
     expect(screen.queryByRole("group", { name: "Order" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Limit/ })).toBeNull();
@@ -258,8 +350,7 @@ describe("Candidate D swap card", () => {
     vi.stubGlobal("fetch", apiStub({}));
     let connects = 0;
     await renderTrade(
-      <SwapPanel
-        look="candidate-d"
+      <SwapPanelD
         onConnectRequest={() => {
           connects += 1;
         }}
@@ -283,7 +374,7 @@ describe("Candidate D swap card", () => {
     expect(connects).toBe(1);
     cleanup();
 
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const wallet = screen.getByRole("group", { name: "Wallet" });
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
     expect(within(wallet).getByRole("button", { name: `Wallet ${short}, details` })).toBeTruthy();
@@ -293,7 +384,7 @@ describe("Candidate D swap card", () => {
   it("offers Switch network in the wallet sheet on an unsupported network", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     // 31337 is outside the app's chains (harness.tsx): wagmi leaves `chain` unset.
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true, walletChainId: 31337 });
+    await renderTrade(<SwapPanelD />, { connected: true, walletChainId: 31337 });
     const short = `${TEST_ACCOUNT.slice(0, 6)}…${TEST_ACCOUNT.slice(-4)}`;
     const chip = await screen.findByRole(
       "button",
@@ -308,7 +399,7 @@ describe("Candidate D swap card", () => {
 
   it("names token and network on one button per side", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />);
+    await renderTrade(<SwapPanelD />);
     // The receive side waits on the capability matrix for its opening route.
     await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT);
     const buttons = screen.getAllByRole("button", { name: / on .+ - Change token$/ });
@@ -320,25 +411,9 @@ describe("Candidate D swap card", () => {
     expect(buttons[0]?.querySelector("img.cd-token__badge")).not.toBeNull();
   });
 
-  it("fills the whole balance from All", async () => {
-    vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" />, {
-      connected: true,
-      tokenBalance: 125_430_000n,
-    });
-    const all = await screen.findByRole(
-      "button",
-      { name: "Use entire balance: 125.43 USDC" },
-      WAIT,
-    );
-    expect(document.querySelector(".cd-balance")?.textContent).toBe("Balance: 125.43 USDC");
-    fireEvent.click(all);
-    await waitFor(() => expect(payAmount().value).toBe("125.43"), WAIT);
-  });
-
   it("notes and announces an amount over the balance", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 2_610_000n,
     });
@@ -363,20 +438,20 @@ describe("Candidate D swap card", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
     fireEvent.change(payAmount(), { target: { value: "1" } });
     await waitFor(
       () =>
-        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+        expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Minimum order is $5."),
       WAIT,
     );
-    // The "Amount out of range" status already announces the minimum: the
-    // note's own line stays out of the live caption, so it is said once.
-    await waitFor(() => expect(regionsSaying("Minimum order is $5.")).toHaveLength(1), WAIT);
-    expect(liveRegion().textContent).not.toContain("Outside limits");
+    // The note under the amount is all there is to see; the live caption says it once.
+    expect(document.querySelector(".error-display")).toBeNull();
+    expect(regionsSaying("Minimum order is $5.")).toEqual([liveRegion()]);
+    expect(liveRegion().textContent).toBe("Amount out of range. Minimum order is $5.");
   });
 
   it("clears the earlier quote when the amount drops under the minimum", async () => {
@@ -392,7 +467,7 @@ describe("Candidate D swap card", () => {
         },
       }),
     );
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -402,16 +477,16 @@ describe("Candidate D swap card", () => {
     fireEvent.change(payAmount(), { target: { value: "1" } });
     await waitFor(
       () =>
-        expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/),
+        expect(document.querySelector(".cd-note--warn")?.textContent).toBe("Minimum order is $5."),
       WAIT,
     );
     await waitFor(() => expect(receive()?.value ?? "").not.toBe("19.9"), WAIT);
     expect(document.body.textContent).not.toMatch(/Fees? \(incl\. network\)/);
   });
 
-  it("offers Max on To after a declined maximum, in place of classic's retry", async () => {
+  it("offers Max in the message after a declined maximum, in place of classic's retry", async () => {
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -422,6 +497,8 @@ describe("Candidate D swap card", () => {
       WAIT,
     );
     expect(max.textContent).toBe("Max");
+    expect(max.closest(".error-display")?.textContent).toMatch(/^\[0\]Amount too large/);
+    expect(document.querySelectorAll(".cd-field .cd-chip")).toHaveLength(0);
     expect(document.querySelector(".cd-note--warn")?.textContent).toMatch(/^Outside limits/);
     // One way to take the maximum, not two.
     expect(screen.queryByRole("button", { name: /^Try a smaller amount/ })).toBeNull();
@@ -460,12 +537,16 @@ describe("Candidate D swap card", () => {
         max_order_usd,
       };
       vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body } }));
-      await renderTrade(<SwapPanel look={look} />, {
+      await renderTrade(look === "candidate-d" ? <SwapPanelD /> : <SwapPanel />, {
         connected: true,
         tokenBalance: 125_430_000n,
       });
       fireEvent.change(payAmount(), { target: { value: "20" } });
-      await screen.findByText(/Amount too large for this route/i, undefined, WAIT);
+      await screen.findByText(
+        /Amount too large for this route/i,
+        { selector: ".error-title" },
+        WAIT,
+      );
       expect(
         screen.queryByRole("button", {
           name: /^(Set to the most this route fills|Try a smaller amount)/,
@@ -500,7 +581,7 @@ describe("Candidate D swap card", () => {
 
   it("reads the To balance with its chain, as classic does", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -520,12 +601,12 @@ describe("Candidate D swap card", () => {
 
   it("opens the Candidate D picker from the token button, and returns focus on Close", async () => {
     vi.stubGlobal("fetch", apiStub({}));
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     const from = screen.getByRole("button", { name: "USDC on Base - Change token" });
     fireEvent.click(from);
     const picker = await screen.findByRole("dialog", { name: "Select Token, From" }, WAIT);
     expect(document.querySelector(".token-search-modal")).toBeNull();
-    expect(within(picker).getByRole("listbox", { name: "Tokens" })).toBeTruthy();
+    expect(within(picker).getByRole("grid", { name: "Tokens" })).toBeTruthy();
     fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(from);
@@ -534,7 +615,7 @@ describe("Candidate D swap card", () => {
   it("offers Transfer in the receive picker on the send token's own network", async () => {
     vi.stubGlobal("fetch", apiStub({}));
     const onTransfer = vi.fn();
-    await renderTrade(<SwapPanel look="candidate-d" onTransfer={onTransfer} />, {
+    await renderTrade(<SwapPanelD onTransfer={onTransfer} />, {
       connected: true,
     });
     // The card itself says nothing about Transfer.
@@ -543,8 +624,8 @@ describe("Candidate D swap card", () => {
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
     const picker = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-    fireEvent.click(within(picker).getByRole("option", { name: /^USDC,/ }));
-    const base = within(picker).getByRole("option", { name: /^Base, Transfer possible/ });
+    fireEvent.click(within(picker).getByRole("gridcell", { name: /^USDC,/ }));
+    const base = within(picker).getByRole("gridcell", { name: /^Base, Transfer possible/ });
     expect(base.querySelector(".cd-picker__transfer svg")).not.toBeNull();
     fireEvent.click(base);
     expect(onTransfer).toHaveBeenCalledTimes(1);
@@ -552,13 +633,13 @@ describe("Candidate D swap card", () => {
     cleanup();
 
     // No Transfer to open (a frame without it): the row is an ordinary network.
-    await renderTrade(<SwapPanel look="candidate-d" />, { connected: true });
+    await renderTrade(<SwapPanelD />, { connected: true });
     fireEvent.click(
       await screen.findByRole("button", { name: "USDC on Arbitrum - Change token" }, WAIT),
     );
     const plain = await screen.findByRole("dialog", { name: "Select Token, To" }, WAIT);
-    fireEvent.click(within(plain).getByRole("option", { name: /^USDC,/ }));
-    expect(within(plain).queryByRole("option", { name: /Transfer possible/ })).toBeNull();
+    fireEvent.click(within(plain).getByRole("gridcell", { name: /^USDC,/ }));
+    expect(within(plain).queryByRole("gridcell", { name: /Transfer possible/ })).toBeNull();
   });
 
   it("keeps classic on its own token modal", async () => {
@@ -571,7 +652,7 @@ describe("Candidate D swap card", () => {
 
   it("counts down to the next quote as a timer, not a live region", async () => {
     vi.stubGlobal("fetch", quoted());
-    await renderTrade(<SwapPanel look="candidate-d" />, {
+    await renderTrade(<SwapPanelD />, {
       connected: true,
       tokenBalance: 125_430_000n,
     });
@@ -592,5 +673,15 @@ describe("Candidate D swap card", () => {
     expect(screen.getByRole("button", { name: /^Public/ }).getAttribute("aria-pressed")).toBe(
       "true",
     );
+  });
+
+  it("says a value that would round to zero is under one cent, as the token picker does, and none for no value", () => {
+    const note = (value: number | null) => {
+      const { container, unmount } = render(<UsdNote value={value} livePrices={{}} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect([0.001, 0.01, 0, -1, null].map(note)).toEqual(["<$0.01", "≈ $0.01", "", "", ""]);
   });
 });

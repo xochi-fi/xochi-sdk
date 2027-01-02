@@ -128,6 +128,24 @@ it("asks the Swap quote only on a tap, and sends no Peer facts", async () => {
   expect(h.peer.calls).toBe(0);
 });
 
+it("signs the move's quote on Confirm, once", async () => {
+  stubQuotes();
+  const api = globalThis.fetch;
+  const signed: string[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof init?.body === "string" && init.body.includes("eth_signTypedData_v4")) {
+      const { id, params } = JSON.parse(init.body) as { id: number; params: [string, string] };
+      signed.push((JSON.parse(params[1]) as { message: { toAmount: string } }).message.toAmount);
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id, result: `0x${"ab".repeat(64)}1b` }));
+    }
+    return api(input, init);
+  });
+  await open(await routeHarness());
+  fireEvent.click(await enabled("Get quote"));
+  fireEvent.click(await enabled("Confirm move"));
+  await waitFor(() => expect(signed).toEqual(["24500000"]), WAIT);
+});
+
 it("moves to someone else's Stealth address without this wallet's keys", async () => {
   const requests = stubQuotes();
   const h = await routeHarness();

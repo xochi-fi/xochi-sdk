@@ -44,6 +44,9 @@ import { build } from "vite";
 import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { SIMPLE_ACCOUNT_FACTORY } from "@xochi/client";
+import { FALLBACK_CAPABILITIES } from "./lib/capabilities.js";
+
 const SRC = dirname(fileURLToPath(import.meta.url));
 const SHOTS = process.env.EMBED_FRAME_SCREENSHOTS;
 
@@ -202,6 +205,7 @@ async function bundle(): Promise<Map<string, string>> {
       minify: false,
       rollupOptions: {
         input: {
+          trade: resolve(SRC, "test/embedTradeHarness.tsx"),
           frame: resolve(SRC, "test/embedFrameHarness.ts"),
           host: resolve(SRC, "test/embedFrameHost.ts"),
         },
@@ -314,6 +318,264 @@ describe.skipIf(!available)("widget ground in a host frame", () => {
     }
     throw new Error("no frame");
   }
+
+  it.each(["reduce", "no-preference"] as const)(
+    "the Public switch ring preserves geometry and focus with %s",
+    async (reducedMotion) => {
+      const page = await browser.newPage({ reducedMotion });
+      try {
+        for (const viewport of [
+          { width: 344, height: 542 },
+          { width: 460, height: 629 },
+        ]) {
+          await page.setViewportSize(viewport);
+          await page.setContent(
+            `<!doctype html><html data-look="candidate-d" data-embedded=""><style>${css}</style><body><div id="root">${SWEEP.swap}</div></body></html>`,
+          );
+          await page.keyboard.press("Tab");
+          const result = await page
+            .locator('[aria-label="Settlement privacy"] button')
+            .first()
+            .evaluate(async (button) => {
+              await document.fonts.ready;
+              button.focus();
+              const boxes = () =>
+                Array.from(document.querySelectorAll("body *"), (el) => {
+                  const { x, y, width, height } = el.getBoundingClientRect();
+                  return [x, y, width, height].join();
+                });
+              const before = boxes();
+              const outline = getComputedStyle(button).outline;
+              button.setAttribute("data-public-switch", "true");
+              const ring = getComputedStyle(button, "::after");
+              return {
+                moved: boxes().some((box, i) => box !== before[i]),
+                focus:
+                  button.matches(":focus-visible") &&
+                  getComputedStyle(button).outline === outline &&
+                  getComputedStyle(button).outlineStyle !== "none",
+                animation: ring.animationName,
+                border: ring.borderTopWidth,
+                pointer: ring.pointerEvents,
+                inset: ring.top,
+              };
+            });
+          expect(result).toEqual({
+            moved: false,
+            focus: true,
+            animation: reducedMotion === "reduce" ? "none" : "switched-fade",
+            border: "2px",
+            pointer: "none",
+            inset: "1px",
+          });
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  // Exercise the real opening and host resize, including classic's connected
+  // switch to Stealth. The recorded trees below cannot catch a loading jump.
+  it.each([
+    { look: "classic", connected: false, scenario: "default" },
+    { look: "classic", connected: true, scenario: "default" },
+    { look: "candidate-d", connected: true, scenario: "default" },
+    { look: "classic", connected: true, scenario: "confirm Public" },
+    { look: "classic", connected: true, scenario: "public-only pair" },
+    { look: "candidate-d", connected: true, scenario: "visible ring" },
+    { look: "candidate-d", connected: true, scenario: "visible ring reduced" },
+    { look: "candidate-d", connected: true, scenario: "hidden answer" },
+    { look: "candidate-d", connected: true, scenario: "hidden answer reduced" },
+  ] as const)(
+    "tracks Swap through the route check for $look, connected $connected, $scenario",
+    async ({ look, connected, scenario }) => {
+      const tabChange = look === "candidate-d" && scenario !== "default";
+      const publicOnly = scenario === "public-only pair" || tabChange;
+      const animate = tabChange && !scenario.endsWith("reduced");
+      const viewport =
+        scenario === "default" ? { width: 344, height: 542 } : { width: 374, height: 746 };
+      const page = await browser.newPage({
+        viewport,
+        hasTouch: scenario === "confirm Public",
+        reducedMotion: animate ? "no-preference" : "reduce",
+      });
+      const load = Promise.withResolvers<void>();
+      try {
+        await page.route("**/*", async (route) => {
+          const url = new URL(route.request().url());
+          if (url.origin !== hostOrigin && url.origin !== frameOrigin) return route.abort();
+          if (url.origin === hostOrigin && url.pathname === "/")
+            return route.fulfill({
+              contentType: "text/html",
+              body: '<!doctype html><body style="margin:0"><div id="host"></div><script type="module" src="/host.js"></script>',
+            });
+          if (url.pathname === "/embed")
+            return route.fulfill({
+              contentType: "text/html",
+              body: `<!doctype html><style>${css}</style><div id="root"></div><script type="module" src="/trade.js"></script>`,
+            });
+          if (url.pathname !== "/api/capabilities") return route.continue();
+          await load.promise;
+          const raw = FALLBACK_CAPABILITIES.raw;
+          return route.fulfill({
+            json: {
+              source: "live",
+              capabilities: {
+                ...raw,
+                chains: (raw.chains as Record<string, unknown>[]).map((chain) =>
+                  chain.chain_id === 1
+                    ? { ...chain, stealth_factory_address: SIMPLE_ACCOUNT_FACTORY }
+                    : chain,
+                ),
+                stealth_chains: [1],
+                routes: [
+                  {
+                    origin: { chain_id: 8453, token: "USDC" },
+                    destination: { kind: "chain", chain_id: 1, token: "USDC" },
+                    privacy_modes: ["public", "stealth"],
+                  },
+                  {
+                    origin: { chain_id: 8453, token: "USDC" },
+                    destination: { kind: "chain", chain_id: 42161, token: "USDC" },
+                    privacy_modes: ["public"],
+                  },
+                ],
+              },
+            },
+          });
+        });
+        await page.goto(hostOrigin);
+        await page.evaluate(
+          ({ origin, look, connected, publicOnly }) => {
+            const host = document.getElementById("host")!;
+            window.widget = window.createXochiWidget(host, {
+              origin,
+              params: publicOnly
+                ? { toChainId: 42161, presentation: look === "classic" ? undefined : look }
+                : look === "classic"
+                  ? {}
+                  : { presentation: look },
+              autoConnect: connected,
+              provider: connected
+                ? {
+                    async request({ method }) {
+                      if (method === "eth_accounts" || method === "eth_requestAccounts")
+                        return ["0x1111111111111111111111111111111111111111"];
+                      if (method === "eth_chainId") return "0x2105";
+                      throw new Error(method);
+                    },
+                  }
+                : null,
+            });
+          },
+          { origin: frameOrigin, look, connected, publicOnly },
+        );
+        const frame = await waitForFrame(page);
+        const action = frame.locator(".submit-btn:visible");
+        await action.filter({ hasText: connected ? "Loading routes" : "Connect wallet" }).waitFor();
+        const pending = frame.locator(".cd-token--pending, .token-btn--pending");
+        await pending.waitFor();
+        const measureSwap = async () => {
+          await frame.evaluate(() => document.fonts.ready.then(() => undefined));
+          await frame.waitForFunction(
+            () =>
+              innerHeight ===
+              Math.ceil(document.getElementById("root")!.getBoundingClientRect().height),
+          );
+          return action.evaluate((el) => ({
+            y: el.getBoundingClientRect().y,
+            height: innerHeight,
+            width: innerWidth,
+          }));
+        };
+        if (look === "classic" && connected) {
+          const spacer = frame.locator(".stealth-receive-link");
+          expect(await spacer.count()).toBe(1);
+          expect(await spacer.isDisabled()).toBe(true);
+          expect(await spacer.isVisible()).toBe(false);
+        }
+        const checking = await measureSwap();
+        expect(checking.width).toBe(viewport.width);
+        if (look === "candidate-d") expect(checking.height).toBeLessThanOrEqual(viewport.height);
+        // Classic releases the 44 px Receive action and its 12 px margin once
+        // Public is certain, either at the tap or at the route answer.
+        const withoutReceive = { ...checking, y: checking.y - 56, height: checking.height - 56 };
+        const selectedPublic = frame.getByRole("button", { name: "Public", pressed: true });
+        if (scenario === "confirm Public") {
+          await selectedPublic.tap();
+          expect(await pending.count()).toBe(1);
+          expect(await action.innerText()).toBe("Loading routes");
+          expect(await measureSwap()).toEqual(withoutReceive);
+        }
+        if (tabChange) {
+          const hidden = scenario.startsWith("hidden");
+          const activity = frame.getByRole("tab", { name: /^Activity/ });
+          const trade = frame.getByRole("tab", { name: /^(Trade|Swap)/ }).first();
+          const pub = frame.getByRole("radio", { name: /^Public/ });
+          await frame.evaluate(() => {
+            document.addEventListener("animationstart", (event) => {
+              if (
+                event.animationName !== "switched-fade" ||
+                !(event.target instanceof HTMLElement) ||
+                !event.target.offsetWidth
+              )
+                return;
+              const data = document.body.dataset;
+              data.starts = String(Number(data.starts ?? 0) + 1);
+            });
+          });
+          const ring = () =>
+            pub.evaluate(async (button) => {
+              await new Promise<void>((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => done())),
+              );
+              const style = getComputedStyle(button, "::after");
+              return {
+                visible:
+                  button.getBoundingClientRect().width > 0 &&
+                  style.content !== "none" &&
+                  Number(style.opacity) > 0,
+                starts: Number(document.body.dataset.starts ?? 0),
+              };
+            });
+          if (hidden) await activity.click();
+          load.resolve();
+          await pending.waitFor({ state: "detached" });
+          const starts = animate && !hidden ? 1 : 0;
+          if (!hidden) {
+            await frame.locator("[data-public-switch]").waitFor();
+            expect(await ring()).toEqual({ visible: true, starts });
+            await activity.click();
+          }
+          expect(await frame.locator("[data-public-switch]").count()).toBe(0);
+          await trade.click();
+          await pub.waitFor();
+          expect(await pub.getAttribute("aria-checked")).toBe("true");
+          expect(await ring()).toEqual({ visible: false, starts });
+          return;
+        }
+        load.resolve();
+        await pending.waitFor({ state: "detached" });
+        if (scenario !== "default") {
+          expect(await selectedPublic.count()).toBe(1);
+          if (publicOnly)
+            expect(
+              await frame.getByRole("button", { name: "On Arbitrum - Change network" }).count(),
+            ).toBe(1);
+          expect(await frame.locator(".stealth-receive-link").count()).toBe(0);
+          expect(await measureSwap()).toEqual(withoutReceive);
+        } else {
+          if (look === "classic" && connected)
+            await frame.getByRole("button", { name: "Receive with Stealth" }).waitFor();
+          expect(await measureSwap()).toEqual(checking);
+        }
+      } finally {
+        load.resolve();
+        await page.close();
+      }
+    },
+  );
 
   /** The widget's boxes inside the frame, in frame coordinates. */
   const measure = (frame: Frame, v: View) =>

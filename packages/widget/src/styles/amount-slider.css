@@ -1,0 +1,118 @@
+/* The amount slider (components/AmountSlider.tsx): a 44 px touch row around a
+   6 px track. Track, filled part and dots let every press through to the input. */
+.amount-slider {
+  --knob: 20px;
+  --track: var(--cd-hairline, var(--line-subtle));
+  --filled: var(--line-strong);
+  position: relative;
+  display: block;
+  min-width: 0;
+  height: 44px;
+}
+
+.amount-slider::before {
+  --x: calc(var(--knob) / 2 + var(--at) * (100% - var(--knob)));
+  content: "";
+  position: absolute;
+  inset: 19px 0 auto;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--filled) var(--x), var(--track) var(--x));
+  pointer-events: none;
+}
+
+.amount-slider > i {
+  position: absolute;
+  top: 20px;
+  left: calc(var(--knob) / 2 + var(--dot) * (100% - var(--knob)));
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--obsidian);
+  pointer-events: none;
+}
+
+.amount-slider > i[data-ahead] {
+  background: var(--filled);
+}
+
+/* A finger moving up or down scrolls the page. */
+:root .amount-slider > input {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: none;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.amount-slider > input::-webkit-slider-runnable-track {
+  height: 44px;
+  background: none;
+}
+
+.amount-slider > input::-moz-range-track {
+  height: 44px;
+  background: none;
+}
+
+.amount-slider > input::-webkit-slider-thumb {
+  width: var(--knob);
+  height: var(--knob);
+  margin-top: 12px;
+  appearance: none;
+  background: var(--pearl-cream);
+  border: 0;
+  border-radius: 50%;
+}
+
+.amount-slider > input::-moz-range-thumb {
+  width: var(--knob);
+  height: var(--knob);
+  background: var(--pearl-cream);
+  border: 0;
+  border-radius: 50%;
+}
+
+.amount-slider > input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--cd-ring, var(--pearl-cream));
+  outline-offset: 2px;
+}
+
+.amount-slider > input:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--cd-ring, var(--pearl-cream));
+  outline-offset: 2px;
+}
+
+.amount-slider[data-disabled] {
+  opacity: 0.5;
+}
+
+:root .amount-slider > input:disabled {
+  cursor: default;
+}
+
+@media (forced-colors: active) {
+  .amount-slider {
+    --track: GrayText;
+    --filled: Highlight;
+  }
+
+  .amount-slider > input::-webkit-slider-thumb {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  .amount-slider > input::-moz-range-thumb {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+}

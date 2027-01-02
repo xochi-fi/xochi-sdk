@@ -9,9 +9,9 @@
  *    expires, so the compact timer counts down to the refresh instant and reads
  *    "(refresh glyph) 23s", spoken "New price in 23 seconds". At the refresh
  *    instant it reads "Updating...".
- *  - Confirm modal (quoteExpiryLabel): auto-refresh is paused, so the quote
- *    counts to hard expiry and reads "Expires in Ns". At 0 it yields no label
- *    (null); the modal's existing "Quote expired. Refresh" notice takes over.
+ *  - Confirm modal (quoteExpiryLabel): the refresh is silent, so the quote
+ *    counts to hard expiry and reads "Expires in Ns". At 0, when no refresh
+ *    landed, it yields no label (null); the modal's existing "Quote expired. Refresh" notice takes over.
  *
  * All clamping and copy logic lives here so it is testable without a DOM.
  */

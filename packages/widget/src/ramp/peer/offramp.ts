@@ -13,6 +13,7 @@ import {
   type RampSnapshot,
 } from "@xochi/client";
 import type { Address, Hex } from "viem";
+import { listLocalOfframps } from "../offramp/localOfframps.js";
 import { peerConfiguration } from "./discovery.js";
 import { makeOffer } from "./normalization.js";
 import {
@@ -84,20 +85,46 @@ export interface MakerDepositFacts {
   readonly activeIntents: number;
   readonly closed: boolean;
 }
+export interface ApprovalAttempt {
+  readonly claimedAt: number;
+  readonly amount: string;
+}
+export interface DepositAttempt extends ApprovalAttempt {
+  rail: string;
+  currency: string;
+  payeeHash?: string;
+}
+export interface CreationBlock {
+  number: bigint;
+  hash: Hex;
+}
 export type MakerReconciliation =
   | { readonly state: "pending" }
   | { readonly state: "reverted" }
-  | { readonly state: "confirmed"; readonly depositId?: string };
+  | {
+      readonly state: "confirmed";
+      readonly depositId?: string;
+      readonly wrappedApproval?: boolean;
+      readonly creationBlock?: CreationBlock;
+    };
 /** Trusted I/O only. Implementations must not log raw errors, registration data or identifiers. */
 export interface PeerMakerIO {
   rebuild?(
     mapping: ProtectedMakerMapping,
     pendingWithdrawalHash?: string,
     signal?: AbortSignal,
+    deposit?: DepositAttempt,
   ): Promise<
     | { state: "pending" }
+    | { state: "escrow_observed" }
     /** `currency`: the one the creation calldata lists; absent when it does not name one. */
-    | { state: "confirmed"; depositId: string; amount: string; currency?: string }
+    | {
+        state: "confirmed";
+        depositId: string;
+        amount: string;
+        currency?: string;
+        creationBlock?: CreationBlock;
+      }
   >;
 
   readiness(intent: RampIntent, rail: string, signal?: AbortSignal): Promise<MakerReadiness>;
@@ -136,11 +163,18 @@ export interface PeerMakerIO {
     owner: string,
     expected: MakerPreparedTransaction,
     signal?: AbortSignal,
+    approval?: ApprovalAttempt,
+    deposit?: DepositAttempt,
   ): Promise<MakerReconciliation>;
   /** Validate deposit owner, Base USDC identity, confirmation/finality and indexer/chain
    * coherence; derive totals from deposit, active intents and verified fills/withdrawals.
    * Never label signalled or payment-pending intents as filled. Throw on missing/stale data. */
-  deposit(depositId: string, owner: string, signal?: AbortSignal): Promise<MakerDepositFacts>;
+  deposit(
+    depositId: string,
+    owner: string,
+    signal?: AbortSignal,
+    creationBlock?: CreationBlock,
+  ): Promise<MakerDepositFacts>;
   prepareWithdrawal(
     depositId: string,
     amount: string,
@@ -184,6 +218,10 @@ interface Entry {
   creationHash?: string;
   plan?: MakerUnsignedPlan;
   claimed?: MakerWalletAction;
+  approval?: ApprovalAttempt;
+  depositAttempt?: DepositAttempt;
+  creationBlock?: CreationBlock;
+  reviewDeposit?: boolean;
   hash?: string;
   approved: boolean;
   amounts?: MakerOrderAmounts;
@@ -324,6 +362,7 @@ export interface PeerOfframpProvider extends RampProvider {
     operationId: string,
     action: MakerWalletAction,
     transactionHash: string,
+    source?: "wallet" | "attachment",
   ): Promise<void>;
   /** Use only when the wallet confirms that no transaction was broadcast. */
   recordWalletRejection(operationId: string): Promise<void>;
@@ -349,6 +388,9 @@ export interface PeerOfframpProvider extends RampProvider {
     reason?: MakerReason;
     amounts?: MakerOrderAmounts;
     depositTransaction?: string;
+    hasSavedDeposit?: boolean;
+    escrowObserved?: boolean;
+    reviewDeposit?: boolean;
     /** Changed terms awaiting the user's confirmation; nothing is signable until then. */
     estimate?: MakerEstimate;
   }>;
@@ -396,7 +438,7 @@ export function createPeerOfframpProvider(options: {
     entries: Map<string, Entry>,
     id: string,
     signal?: AbortSignal,
-  ): Promise<RampSnapshot | undefined> {
+  ): Promise<{ snapshot: RampSnapshot; escrowObserved?: boolean } | undefined> {
     const saved = mappings?.get(id);
     if (!saved) fail();
     const snapshot: RampSnapshot = {
@@ -411,14 +453,39 @@ export function createPeerOfframpProvider(options: {
       updated_at: new Date(now()).toISOString(),
       terminal: false,
     };
+    if (saved.creationTxHash && mappings!.hasOtherCreation(id, saved.creationTxHash))
+      fail("session_conflict");
+    const rows = listLocalOfframps(options.discovery.user).filter((r) => r.id === id);
+    const row = rows.length === 1 ? rows[0] : undefined;
+    const deposit =
+      row &&
+      row.rampRef &&
+      (row.status === "open" || row.status === "in_doubt") &&
+      (saved.depositId !== null ||
+        (row.pendingAction === "create_deposit" && BigInt(saved.legRevision) % 2n === 0n))
+        ? { ...row.data, claimedAt: row.timestamp }
+        : undefined;
     const rebuilt = await (io.rebuild
       ? boundedPeerRead(
-          (bound) => io.rebuild!(saved, recoveredWithdrawalHashes.get(id), bound),
+          (bound) => io.rebuild!(saved, recoveredWithdrawalHashes.get(id), bound, deposit),
           signal,
         )
       : undefined);
     checkPeerAbort(signal);
-    if (!rebuilt || rebuilt.state === "pending") return snapshot;
+    if (!rebuilt || rebuilt.state === "pending") return { snapshot };
+    if (rebuilt.state === "escrow_observed" || rebuilt.creationBlock) {
+      if (
+        JSON.stringify(mappings?.get(id)) !== JSON.stringify(saved) ||
+        JSON.stringify(listLocalOfframps(options.discovery.user).filter((r) => r.id === id)) !==
+          JSON.stringify(rows)
+      )
+        fail("session_conflict");
+      // Never create a command-capable entry or persist a derived ID when
+      // the original plan was lost before the deposit could be verified.
+      if (rebuilt.state === "escrow_observed" || saved.depositId === null)
+        return { snapshot, escrowObserved: true };
+      if (rebuilt.depositId !== saved.depositId) fail("session_conflict");
+    }
     const amount = atomic(rebuilt.amount);
     const intent: RampIntent = {
       contract_version: "ramp/1",
@@ -460,6 +527,7 @@ export function createPeerOfframpProvider(options: {
       preview,
       snapshot,
       depositId: rebuilt.depositId,
+      creationBlock: rebuilt.creationBlock,
       creationHash: saved.creationTxHash ?? undefined,
       approved: false,
       transactionHashes: new Set(saved.creationTxHash ? [saved.creationTxHash.toLowerCase()] : []),
@@ -610,24 +678,42 @@ export function createPeerOfframpProvider(options: {
     checkPeerAbort(signal);
     if (e.snapshot.terminal) return copy(e.snapshot);
     if (e.claimed) {
-      if (!e.hash) return update(e, "in_doubt", ["check_status"], "peer_in_doubt");
+      if (!e.hash) {
+        if (e.claimed === "approve_usdc") e.reviewDeposit = true;
+        return update(e, "in_doubt", ["check_status"], "peer_in_doubt");
+      }
       const result = await boundedPeerRead(
         (bound) =>
-          io.reconcile(e.hash!, e.claimed!, e.intent.recipient, e.plan!.transaction, bound),
+          io.reconcile(
+            e.hash!,
+            e.claimed!,
+            e.intent.recipient,
+            e.plan!.transaction,
+            bound,
+            e.approval,
+            e.depositAttempt,
+          ),
         signal,
       );
       checkPeerAbort(signal);
-      if (result.state === "pending")
+      if (result.state === "pending") {
+        if (e.claimed === "approve_usdc") e.reviewDeposit = true;
         return update(e, "in_doubt", ["check_status"], "peer_in_doubt");
+      }
+      if (e.claimed === "approve_usdc" && result.state === "confirmed" && result.wrappedApproval)
+        e.reviewDeposit = true;
+      delete e.approval;
       const action = e.claimed;
       if (result.state === "confirmed" && action === "create_deposit") {
         if (!result.depositId) return update(e, "in_doubt", ["check_status"], "peer_in_doubt");
         e.depositId = result.depositId;
+        e.creationBlock = result.creationBlock;
         // This order is done with the handle; the registration stays for the next one.
         delete e.ownAccount;
         delete e.payeeHash;
       }
       delete e.claimed;
+      delete e.depositAttempt;
       delete e.hash;
       delete e.plan;
       if (result.state === "reverted")
@@ -637,7 +723,7 @@ export function createPeerOfframpProvider(options: {
     }
     if (!e.depositId) return copy(e.snapshot);
     const facts = await boundedPeerRead(
-      (bound) => io.deposit(e.depositId!, e.intent.recipient, bound),
+      (bound) => io.deposit(e.depositId!, e.intent.recipient, bound, e.creationBlock),
       signal,
     );
     checkPeerAbort(signal);
@@ -746,7 +832,7 @@ export function createPeerOfframpProvider(options: {
     entries: Map<string, Entry>,
     id: string,
     signal?: AbortSignal,
-  ): Promise<RampSnapshot> {
+  ): Promise<{ snapshot: RampSnapshot; escrowObserved?: boolean }> {
     checkPeerAbort(signal);
     // Stage reconciliation so cancellation cannot publish a partially read order.
     const staged = new Map(entries);
@@ -766,11 +852,12 @@ export function createPeerOfframpProvider(options: {
       snapshot = await refresh(e, signal);
     } catch {
       checkPeerAbort(signal);
+      if (e.claimed === "approve_usdc") e.reviewDeposit = true;
       snapshot = update(e, "in_doubt", ["check_status"], "peer_in_doubt");
     }
     checkPeerAbort(signal);
     entries.set(id, e);
-    return snapshot;
+    return { snapshot };
   }
   const provider: PeerOfframpProvider = {
     id: "peer",
@@ -892,7 +979,7 @@ export function createPeerOfframpProvider(options: {
       if (code) fail(code);
       return access(store, async (entries) => {
         checkPeerAbort(signal);
-        if (entries.has(id)) fail("session_conflict");
+        if (entries.has(id) || mappings?.get(id)) fail("session_conflict");
         const preview = result.preview;
         const snapshot: RampSnapshot = {
           contract_version: "ramp/1",
@@ -960,6 +1047,7 @@ export function createPeerOfframpProvider(options: {
                 signal,
               ))
             ) {
+              if (e.reviewDeposit) fail("provider_declined");
               e.plan = validatePlan(
                 await io.prepareApproval(e.preview.pay.atomic),
                 "approve_usdc",
@@ -1006,7 +1094,7 @@ export function createPeerOfframpProvider(options: {
     },
     async status(id, signal) {
       checkPeerAbort(signal);
-      return access(store, (entries) => readStatus(entries, id, signal));
+      return access(store, async (entries) => (await readStatus(entries, id, signal)).snapshot);
     },
     async recover(id, action, context, signal) {
       checkPeerAbort(signal);
@@ -1067,7 +1155,7 @@ export function createPeerOfframpProvider(options: {
           let facts: MakerDepositFacts;
           try {
             facts = await boundedPeerRead(
-              (bound) => io.deposit(e.depositId!, e.intent.recipient, bound),
+              (bound) => io.deposit(e.depositId!, e.intent.recipient, bound, e.creationBlock),
               signal,
             );
           } catch {
@@ -1083,12 +1171,24 @@ export function createPeerOfframpProvider(options: {
         }
         checkPeerAbort(signal);
         e.claimed = e.plan.action;
+        if (e.claimed === "create_deposit")
+          e.depositAttempt = {
+            claimedAt: now(),
+            amount: e.preview.pay.atomic,
+            rail: e.offer.rail.id,
+            currency: e.intent.fiat.currency,
+            payeeHash: e.payeeHash,
+          };
+        if (e.claimed === "approve_usdc")
+          e.approval = { claimedAt: now(), amount: e.preview.pay.atomic };
         update(e, "in_doubt", ["check_status"], "peer_in_doubt");
         return copy(e.plan);
       });
     },
-    async recordSubmission(id, action, hash) {
+    async recordSubmission(id, action, hash, source) {
       await access(store, async (entries) => {
+        if (action === "create_deposit" && mappings?.hasOtherCreation(id, hash))
+          fail("session_conflict");
         if (!entries.has(id)) {
           const saved = mappings?.get(id);
           if (
@@ -1101,30 +1201,82 @@ export function createPeerOfframpProvider(options: {
             return;
           }
           if (
+            saved?.creationTxHash &&
+            action === "create_deposit" &&
+            BigInt(saved.legRevision) % 2n === 0n
+          ) {
+            if (saved.creationTxHash.toLowerCase() === hash.toLowerCase()) return;
+            fail("session_conflict");
+          }
+          if (
             !saved ||
+            saved.depositId !== null ||
+            BigInt(saved.legRevision) % 2n !== 0n ||
             saved.creationTxHash ||
             action !== "create_deposit" ||
             !/^0x[0-9a-fA-F]{64}$/.test(hash)
           )
             fail();
+          // A fresh tab with no stored hash has no exact plan. Only the
+          // established direct recovery path can anchor a new reference.
+          if (!io.rebuild) fail();
+          const direct = await boundedPeerRead((bound) =>
+            io.rebuild!({ ...saved, creationTxHash: hash }, undefined, bound),
+          );
+          if (
+            direct.state !== "confirmed" ||
+            direct.creationBlock ||
+            JSON.stringify(mappings?.get(id)) !== JSON.stringify(saved)
+          )
+            fail("peer_in_doubt");
           mappings!.put({ ...saved, creationTxHash: hash });
           return;
         }
         const e = entry(entries, id);
-        if (e.claimed !== action || e.hash || !/^0x[0-9a-fA-F]{64}$/.test(hash)) fail();
+        if (
+          !e.claimed &&
+          action === "create_deposit" &&
+          e.creationHash?.toLowerCase() === hash.toLowerCase()
+        )
+          return;
+        if (e.claimed !== action || !/^0x[0-9a-fA-F]{64}$/.test(hash)) fail();
+        if (e.hash) {
+          if (e.hash.toLowerCase() === hash.toLowerCase()) return;
+          fail("session_conflict");
+        }
         if ([...entries.values()].some((other) => other.transactionHashes.has(hash.toLowerCase())))
           fail("session_conflict");
+        // A pasted candidate must pass the in-memory plan check before it
+        // can become an anchor for a later tab which no longer has the plan.
+        if (action === "create_deposit" && source === "attachment") {
+          const result = await boundedPeerRead((bound) =>
+            io.reconcile(
+              hash,
+              action,
+              e.intent.recipient,
+              e.plan!.transaction,
+              bound,
+              undefined,
+              e.depositAttempt,
+            ),
+          );
+          if (result.state !== "confirmed" || !result.depositId) fail("peer_in_doubt");
+        }
         e.transactionHashes.add(hash.toLowerCase());
         e.hash = hash;
+        if (action === "approve_usdc" && source === "attachment") e.reviewDeposit = true;
         if (action === "create_deposit") e.creationHash = hash;
         persist(e);
       });
     },
     async recordWalletRejection(id) {
       await access(store, async (entries) => {
-        const e = entry(entries, id);
+        // Commit the release only after the mapping write succeeds so a failure is retryable.
+        const e = { ...entry(entries, id) };
         if (!e.claimed || e.hash) fail();
         delete e.claimed;
+        delete e.approval;
+        delete e.depositAttempt;
         delete e.plan;
         update(
           e,
@@ -1132,6 +1284,7 @@ export function createPeerOfframpProvider(options: {
           ["interact", "check_status"],
           "approval_rejected",
         );
+        entries.set(id, e);
       });
     },
     async acceptEstimate(id, capabilityRevision) {
@@ -1157,7 +1310,7 @@ export function createPeerOfframpProvider(options: {
           if (!e.depositId || e.plan) fail();
           const requested = BigInt(atomic(amount));
           const facts = await boundedPeerRead(
-            (bound) => io.deposit(e.depositId!, e.intent.recipient, bound),
+            (bound) => io.deposit(e.depositId!, e.intent.recipient, bound, e.creationBlock),
             signal,
           );
           if (
@@ -1183,7 +1336,7 @@ export function createPeerOfframpProvider(options: {
     async orderStatus(id, signal) {
       checkPeerAbort(signal);
       return access(store, async (entries) => {
-        const snapshot = await readStatus(entries, id, signal);
+        const { snapshot, escrowObserved } = await readStatus(entries, id, signal);
         checkPeerAbort(signal);
         const current = entries.get(id);
         // The public deposit transaction from the moment the wallet returned it:
@@ -1191,6 +1344,9 @@ export function createPeerOfframpProvider(options: {
         const depositTransaction = current?.creationHash;
         return {
           snapshot,
+          ...(escrowObserved ? { escrowObserved: true } : {}),
+          ...(!current && mappings?.get(id)?.creationTxHash ? { hasSavedDeposit: true } : {}),
+          ...(current?.reviewDeposit && !current.depositId ? { reviewDeposit: true } : {}),
           ...(depositTransaction && /^0x[0-9a-fA-F]{64}$/.test(depositTransaction)
             ? { depositTransaction }
             : {}),

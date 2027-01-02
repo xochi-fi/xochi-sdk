@@ -1,12 +1,18 @@
 import { useId, useRef } from "react";
+import { StealthArrival } from "../../../components/StealthArrival.js";
+import type { UseStealthClaimReturn } from "../../../hooks/useStealthClaim.js";
 import { STEALTH_SEND_COPY as COPY } from "./copy.js";
 import { useFocusOnOpen } from "./Logos.js";
 import type { SendableRow, StealthRow } from "./rows.js";
+import type { SaleRow } from "./cashout/saleRows.js";
+import { SalesUnchecked } from "./cashout/SalesUnchecked.js";
 import { StealthRowItem } from "./StealthRowItem.js";
 
 export interface StealthListProps {
   rows: readonly StealthRow[];
+  arrivalFor?: UseStealthClaimReturn["arrivalFor"];
   locked: boolean;
+  needsFullScan?: boolean;
   scanning: boolean;
   /** Why a row can't be sent right now; null when it can. */
   status: (row: StealthRow) => string | null;
@@ -16,11 +22,21 @@ export interface StealthListProps {
   onUnlock: () => void;
   onShare?: () => void;
   onSend: (row: SendableRow) => void;
+  /** Whether a row can be cashed out; the button is absent when not. */
+  canCashOut?: (row: StealthRow) => boolean;
+  onCashOut?: (row: SendableRow) => void;
+  /** Open sales, listed first. */
+  sales?: readonly SaleRow[];
+  /** Peer's sales could not be read. */
+  salesUnchecked?: boolean;
+  onRetrySales?: () => void;
 }
 
 export function StealthList({
   rows,
+  arrivalFor,
   locked,
+  needsFullScan,
   scanning,
   status,
   focus = false,
@@ -28,6 +44,11 @@ export function StealthList({
   onUnlock,
   onShare,
   onSend,
+  canCashOut,
+  onCashOut,
+  sales = [],
+  salesUnchecked = false,
+  onRetrySales,
 }: StealthListProps) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -59,7 +80,7 @@ export function StealthList({
             />
           )}
         </>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && sales.length === 0 ? (
         <>
           <p className="stealth-send__note">{COPY.empty}</p>
           {onShare && (
@@ -75,19 +96,52 @@ export function StealthList({
       ) : (
         <>
           <ul className="stealth-send__rows">
-            {rows.map((row) => (
-              <StealthRowItem
-                key={row.id}
-                chainId={row.chainId}
-                amount={row.amount}
-                info={row.info}
-                status={status(row)}
-                onSend={row.kind === "arriving" ? undefined : () => onSend(row)}
-              />
+            {sales.map((sale) => (
+              <StealthRowItem key={sale.id} {...sale} />
             ))}
+            {rows.map((row) => {
+              if (row.kind === "arriving")
+                return (
+                  <li key={row.id}>
+                    <StealthArrival
+                      row={row.arrival}
+                      blockedBy={needsFullScan ? "incomplete" : undefined}
+                      scanning={scanning}
+                      onScan={onUnlock}
+                      info={row.info}
+                    />
+                  </li>
+                );
+              const reason = status(row);
+              const arrival =
+                row.kind === "payout" && !reason ? arrivalFor?.(row.payment, "send") : undefined;
+              return arrival ? (
+                <li key={row.id}>
+                  <StealthArrival
+                    row={arrival}
+                    scanning={scanning}
+                    onScan={onUnlock}
+                    info={row.info}
+                    action="send"
+                    onReady={() => onSend(row)}
+                  />
+                </li>
+              ) : (
+                <StealthRowItem
+                  key={row.id}
+                  chainId={row.chainId}
+                  amount={row.amount}
+                  info={row.info}
+                  status={reason}
+                  onSend={() => onSend(row)}
+                  onCashOut={onCashOut && canCashOut?.(row) ? () => onCashOut(row) : undefined}
+                />
+              );
+            })}
           </ul>
         </>
       )}
+      {!locked && salesUnchecked && <SalesUnchecked onRetry={onRetrySales} />}
       {error && (
         <p className="stealth-send__error" role="alert">
           {error}

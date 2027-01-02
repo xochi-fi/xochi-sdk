@@ -41,11 +41,14 @@ const PULL_RECIPIENT = "0xaA8FDA73906293A0A3Cd8e057Db97670944A46F8";
 const PAST_DEBOUNCE_MS = 600;
 let quoteSequence = 0;
 let servePull = false;
+/** The chain each served signing domain names; every honest quote names the origin. */
+let domainChain: { intent: number; pull: number };
 
 beforeEach(() => {
   vi.clearAllMocks();
   quoteSequence = 0;
   servePull = false;
+  domainChain = { intent: base.id, pull: base.id };
   intentAPI.clearQuoteCache();
   sessionStorage.clear();
   localStorage.clear();
@@ -74,7 +77,7 @@ const signableQuote = (request: Record<string, unknown>) => {
     ...ids,
     payment_method: "erc3009",
     eip712: {
-      domain: { name: "Xochi", version: "3", chainId: base.id },
+      domain: { name: "Xochi", version: "3", chainId: domainChain.intent },
       types: XOCHI_TYPES,
       primaryType: "XochiIntent",
       message: {
@@ -96,7 +99,7 @@ const signableQuote = (request: Record<string, unknown>) => {
             domain: {
               name: "USD Coin",
               version: "2",
-              chainId: base.id,
+              chainId: domainChain.pull,
               verifyingContract: USDC_BASE,
             },
             types: ERC3009_TYPES,
@@ -128,6 +131,7 @@ async function confirmWith(
     withPull?: boolean;
     swapFunnel?: boolean;
     exactApproval?: boolean;
+    refusedQuote?: boolean;
     verifyRecipientAuthority?: () => Promise<boolean>;
   } = {},
 ) {
@@ -181,7 +185,7 @@ async function confirmWith(
   });
   act(() => result.current.requestQuote(nextAmount()));
   await advance(PAST_DEBOUNCE_MS);
-  expect(result.current.status).toBe("quoted");
+  expect(result.current.status).toBe(options.refusedQuote ? "failed" : "quoted");
   if (options.exactApproval) {
     act(() => result.current.setUnlimitedApproval(false));
     expect(result.current.unlimitedApproval).toBe(false);
@@ -196,6 +200,26 @@ const signedEvents = () =>
     .mocked(hostBridge!.emit)
     .mock.calls.map(([event]) => event)
     .filter((event) => event.name === "trade:signed");
+
+describe("a served signing domain on another chain than the origin", () => {
+  // `prepareTypedDataForSigning` writes the wallet's chain over the domain's, so a wrong one has
+  // to be refused before it gets there.
+  it.each(["intent", "pull"] as const)(
+    "is refused by its own domain check, not overwritten and signed (%s)",
+    async (which) => {
+      domainChain[which] = arbitrum.id;
+      const wallet = vi.fn((call: ApiCall) => ({
+        jsonrpc: "2.0",
+        id: call.body?.id,
+        result: SIGNATURE,
+      }));
+      const { executeCalls } = await confirmWith(wallet, { withPull: true, refusedQuote: true });
+      await advance(0);
+      expect(wallet).not.toHaveBeenCalled();
+      expect(executeCalls()).toHaveLength(0);
+    },
+  );
+});
 
 describe("final swap signature", () => {
   it.each([false, true])("waits for the pull signature (stepwise = %s)", async (stepwise) => {

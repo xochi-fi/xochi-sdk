@@ -4,24 +4,60 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
+**Every app that calls `execute`, with or without the state machine, should pass the new `canSend` check on the first send.** Without it, `execute` still sends an order that has expired. Example: README, ["Last check before sending"](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/client/README.md#last-check-before-sending).
+
 ### Added
 
+- `execute(request, { canSend })`: your last check, run right before the request is sent. Only `true` sends: on any other answer, a promise included, nothing is sent and `execute` rejects.
+- `executeDeadlineMs(quote)`, for that check: the first moment (epoch ms) an order may no longer be signed or sent. It is the earliest of the quote's expiry and the deadlines in what the user signs, or `null` when one of them cannot be read.
+- `withheld: true` on the machine's `ExecuteReplied` message says that your `canSend` stopped the first send. The machine then takes the order back instead of polling for it.
+
+### Fixed
+
+- The machine refuses a signature that arrives 90 seconds or more after the wallet was asked, even when the timer has not fired yet (a sleeping tab). Setting the device clock back to before the wallet was asked also ends the attempt.
+- The machine stops signing at the earliest deadline in the order. It used to look only at the quote's expiry. This also covers the wait between two WalletConnect taps, so the machine now keeps the `expiry` timer running while an order is being signed: run it like the other timers.
+- Cancel between two WalletConnect taps discards the first signature. It used to do nothing there. A change of `wallet.stepwise` while signing also ends the attempt.
+- A deadline written in hexadecimal is read. An order with a deadline that cannot be read is not signed or resent. Both used to be skipped.
+
+## [0.17.0] - 2026-12-31
+
+### Added
+
+- `USDC_E_ADDRESSES` exposes the read-only bridged USDC contract addresses for Optimism, Polygon and Arbitrum One without adding them to `TOKENS`.
+
+## [0.16.0] - 2026-12-31
+
+Pins `@xochi/signer` 0.19.0 for signing-domain validation and route limits.
+
+### Added
+
+- `tokenLabel` displays bridged USDC as `USDC.e` and leaves other token symbols unchanged.
 - The route model offers a firm long-tail sale paid in WETH, public or Stealth (item 664), under `expandedRoutes.longTail` alone; ETH payouts and WETH bought any other way still need `expandedRoutes.eth`. `RouteModelOptions` takes the machine's `longTailSellers` and `longTailDeployment`.
 
 - MAGIC on Arbitrum One is in the token registry (fee class volatile). `TokenInfo.longTail` marks a token that trades only as a long-tail sale; a host that lists `TOKENS` hides marked tokens unless it offers those sales.
 - `ExpandedRoutePolicy` carries the row's `settlement` and the chain's advertised `sellers` on a firm long-tail sale, so a change in either withdraws a held quote.
+- An available route from the route model carries `maxOrderUsd`, its row's own limit on one order (`max_order_usd`), when the row states one. Needs the `@xochi/signer` release that parses it.
 
 ### Fixed
 
 - A token the matrix states with other decimals than the registry entry at its address is dropped. The stated precision used to be the one amounts were shown and typed in.
-- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two.
+- A preview that turns firm (the route changed, or a wallet connected) asks for one firm quote, not two. So does a form that asks again while its own firm quote is loading.
+- A refusal to a request marked `spec_version=0.15` is read, with its reason, whether or not it states `quote_kind`; it used to end in "Invalid response format" when the kind was left out. A kind other than the one asked for, and a solvable quote without one, are still refused.
+- A quote refused without a reason this client knows reads "This trade could not be quoted." and is final: `classifyFailure` returns `declined`, not `quote_expired`, and it no longer reads the prose of the `unknown` category.
+- When a quote is loading and the form can no longer ask for one (the wallet left a private quote, a long-tail sale turned Shielded), the intent goes back to `idle` without the old quote. It used to stay `quoting`.
+- "Connect a wallet to quote this route" is final too, not `quote_expired`.
+- A quote refused over zk.money's limit per send keeps its reason, `amount_above_cap`. It was dropped, so a client could not say what the limit is.
 - `trustedLongTailSellerPins(null, pins)` from an untyped caller trusts none; it threw.
 - A Tron-origin quote taken from a 0.15 matrix goes out as it does from a 0.14 one: the route model attaches no `ExpandedRoutePolicy` to a firm row with a deposit-funded origin, so the request is not marked `spec_version=0.15`, which the Worker refuses there.
 - Without a wallet, an ordinary firm row of a 0.15 matrix is priced as a preview again, and upgrades to the firm quote once a wallet connects. Only a firm row of a new kind (Bitcoin or Solana payout, ETH payout, long-tail sale) still asks for the wallet first.
 
 ### Changed
 
-- A long-tail sale is listed only for a token the registry has under that address and symbol; a preview may also name one the registry has under neither. A new long-tail token needs a registry entry before a firm sale of it is offered.
+- A token trades, on either side and in a preview too, only when the matrix states the chain, address, symbol and decimals this client holds for it (`tradedToken`); any other token is dropped with its routes. Besides the registry that is bridged USDC on Optimism, Polygon and Arbitrum, native ETH where it is the chain's own asset, BTC, SOL, and USDC on Solana. A new token needs a client release before it is offered.
+- An expanded quote request (`expandedQuote`) for a token this client does not hold at the stated chain and address is refused before it is sent, a hand-built one included: `validateSwapParams` answers, and `getQuote` rejects, with "This route is not available right now." An ordinary request is not affected.
+- A quote whose signing domain is missing, or not on its origin chain, is refused when it arrives. Needs the `@xochi/signer` release that checks it.
 - With `expandedRoutes.longTail` off, a token the registry marks `longTail` is listed nowhere, whatever class the matrix gives it.
 - A firm long-tail row is listed only when every seller window the matrix advertises for its origin chain is inside the host's pins, so a caller that passes no `longTailDeployment` lists none. A long-tail row without `public` is dropped. A long-tail preview is public only.
 - A firm long-tail quote whose `execution_order` is not `atomic_sale` is refused, at the quote and before every wallet prompt. SPEC §2.3 also allows `solver_fronted`, but nothing the taker signs then binds the displayed minimum proceeds.

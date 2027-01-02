@@ -60,6 +60,8 @@ import {
   type UserOperationV08,
 } from "@xochi/signer";
 import { TRUSTED_7702_DELEGATES, type ClaimErrorCategory } from "@xochi/client";
+import { fillKey, type ClaimReceipt } from "../lib/claimReceipts.js";
+import { formatTokenAmount } from "../utils/format.js";
 import { listedTokenInfo } from "../lib/tokenInfo.js";
 import { bytesToHex, erc20Abi, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { useConfig } from "wagmi";
@@ -71,6 +73,7 @@ import {
   useStealthScanner,
   hasStealthSponsorPath,
   type ChainStealthPayment,
+  type ScanLifetime,
 } from "./useStealthScanner.js";
 import { apiPost } from "../lib/api.js";
 import {
@@ -97,6 +100,7 @@ import {
   checkEip7702Authorization,
   type ServedAuthorization,
 } from "../lib/eip7702Authorization.js";
+import { eventId } from "../lib/stealthArrival.js";
 import type { ArrivingPayment, HeldPayment } from "./useStealthScanner.js";
 
 /**
@@ -195,7 +199,7 @@ export interface UseStealthClaimReturn {
   /** Error from key setup or claiming. */
   error: string | null;
   scanError: string | null;
-  authority: object;
+  authority: ScanLifetime;
   /** Last scanned block number */
   lastScannedBlock: bigint | null;
   /** The latest scan completed across the configured settlement networks. */
@@ -227,10 +231,17 @@ export interface UseStealthClaimReturn {
   scanHistory: (range: StealthHistoryRange) => Promise<void>;
   /** Funds at the user's own restealth destinations. Moved by `useHeldMove`, not claimed. */
   held: HeldPayment[];
+  /** Own restealth addresses that have sent an op, empty or not. */
+  moved: HeldPayment[];
   /** The keys that found a held row, while the scan's scope is current. */
   getHeldKeys: (row: HeldPayment) => StealthKeys | null;
-  /** Payments announced and not final yet. */
+  /** Read-only arrival rows without a listed payment. */
   arriving: ArrivingPayment[];
+  /** Display only. The existing claim and send paths still revalidate before preparing. */
+  arrivalFor?: (
+    payment: ChainStealthPayment,
+    action: "claim" | "send",
+  ) => ArrivingPayment | undefined;
   /** Claim a specific stealth payment on the chain it settled on */
   claim: (payment: ChainStealthPayment, destination: ClaimDestination) => Promise<ClaimResult>;
   /**
@@ -251,6 +262,8 @@ export interface UseStealthClaimReturn {
     destination: Address,
   ) => Promise<ClaimResult>;
   discardPayout: () => void;
+  /** Final, individually verified claims for this scanner authority only. */
+  receipts: readonly ClaimReceipt[];
   /** Payments this session already claimed or sent (still confirming): not claimable again. */
   settledPayments: ReadonlySet<ChainStealthPayment>;
   /**
@@ -640,6 +653,7 @@ interface ClaimState {
   isClaiming: boolean;
   isConfirming: boolean;
   error: string | null;
+  receipts: readonly ClaimReceipt[];
   settled: ReadonlySet<ChainStealthPayment>;
   reconciliationRevision: number;
 }
@@ -716,6 +730,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
     isClaiming: false,
     isConfirming: false,
     error: null,
+    receipts: [],
     settled: new Set(),
     reconciliationRevision: 0,
   });
@@ -727,6 +742,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
       isClaiming: false,
       isConfirming: false,
       error: null,
+      receipts: [],
       settled: new Set(),
       reconciliationRevision: 0,
     });
@@ -803,7 +819,12 @@ export function useStealthClaim(): UseStealthClaimReturn {
   // This browser's claim was mined: once it is final, scans skip the announcement
   // with no RPC. The id is taken now, while the keys are held; nothing keeps them.
   const markClaimedWhenFinal = useCallback(
-    (payment: ChainStealthPayment, txHash: string) => {
+    (
+      payment: ChainStealthPayment,
+      txHash: string,
+      opHash: string,
+      payout: NonNullable<ClaimResult["payout"]>,
+    ) => {
       const keys = scanner.getPaymentKeys(payment);
       const client = getPublicClient(config, { chainId: payment.chainId });
       if (!keys || !payment.accountScheme || !client || !isHex(txHash)) return;
@@ -815,9 +836,37 @@ export function useStealthClaim(): UseStealthClaimReturn {
       );
       const signal = finalityRef.current?.signal;
       if (!signal) return;
-      void markSettledWhenFinal(client, txHash, id, { signal });
+      const { chainId, announcement } = payment;
+      const info =
+        payout.token.toLowerCase() === ERC5564_NATIVE_TOKEN
+          ? { symbol: "ETH", decimals: 18 }
+          : listedTokenInfo(payout.token, chainId);
+      const receipt: ClaimReceipt = {
+        id,
+        timestamp: Date.now(),
+        chainId,
+        symbol: info?.symbol ?? null,
+        amount: info ? formatTokenAmount(payout.amount, info.decimals, info.decimals) : "",
+        fill: fillKey(
+          chainId,
+          announcement.txHash,
+          payout.token,
+          payout.announcedAmount.toString(),
+        ),
+      };
+      void markSettledWhenFinal(client, txHash, opHash, id, {
+        signal,
+        isCurrent: () => currentAuthorityRef.current === authority && scanner.isCurrentAuthority(),
+        onFinal: () => {
+          setClaimState((prev) =>
+            prev.authority !== authority || prev.receipts.some((row) => row.id === id)
+              ? prev
+              : { ...prev, receipts: [receipt, ...prev.receipts] },
+          );
+        },
+      });
     },
-    [config, scanner.getPaymentKeys],
+    [authority, config, scanner.getPaymentKeys, scanner.isCurrentAuthority],
   );
 
   // Keys unlocked by `scan`, held until the render whose scanner owns them.
@@ -1072,6 +1121,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
         isClaiming: true,
         isConfirming: false,
         error: null,
+        receipts: prev.authority === authority ? prev.receipts : [],
         settled: prev.authority === authority ? prev.settled : new Set(),
         reconciliationRevision: prev.authority === authority ? prev.reconciliationRevision : 0,
       }));
@@ -1287,7 +1337,7 @@ export function useStealthClaim(): UseStealthClaimReturn {
             );
           }
           if (outcome.kind === "submitted") {
-            markClaimedWhenFinal(payment, outcome.data.txHash);
+            markClaimedWhenFinal(payment, outcome.data.txHash, userOpHash, payout);
             return {
               success: true,
               txHash: outcome.data.txHash,
@@ -1682,8 +1732,42 @@ export function useStealthClaim(): UseStealthClaimReturn {
   return {
     payments: scanner.payments,
     held: scanner.held,
+    moved: scanner.moved,
     getHeldKeys: scanner.getHeldKeys,
     arriving: scanner.arriving,
+    arrivalFor(payment, action) {
+      const row = scanner.arrivalChecks.get(eventId(payment.chainId, payment.announcement));
+      if (
+        !row ||
+        currentAuthorityRef.current !== authority ||
+        !currentPayments.current.includes(payment)
+      )
+        return;
+      const source = sourceId(payment);
+      const eligible =
+        !isAlreadyClaimed(payment) &&
+        !requiresClaimCli(payment) &&
+        !reviewedSources.current.has(source) &&
+        !isClaimingSource(source) &&
+        (action !== "send" || !usedSources.current.has(source)) &&
+        payment.amount !== undefined &&
+        BigInt(payment.amount) > 0n &&
+        !!announcedPayout(payment) &&
+        sourceIsUnique(payment) &&
+        payment.stealthPrivKey.some((byte) => byte !== 0);
+      return {
+        ...row,
+        token: payment.tokenAddress ?? row.token,
+        amount: payment.amount,
+        status: row.status === "matched" ? (eligible ? "ready" : "confirmed") : row.status,
+      };
+    },
+    receipts:
+      claimState.authority === authority
+        ? claimState.receipts.map((receipt) =>
+            scanner.soleAnnouncements.has(receipt.id) ? receipt : { ...receipt, fill: null },
+          )
+        : [],
     settledPayments:
       claimState.authority === authority
         ? reviewedSources.current.size

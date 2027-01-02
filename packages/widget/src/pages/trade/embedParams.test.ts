@@ -225,6 +225,7 @@ describe("layout", () => {
   it("sends a tabless frame's claims to the full widget, in its theme", () => {
     expect(claimsPath("auto")).toBe(`/embed${CLAIMS_HASH}`);
     expect(claimsPath("contrast")).toBe(`/embed?theme=contrast${CLAIMS_HASH}`);
+    expect(claimsPath("auto", "candidate-d")).toBe(`/embed?presentation=candidate-d${CLAIMS_HASH}`);
     // The full widget opened from it: no layout parameter survives.
     expect(
       embedLook(parseEmbedParams(new URL(claimsPath("dim"), "https://x.invalid").search)),

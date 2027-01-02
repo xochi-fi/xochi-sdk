@@ -23,12 +23,14 @@ import type {
   SettlementType,
 } from "../types/intent.js";
 import { paysNoGas, resolvePaymentMethod } from "../types/intent.js";
-import { formatTokenAmount, payoutDisplayDecimals, safeBigInt } from "../utils/format.js";
-import { EXTENDED_CHAIN_NAMES, QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
+import { formatPayout, formatTokenAmount, safeBigInt } from "../utils/format.js";
+import { tokenLabel, EXTENDED_CHAIN_NAMES, QUOTE_REFRESH_BUFFER_MS } from "@xochi/client";
 import { getFeeSchedule, getNextTier } from "@xochi/client";
 import { usePrices } from "../hooks/usePrices.js";
 import {
   calculatePriceImpact,
+  feesAreMajority,
+  quoteValues,
   servedCostSeverity,
   marketGapSeverity,
   impliedRate,
@@ -40,6 +42,7 @@ import {
   marketGapAmount,
   marketRate,
   stablePairShortfallPct,
+  type LossCopy,
 } from "../lib/priceImpact.js";
 import { quoteRefreshCountdown } from "../lib/quoteCountdown.js";
 import { quoteCost } from "../lib/quoteCost.js";
@@ -54,7 +57,7 @@ import {
   SHIELDED_ENTRY_NOTE,
 } from "../pages/trade/settlementCopy.js";
 import { ZKMONEY_ARRIVAL_NOTE } from "../pages/trade/zkMoney.js";
-import { Fragment, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type { WidgetLook } from "../look.js";
 import defiLlamaIcon from "../assets/defillama.svg?no-inline";
 
@@ -112,7 +115,9 @@ interface QuoteDetailsProps {
    * The widget's look (`look.ts`). Candidate D lays the same figures out as
    * the artboard's rows (`CdQuoteRows` below); classic is unchanged.
    */
-  look?: WidgetLook;
+  look: WidgetLook;
+  /** The fired loss check. Candidate D: its line leads the card, with only the fee beside it. */
+  loss?: LossCopy;
 }
 
 function WarnIcon() {
@@ -158,12 +163,13 @@ export function QuoteDetails({
   swapRecipientLabel,
   sendRecipientLabel,
   sendMode,
-  look = "classic",
+  look,
+  loss,
 }: QuoteDetailsProps) {
   const { prices, livePrices } = usePrices();
-  // Live prints only: graded against a static fallback (months-stale ETH 3200)
-  // the panel read a fake gap as a real one (xochi#568). Every market
-  // comparison below reads these, not `prices`.
+  // Live prints only: `prices` may hold a dollar coin's assumed $1, and an assumed
+  // price would read as a gap to market (xochi#568). Every market comparison below
+  // reads these, not `prices`.
   const fromLive = livePrices[fromSymbol];
   const toLive = livePrices[toSymbol];
   const fromMarketPrice = fromLive?.price;
@@ -171,6 +177,29 @@ export function QuoteDetails({
   // The drawer is collapsed by default: the gap line answers "what does this
   // cost", and the breakdown is one tap on the rate line away.
   const [feeOpen, setFeeOpen] = useState(false);
+
+  // Candidate D: a refresh can draw another card (stopped, or usable again) and take
+  // away the (i) that has keyboard focus. The new card's (i) gets it. With none there,
+  // the card itself does: the next Tab goes on from it, and Enter presses nothing.
+  const card = useRef<HTMLDivElement>(null);
+  const infoFocusLost = useRef(false);
+  const onFocusLost = () => {
+    infoFocusLost.current = true;
+  };
+  useLayoutEffect(() => {
+    if (!infoFocusLost.current) return;
+    infoFocusLost.current = false;
+    const box = card.current;
+    if (box === null) return;
+    const info =
+      box.querySelector<HTMLElement>(".cd-info:not(.cd-quote__row--fee *)") ??
+      box.querySelector<HTMLElement>(".cd-info");
+    if (info === null) {
+      box.tabIndex = -1;
+      box.addEventListener("blur", () => box.removeAttribute("tabindex"), { once: true });
+    }
+    (info ?? box).focus({ preventScroll: true });
+  });
 
   // The quote auto-reprices ~QUOTE_REFRESH_BUFFER_MS before it expires, so the
   // timer counts down to that refresh instant, not hard expiry.
@@ -351,13 +380,10 @@ export function QuoteDetails({
   // line and the market comparison render only for cross-asset pairs.
   const sameAsset = fromSymbol === toSymbol;
 
-  // The headline payout, the figure the user signs for. formatTokenAmount
-  // truncates, so the display can never overstate the exact payout.
-  const payoutLabel = formatTokenAmount(
-    toAmount,
-    toDecimals,
-    quote.guaranteedToAmount ? toDecimals : payoutDisplayDecimals(toAmount, toDecimals),
-  );
+  // The headline payout, the figure the user signs for.
+  const payoutLabel = quote.guaranteedToAmount
+    ? formatTokenAmount(toAmount, toDecimals, toDecimals)
+    : formatPayout(toAmount, toDecimals);
 
   // Gap to market: the only figure here that sees everything given up against
   // spot -- the fees, the solver's pricing spread, and any difference between
@@ -433,6 +459,15 @@ export function QuoteDetails({
   const privacyLabel =
     recipientTag !== undefined ? "Shielded" : privateConfirmed ? "Stealth" : "Public";
 
+  // The stop measures market loss. An ordinary stablecoin warning measures against par.
+  const shortfallFromCosts = loss
+    ? loss.cause === "costs"
+    : rateFlagged &&
+      feesAreMajority(
+        quoteValues(fromAmount, quote.toAmount, fromDecimals, toDecimals, 1, 1),
+        servedBps,
+      );
+
   if (look === "candidate-d") {
     // Only the layers the served breakdown carries, and only those with an
     // amount (D7): nothing is synthesised from the local schedule.
@@ -441,13 +476,25 @@ export function QuoteDetails({
         ? splitRows.filter((row) => row.amount > 0n)
         : [];
     // Classic's own label: the served figure includes network cost.
-    const feeTitle = "Fee (incl. network)";
-    // The stablecoin shortfall, said once: what it is and what to do.
-    const shortfallAdvice = rateFlagged
-      ? `You get about ${stableShortfall?.toFixed(1)}% less than you send, mostly network cost. ${
-          sendMode ? "Increase it in Send." : "Increase the amount."
-        }`
-      : null;
+    const feeTitle = (
+      <span className="cd-fit">
+        <span>Fee</span>
+        <span> (incl. network)</span>
+      </span>
+    );
+    const shortfallAdvice = !rateFlagged
+      ? null
+      : [
+          `You get about ${stableShortfall?.toFixed(1)}% less than you send${
+            shortfallFromCosts ? ", mostly network cost." : "."
+          }`,
+          shortfallFromCosts &&
+            // The panel gives the reason alone where the step is not one to take.
+            (loss === undefined || loss.line !== loss.reason) &&
+            (sendMode ? "Increase it in Send." : "Increase the amount."),
+        ]
+          .filter(Boolean)
+          .join(" ");
     // One line at most above the rows (review round 3 NIT 3: the tallest
     // quote still fits 1280x720), its detail behind an (i):
     // - the gap to market (graded, or plain at rest), its parts, the rate,
@@ -459,144 +506,275 @@ export function QuoteDetails({
       ? {
           graded: gapSeverity !== "normal",
           word: gapSeverity === "severe" ? "High, below market: " : "Below market: ",
-          text: `${formatGapPct(priceImpact)}${gapUsd ? ` (${approxUsd(gapUsd)})` : ""}`,
+          text: formatGapPct(priceImpact),
+          more: gapUsd ? ` (${approxUsd(gapUsd)})` : "",
           label: "About the gap to market",
         }
       : rateFlagged && (sameAsset || !rateLabel)
         ? {
             graded: true,
             word: "Payout short: ",
-            text: `${stableShortfall?.toFixed(1)}% under the amount sent`,
+            text: `${stableShortfall?.toFixed(1)}%`,
+            more: " under the amount sent",
             label: "About the shortfall",
           }
         : null;
+    const warnNote = hasGap ? (
+      <>
+        <dl className="cd-quote__parts">
+          <dt>Fees</dt>
+          <dd>{feesLabel}</dd>
+          {gapParts?.spread && (
+            <>
+              <dt>Spread</dt>
+              <dd>{gapParts.spread}</dd>
+            </>
+          )}
+          {gapParts && (
+            <>
+              <dt>Total vs market</dt>
+              <dd>{gapParts.total}</dd>
+            </>
+          )}
+          {!sameAsset && rateLabel && (
+            <>
+              <dt>Rate</dt>
+              <dd>{rateLabel}</dd>
+            </>
+          )}
+          {marketLabel && (
+            <>
+              <dt>Market</dt>
+              <dd>
+                {marketLabel}
+                {spotAgeLabel && ` · ${spotAgeLabel}`}
+              </dd>
+            </>
+          )}
+        </dl>
+        <p>{MARKET_SOURCE_NOTE}</p>
+        {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
+      </>
+    ) : (
+      <p>{shortfallAdvice}</p>
+    );
     const feesGraded = feesAlertAtRest;
+    const feeFlag = feesGraded && (
+      <>
+        <WarnIcon />
+        <span className="cd-quote__warn-word">
+          {servedSeverity === "severe" ? "High" : "Above usual"}
+        </span>
+      </>
+    );
+    // A tag's quote has one line for its cost. A warning (the gap to market, or
+    // the flagged rate) has the fee at its end: whole, or as a percentage on a phone.
+    const flagsRate = !hasGap && !sameAsset && Boolean(rateLabel) && rateFlagged;
+    const foldsFee = recipientTag !== undefined && (warnLine?.graded === true || flagsRate);
+    const foldedFeeLabel = (
+      <>
+        Fee<span className="sr-only"> (incl. network)</span>
+      </>
+    );
+    // 23 characters are what a desktop line has left beside the warning.
+    const shortFee = servedBps !== null && (feesLabel?.length ?? 0) > 23;
+    const foldedFee = shortFee ? (
+      formatCostPct(servedBps)
+    ) : (
+      <>
+        <span className="cd-quote__fee-full">{feesLabel}</span>
+        <span
+          className="cd-quote__fee-short"
+          data-tight={feesGraded && servedSeverity !== "severe" ? "" : undefined}
+        >
+          {servedBps === null ? feesLabel : formatCostPct(servedBps)}
+        </span>
+      </>
+    );
+    const rateNote = (
+      <>
+        {marketLabel && (
+          <p>
+            Market: {marketLabel}
+            {spotAgeLabel && ` · ${spotAgeLabel}`}
+          </p>
+        )}
+        {marketLabel && <p>{MARKET_SOURCE_NOTE}</p>}
+        {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
+        {foldsFee && <p>Fee (incl. network) {feesLabel}</p>}
+      </>
+    );
+    // A blocked swap: why, and what it costs; the rest is behind the one (i).
+    if (loss !== undefined) {
+      const tagged = recipientTag !== undefined;
+      const hasNote = tagged || warnLine !== null || Boolean(rateLabel);
+      return (
+        <div ref={card} className="quote-details cd-quote">
+          {sendMode === "Shielded" && (
+            <p className="cd-quote__note cd-quote__privacy">{SHIELDED_DESCRIPTION}</p>
+          )}
+          <p className="cd-quote__warn cd-quote__loss">
+            <WarnIcon />
+            <span role="status">
+              {/* The main button shows the title. */}
+              <span className="sr-only">{loss.title}. </span>
+              {loss.line}
+            </span>
+            {hasNote && (
+              <InfoTip
+                label={tagged ? "About Shielded" : (warnLine?.label ?? "About the rate")}
+                onFocusLost={onFocusLost}
+              >
+                {tagged && (
+                  <p>
+                    {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE} {ZKMONEY_ARRIVAL_NOTE}
+                  </p>
+                )}
+                {warnLine !== null ? (
+                  warnNote
+                ) : (
+                  <>
+                    {rateLabel && <p>{rateLabel}</p>}
+                    {rateNote}
+                  </>
+                )}
+              </InfoTip>
+            )}
+          </p>
+          <dl className="cd-quote__rows">
+            <div className="cd-quote__row cd-quote__row--fee">
+              <dt>{foldsFee ? foldedFeeLabel : feeTitle}</dt>
+              <dd>{shortFee ? formatCostPct(servedBps) : feesLabel}</dd>
+            </div>
+          </dl>
+        </div>
+      );
+    }
     return (
-      <div className="quote-details cd-quote">
-        {/* The To well already shows what the wallet receives: a headline
-            only when someone else is paid. */}
-        {payee && (
-          <p className="cd-quote__head">{`${payee} receives ${payoutLabel} ${toSymbol}`}</p>
+      <div ref={card} className="quote-details cd-quote">
+        {/* The To well already shows what the wallet receives: a headline only
+            when someone else is paid, and not for a tag, which To names too. */}
+        {payee && recipientTag === undefined && (
+          <p className="cd-quote__head">{`${payee} receives ${payoutLabel} ${tokenLabel(toSymbol)}`}</p>
+        )}
+        {/* Trade says this under Shielded; Transfer has no such line. */}
+        {sendMode === "Shielded" && (
+          <p className="cd-quote__note cd-quote__privacy">{SHIELDED_DESCRIPTION}</p>
         )}
         {recipientTag !== undefined && (
-          <>
-            <p className="cd-quote__note">
-              {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE}
-            </p>
-            <p className="cd-quote__note">{ZKMONEY_ARRIVAL_NOTE}</p>
-          </>
-        )}
-        {settlementState !== "public" && sendMode === undefined && (
-          <p className={`cd-quote__note cd-quote__note--${settlementState}`}>{settlementDesc}</p>
-        )}
-
-        {warnLine !== null && (
-          <p className={warnLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
-            {warnLine.graded && <WarnIcon />}
-            <span>
-              <span className="cd-quote__warn-word">{warnLine.word}</span>
-              {warnLine.text}
-            </span>
-            <InfoTip label={warnLine.label}>
-              {hasGap ? (
-                <>
-                  <dl>
-                    <dt>Fees</dt>
-                    <dd>{feesLabel}</dd>
-                    {gapParts?.spread && (
-                      <>
-                        <dt>Spread</dt>
-                        <dd>{gapParts.spread}</dd>
-                      </>
-                    )}
-                    {gapParts && (
-                      <>
-                        <dt>Total vs market</dt>
-                        <dd>{gapParts.total}</dd>
-                      </>
-                    )}
-                    {!sameAsset && rateLabel && (
-                      <>
-                        <dt>Rate</dt>
-                        <dd>{rateLabel}</dd>
-                      </>
-                    )}
-                    {marketLabel && (
-                      <>
-                        <dt>Market</dt>
-                        <dd>
-                          {marketLabel}
-                          {spotAgeLabel && ` · ${spotAgeLabel}`}
-                        </dd>
-                      </>
-                    )}
-                  </dl>
-                  <p>{MARKET_SOURCE_NOTE}</p>
-                  {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
-                </>
-              ) : (
-                <p>{shortfallAdvice}</p>
+          <p className="cd-quote__gap">
+            <span>{ZKMONEY_ARRIVAL_NOTE}</span>
+            <InfoTip label="About Shielded" onFocusLost={onFocusLost}>
+              <p>
+                {SHIELDED_DESCRIPTION} {SHIELDED_ENTRY_NOTE}
+              </p>
+              {/* The one (i) of a tag's quote: two, a line apart, take each other's taps. */}
+              {warnLine?.graded && warnNote}
+              {!hasGap && !sameAsset && rateLabel && (rateFlagged ? rateNote : <p>{rateLabel}</p>)}
+              {warnLine !== null && !warnLine.graded && (
+                <p>
+                  {warnLine.word}
+                  {warnLine.text}
+                  {warnLine.more}
+                </p>
               )}
             </InfoTip>
           </p>
         )}
+        {/* "New Stealth address" on the To card says this for one's own. */}
+        {(settlementState === "blocked" || (settlementState === "private" && swapRecipientLabel)) &&
+          sendMode === undefined && (
+            <p className={`cd-quote__note cd-quote__note--${settlementState}`}>{settlementDesc}</p>
+          )}
+
+        {warnLine !== null && (recipientTag === undefined || warnLine.graded) && (
+          <p className={warnLine.graded ? "cd-quote__warn" : "cd-quote__gap"}>
+            {warnLine.graded && <WarnIcon />}
+            <span className="cd-fit">
+              <span>
+                <span className="cd-quote__warn-word">{warnLine.word}</span>
+                {warnLine.text}
+              </span>
+              {warnLine.more && <span>{warnLine.more}</span>}
+            </span>
+            {recipientTag === undefined && (
+              <InfoTip label={warnLine.label} onFocusLost={onFocusLost}>
+                {warnNote}
+              </InfoTip>
+            )}
+            {foldsFee && (
+              <span className="cd-quote__warn-fee">
+                {foldedFeeLabel} {foldedFee}
+              </span>
+            )}
+          </p>
+        )}
 
         <dl className="cd-quote__rows">
-          <div className="cd-quote__row cd-quote__row--fee">
-            <dt>
-              {feeTitle}
-              {/* Who the fee pays: the served layers, in the (i)'s note, so
+          {!foldsFee && (
+            <div className="cd-quote__row cd-quote__row--fee">
+              <dt>
+                {feeTitle}
+                {/* Who the fee pays: the served layers, in the (i)'s note, so
                   the card never grows for them. */}
-              {servedLines.length > 0 && (
-                <>
-                  {" "}
-                  <InfoTip label="Fee breakdown">
-                    <dl>
-                      {servedLines.map((row) => (
-                        <Fragment key={row.label}>
-                          <dt>{row.label}</dt>
-                          <dd>{row.value}</dd>
-                        </Fragment>
-                      ))}
-                    </dl>
-                    {keepPct > 0 && keepPct < 100 && (
-                      <p>You keep {keepPct}% of any price improvement.</p>
-                    )}
-                  </InfoTip>
-                </>
-              )}
-            </dt>
-            <dd className={feesGraded ? "cd-quote__graded" : undefined}>
-              {feesGraded && (
-                <>
-                  <WarnIcon />
-                  <span className="cd-quote__warn-word">
-                    {servedSeverity === "severe" ? "High" : "Above usual"}
-                  </span>
-                </>
-              )}
-              {feesLabel}
-            </dd>
-          </div>
+                {servedLines.length > 0 && (
+                  <>
+                    {" "}
+                    <InfoTip label="Fee breakdown" onFocusLost={onFocusLost}>
+                      <dl>
+                        {servedLines.map((row) => (
+                          <Fragment key={row.label}>
+                            <dt>{row.label}</dt>
+                            <dd>{row.value}</dd>
+                          </Fragment>
+                        ))}
+                      </dl>
+                      {keepPct > 0 && keepPct < 100 && (
+                        <p>You keep {keepPct}% of any price improvement.</p>
+                      )}
+                    </InfoTip>
+                  </>
+                )}
+              </dt>
+              <dd className={feesGraded ? "cd-quote__graded" : undefined}>
+                {feeFlag}
+                {feesLabel}
+              </dd>
+            </div>
+          )}
+          {/* A tag's flagged rate shares its line with the fee it folds, whose own
+              flag stays in sight. */}
+          {foldsFee && !hasGap && (
+            <div className="cd-quote__row cd-quote__row--fee cd-quote__row--pair">
+              <dt>{foldedFeeLabel}</dt>
+              <dd className={feesGraded ? "cd-quote__graded" : undefined}>
+                {feeFlag}
+                {foldedFee}
+              </dd>
+              <dt className="sr-only">Exchange Rate</dt>
+              <dd className="cd-quote__graded cd-quote__pair-rate">
+                <WarnIcon />
+                {rateLabel}
+              </dd>
+            </div>
+          )}
           {/* The rate, when there is no gap line to carry it: a cross-asset
               order at or above market, or with no live feed. A stablecoin
               shortfall is flagged here, its advice behind the (i). */}
-          {!hasGap && !sameAsset && rateLabel && (
+          {!hasGap && !sameAsset && rateLabel && recipientTag === undefined && (
             <div className="cd-quote__row">
-              <dt>Exchange Rate</dt>
+              <dt>
+                <span className="cd-fit">
+                  <span />
+                  <span>Exchange Rate</span>
+                </span>
+              </dt>
               <dd className={rateFlagged ? "cd-quote__graded" : undefined}>
                 {rateFlagged && <WarnIcon />}
                 {rateLabel}
                 {(marketLabel || shortfallAdvice !== null) && (
-                  <InfoTip label="About the rate">
-                    {marketLabel && (
-                      <p>
-                        Market: {marketLabel}
-                        {spotAgeLabel && ` · ${spotAgeLabel}`}
-                      </p>
-                    )}
-                    {marketLabel && <p>{MARKET_SOURCE_NOTE}</p>}
-                    {shortfallAdvice !== null && <p>{shortfallAdvice}</p>}
+                  <InfoTip label="About the rate" onFocusLost={onFocusLost}>
+                    {rateNote}
                   </InfoTip>
                 )}
               </dd>
@@ -607,7 +785,7 @@ export function QuoteDetails({
           {(() => {
             const words = paymentWords(paymentMethod, Boolean(quote.pullAuthorization), approval);
             return (
-              // Plain "Gasless" (nothing to approve) is the row a phone drops (phone.css).
+              // Plain "Gasless" (nothing to approve) is the row no width shows (swap.css).
               <div
                 className="cd-quote__row cd-quote__row--payment"
                 data-routine={words === "Gasless" ? "" : undefined}
@@ -633,8 +811,12 @@ export function QuoteDetails({
     );
   }
 
+  // Use the held quote on both sides when the fee breakdown replaces the fields.
+  const sendPromise = sendMode && quote.quoteKind !== "preview" && !quote.guaranteedToAmount;
+  const sendPayout = `${payoutLabel} ${tokenLabel(toSymbol)}${sendMode === "Shielded" ? " on zk.money" : ""}`;
+
   return (
-    <div className="quote-details">
+    <div className="quote-details" data-summary={sendPromise && feeOpen ? "" : undefined}>
       {/* The payout and the failure outcome in one sentence. "Exactly" is the
           payout contract (exact-output-or-revert with atomic refund; float
           payout pays the stored amount), so there is no floor to show. The
@@ -642,13 +824,25 @@ export function QuoteDetails({
           floods the screen-reader queue. */}
       <div className="quote-headline">
         <p className="quote-headline__main">
-          {quote.quoteKind === "preview"
-            ? `Indicative payout ${payoutLabel} ${toSymbol}`
-            : quote.guaranteedToAmount
-              ? `Minimum payout ${payoutLabel} ${toSymbol}`
-              : payee
-                ? `${payee} receives ${payoutLabel} ${toSymbol}, or a full refund.`
-                : payoutHeadline(`${payoutLabel} ${toSymbol}`)}
+          {sendPromise ? (
+            <>
+              {feeOpen && (
+                <span className="send-payin">
+                  {formatTokenAmount(safeBigInt(fromAmount), fromDecimals, fromDecimals)}{" "}
+                  {tokenLabel(fromSymbol)} →{" "}
+                </span>
+              )}
+              <span>{sendPayout},</span> <span>or a full refund.</span>
+            </>
+          ) : quote.quoteKind === "preview" ? (
+            `Indicative payout ${payoutLabel} ${tokenLabel(toSymbol)}`
+          ) : quote.guaranteedToAmount ? (
+            `Minimum payout ${payoutLabel} ${tokenLabel(toSymbol)}`
+          ) : payee ? (
+            `${payee} receives ${payoutLabel} ${tokenLabel(toSymbol)}, or a full refund.`
+          ) : (
+            payoutHeadline(`${payoutLabel} ${tokenLabel(toSymbol)}`)
+          )}
         </p>
         {refresh && (
           <span className="quote-countdown" role="timer" aria-label={refresh.spoken}>
@@ -658,10 +852,12 @@ export function QuoteDetails({
       </div>
       {recipientTag !== undefined && (
         <>
-          <p className="quote-meta">
-            {SHIELDED_DESCRIPTION}
-            <span className="shielded-deposit-note">{SHIELDED_ENTRY_NOTE}</span>
-          </p>
+          {!sendMode && (
+            <p className="quote-meta">
+              {SHIELDED_DESCRIPTION}
+              <span className="shielded-deposit-note">{SHIELDED_ENTRY_NOTE}</span>
+            </p>
+          )}
           <p className="quote-meta">{ZKMONEY_ARRIVAL_NOTE}</p>
         </>
       )}
@@ -688,7 +884,7 @@ export function QuoteDetails({
           already say -- the quote confirms private settlement, or stealth was
           requested but this route can only settle public. */}
       {sendMode === "Shielded" ? null : sendMode === "Stealth" ? (
-        privateConfirmed && <p className="quote-meta">Stealth · One-time destination</p>
+        privateConfirmed && <p className="quote-meta">One-time destination</p>
       ) : (
         <>
           {settlementState !== "public" && (
@@ -707,7 +903,9 @@ export function QuoteDetails({
       <p
         className={`quote-meta quote-payment ${paysNoGas(paymentMethod, approval) ? "quote-meta--gasless" : ""}`}
       >
-        {paymentLine}
+        {sendMode && paymentMethod === "approval"
+          ? paymentWords(paymentMethod, Boolean(quote.pullAuthorization), approval)
+          : paymentLine}
       </p>
 
       {/* The rate line is the drawer toggle. Cross-asset pairs show the implied
@@ -724,13 +922,21 @@ export function QuoteDetails({
           {!sameAsset && rateLabel ? (
             <>
               {rateFlagged && "! "}
-              {rateLabel}
-              <span className="sr-only">, cost details</span>
+              {sendMode ? <span aria-hidden="true">{rateLabel}</span> : rateLabel}
+              <span className="sr-only">{sendMode && rateLabel}, cost details</span>
             </>
           ) : (
             "Cost details"
           )}
         </span>
+        {sendMode && " "}
+        {sendMode && (
+          <span className="send-fee">
+            Fee <span className="sr-only">(incl. network)</span>{" "}
+            {feeOpen && !feesAlertAtRest && <SeverityMark severity={servedSeverity} />}
+            {feesLabel}
+          </span>
+        )}
         <span
           className={`quote-fee-toggle__more ${feeOpen ? "quote-fee-toggle__more--open" : ""}`}
           aria-hidden="true"
@@ -738,28 +944,34 @@ export function QuoteDetails({
           {GLYPH.more}
         </span>
       </button>
-      {rateFlagged && (
+      {rateFlagged && !(sendMode && loss?.cause === "costs") && (
         <p className="quote-rate-flag">
-          You get about {stableShortfall?.toFixed(1)}% less than you send, mostly network cost.{" "}
-          {sendMode ? "Increase it in Send." : "Increase the amount."}
+          You get about {stableShortfall?.toFixed(1)}% less than you send
+          {!shortfallFromCosts
+            ? "."
+            : `, mostly network cost. ${sendMode ? "Increase it in Send." : "Increase the amount."}`}
         </p>
       )}
 
       <div className="quote-fee-layers" id="quote-fee-layers" hidden={!feeOpen}>
-        <div className={`quote-row quote-row--fee-total ${feesAlertAtRest ? "" : servedSeverity}`}>
-          <span className="quote-row-label">Fees (incl. network)</span>
-          <span className="quote-row-value">
-            {!feesAlertAtRest && <SeverityMark severity={servedSeverity} />}
-            {feesLabel}
-          </span>
-        </div>
+        {!sendMode && (
+          <div
+            className={`quote-row quote-row--fee-total ${feesAlertAtRest ? "" : servedSeverity}`}
+          >
+            <span className="quote-row-label">Fees (incl. network)</span>
+            <span className="quote-row-value">
+              {!feesAlertAtRest && <SeverityMark severity={servedSeverity} />}
+              {feesLabel}
+            </span>
+          </div>
+        )}
         {gapParts?.spread && (
           <div className="quote-row">
             <span className="quote-row-label">Spread</span>
             <span className="quote-row-value">{gapParts.spread}</span>
           </div>
         )}
-        {gapParts && (
+        {gapParts && (!sendMode || gapParts.total !== feesLabel) && (
           <div className="quote-row quote-row--gap-total">
             <span className="quote-row-label">Total vs market</span>
             <span className="quote-row-value">{gapParts.total}</span>
@@ -796,7 +1008,7 @@ export function QuoteDetails({
             into confident-looking layers. */}
         {servedBps !== null && quote.feeBreakdown !== undefined && (
           <div className="quote-fee-split" id="quote-fee-split">
-            <p className="quote-fee-split__title">Fee split</p>
+            {!sendMode && <p className="quote-fee-split__title">Fee split</p>}
             {splitRows.map((row) => (
               <div
                 key={row.label}

@@ -35,7 +35,7 @@ const ANNOUNCER_ABI = parseAbi([
   "function announce(uint256 schemeId, address stealthAddress, bytes ephemeralPubKey, bytes metadata)",
 ]);
 
-interface Call {
+export interface HeldCall {
   target: string;
   value: bigint;
   data: string;
@@ -54,6 +54,12 @@ export interface HeldMoveExpectation {
   paymasters: readonly string[];
 }
 
+/** What every op a held address signs is held to, whatever its calls do. */
+export type HeldOpExpectation = Pick<
+  HeldMoveExpectation,
+  "chainId" | "heldAddress" | "trustedDelegates" | "paymasters"
+>;
+
 export type HeldMoveCheck =
   | { ok: true; authorization: Eip7702AuthorizationRequest | null }
   | { ok: false; reason: string };
@@ -62,7 +68,7 @@ const same = (a: unknown, b: string) =>
   typeof a === "string" && a.toLowerCase() === b.toLowerCase();
 const native = (token: string) => token.toLowerCase() === ERC5564_NATIVE_TOKEN;
 
-function decodeCalls(callData: unknown): Call[] | null {
+function decodeCalls(callData: unknown): HeldCall[] | null {
   if (typeof callData !== "string" || !/^0x[0-9a-fA-F]*$/u.test(callData)) return null;
   try {
     const decoded = decodeFunctionData({ abi: ACCOUNT_ABI, data: callData as Hex });
@@ -82,7 +88,7 @@ function expectedCalls(prepared: HeldPrepared, expect: HeldMoveExpectation, paym
   const token = expect.token.toLowerCase() as Address;
   const transfer = (to: Address, amount: bigint) =>
     encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] });
-  const calls: Call[] =
+  const calls: HeldCall[] =
     mode === "native"
       ? [{ target: destination, value: amountOut, data: "0x" }]
       : mode === "self_pay"
@@ -122,7 +128,7 @@ function expectedCalls(prepared: HeldPrepared, expect: HeldMoveExpectation, paym
 function authorizationOf(
   op: UserOperationV08,
   served: unknown,
-  expect: HeldMoveExpectation,
+  expect: HeldOpExpectation,
 ): Eip7702AuthorizationRequest | null | string {
   const auth = op.eip7702Auth ?? served;
   if (op.factory === undefined || op.factory === null)
@@ -155,12 +161,22 @@ function amountsHold(prepared: HeldPrepared, expect: HeldMoveExpectation): boole
 }
 
 export function verifyHeldMove(prepared: HeldPrepared, expect: HeldMoveExpectation): HeldMoveCheck {
+  if (prepared.chainId === expect.chainId && !amountsHold(prepared, expect))
+    return { ok: false, reason: "amounts do not add up" };
+  return verifyHeldOp(prepared, expect, (paymaster) => expectedCalls(prepared, expect, paymaster));
+}
+
+/** The op itself: chain, EntryPoint, sender, gas payer, delegate, every call, and the hash. */
+export function verifyHeldOp(
+  prepared: HeldPrepared,
+  expect: HeldOpExpectation,
+  callsFor: (paymaster: string) => HeldCall[],
+): HeldMoveCheck {
   const refuse = (reason: string): HeldMoveCheck => ({ ok: false, reason });
   const op = prepared.userOperation as UserOperationV08;
   if (prepared.chainId !== expect.chainId) return refuse("wrong chain");
   if (!same(prepared.entryPoint, ENTRYPOINT_V08_ADDRESS)) return refuse("wrong EntryPoint");
   if (!same(op.sender, expect.heldAddress)) return refuse("wrong sender");
-  if (!amountsHold(prepared, expect)) return refuse("amounts do not add up");
   const paymaster = typeof op.paymaster === "string" ? op.paymaster : "";
   if (prepared.mode === "native" ? paymaster !== "" : paymaster === "")
     return refuse("unexpected gas payer");
@@ -169,9 +185,9 @@ export function verifyHeldMove(prepared: HeldPrepared, expect: HeldMoveExpectati
   const authorization = authorizationOf(op, prepared.eip7702Auth, expect);
   if (typeof authorization === "string") return refuse(authorization);
   const calls = decodeCalls(op.callData);
-  let expected: Call[];
+  let expected: HeldCall[];
   try {
-    expected = expectedCalls(prepared, expect, paymaster);
+    expected = callsFor(paymaster);
   } catch {
     return refuse("unexpected addresses");
   }

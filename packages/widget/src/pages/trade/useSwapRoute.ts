@@ -1,4 +1,3 @@
-import { expandedTradeRoutes, LONG_TAIL_DEPLOYMENT, LONG_TAIL_SELLERS } from "../../config.js";
 /**
  * useSwapRoute
  *
@@ -23,6 +22,7 @@ import { expandedTradeRoutes, LONG_TAIL_DEPLOYMENT, LONG_TAIL_SELLERS } from "..
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
+  tokenLabel,
   isCantonDestinationChainId,
   isSelectableChainId,
   isTronChainId,
@@ -39,8 +39,7 @@ import {
   DEFAULT_TO_CHAIN_ID,
   DEFAULT_FROM_TOKEN,
   DEFAULT_TO_TOKEN,
-  chainEnabledForRole,
-  TOKENS,
+  hostRouteModel,
 } from "./config.js";
 import type { ExtendedChainId } from "./Selectors.js";
 import {
@@ -52,7 +51,6 @@ import {
 } from "./embedParams.js";
 import { CANTON_PUBLIC_ONLY_LINE } from "./canton.js";
 import {
-  resolveRouteModel,
   type CapabilityState,
   type ChainDestination,
   type ResolvedRouteAvailability,
@@ -175,6 +173,7 @@ export interface SwapRouteLegs {
   toToken: Token;
   /** Restore a public tag rail without granting it live quote authority. */
   zkMoneyDestination?: boolean;
+  ordinaryDestination?: Pick<SwapRouteLegs, "toChainId" | "toToken"> | null;
 }
 
 /**
@@ -330,6 +329,8 @@ export interface UseSwapRouteResult {
    * false); the leg checks here are defence in depth.
    */
   exactOutputAvailable: boolean;
+  /** The selected route's own limit on one order, in USD, when it states one. */
+  routeMaximumUsd?: number;
   expandedRoute?: ExpandedRoutePolicy;
   /** Destinations where this exact origin/token and receive token support stealth. */
   stealthDestinationChainIds: readonly SelectableChainId[];
@@ -360,6 +361,8 @@ export interface UseSwapRouteResult {
   routeCheck: RouteCheck;
   /** Quotes and execution are blocked unless the exact selected route is known and supported. */
   routeBlocked: boolean;
+  /** Read the return destination before Transfer temporarily replaces both legs. */
+  snapshotRoute: () => SwapRouteLegs;
   /** Set both legs in one batch; for the restore paths (prefill, resume). */
   applyRoute: (legs: SwapRouteLegs) => void;
 }
@@ -405,15 +408,7 @@ export function useSwapRoute({
         ? "stale"
         : "fallback";
   const routeModel = useMemo(
-    () =>
-      resolveRouteModel(capabilities, capabilityState, {
-        chainEnabledForRole,
-        presentationTokens: TOKENS,
-        expandedRoutes: expandedTradeRoutes,
-        longTailSellers: LONG_TAIL_SELLERS,
-        longTailDeployment: LONG_TAIL_DEPLOYMENT,
-        requestedSpecVersion: Object.values(expandedTradeRoutes).some(Boolean) ? "0.15" : undefined,
-      }),
+    () => hostRouteModel(capabilities, capabilityState),
     [capabilities, capabilityState],
   );
 
@@ -534,10 +529,15 @@ export function useSwapRoute({
   const selectedPrivacyModes: readonly RoutePrivacyMode[] =
     selectedAvailability.status === "available" ? selectedAvailability.privacyModes : [];
 
+  // The client prefixes deployment refusals with the wire symbol.
+  const reasonSymbol = /^\S+(?= cannot be )/;
   const routeCheck = useMemo((): RouteCheck => {
     if (selectedAvailability.status === "available") return { status: "supported" };
     if (selectedAvailability.status === "unavailable") {
-      return { status: "unsupported", notice: selectedAvailability.reason };
+      return {
+        status: "unsupported",
+        notice: selectedAvailability.reason.replace(reasonSymbol, tokenLabel),
+      };
     }
     return isLoading ? { status: "checking" } : { status: "unknown", retry, retrying: isFetching };
   }, [isFetching, isLoading, retry, selectedAvailability]);
@@ -549,7 +549,7 @@ export function useSwapRoute({
   const pairAvailability = (availability: ResolvedRouteAvailability): PairAvailability =>
     availability.status === "available"
       ? { state: "available" }
-      : { state: "unsupported", reason: availability.reason };
+      : { state: "unsupported", reason: availability.reason.replace(reasonSymbol, tokenLabel) };
 
   /**
    * Find the nearest policy-compatible opposite leg that has an exact typed
@@ -605,7 +605,7 @@ export function useSwapRoute({
       ) {
         return {
           state: "unsupported",
-          reason: `${token.symbol} can't be sent here.`,
+          reason: `${tokenLabel(token.symbol)} can't be sent here.`,
         };
       }
       if (zkMoneyDestination) {
@@ -615,7 +615,10 @@ export function useSwapRoute({
       }
       const destination = chainDestination(toToken);
       if (destination === null) {
-        return { state: "unsupported", reason: `${toToken.symbol} can't be received here.` };
+        return {
+          state: "unsupported",
+          reason: `${tokenLabel(toToken.symbol)} can't be received here.`,
+        };
       }
       const current = routeModel.resolve(origin, destination);
       return current.status === "available" || findRouteRepair(token, "sell") !== null
@@ -646,7 +649,7 @@ export function useSwapRoute({
       ) {
         return {
           state: "unsupported",
-          reason: `${token.symbol} can't be received here.`,
+          reason: `${tokenLabel(token.symbol)} can't be received here.`,
         };
       }
       const current = routeModel.resolve(selectedOrigin, destination);
@@ -710,7 +713,9 @@ export function useSwapRoute({
   const flipBlockedReason = zkMoneyDestination
     ? "zk.money can only be a receive destination."
     : (staticFlipReason ??
-      (reversedAvailability.status === "available" ? null : reversedAvailability.reason));
+      (reversedAvailability.status === "available"
+        ? null
+        : reversedAvailability.reason.replace(reasonSymbol, tokenLabel)));
 
   const handleSwapTokens = (): void => {
     if (flipBlockedReason !== null) return;
@@ -1077,7 +1082,7 @@ export function useSwapRoute({
   // (retry prefill, resumed swap) set the amount and the settlement mode from
   // the record themselves, so clearing them here would undo the restore.
   const applyRoute = useCallback((legs: SwapRouteLegs): void => {
-    ordinaryDestination.current = null;
+    ordinaryDestination.current = legs.ordinaryDestination ?? null;
     setZkMoneyDestination(legs.zkMoneyDestination === true);
     setFromChainId(legs.fromChainId);
     setToChainId(legs.toChainId);
@@ -1144,6 +1149,8 @@ export function useSwapRoute({
       !zkMoneyDestination &&
       !isNonEvmOrigin &&
       !isNonEvmDest,
+    routeMaximumUsd:
+      selectedAvailability.status === "available" ? selectedAvailability.maxOrderUsd : undefined,
     expandedRoute:
       selectedAvailability.status === "available" ? selectedAvailability.expanded : undefined,
     stealthDestinationChainIds,
@@ -1174,6 +1181,14 @@ export function useSwapRoute({
     destinationChainBlockedReason,
     routeCheck,
     routeBlocked: routeCheck.status !== "supported",
+    snapshotRoute: () => ({
+      fromChainId,
+      toChainId,
+      fromToken,
+      toToken,
+      zkMoneyDestination,
+      ordinaryDestination: ordinaryDestination.current,
+    }),
     applyRoute,
   };
 }

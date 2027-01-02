@@ -161,12 +161,45 @@ describe("preview and connect", () => {
     });
   });
 
+  it("asks one firm quote when the form re-asks while its own is in the air", () => {
+    const s = new Session();
+    const { flight } = s.requestQuote();
+    s.send({ type: "QuoteRequested", amount: AMOUNT });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    s.send({ type: "QuoteReplied", flight, result: { ok: true, quote: quote() } });
+    expect(s.receipt.signing).toEqual({ kind: "ready", signatures: 1 });
+  });
+
   it("holds a walletless stealth request instead of asking the solver", () => {
     const s = new Session(ctx({ settlementPreference: "stealth" }, { address: null }));
     s.send({ type: "QuoteRequested", amount: AMOUNT });
     const fx = s.send({ type: "TimerFired", timer: "debounce" }, 500);
     expect(apiCalls(fx, "quote")).toHaveLength(0);
     expect(s.intent.error).toBe("Connect a wallet to quote this route");
+  });
+
+  it("stops loading, without the old quote, when the wallet leaves a stealth quote", () => {
+    const stealthMetaAddress = {
+      spendingPubKey: `0x02${"11".repeat(32)}`,
+      viewingPubKey: `0x03${"22".repeat(32)}`,
+      chainId: 8453,
+    } as const;
+    const stealth = ctx({ settlementPreference: "stealth", stealthMetaAddress });
+    const s = new Session();
+    s.quoteWith(quote());
+    s.send({ type: "ContextChanged", ctx: stealth });
+    s.requestQuote("2500000");
+    expect(s.intent.status).toBe("quoting");
+    s.send({
+      type: "ContextChanged",
+      ctx: { ...stealth, wallet: ctx({}, { address: null }).wallet },
+    });
+    expect(apiCalls(s.send({ type: "TimerFired", timer: "debounce" }, 500), "quote")).toEqual([]);
+    expect(s.intent).toMatchObject({
+      status: "idle",
+      quote: null,
+      error: "Connect a wallet to quote this route",
+    });
   });
 });
 
@@ -1081,6 +1114,26 @@ describe("one signature (no origin pull)", () => {
       expect(s.model.sign).toBeNull();
     });
 
+    it("does not take the order back on a withheld resend", () => {
+      const { s, exec } = executing();
+      const wait = s.send(busy(exec.flow, nowSec(s) + 5));
+      const resent = s.send(
+        { type: "TimerFired", timer: "execute" },
+        only(timerSet(wait, "execute")),
+      );
+      s.send({
+        type: "ExecuteReplied",
+        flow: only(apiCalls(resent, "execute")).flow,
+        withheld: true,
+        result: { ok: false, error: { rejected: false, value: null, detail: "before fetch" } },
+      });
+      // The first send reached the Worker, so only polling can settle it.
+      expect(s.intent.status).toBe("executing");
+      expect(s.intent.reconciling).toBe(true);
+      expect(s.model.submittedAt).not.toBeNull();
+      expect(s.model.poll?.stopped).toBe(false);
+    });
+
     it("stops after three resends: not sent yet, still polling, no Retry", () => {
       const { s, exec } = executing();
       let flow = exec.flow;
@@ -1557,7 +1610,8 @@ describe("two signatures (origin pull)", () => {
 
   it("re-arms step 2 when the deep-link prompt never comes back", () => {
     const s = new Session(ctx({}, { stepwise: true }));
-    s.quoteWith(pulled());
+    // Retry needs a quote that outlives the 90-second prompt.
+    s.quoteWith({ ...pulled(), expiry: new Date(T0 + 300_000).toISOString() });
     const prompt = signIntent(s);
     s.send({
       type: "SignReplied",
@@ -2550,7 +2604,7 @@ describe("quote form navigation", () => {
     expect(s.requestQuote().forceRefresh).toBe(true);
   });
 
-  it.each(["amount_too_large", "amount_too_small", "amount_below_floor"])(
+  it.each(["amount_too_large", "amount_above_cap", "amount_too_small", "amount_below_floor"])(
     "ignores delayed %s but keeps an active refusal",
     (category) => {
       const s = new Session();

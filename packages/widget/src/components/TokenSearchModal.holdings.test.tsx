@@ -316,6 +316,7 @@ describe("TokenSelector: Your tokens pick", () => {
       <>
         <input id="swap-pay-amount" aria-label="Pay amount" />
         <TokenSelector
+          look="classic"
           chainId={BASE}
           value={usdc}
           chainIds={chainIds}

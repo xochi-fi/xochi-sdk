@@ -68,16 +68,19 @@ describe("buildDepositScreen", () => {
     expect(view?.receivedAmount).toBe("99.8");
   });
 
-  it("renders canonical DAI metadata on the attested Ethereum destination", () => {
+  it.each([
+    ["25000000000000000000", "25"],
+    ["4000", "<0.000001"],
+  ])("renders canonical DAI metadata on Ethereum, %s as %s", (to_amount, shown) => {
     const view = buildDepositScreen(
       attested({
         to_chain_id: 1,
         to_token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-        to_amount: "25000000000000000000",
+        to_amount,
       }),
     );
     expect(view?.toSymbol).toBe("DAI");
-    expect(view?.receivedAmount).toBe("25");
+    expect(view?.receivedAmount).toBe(shown);
   });
 
   it("refuses unknown deployments rather than inventing token precision", () => {
