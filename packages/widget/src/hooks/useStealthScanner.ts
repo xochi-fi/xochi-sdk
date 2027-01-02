@@ -153,8 +153,8 @@ export interface UseStealthScannerReturn {
   scanHistory: (range: StealthHistoryRange) => Promise<void>;
   /** Clear discovered payments */
   clearPayments: () => void;
-  /** Opaque, in-memory scope; never persisted or supplied by the backend. */
-  authority: object;
+  /** In-memory scope. Account and session changes can revoke it before the next render. */
+  authority: ScanLifetime;
   /** Check a late result without retaining its payment and spending key. */
   isCurrentAuthority: () => boolean;
   /** Mark ids whose transaction had exactly one announcement in a complete scan. */
@@ -173,6 +173,8 @@ interface ChainScanResult extends ChainCheck {
   moved: HeldPayment[];
   maxBlock: number;
 }
+
+export type ScanLifetime = Readonly<Pick<ScanAuthority, "revoked">>;
 
 interface ScanAuthority {
   address: string | undefined;

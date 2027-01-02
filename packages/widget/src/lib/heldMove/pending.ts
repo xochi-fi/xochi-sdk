@@ -30,10 +30,12 @@ export async function sentSettled(
   record: SentRecord,
   row: HeldPayment,
   reads: PendingReads,
+  isCurrent = () => true,
 ): Promise<Settled> {
   const known = record.nonce !== undefined && record.balance !== undefined;
   if (record.until === undefined && !known) return { settled: false };
   const { number, time } = await reads.block(row.chainId);
+  if (!isCurrent()) return { settled: false };
   const over = record.until !== undefined && time > record.until;
   if (!known)
     return over ? { settled: true, balance: await reads.balance(row, number) } : { settled: false };
@@ -57,20 +59,25 @@ export async function saleSettled(
   { sale, until, nonce }: SentRecord,
   row: HeldPayment,
   reads: PendingReads,
+  isCurrent = () => true,
 ): Promise<{ final: boolean; opened: string[]; balance: bigint } | null> {
   if (sale === undefined || until === undefined) return null;
   const from = BigInt(sale);
   const decided = await reads.finalBlock(row.chainId, until, from);
+  if (!isCurrent()) return null;
   const latest = await reads.block(row.chainId);
+  if (!isCurrent()) return null;
   if (decided) {
     if (latest.number < decided.number) return null;
     const opened = await reads.opened(row, from, decided.number);
+    if (!isCurrent()) return null;
     return { final: true, opened, balance: await reads.balance(row, latest.number) };
   }
   if (nonce === undefined) return null;
   if ((await reads.nonce(row.chainId, row.address, latest.number)) === BigInt(nonce)) return null;
+  if (!isCurrent()) return null;
   const opened = await reads.opened(row, from, latest.number);
-  if (opened.length === 0) return null;
+  if (!isCurrent() || opened.length === 0) return null;
   return { final: false, opened, balance: await reads.balance(row, latest.number) };
 }
 

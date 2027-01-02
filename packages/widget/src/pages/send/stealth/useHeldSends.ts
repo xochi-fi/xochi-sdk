@@ -7,29 +7,28 @@ import { canCashOut } from "./cashout/saleRows.js";
 import { heldNow, type StealthSales } from "./cashout/useStealthSales.js";
 import { heldId, stealthRows } from "./rows.js";
 import { sendStatus, type SendMarks } from "./sendMarks.js";
-import { useSettleSent } from "./useSettleSent.js";
+import { useSettleSent, type SettlementRows } from "./useSettleSent.js";
 import { useStealthChains } from "./useStealthChains.js";
 
 const RETRY_MS = 5_000;
 
 /** Held payments as Claims lists them, with the Stealth funds list's balance and status. */
 export function useHeldSends({
+  authority,
   held,
   moved,
   sales,
   flags,
   marks,
   watching,
-}: {
-  held: readonly HeldPayment[];
-  moved: readonly HeldPayment[];
+}: SettlementRows & {
   sales: StealthSales;
   flags: HeldMoveFlags;
   marks: SendMarks;
   watching: boolean;
 }) {
   const { reads, tokenInfo } = useStealthChains();
-  useSettleSent({ held, moved }, watching, reads, marks.setBalance, sales.track);
+  useSettleSent({ authority, held, moved }, watching, reads, marks.setBalance, sales.track);
   // Withdrawn here, elsewhere, or by an op whose answer was lost: that USDC is back, whether the
   // sale is over or a buyer still holds the rest. Read once for each Withdraw seen.
   const seen = useRef(new Map<string, { row: HeldPayment; withdrawn: string }>());
