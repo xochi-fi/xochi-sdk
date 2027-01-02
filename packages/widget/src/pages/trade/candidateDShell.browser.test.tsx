@@ -27,7 +27,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { candidateDNav } from "./candidateDNav.js";
 import { WidgetTabs } from "./WidgetTabs.js";
@@ -111,6 +111,7 @@ describe.skipIf(!available)("Candidate D shell", () => {
     attrs = ' data-look="candidate-d"',
   ): Promise<import("playwright").Page> => {
     const context = await browser.newContext({ viewport: { width, height: 500 } });
+    onTestFinished(() => context.close());
     const tab = await context.newPage();
     await tab.setContent(
       `<!doctype html><html${attrs}><head><style>${css}</style></head>` +
@@ -538,7 +539,19 @@ describe.skipIf(!available)("Candidate D shell", () => {
       </main>,
     );
 
-  type Styles = Record<string, Record<string, string>>;
+  // Transfer one string per element and pseudo-element. Playwright otherwise
+  // serializes each CSS property separately across the browser boundary.
+  type Styles = Record<string, string>;
+
+  const expectSameStyles = (before: Styles, after: Styles, minimum: number) => {
+    expect(Object.keys(after)).toEqual(Object.keys(before));
+    expect(Object.keys(before).length).toBeGreaterThan(minimum);
+    for (const [key, props] of Object.entries(after)) {
+      if (props !== before[key]) {
+        expect(JSON.parse(props), key).toEqual(JSON.parse(before[key]));
+      }
+    }
+  };
 
   /** Every element's computed style and its ::before and ::after, by position. */
   const computed = async (
@@ -560,14 +573,15 @@ describe.skipIf(!available)("Candidate D shell", () => {
         `</head><body style="margin:0">${markup(active)}</body></html>`,
     );
     const styles = await tab.evaluate(() => {
-      const out: Record<string, Record<string, string>> = {};
+      const out: Styles = {};
       Array.from(document.body.querySelectorAll("*")).forEach((element, index) => {
         for (const pseudo of [null, "::before", "::after"]) {
           const style = getComputedStyle(element, pseudo);
           // Sorted: Chromium lists custom properties in no stable order.
           const props: Record<string, string> = {};
           for (const name of Array.from(style).sort()) props[name] = style.getPropertyValue(name);
-          out[`${String(index)} ${element.tagName}.${element.className}${pseudo ?? ""}`] = props;
+          out[`${String(index)} ${element.tagName}.${element.className}${pseudo ?? ""}`] =
+            JSON.stringify(props);
         }
       });
       return out;
@@ -592,14 +606,7 @@ describe.skipIf(!available)("Candidate D shell", () => {
     async ({ theme, width, active }) => {
       const before = await computed(without, width, theme, active);
       const after = await computed(css, width, theme, active);
-      expect(Object.keys(after)).toEqual(Object.keys(before));
-      expect(Object.keys(before).length).toBeGreaterThan(60);
-      const changed = Object.entries(after).flatMap(([key, props]) =>
-        Object.entries(props)
-          .filter(([name, value]) => before[key]?.[name] !== value)
-          .map(([name, value]) => `${key} ${name}: ${before[key]?.[name]} -> ${value}`),
-      );
-      expect(changed).toEqual([]);
+      expectSameStyles(before, after, 60);
     },
   );
 
@@ -624,14 +631,7 @@ describe.skipIf(!available)("Candidate D shell", () => {
     async ({ theme, width, active }) => {
       const before = await computed(without, width, theme, active, tradeTree);
       const after = await computed(css, width, theme, active, tradeTree);
-      expect(Object.keys(after)).toEqual(Object.keys(before));
-      expect(Object.keys(before).length).toBeGreaterThan(300);
-      const changed = Object.entries(after).flatMap(([key, props]) =>
-        Object.entries(props)
-          .filter(([name, value]) => before[key]?.[name] !== value)
-          .map(([name, value]) => `${key} ${name}: ${before[key]?.[name]} -> ${value}`),
-      );
-      expect(changed).toEqual([]);
+      expectSameStyles(before, after, 300);
     },
   );
 });
