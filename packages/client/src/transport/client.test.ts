@@ -854,6 +854,15 @@ describe("execute: single attempt, structured backpressure errors", () => {
     },
   );
 
+  it.each([true, false])("never sends on an async canSend (resolves %s)", async (answer) => {
+    const { c, calls } = client(() =>
+      json({ success: true, intent_id: "intent-1", status: "executing" }),
+    );
+    const canSend = (async () => answer) as unknown as () => boolean;
+    await expect(c.execute(execRequest, { canSend })).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toHaveLength(0);
+  });
+
   it("sends the snake_case body to /api/intent/execute", async () => {
     const { c, calls } = client(() =>
       json({ success: true, intent_id: "intent-1", status: "executing" }),

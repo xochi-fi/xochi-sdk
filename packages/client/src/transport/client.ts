@@ -653,7 +653,10 @@ export interface XochiClient {
   execute(
     request: ExecuteRequest,
     options?: {
-      /** Synchronous last check before fetch. False withholds the request and rejects with AbortError. */
+      /**
+       * Synchronous last check before fetch. Only `true` sends: anything else,
+       * a promise included, withholds the request and rejects with AbortError.
+       */
       canSend?: () => boolean;
     },
   ): Promise<ExecuteResponse>;
@@ -804,7 +807,7 @@ export function createXochiClient(options: XochiClientOptions): XochiClient {
         signal: controller.signal,
         ...(carriesToken ? { redirect: "manual" as const } : {}),
       };
-      if (canSend && !canSend()) throw new DOMException("Execute withheld", "AbortError");
+      if (canSend && canSend() !== true) throw new DOMException("Execute withheld", "AbortError");
       let fetched = proofFetch
         ? await proofFetch(requestUrl, requestInit, () => assertQuoteAuthority(authority))
         : await doFetch(requestUrl, requestInit);

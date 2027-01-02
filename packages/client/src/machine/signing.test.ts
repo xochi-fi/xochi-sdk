@@ -117,6 +117,17 @@ describe.each([false, true])("prompt deadlines (stepwise = %s)", (stepwise) => {
   });
 });
 
+it.each(["reply", "timer"])("ends a prompt when the clock was set back (%s)", (first) => {
+  const s = setup(false, order("intent"));
+  const prompt = confirm(s);
+  s.now -= 3_600_000;
+  if (first === "timer") noProgress(s.send(timeout));
+  noProgress(reply(s, prompt));
+  expect(s.intent.status).toBe("quoted");
+  expect(s.model.sign).toBeNull();
+  expect(s.model.pendingIntentSig).toBeNull();
+});
+
 it("abandons a held signature on Cancel but not on navigation", () => {
   const s = setup(true);
   const old = confirm(s);
@@ -186,6 +197,20 @@ it("releases a withheld first execute with no poll or submission clock", () => {
   expect(s.model.sign).toBeNull();
   expect(s.model.pendingIntentSig).toBeNull();
   noProgress(s.send(stopped));
+});
+
+it("does not take the order back on a withheld reply that carries a response", () => {
+  const s = setup(false, order("intent"));
+  const { flow } = only(apiCalls(reply(s, confirm(s)), "execute"));
+  s.send({
+    type: "ExecuteReplied",
+    flow,
+    withheld: true,
+    result: { ok: true, response: { success: true, intentId: "xi_1", status: "executing" } },
+  });
+  expect(s.intent.status).toBe("executing");
+  expect(s.model.submittedAt).not.toBeNull();
+  expect(s.model.poll?.stopped).toBe(false);
 });
 
 describe.each(["quote", "intent", "erc3009", "permit2"] as const)(

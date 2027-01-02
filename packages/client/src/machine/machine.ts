@@ -1740,7 +1740,8 @@ function checkPromptTimeout(m: Model, fx: Effect[], now: number): Model {
     !flow ||
     (flow.stage !== "intent" && flow.stage !== "pull") ||
     flow.promptDueAt === undefined ||
-    now < flow.promptDueAt
+    // More than the full limit left means the clock was set back: end it too.
+    (now < flow.promptDueAt && flow.promptDueAt - now <= SIGN_PROMPT_TIMEOUT_MS)
   )
     return m;
   return signFlowFailed(m, fx, {

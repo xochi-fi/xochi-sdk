@@ -32,7 +32,7 @@ const quote = await xochi.getQuote(request);
 
 ### Last check before sending
 
-`execute` does not check whether your order has expired: the request it sends carries no deadline. Time can pass between the last signature and the moment the request leaves your app, so an app that calls `execute` has to make this last check itself. Pass it as `canSend`. It runs right before the request is sent and must answer at once (no `await`). When it returns `false`, nothing is sent and `execute` rejects.
+`execute` does not check whether your order has expired: the request it sends carries no deadline. Time can pass between the last signature and the moment the request leaves your app, so an app that calls `execute` has to make this last check itself. Pass it as `canSend`. It runs right before the request is sent and must answer at once (no `await`). Only `true` sends: on any other answer, a promise included, nothing is sent and `execute` rejects.
 
 ```ts
 import { executeDeadlineMs } from "@xochi/client";
@@ -43,10 +43,11 @@ try {
   const result = await xochi.execute(request, {
     canSend: () => {
       const expired = Date.now() >= (executeDeadlineMs(quote) ?? 0);
-      withheld = expired || wallet.address !== signedBy;
+      withheld = expired || wallet.address?.toLowerCase() !== signedBy.toLowerCase();
       return !withheld;
     },
   });
+  // Accepted is not final. Poll getIntentStatus until it ends.
 } catch (error) {
   if (withheld) {
     // Nothing was sent. Get a fresh quote and ask the user to sign again.
@@ -58,7 +59,7 @@ try {
 
 - `executeDeadlineMs(quote)` is the first moment (epoch ms) the order may no longer be signed or sent: the earliest of the quote's expiry and the deadlines in what the user signs. `null` means one of them cannot be read, so do not sign or send.
 - Keep your own flag, as above. The error does not prove that nothing was sent: a timeout also rejects with an `AbortError`.
-- With the [state machine](#state-machine), pass `canSend` on the first send of an order only (`model.sign?.execute?.resends === 0`) and also check that `model.sign?.id` is still the effect's `flow`. If it returned `false`, add `withheld: true` to the failed `ExecuteReplied`. The machine then takes the order back instead of polling for it. Never set `withheld` from an error, a timeout or a response. The machine checks the deadline itself before each resend.
+- With the [state machine](#state-machine), pass `canSend` on the first send of an order only (`model.sign?.execute?.resends === 0`) and also check that `model.sign?.id` is still the effect's `flow`. If it withheld the send, add `withheld: true` to the failed `ExecuteReplied`. The machine then takes the order back instead of polling for it. Never set `withheld` from an error, a timeout or a response. The machine checks the deadline itself before each resend.
 - Without the machine, also check the deadline before each wallet prompt and when each signature arrives, and set your own limit on how long a wallet may take to answer. The 90-second limit is the machine's.
 
 ### Read token
