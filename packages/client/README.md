@@ -30,6 +30,37 @@ const quote = await xochi.getQuote(request);
 - `execute` makes one attempt and never retries. Never re-post a failed one: even a refused execute leaves its signed request executable until it expires, so poll `getIntentStatus` until the intent ends. The only resend is the machine's, on `ApiError.notAccepted` ([Fund safety](#fund-safety)).
 - `getIntentStatus` returns the status, `{ notFound: true }` on 404, or `null` on a transient failure.
 
+### Last check before sending
+
+`execute` does not check whether your order has expired: the request it sends carries no deadline. Time can pass between the last signature and the moment the request leaves your app, so an app that calls `execute` has to make this last check itself. Pass it as `canSend`. It runs right before the request is sent and must answer at once (no `await`). When it returns `false`, nothing is sent and `execute` rejects.
+
+```ts
+import { executeDeadlineMs } from "@xochi/client";
+
+// `quote` is the quote the user signed, `signedBy` the account that signed it.
+let withheld = false;
+try {
+  const result = await xochi.execute(request, {
+    canSend: () => {
+      const expired = Date.now() >= (executeDeadlineMs(quote) ?? 0);
+      withheld = expired || wallet.address !== signedBy;
+      return !withheld;
+    },
+  });
+} catch (error) {
+  if (withheld) {
+    // Nothing was sent. Get a fresh quote and ask the user to sign again.
+  } else {
+    // It may have been sent. Poll getIntentStatus and never send it again.
+  }
+}
+```
+
+- `executeDeadlineMs(quote)` is the first moment (epoch ms) the order may no longer be signed or sent: the earliest of the quote's expiry and the deadlines in what the user signs. `null` means one of them cannot be read, so do not sign or send.
+- Keep your own flag, as above. The error does not prove that nothing was sent: a timeout also rejects with an `AbortError`.
+- With the [state machine](#state-machine), pass `canSend` on the first send of an order only (`model.sign?.execute?.resends === 0`) and also check that `model.sign?.id` is still the effect's `flow`. If it returned `false`, add `withheld: true` to the failed `ExecuteReplied`. The machine then takes the order back instead of polling for it. Never set `withheld` from an error, a timeout or a response. The machine checks the deadline itself before each resend.
+- Without the machine, also check the deadline before each wallet prompt and when each signature arrives, and set your own limit on how long a wallet may take to answer. The 90-second limit is the machine's.
+
 ### Read token
 
 - An `execute` response may carry `readToken`, kept only for the intent the execute named. Pass `{ readToken }` to `getIntent` / `getIntentStatus`, which send it as `X-Xochi-Read-Token`. Who reads which view with and without it: `IntentReadOptions` (SPEC.md §5.1).
@@ -120,7 +151,7 @@ Lifecycle rules the machine enforces, beyond the signer checks under [Fund safet
 - Each typed signature prompt arms the one-shot `signPrompt` timer for `SIGN_PROMPT_TIMEOUT_MS` (90 s). Schedule it like the other timers. The machine also checks the time when the answer arrives. A timeout returns to Confirm, except on a stepwise pull, where a new tap can retry the second signature while the order remains valid.
 - Expose `CancelSignRequested` throughout `view(model).phase === "awaiting-wallet"`, including between taps. Cancel discards the held signature and ignores late replies. Dismissing your view can leave the ceremony in memory. Reopen it from the receipt, and send `PullSignRequested` only on an explicit tap at `awaiting_second`.
 - Keep scheduling `expiry` during signing. The earliest of quote expiry, intent deadline and the signed pull's `validBefore` (ERC-3009) or `deadline` (Permit2) bounds the ceremony and first execute. Hosts doing asynchronous approval work should recheck the active flow and `executeDeadlineMs(quote)` before each wallet write.
-- For the first execute, pass `xochi.execute(request, { canSend })`. The synchronous predicate runs after request preparation, immediately before fetch. Check the original wallet, flow and `(executeDeadlineMs(quote) ?? 0) > now()` there. If your predicate returned false, include `withheld: true` on the failed `ExecuteReplied` message. Never infer withholding from an exception, timeout or response. A dispatched request still needs reconciliation. Keep the existing resend protocol for proven refusals.
+- For the first execute, pass `canSend` ([Last check before sending](#last-check-before-sending)). The machine checks the deadline when the last signature arrives, not when your app sends.
 - `StreamStatus` frames for another intent are ignored. Read stream frames with `mapStatusFrame`: it passes in-flight frames only, so every terminal arrives by the poll with its receipt and reason. A `failed` frame a host dispatches itself follows the poll's rule ([Fund safety](#fund-safety)).
 - An execute reported `notAccepted` waits and resends from the `execute` timer ([Fund safety](#fund-safety)). **Hosts must schedule the `execute` timer** like the others and render the `busy` signing slot. Without it the resend runs on the next poll tick (`STATUS_POLL_MS`) or `VisibilityChanged`, up to one interval late, and may then fall past the resend margin.
 

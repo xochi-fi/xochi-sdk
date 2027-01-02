@@ -4,9 +4,20 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+**If your app calls `execute` itself, pass the new `canSend` check.** Without it, `execute` still sends an order that has expired. Example: README, ["Last check before sending"](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/client/README.md#last-check-before-sending).
+
+### Added
+
+- `execute(request, { canSend })`: your last check, run right before the request is sent. When it returns `false`, nothing is sent and `execute` rejects.
+- `executeDeadlineMs(quote)`, for that check: the first moment (epoch ms) an order may no longer be signed or sent. It is the earliest of the quote's expiry and the deadlines in what the user signs, or `null` when one of them cannot be read.
+- `withheld: true` on the machine's `ExecuteReplied` message says that your `canSend` stopped the first send. The machine then takes the order back instead of polling for it.
+
 ### Fixed
 
-- The trade machine checks each signature reply against its 90-second limit and stops signing at the earliest order deadline. Cancel also discards a signature held between WalletConnect taps. Hosts can use the optional `execute` check `canSend` to withhold the first request before fetch.
+- The machine refuses a signature that arrives 90 seconds or more after the wallet was asked, even when the timer has not fired yet (a sleeping tab).
+- The machine stops signing at the earliest deadline in the order. It used to look only at the quote's expiry. This also covers the wait between two WalletConnect taps, so the machine now keeps the `expiry` timer running while an order is being signed: run it like the other timers.
+- Cancel between two WalletConnect taps discards the first signature. It used to do nothing there. A change of `wallet.stepwise` while signing also ends the attempt.
+- A deadline written in hexadecimal is read. An order with a deadline that cannot be read is not signed or resent. Both used to be skipped.
 
 ## [0.17.0] - 2026-12-31
 
