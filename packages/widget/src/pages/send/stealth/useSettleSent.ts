@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { ScanLifetime } from "../../../hooks/useStealthScanner.js";
 import { saleSettled, sentSettled, type PendingReads } from "../../../lib/heldMove/pending.js";
 import type { HeldPayment } from "../../../lib/restealth.js";
 import { clearSent, isSent, markDust, sentRecord } from "../../../lib/stealthSent.js";
@@ -7,12 +8,18 @@ import type { SendMarks } from "./sendMarks.js";
 
 const SETTLE_MS = 30_000;
 
+export interface SettlementRows {
+  authority: ScanLifetime;
+  held: readonly HeldPayment[];
+  moved: readonly HeldPayment[];
+}
+
 /**
  * While `watching`, checks held rows marked Sending until the chain settles them. `moved`
  * holds the addresses a Withdraw can have refilled since the scan.
  */
 export function useSettleSent(
-  { held, moved }: { held: readonly HeldPayment[]; moved: readonly HeldPayment[] },
+  { authority, held, moved }: SettlementRows,
   watching: boolean,
   reads: PendingReads,
   setBalance: SendMarks["setBalance"],
@@ -27,19 +34,29 @@ export function useSettleSent(
   watchedRef.current = watched;
   const saleRef = useRef(onSale);
   saleRef.current = onSale;
-  const shown = useRef(new Set<string>());
+  // Leaving the list stops polling, but a check already in flight still belongs to this scan.
+  const scope = useRef<Set<string> | null>(null);
+  useLayoutEffect(() => {
+    scope.current = new Set();
+    return () => {
+      scope.current = null;
+    };
+  }, [authority]);
+
   useEffect(() => {
-    if (!watchKey) return;
+    const shown = scope.current;
+    if (!watchKey || !shown) return;
+    const isCurrent = () => scope.current === shown && !authority.revoked;
     const settle = async (row: HeldPayment) => {
       const id = heldId(row);
       const record = sentRecord(id);
       if (!record) return;
       if (record.sale !== undefined) {
-        const result = await saleSettled(record, row, reads).catch(() => null);
+        const result = await saleSettled(record, row, reads, isCurrent).catch(() => null);
         // Seen before it is final: shown once, and still marked.
         const early = `${id}:${record.sale}`;
-        if (!result || (!result.final && shown.current.has(early))) return;
-        shown.current.add(early);
+        if (!isCurrent() || !result || (!result.final && shown.has(early))) return;
+        shown.add(early);
         if (result.final) {
           clearSent(id);
           if (result.balance > 0n && result.balance <= BigInt(record.left ?? 0))
@@ -48,18 +65,19 @@ export function useSettleSent(
         for (const depositId of result.opened) saleRef.current?.(row, depositId);
         return setBalance(row, result.balance);
       }
-      const result = await sentSettled(record, row, reads).catch(() => null);
-      if (!result?.settled) return;
+      const result = await sentSettled(record, row, reads, isCurrent).catch(() => null);
+      if (!isCurrent() || !result?.settled) return;
       clearSent(id);
       const before = record.balance === undefined ? row.amount : BigInt(record.balance);
       if (result.balance > 0n && result.balance < before) markDust(id, undefined, result.balance);
       setBalance(row, result.balance);
     };
     const check = () => {
+      if (!isCurrent()) return;
       for (const row of watchedRef.current) void settle(row);
     };
     check();
     const timer = setInterval(check, SETTLE_MS);
     return () => clearInterval(timer);
-  }, [watchKey, reads, setBalance]);
+  }, [authority, watchKey, reads, setBalance]);
 }

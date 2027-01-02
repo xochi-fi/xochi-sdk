@@ -100,7 +100,7 @@ function claimOf(overrides: Partial<StealthFundsSendProps["claim"]> = {}) {
     moved: [],
     arriving: [],
     getHeldKeys: () => keys,
-    authority: {},
+    authority: { revoked: false },
     keysReady: true,
     hasScanned: true,
     scanError: null,

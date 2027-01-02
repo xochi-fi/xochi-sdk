@@ -818,6 +818,7 @@ export function Trade({
     watching: claimsWatched || selectedTab === "send",
   });
   const heldSends = useHeldSends({
+    authority: stealthClaim.authority,
     held: stealthClaim.held,
     moved: stealthClaim.moved,
     sales: stealthSales,

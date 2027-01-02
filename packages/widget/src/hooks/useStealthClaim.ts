@@ -73,6 +73,7 @@ import {
   useStealthScanner,
   hasStealthSponsorPath,
   type ChainStealthPayment,
+  type ScanLifetime,
 } from "./useStealthScanner.js";
 import { apiPost } from "../lib/api.js";
 import {
@@ -198,7 +199,7 @@ export interface UseStealthClaimReturn {
   /** Error from key setup or claiming. */
   error: string | null;
   scanError: string | null;
-  authority: object;
+  authority: ScanLifetime;
   /** Last scanned block number */
   lastScannedBlock: bigint | null;
   /** The latest scan completed across the configured settlement networks. */
