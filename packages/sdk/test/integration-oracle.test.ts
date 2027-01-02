@@ -140,13 +140,14 @@ async function deployContract(
 }
 
 // Build compliance public inputs matching the Oracle's _validateComplianceInputs layout
-function buildCompliancePublicInputs(subject: Address, jurisdictionId: number): Hex {
-  const now = Math.floor(Date.now() / 1000);
+async function buildCompliancePublicInputs(subject: Address, jurisdictionId: number): Promise<Hex> {
+  // OracleLite simulates at latest, which can trail the wall clock between mined blocks.
+  const { timestamp } = await chainClient.getBlock({ blockTag: "latest" });
   const fields = [
     padHex(toHex(jurisdictionId), { size: 32 }),
     padHex("0xaabb", { size: 32 }), // provider_set_hash
     configHash,
-    padHex(toHex(now), { size: 32 }), // timestamp (must be within MAX_PROOF_AGE of block.timestamp)
+    padHex(toHex(timestamp), { size: 32 }), // timestamp (must be within MAX_PROOF_AGE of block.timestamp)
     padHex("0x01", { size: 32 }), // meets_threshold
     padHex(subject.toLowerCase() as Hex, { size: 32 }), // submitter
   ];
@@ -267,7 +268,7 @@ describe("ERC8262Verifier (anvil)", () => {
 
   it("verifyProof returns true with AlwaysPassVerifier", async () => {
     const fakeProof = randomProofWord();
-    const publicInputs = buildCompliancePublicInputs(ALICE, 0);
+    const publicInputs = await buildCompliancePublicInputs(ALICE, 0);
 
     const valid = await verifierClient.verifyProof(PROOF_TYPES.COMPLIANCE, fakeProof, publicInputs);
     expect(valid).toBe(true);
@@ -277,8 +278,8 @@ describe("ERC8262Verifier (anvil)", () => {
     const proofTypes = [PROOF_TYPES.COMPLIANCE, PROOF_TYPES.COMPLIANCE];
     const proofs = [randomProofWord(), randomProofWord()];
     const publicInputs = [
-      buildCompliancePublicInputs(ALICE, 0),
-      buildCompliancePublicInputs(ALICE, 0),
+      await buildCompliancePublicInputs(ALICE, 0),
+      await buildCompliancePublicInputs(ALICE, 0),
     ];
 
     const valid = await verifierClient.verifyProofBatch(proofTypes, proofs, publicInputs);
@@ -287,7 +288,7 @@ describe("ERC8262Verifier (anvil)", () => {
 
   it("verifyProofAtVersion returns true for version 1", async () => {
     const fakeProof = randomProofWord();
-    const publicInputs = buildCompliancePublicInputs(ALICE, 0);
+    const publicInputs = await buildCompliancePublicInputs(ALICE, 0);
 
     const valid = await verifierClient.verifyProofAtVersion(
       PROOF_TYPES.COMPLIANCE,
@@ -326,7 +327,7 @@ describe("ERC8262Oracle (anvil)", () => {
 
   it("submitCompliance creates an attestation", async () => {
     const fakeProof = randomProofWord();
-    const publicInputs = buildCompliancePublicInputs(ALICE, 0);
+    const publicInputs = await buildCompliancePublicInputs(ALICE, 0);
     const providerSetHash = padHex("0xaabb", { size: 32 }) as Hex;
 
     const publicClient = createPublicClient({ chain: foundry, transport: http(ANVIL_URL) });
@@ -389,7 +390,7 @@ describe("ERC8262Oracle (anvil)", () => {
     expect(await oracleClient.isValidProviderSetHash(configHash, bound)).toBe(true);
     expect(await oracleClient.isValidProviderSetHash(configHash, unbound)).toBe(false);
     expect(await oracleClient.isRevokedProviderSetHash(configHash, unbound)).toBe(false);
-    const publicInputs = buildCompliancePublicInputs(ALICE, 0).replace(
+    const publicInputs = (await buildCompliancePublicInputs(ALICE, 0)).replace(
       bound.slice(2),
       unbound.slice(2),
     ) as Hex;
@@ -436,7 +437,7 @@ describe("OracleLite parity (anvil)", () => {
   beforeAll(async () => {
     const publicClient = createPublicClient({ chain: foundry, transport: http(ANVIL_URL) });
     const fakeProof = randomProofWord();
-    const publicInputs = buildCompliancePublicInputs(ALICE, 0);
+    const publicInputs = await buildCompliancePublicInputs(ALICE, 0);
     const providerSetHash = padHex("0xaabb", { size: 32 }) as Hex;
 
     const txHash = await oracleClient.submitCompliance({
@@ -489,7 +490,7 @@ describe("OracleLite parity (anvil)", () => {
 
   it("verifyProof succeeds with AlwaysPassVerifier", async () => {
     const fakeProof = randomProofWord();
-    const publicInputs = buildCompliancePublicInputs(ALICE, 0);
+    const publicInputs = await buildCompliancePublicInputs(ALICE, 0);
     const providerSetHash = padHex("0xaabb", { size: 32 });
 
     const result = await oracleLite.verifyProof(
