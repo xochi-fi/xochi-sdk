@@ -12,8 +12,54 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The title only controls whether we spend a runner on classification.
+  # Other PRs and main go directly to the full suite. Never run PR code here.
+  recipient-docs:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.author_association == 'MEMBER' ||
+       github.event.pull_request.author_association == 'OWNER') &&
+      github.actor == github.event.pull_request.user.login &&
+      github.triggering_actor == github.actor &&
+      startsWith(github.event.pull_request.title, 'docs(recipient):')
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v7
+        id: checkout
+        continue-on-error: true
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - name: Check both the PR diff and the tested merge using the base script
+        id: classify
+        if: steps.checkout.outcome == 'success'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scope=full
+          if git cat-file blob "$BASE:.github/scripts/recipient_docs.py" > "$RUNNER_TEMP/scope.py" &&
+             result=$(python3 -I "$RUNNER_TEMP/scope.py"); then
+            case "$result" in
+              recipient|evidence) scope=$result ;;
+            esac
+          fi
+          echo "Recipient documentation scope: $scope"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
   # @xochi/sdk (packages/sdk). The job key stays `check`.
   check:
+    needs: recipient-docs
+    # Override implicit success() for skipped/failed classification. Only
+    # explicitly proven scopes can omit a job, never empty or unknown outputs.
+    if: &full-ci >-
+      ${{ !cancelled() && (needs.recipient-docs.result != 'success' ||
+      (needs.recipient-docs.outputs.scope != 'recipient' && needs.recipient-docs.outputs.scope != 'evidence')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,50 +95,69 @@ jobs:
   # in `integration`; its typecheck covers the daemon, which is not in the tarball.
   # Provider's PKCS#11 signer runs against a real SoftHSM token;
   # XOCHI_REQUIRE_SOFTHSM turns a missing module into a failure, not a skip.
-  package:
-    name: ${{ matrix.ws }}
+  # A job-level skip happens before matrix expansion. Keep three named
+  # checks even when skipped, sharing the same steps as the former matrix.
+  client:
+    needs: recipient-docs
+    if: *full-ci
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        ws: [client, widget-lib, provider]
-    steps:
+    env:
+      WS: client
+    steps: &package-steps
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
 
       - name: Build @xochi/signer (the client reads its .d.ts)
-        if: matrix.ws == 'client'
+        if: env.WS == 'client'
         run: npm run build -w @xochi/signer
 
       - name: Install SoftHSM (provider PKCS#11 tests)
-        if: matrix.ws == 'provider'
+        if: env.WS == 'provider'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends softhsm2
 
       - name: Format
-        run: npm run format:check -w @xochi/${{ matrix.ws }}
+        run: npm run format:check -w @xochi/${{ env.WS }}
 
       - name: Typecheck
-        run: npm run typecheck -w @xochi/${{ matrix.ws }}
+        run: npm run typecheck -w @xochi/${{ env.WS }}
 
       - name: Unit tests
         env:
-          XOCHI_REQUIRE_SOFTHSM: ${{ matrix.ws == 'provider' && '1' || '' }}
-          SOFTHSM2_MODULE: ${{ matrix.ws == 'provider' && '/usr/lib/softhsm/libsofthsm2.so' || '' }}
-        run: npm test -w @xochi/${{ matrix.ws }}
+          XOCHI_REQUIRE_SOFTHSM: ${{ env.WS == 'provider' && '1' || '' }}
+          SOFTHSM2_MODULE: ${{ env.WS == 'provider' && '/usr/lib/softhsm/libsofthsm2.so' || '' }}
+        run: npm test -w @xochi/${{ env.WS }}
 
       - name: Ramp schema matches its zod source
-        if: matrix.ws == 'client'
+        if: env.WS == 'client'
         run: |
           npm run generate:ramp -w @xochi/client
           git diff --exit-code -- packages/client/ramp/contract.schema.json
 
       - name: Build
-        run: npm run build -w @xochi/${{ matrix.ws }}
+        run: npm run build -w @xochi/${{ env.WS }}
 
       - name: Verify package contents
-        run: npm pack --dry-run -w @xochi/${{ matrix.ws }}
+        run: npm pack --dry-run -w @xochi/${{ env.WS }}
+
+  widget-lib:
+    needs: recipient-docs
+    if: *full-ci
+    runs-on: ubuntu-latest
+    env:
+      WS: widget-lib
+    steps: *package-steps
+
+  provider:
+    needs: recipient-docs
+    if: *full-ci
+    runs-on: ubuntu-latest
+    env:
+      WS: provider
+    steps: *package-steps
 
   widget:
+    needs: recipient-docs
+    if: *full-ci
     name: Complete widget and isolated consumer
     runs-on: ubuntu-latest
     steps:
@@ -118,6 +183,8 @@ jobs:
   # The widget's layout checks in Playwright's Chromium against the shipped
   # stylesheet (touch hit areas). Missing Chromium fails, not skips.
   widget-browser:
+    needs: recipient-docs
+    if: *full-ci
     name: Widget layout (Chromium)
     runs-on: ubuntu-24.04
     steps:
@@ -139,6 +206,8 @@ jobs:
   # ERC-8262 on anvil, the reference daemon on a SoftHSM key, the issuer as its
   # own process and the widget's 0x04 flow. Missing tools fail, not skip.
   issuer:
+    needs: recipient-docs
+    if: *full-ci
     name: issuer
     runs-on: ubuntu-latest
     steps:
@@ -190,6 +259,8 @@ jobs:
             'test ! -e packages/issuer/test && test ! -e packages/sdk/src && test -z "$(find . -path ./node_modules -prune -o -name "*.keystore.json" -print)"'
 
   peer-compatibility:
+    needs: recipient-docs
+    if: *full-ci
     name: Peer package compatibility
     runs-on: ubuntu-latest
     defaults:
@@ -213,6 +284,8 @@ jobs:
   # vector check is the gate that matters; a regenerated vector is a wire change
   # (packages/spec/README.md "Who is authoritative").
   protocol:
+    needs: recipient-docs
+    if: *full-ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -263,6 +336,8 @@ jobs:
   # reduction, and every Schnorr verdict through bb.js). Its own package and lockfile,
   # not a workspace, so the ~850 MB of SDK never reaches the other jobs.
   aztec-crosscheck:
+    needs: recipient-docs
+    if: *full-ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -280,6 +355,10 @@ jobs:
           npm run crosscheck
 
   recipient-tool:
+    needs: recipient-docs
+    # README and CHANGELOG ship in the tarball. EVIDENCE is operator guidance.
+    if: >-
+      ${{ !cancelled() && (needs.recipient-docs.result != 'success' || needs.recipient-docs.outputs.scope != 'evidence') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -358,6 +437,8 @@ jobs:
   # in-repo packages, built here first. Network-free; the fork test (`npm run test:fork`,
   # anvil + Alto + Riddler's item 416 fork fixture) runs by hand, see its README.
   stealth-claim-tool:
+    needs: recipient-docs
+    if: *full-ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -390,6 +471,8 @@ jobs:
   # own package and lockfile, not a workspace, so the Aztec SDK never reaches the other jobs. The
   # CLI compiles the same sources through tools/recipient/src/core (recipient-tool job above).
   recipient-core:
+    needs: recipient-docs
+    if: *full-ci
     # Playwright 1.59.1 has no Chromium build for ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     steps:
@@ -413,6 +496,8 @@ jobs:
           npm pack --dry-run --ignore-scripts
 
   python-conformance:
+    needs: recipient-docs
+    if: *full-ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -431,6 +516,8 @@ jobs:
           uv run pytest -q
 
   go-conformance:
+    needs: recipient-docs
+    if: *full-ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -444,6 +531,8 @@ jobs:
         run: go test ./...
 
   rust-conformance:
+    needs: recipient-docs
+    if: *full-ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -459,6 +548,7 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     needs: check
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
