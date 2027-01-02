@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.23.1] - 2027-01-02
+
 Pins `@xochi/client` 0.18.0, which refuses late signatures and expired orders.
 
 ### Fixed
