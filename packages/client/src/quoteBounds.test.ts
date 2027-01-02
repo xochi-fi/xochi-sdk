@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from "vitest";
+import retryVectors from "../../../proofs/quoteBounds/vectors.json";
 import {
   amountAboveMaximumRetry,
   formatBaseUnits,
@@ -111,6 +112,12 @@ describe("decline wire fields", () => {
     }
   });
 
+  it.each([0, -1, null, "100", Infinity, NaN])("rejects malformed USD caps (%s)", (bad) => {
+    expect(isQuoteResponseWire(decline({ max_from_amount: "100", max_order_usd: bad }))).toBe(
+      false,
+    );
+  });
+
   it("keeps well-formed hints on the transport's path", () => {
     const raw: unknown = decline({
       max_order_usd: 250,
@@ -173,6 +180,23 @@ describe("amountAboveMaximumRetry", () => {
   const DECLINED_RAXOL = 164_000n * 10n ** 18n;
   const over = 10n ** 30n;
 
+  it.each(retryVectors)(
+    "matches Lean selection for declined=$declined, unit=$unit, converted USD=$usd",
+    ({ declined, unit, usd, expected }) => {
+      const retry = amountAboveMaximumRetry({
+        quote: quote({
+          maxFromAmount: unit?.toString(),
+          // A positive sub-unit USD cap converts to zero at this price.
+          maxOrderUsd: usd === 0 ? 0.5 : (usd ?? undefined),
+        }),
+        fromDecimals: 0,
+        fromPriceUsd: 1,
+        fromAmount: BigInt(declined),
+      });
+      expect(retry?.units ?? null).toBe(expected === null ? null : BigInt(expected));
+    },
+  );
+
   it("retries 0.3% under max_from_amount on the no-leg pair-cap refusal", () => {
     const retry = amountAboveMaximumRetry({
       quote: quote({ maxFromAmount: RAXOL_MAX_STRING, maxOrderUsd: 250 }),
@@ -234,6 +258,31 @@ describe("amountAboveMaximumRetry", () => {
       }),
     ).toEqual({ units: 594_000_000n, source: "max_order_usd" });
   });
+
+  it.each([
+    ["1", 100, null],
+    ["100", 1, null],
+    ["100", 0.5, null],
+    ["100", 100, { units: 99n, source: "max_from_amount" }],
+    ["2", 100, { units: 1n, source: "max_from_amount" }],
+    ["100", 2, { units: 1n, source: "max_order_usd" }],
+  ] as const)(
+    "respects both caps at max_from_amount=%s and max_order_usd=%s",
+    (maxFromAmount, maxOrderUsd, expected) => {
+      expect(
+        amountAboveMaximumRetry({
+          quote: mapQuoteResponse(
+            QuoteResponseSchema.parse(
+              decline({ max_from_amount: maxFromAmount, max_order_usd: maxOrderUsd }),
+            ),
+          ),
+          fromDecimals: 0,
+          fromPriceUsd: 1,
+          fromAmount: 200n,
+        }),
+      ).toEqual(expected);
+    },
+  );
 
   it("reads max_from_amount unless the cap is on the destination leg", () => {
     const input = { fromDecimals: RAXOL_DECIMALS, fromAmount: DECLINED_RAXOL };

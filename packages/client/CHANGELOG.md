@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- `amountAboveMaximumRetry` stays under every cap that applies. A cap that leaves nothing to send after its margin now returns `null`; it used to be skipped, so the retry could exceed it.
+
 ## [0.18.0] - 2027-01-02
 
 **Every app that calls `execute`, with or without the state machine, should pass the new `canSend` check on the first send.** Without it, `execute` still sends an order that has expired. Example: README, ["Last check before sending"](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/client/README.md#last-check-before-sending).

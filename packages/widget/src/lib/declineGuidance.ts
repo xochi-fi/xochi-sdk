@@ -96,8 +96,8 @@ export function truncateServedReason(reason: string): string {
  * A served USD figure fit to drive copy and a one-tap pre-fill, or null.
  * The upper bound rejects nonsense magnitudes (a hostile or corrupt quote):
  * no real route minimum is near $1M, and beyond ~1e21 `toFixed` would emit
- * scientific notation into the pay field. Out of bounds means absent, which
- * R7 already handles as the figure-less CTA.
+ * scientific notation into the pay field. An unsupported maximum blocks the
+ * retry even when a separate unit cap is available.
  */
 const MAX_PLAUSIBLE_USD = 1_000_000;
 function plausibleUsd(value: number | undefined): number | null {
@@ -214,15 +214,10 @@ export function amountTooLargeGuidance(input: {
         ? 1
         : undefined;
   const quote = input.quote;
+  // A supplied ceiling outside our supported range cannot safely be ignored.
+  if (quote?.maxOrderUsd !== undefined && plausibleUsd(quote.maxOrderUsd) === null) return null;
   const retry = amountAboveMaximumRetry({
-    quote: quote
-      ? {
-          errorCategory: quote.errorCategory,
-          maxFromAmount: quote.maxFromAmount,
-          limitLeg: quote.limitLeg,
-          maxOrderUsd: plausibleUsd(quote.maxOrderUsd) ?? undefined,
-        }
-      : null,
+    quote,
     fromDecimals: input.fromDecimals,
     fromPriceUsd: price,
     fromAmount: parseBaseUnits(input.fromAmount) ?? 0n,

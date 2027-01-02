@@ -493,7 +493,7 @@ describe("Candidate D swap card", () => {
     fireEvent.change(payAmount(), { target: { value: "20" } });
     const max = await screen.findByRole(
       "button",
-      { name: /^Set to the most this route fills: [\d.]+ USDC$/ },
+      { name: "Set to the most this route fills: 14.955 USDC" },
       WAIT,
     );
     expect(max.textContent).toBe("Max");
@@ -503,16 +503,80 @@ describe("Candidate D swap card", () => {
     // One way to take the maximum, not two.
     expect(screen.queryByRole("button", { name: /^Try a smaller amount/ })).toBeNull();
     fireEvent.click(max);
-    await waitFor(() => expect(Number(payAmount().value)).toBeLessThan(15), WAIT);
-    expect(Number(payAmount().value)).toBeGreaterThan(14.9);
+    await waitFor(() => expect(payAmount().value).toBe("14.955"), WAIT);
     cleanup();
 
     // Classic keeps its retry and draws no Max.
     vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body: declinedMax() } }));
     await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 125_430_000n });
     fireEvent.change(payAmount(), { target: { value: "20" } });
-    await screen.findByRole("button", { name: /^Try a smaller amount: [\d.]+ USDC$/ }, WAIT);
+    const retry = await screen.findByRole(
+      "button",
+      { name: "Try a smaller amount: 14.955 USDC" },
+      WAIT,
+    );
+    fireEvent.click(retry);
+    await waitFor(() => expect(payAmount().value).toBe("14.955"), WAIT);
     expect(screen.queryByRole("button", { name: /^Set to the most this route fills/ })).toBeNull();
+  });
+
+  it.each([
+    ["candidate-d", "1", 10],
+    ["candidate-d", "15000000", 0.000001],
+    ["classic", "15000000", 0.0000005],
+    ["candidate-d", "15000000", 1_000_000.01],
+    ["classic", "15000000", 1_000_000.01],
+    ["classic", undefined, undefined],
+  ] as const)(
+    "%s offers no retry for unit cap %s and USD cap %s",
+    async (look, max_from_amount, max_order_usd) => {
+      const body = {
+        ...declinedMax(),
+        error: "Amount above the maximum for this trade.",
+        max_from_amount,
+        max_order_usd,
+      };
+      vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body } }));
+      await renderTrade(look === "candidate-d" ? <SwapPanelD /> : <SwapPanel />, {
+        connected: true,
+        tokenBalance: 125_430_000n,
+      });
+      fireEvent.change(payAmount(), { target: { value: "20" } });
+      await screen.findByText(
+        /Amount too large for this route/i,
+        { selector: ".error-title" },
+        WAIT,
+      );
+      expect(
+        screen.queryByRole("button", {
+          name: /^(Set to the most this route fills|Try a smaller amount)/,
+        }),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain("This route fills up to");
+      expect(payAmount().value).toBe("20");
+    },
+  );
+
+  it("shows and fills one origin unit under a destination USD cap", async () => {
+    const body = {
+      ...declinedMax(),
+      error: "Amount above the maximum for this trade.",
+      leg: "destination",
+      max_from_amount: "1",
+      max_to_amount: "1",
+      max_order_usd: 0.000002,
+    };
+    vi.stubGlobal("fetch", apiStub({ "/api/intent/quote": { body } }));
+    await renderTrade(<SwapPanel />, { connected: true, tokenBalance: 125_430_000n });
+    fireEvent.change(payAmount(), { target: { value: "20" } });
+    const retry = await screen.findByRole(
+      "button",
+      { name: "Try a smaller amount: 0.000001 USDC" },
+      WAIT,
+    );
+    expect(payAmount().value).toBe("20");
+    fireEvent.click(retry);
+    await waitFor(() => expect(payAmount().value).toBe("0.000001"), WAIT);
   });
 
   it("reads the To balance with its chain, as classic does", async () => {

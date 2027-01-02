@@ -1,0 +1,19 @@
+[
+  { "declined": 200, "unit": null, "usd": null, "expected": null },
+  { "declined": 200, "unit": 1, "usd": 100, "expected": null },
+  { "declined": 200, "unit": 100, "usd": 1, "expected": null },
+  { "declined": 200, "unit": 100, "usd": 0, "expected": null },
+  { "declined": 200, "unit": 2, "usd": 100, "expected": 1 },
+  { "declined": 200, "unit": 100, "usd": 2, "expected": 1 },
+  { "declined": 200, "unit": 100, "usd": 100, "expected": 99 },
+  { "declined": 200, "unit": 100, "usd": null, "expected": 99 },
+  { "declined": 200, "unit": null, "usd": 100, "expected": 99 },
+  { "declined": 99, "unit": 100, "usd": 100, "expected": null },
+  { "declined": 98, "unit": 100, "usd": null, "expected": null },
+  { "declined": 100, "unit": null, "usd": 100, "expected": 99 },
+  { "declined": 0, "unit": 2, "usd": 2, "expected": null },
+  { "declined": 10001, "unit": 10000, "usd": null, "expected": 9970 },
+  { "declined": 10001, "unit": null, "usd": 10000, "expected": 9900 },
+  { "declined": 10001, "unit": 9999, "usd": 10000, "expected": 9900 },
+  { "declined": 10001, "unit": 10000, "usd": 9999, "expected": 9899 }
+]
