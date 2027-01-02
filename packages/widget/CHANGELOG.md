@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A render failure in Candidate D’s wallet picker leaves Trade and its providers mounted. The picker offers one retry per opening without repeating the connection request.
+
 ## [0.23.0] - 2027-01-01
 
 ### Added

@@ -331,6 +331,22 @@ const verify = (label, command, args) => {
     return "failed";
   }
 };
+// Resolve from the packed widget's RainbowKit, including any nested install.
+// Cuer 0.0.3 requests a zero border and current qr rejects it while rendering.
+verify("RainbowKit desktop QR", "node", [
+  "--input-type=module",
+  "-e",
+  `import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+const widget = createRequire(import.meta.resolve('@xochi/widget/package.json'));
+const rainbow = createRequire(widget.resolve('@rainbow-me/rainbowkit'));
+const { Cuer } = await import(pathToFileURL(rainbow.resolve('cuer')).href);
+const qr = createElement(Cuer.Root, { value: 'offline', errorCorrection: 'medium' }, createElement(Cuer.Cells));
+assert.match(renderToStaticMarkup(qr), /<svg[^>]*>.*<path[^>]+d="M/);`,
+]);
 console.log(
   run("node", [
     "--input-type=module",
