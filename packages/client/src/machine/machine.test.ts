@@ -1114,6 +1114,26 @@ describe("one signature (no origin pull)", () => {
       expect(s.model.sign).toBeNull();
     });
 
+    it("does not take the order back on a withheld resend", () => {
+      const { s, exec } = executing();
+      const wait = s.send(busy(exec.flow, nowSec(s) + 5));
+      const resent = s.send(
+        { type: "TimerFired", timer: "execute" },
+        only(timerSet(wait, "execute")),
+      );
+      s.send({
+        type: "ExecuteReplied",
+        flow: only(apiCalls(resent, "execute")).flow,
+        withheld: true,
+        result: { ok: false, error: { rejected: false, value: null, detail: "before fetch" } },
+      });
+      // The first send reached the Worker, so only polling can settle it.
+      expect(s.intent.status).toBe("executing");
+      expect(s.intent.reconciling).toBe(true);
+      expect(s.model.submittedAt).not.toBeNull();
+      expect(s.model.poll?.stopped).toBe(false);
+    });
+
     it("stops after three resends: not sent yet, still polling, no Retry", () => {
       const { s, exec } = executing();
       let flow = exec.flow;
@@ -1590,7 +1610,8 @@ describe("two signatures (origin pull)", () => {
 
   it("re-arms step 2 when the deep-link prompt never comes back", () => {
     const s = new Session(ctx({}, { stepwise: true }));
-    s.quoteWith(pulled());
+    // Retry needs a quote that outlives the 90-second prompt.
+    s.quoteWith({ ...pulled(), expiry: new Date(T0 + 300_000).toISOString() });
     const prompt = signIntent(s);
     s.send({
       type: "SignReplied",

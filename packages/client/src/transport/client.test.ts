@@ -833,6 +833,36 @@ describe("execute: single attempt, structured backpressure errors", () => {
     expect((err as ApiError).retryAfter).toBeUndefined();
   });
 
+  it.each([-1, 0, 1])(
+    "guards execute at fetch after auth preparation (deadline %i ms)",
+    async (offset) => {
+      const end = 30_000;
+      let now = end - 1;
+      const { c, calls } = client(
+        () => json({ success: true, intent_id: "intent-1", status: "executing" }),
+        {
+          getAuthToken: () => {
+            now = end + offset;
+            return null;
+          },
+        },
+      );
+      const sending = c.execute(execRequest, { canSend: () => now < end });
+      if (offset >= 0) await expect(sending).rejects.toMatchObject({ name: "AbortError" });
+      else expect((await sending).success).toBe(true);
+      expect(calls).toHaveLength(offset < 0 ? 1 : 0);
+    },
+  );
+
+  it.each([true, false])("never sends on an async canSend (resolves %s)", async (answer) => {
+    const { c, calls } = client(() =>
+      json({ success: true, intent_id: "intent-1", status: "executing" }),
+    );
+    const canSend = (async () => answer) as unknown as () => boolean;
+    await expect(c.execute(execRequest, { canSend })).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toHaveLength(0);
+  });
+
   it("sends the snake_case body to /api/intent/execute", async () => {
     const { c, calls } = client(() =>
       json({ success: true, intent_id: "intent-1", status: "executing" }),
