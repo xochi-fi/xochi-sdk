@@ -9,34 +9,41 @@ Other packages: [package chooser](https://github.com/xochi-fi/xochi-sdk#packages
 ## Install
 
 ```bash
-npm install @xochi/sdk
+npm install @xochi/sdk viem
 ```
 
 Peer dependency: `viem@^2.22.12`. ESM-only; `require()` works on Node 22.12+.
 
-The root entry pulls `@noir-lang/noir_js` and `@aztec-foundation/bb.js` (several MB of WASM). These subpaths don't: `@xochi/sdk/tiers`, `@xochi/sdk/scoring`, `@xochi/sdk/constants`, `@xochi/sdk/abis`, `@xochi/sdk/oracle-lite`.
+The root entry pulls `@noir-lang/noir_js` and `@aztec-foundation/bb.js` (several MB of WASM). Light entry points: `@xochi/sdk/tiers`, `@xochi/sdk/scoring`, `@xochi/sdk/constants`, `@xochi/sdk/abis`, `@xochi/sdk/oracle-lite`, `@xochi/sdk/deployments`.
 
 ## Quick start
 
 ```typescript
-import { ERC8262Prover } from "@xochi/sdk";
+import { ERC8262Prover, getDeployment, type ComplianceInput } from "@xochi/sdk";
 import { BundledCircuitLoader } from "@xochi/sdk/node";
 
-// publicClient: any viem client on the Oracle's chain; proofs are dated from it
+// publicClient is a viem client on Base Sepolia. It supplies the proof timestamp.
+const { providerConfig } = getDeployment(84532);
+const provider = providerConfig.providerSetHashes?.find((set) => set.label === "provider-1-single");
+if (!provider) throw new Error("Provider 1 is not bound to this config");
 const prover = new ERC8262Prover(new BundledCircuitLoader(), { client: publicClient });
 
-const result = await prover.proveCompliance({
-  score: 25, // or { signals: [25, 30], weights: [50, 50], providerIds: ["1", "2"] }
+const complianceInput: ComplianceInput = {
+  score: 25, // provider 1, on a 0–100 scale
   jurisdictionId: 0, // EU
-  providerSetHash: "0x14b6becf...",
+  providerSetHash: provider.hash,
+  configHash: providerConfig.configHash,
   submitter: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", // the on-chain msg.sender
-});
+};
+const result = await prover.proveCompliance(complianceInput);
 
 // result.proofHex and result.publicInputsHex are ready for on-chain submission
 const valid = await prover.verify("compliance", result.proof, result.publicInputs);
 
 await prover.destroy();
 ```
+
+For multiple providers, replace `score` with e.g. `{ signals: [25, 30], weights: [50, 50], providerIds: ["1", "2"] }` and use the matching provider set and config. See [input builders](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/signed-proofs.md#input-builders).
 
 ## Proof types
 
@@ -52,7 +59,7 @@ await prover.destroy();
 | 0x08 | Risk Score Signed       | `risk_score_signed`       | 12            | `proveRiskScoreSigned()`       | Risk score with provider-signed signals       |
 | 0x09 | Compliance Multi-Signed | `compliance_multi_signed` | 14            | `proveComplianceMultiSigned()` | M-of-N provider signatures (up to 5 slots)    |
 
-Ids, circuit names and public-input counts match ERC-8262's `ProofTypes` constants 1:1 (`PROOF_TYPES`, `proofTypeToCircuit`, `circuitToProofType`, `PUBLIC_INPUT_COUNTS`). Every circuit takes `submitter` as a public input; PATTERN's 7th is `settlement_root` (see [settlement splitting](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/onchain.md#settlement-splitting-xip-1)); the signed types bind `chain_id` and `oracle_address` into the digest the provider signs, each under its own domain tag, and expose the signed timestamp as a public input. Every circuit carries a proof timestamp ([Proof timestamps](#proof-timestamps)); for RISK_SCORE (input 7, before `submitter`) and PATTERN (input 7, after `settlement_root`) it is the builder's optional `timestamp`. `0x0a` is reserved for a future `compliance_multi_signed_large` (N > 5).
+IDs, circuit names and public-input counts match ERC-8262's `ProofTypes` (`PROOF_TYPES`, `proofTypeToCircuit`, `circuitToProofType`, `PUBLIC_INPUT_COUNTS`). Every circuit exposes `submitter` and a [proof timestamp](#proof-timestamps). RISK_SCORE and PATTERN take an optional `timestamp` at public input index 7 (zero-based). It precedes `submitter` in RISK_SCORE and follows [`settlement_root`](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/sdk/docs/onchain.md#settlement-splitting-xip-1) in PATTERN. Each signed type uses its own domain tag and binds `chain_id`, `oracle_address` and the signed timestamp in the provider digest. `0x0a` is reserved for `compliance_multi_signed_large` (N > 5).
 
 ## Proof timestamps
 
@@ -77,26 +84,23 @@ Check proofs at the latest block: a chain stamp is at or below the latest block'
 
 ## Provider-signed proofs
 
-The signed types (`0x07`, `0x08`, `0x09`) prove over signals signed by [`@xochi/provider`](https://github.com/xochi-fi/xochi-sdk/tree/main/packages/provider#readme); this package does not depend on it:
+The signed types (`0x07`, `0x08`, `0x09`) prove over signals signed by [`@xochi/provider`](https://github.com/xochi-fi/xochi-sdk/tree/main/packages/provider#readme); this package does not depend on it. For 0x07, replace `proveCompliance` in the [quick start](#quick-start) with the call below and verify with `"compliance_signed"`. The provider must have signed the same `complianceInput`, timestamp, chain ID and Oracle address.
 
 ```typescript
 const result = await prover.proveComplianceSigned({
-  score: 25,
-  jurisdictionId: 0,
-  providerSetHash: "0x...",
-  submitter: account.address,
-  timestamp: signedTimestamp, // MUST equal what was signed; see Proof timestamps
-  chainId: 1n, // MUST equal what was signed
-  oracleAddress: "0x...", // MUST equal what was signed
+  ...complianceInput,
+  timestamp: String(signedTimestamp), // signed Unix seconds, see Proof timestamps
+  chainId,
+  oracleAddress,
   signedBundle: signed, // from signSignals, for proofType 0x07
 });
 ```
 
 ## Deployments and proof bundles
 
-Chain IDs and Oracle addresses come from ERC-8262's published `deployments/<chainId>.json`, never from literals. `getDeployment(chainId)` returns the copy vendored in this package and throws `DeploymentNotPublishedError` for a chain ERC-8262 has not published. Base Sepolia `84532` and Ethereum Sepolia `11155111` carry the `erc8262-testnet-v4` deployment (the deploy of ERC-8262 `audit-candidate-1`, records at ERC-8262 `b44215b`: Oracle `0x8d4C0fE05503Fb2e693bC315fe617BB675A10557`, schema 2, which binds `provider_set_hash` to the config and refuses single-provider 0x01 / 0x07 where the jurisdiction's multi-provider floor is above 1: US, SG, UAE); Base `8453` stays unpublished until the audited mainnet deploy. `parseDeployment(json, chainId)` validates an address file for a supported chain (zod, schema version 1 or 2; version 2 adds `providerConfig.providerSetHashes`). `computeProviderSetHash`, `computeConfigHash` and `canonicalProviderSetHash` compute ERC-8262's `provider_set_hash` and `config_hash`. Both are also on the light `@xochi/sdk/deployments` subpath.
+Chain IDs and Oracle addresses come from ERC-8262's published `deployments/<chainId>.json`, never from literals. `getDeployment(chainId)` returns the copy vendored in this package and throws `DeploymentNotPublishedError` for a chain ERC-8262 has not published. Base Sepolia `84532` and Ethereum Sepolia `11155111` carry the `erc8262-testnet-v4` deployment (the deploy of ERC-8262 `audit-candidate-1`, records at ERC-8262 `b44215b`: Oracle `0x8d4C0fE05503Fb2e693bC315fe617BB675A10557`, schema 2, which binds `provider_set_hash` to the config and refuses single-provider 0x01 / 0x07 where the jurisdiction's multi-provider floor is above 1: US, SG, UAE); Base `8453` stays unpublished until the audited mainnet deploy. `parseDeployment(json, chainId)` validates an address file for a supported chain (zod, schema version 1 or 2; version 2 adds `providerConfig.providerSetHashes`). `computeProviderSetHash`, `computeConfigHash` and `canonicalProviderSetHash` compute ERC-8262's `provider_set_hash` and `config_hash`. Import the hash helpers from `@xochi/sdk`. The light `@xochi/sdk/deployments` subpath exports `getDeployment` and `parseDeployment`.
 
-`ProofBundler` builds a submit-ready `ProofBundle` for `0x04` (credential), `0x07` and `0x09`, binding the deployment's chain and Oracle and refusing provider signers the deployment does not register; `submitBundle` sends it:
+`ProofBundler` builds a submit-ready `ProofBundle` for `0x04` (credential), `0x07` and `0x09`, binding the deployment's chain and Oracle and refusing provider signers the deployment does not register. `submitBundle` sends it with a viem `PublicClient` and a `WalletClient<Transport, Chain | undefined, Account>` on the deployment chain. The wallet account must match the proof’s submitter.
 
 ```typescript
 import { CredentialTree, ProofBundler, getDeployment, submitBundle } from "@xochi/sdk";

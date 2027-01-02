@@ -1,5 +1,5 @@
 /**
- * ERC8262Prover -- high-level proof generation for all 9 circuit types.
+ * ERC8262Prover -- high-level proof generation for the bundled circuits.
  */
 
 import { Noir } from "@noir-lang/noir_js";
@@ -122,8 +122,8 @@ export class ERC8262Prover {
    * also becomes a public input that the Oracle validates against
    * `_validSignerPubkeyHashes`.
    *
-   * Use this for jurisdictions where `JurisdictionConfig.requireSignedSignals`
-   * is true (US, SG); permissive jurisdictions (EU, UK) accept either variant.
+   * Where the Oracle requires multiple providers (US, SG, UAE), use
+   * `proveComplianceMultiSigned` instead. EU and UK also allow unsigned proofs.
    */
   async proveComplianceSigned(opts: ComplianceSignedInput): Promise<ProofResult> {
     const inputs = buildComplianceSignedInputs(opts);

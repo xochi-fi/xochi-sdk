@@ -45,4 +45,4 @@ The signed types take the `timestamp` the providers signed (date it from the cha
 
 ## Live demo
 
-`packages/sdk/scripts/demo-bundles.ts` produces and verifies each type against a published testnet deployment. It reads keys and API keys from files, never prints them, and takes addresses only from the deployment file (`getDeployment`, or `DEPLOYMENT_FILE`). Usage is in its header; until ERC-8262 broadcasts, `getDeployment` refuses and the script stops there.
+`packages/sdk/scripts/demo-bundles.ts` produces and verifies each type against a published testnet deployment. It reads keys and API keys from files, never prints them, and takes addresses only from the deployment file (`getDeployment`, or `DEPLOYMENT_FILE`). The script submits transactions from the holder’s account. Its header lists the required inputs for each proof type.

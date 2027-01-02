@@ -22,31 +22,11 @@ Not on npm: [`@xochi/issuer`](packages/issuer/README.md) (testnet credential iss
 
 ## Install
 
-```bash
-npm install @xochi/sdk viem        # ZK compliance proofs
-npm install @xochi/client          # trade API client
-npm install @xochi/widget-lib      # embed the widget
-```
-
-Each package README lists its peers and runtime requirements.
+For commands, peers and runtime requirements, see [SDK](packages/sdk/README.md#install), [trade client](packages/client/README.md#install) or [widget embed](packages/widget-lib/README.md#install).
 
 ## Quick start
 
-```typescript
-import { ERC8262Prover } from "@xochi/sdk";
-import { BundledCircuitLoader } from "@xochi/sdk/node";
-
-const prover = new ERC8262Prover(new BundledCircuitLoader(), { client: publicClient });
-const result = await prover.proveCompliance({
-  score: 25,
-  jurisdictionId: 0,
-  providerSetHash: "0x14b6becf...",
-  submitter: account.address, // the on-chain msg.sender
-});
-await prover.destroy();
-```
-
-More: [`@xochi/sdk` quick start](packages/sdk/README.md#quick-start), [embedding the widget](packages/widget-lib/README.md#usage), [the trade client](packages/client/README.md#transport).
+[Prove and verify compliance](packages/sdk/README.md#quick-start) · [Embed the widget](packages/widget-lib/README.md#usage) · [Call the trade API](packages/client/README.md#transport)
 
 ## Three kinds of signing
 
@@ -56,6 +36,6 @@ More: [`@xochi/sdk` quick start](packages/sdk/README.md#quick-start), [embedding
 
 ## Development
 
-Node 22.12+. `npm ci && npm run build && npm run typecheck && npm test` runs every workspace; add `-w @xochi/<name>` for one. Repo rules: [CLAUDE.md](CLAUDE.md). Vector authority: [`@xochi/spec`](packages/spec/README.md#who-is-authoritative).
+Node 22.22.2+. `npm ci && npm run build && npm run typecheck && npm test` runs every workspace. After building, use `npm test -w @xochi/<name>` for one. Repo rules: [CLAUDE.md](CLAUDE.md). Vector authority: [`@xochi/spec`](packages/spec/README.md#who-is-authoritative).
 
 Changelogs live in each `packages/<name>/CHANGELOG.md`. Security: [SECURITY.md](SECURITY.md). License: [MIT](LICENSE).
