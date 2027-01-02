@@ -23,17 +23,16 @@
 import {
   Component,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { useAccount, useConnect, type Connector } from "wagmi";
 import type { WalletDetailsParams } from "@rainbow-me/rainbowkit";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
-import { pairWallet } from "../../lib/walletPairing.js";
 import { buildQrSvg } from "../../lib/qr.js";
 import { isMobileUserAgent } from "../../lib/mobileWallet.js";
 
@@ -119,14 +118,14 @@ function WalletIcon({ wallet }: { wallet: PickerWallet }) {
       (resolved) => {
         if (live) setSrc(resolved);
       },
-      () => {
-        console.warn("[wallet-picker] icon did not load");
+      (error: unknown) => {
+        console.warn(`[wallet-picker] ${wallet.name} icon did not load`, error);
       },
     );
     return () => {
       live = false;
     };
-  }, [icon]);
+  }, [icon, wallet.name]);
   if (src === undefined) {
     return (
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
@@ -144,12 +143,12 @@ function PairingView({ pairing, onBack }: { pairing: Pairing; onBack: () => void
   const mobile = isMobileUserAgent();
   const backRef = useRef<HTMLButtonElement>(null);
   useEffect(() => backRef.current?.focus(), []);
-  const target = useMemo(() => {
-    if (uri === null) return null;
+  const { deepLink, qr } = useMemo(() => {
+    if (uri === null) return {};
     try {
       return mobile
-        ? (details?.mobile?.getUri?.(uri) ?? uri)
-        : buildQrSvg(details?.qrCode?.getUri(uri) ?? uri);
+        ? { deepLink: details?.mobile?.getUri?.(uri) ?? uri }
+        : { qr: buildQrSvg(details?.qrCode?.getUri(uri) ?? uri) };
     } catch {
       // React reports caught render errors to the root. Never pass it a pairing URI.
       throw new Error(PICKER_FAILURE);
@@ -157,28 +156,30 @@ function PairingView({ pairing, onBack }: { pairing: Pairing; onBack: () => void
   }, [details, mobile, uri]);
   return (
     <div className="cd-wallet-picker__pairing">
-      {target === null ? (
+      {uri === null ? (
         <p role="status">Preparing {wallet.name}…</p>
-      ) : typeof target === "string" ? (
+      ) : mobile ? (
         <>
           <p role="status">Approve in {wallet.name}.</p>
-          <a className="cd-wallet-picker__open" href={target}>
+          <a className="cd-wallet-picker__open" href={deepLink ?? uri}>
             Open {wallet.name}
           </a>
         </>
       ) : (
         <>
           <p role="status">Scan with {wallet.name} to connect.</p>
-          <svg
-            className="cd-wallet-picker__qr"
-            role="img"
-            aria-label={`QR code to connect ${wallet.name}`}
-            viewBox={`0 0 ${target.size} ${target.size}`}
-            shapeRendering="crispEdges"
-          >
-            <rect width={target.size} height={target.size} fill="#fff" />
-            <path d={target.path} fill="#000" />
-          </svg>
+          {qr && (
+            <svg
+              className="cd-wallet-picker__qr"
+              role="img"
+              aria-label={`QR code to connect ${wallet.name}`}
+              viewBox={`0 0 ${qr.size} ${qr.size}`}
+              shapeRendering="crispEdges"
+            >
+              <rect width={qr.size} height={qr.size} fill="#fff" />
+              <path d={qr.path} fill="#000" />
+            </svg>
+          )}
         </>
       )}
       <button ref={backRef} type="button" className="cd-wallet-picker__close" onClick={onBack}>
@@ -193,23 +194,20 @@ interface CandidateDWalletPickerProps {
   onClose: () => void;
 }
 
-export function CandidateDWalletPicker({ open, onClose }: CandidateDWalletPickerProps) {
-  const { isConnected } = useAccount();
-  useEffect(() => {
-    if (open && isConnected) onClose();
-  }, [isConnected, onClose, open]);
-
-  return open ? <PickerBoundary onClose={onClose} /> : null;
-}
-
 type OpenPickerProps = Pick<CandidateDWalletPickerProps, "onClose">;
 
 function PickerDialog({
   title,
+  firstRef,
   onClose,
   children,
-}: OpenPickerProps & { title: string; children: ReactNode }) {
+}: OpenPickerProps & {
+  title: string;
+  firstRef?: RefObject<HTMLButtonElement | null>;
+  children: ReactNode;
+}) {
   const trapRef = useFocusTrap<HTMLDivElement>();
+  useEffect(() => firstRef?.current?.focus(), [firstRef]);
   return createPortal(
     <div
       ref={trapRef}
@@ -238,19 +236,25 @@ function PickerDialog({
   );
 }
 
-// Only the picker owns this portal. A failed render drops its pairing listener
-// and mutation observer, without remounting Trade or changing the wallet.
-// One explicit return to the list per opening, never a replay of connect().
-class PickerBoundary extends Component<OpenPickerProps, { failed: boolean; retried: boolean }> {
+// Only the open picker can fail here. Use the same cleanup as Back and
+// offer one explicit return to the list without repeating the request.
+class PickerBoundary extends Component<
+  OpenPickerProps & { children: ReactNode; onFailure: () => void },
+  { failed: boolean; retried: boolean }
+> {
   state = { failed: false, retried: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
+  componentDidCatch() {
+    this.props.onFailure();
+  }
+
   render() {
     const { onClose } = this.props;
-    if (!this.state.failed) return <WalletChooser onClose={onClose} />;
+    if (!this.state.failed) return this.props.children;
     return (
       <PickerDialog title="Connect wallet" onClose={onClose}>
         <p role="alert">{PICKER_FAILURE}</p>
@@ -268,62 +272,79 @@ class PickerBoundary extends Component<OpenPickerProps, { failed: boolean; retri
   }
 }
 
-function WalletChooser({ onClose }: OpenPickerProps) {
-  const { connectors, connect, connectAsync, error, isPending, reset, variables } = useConnect();
-  const attempt = useRef<AbortController | null>(null);
-  const [failed, setFailed] = useState(false);
+function WalletRows({
+  connectors,
+  row,
+}: {
+  connectors: readonly PickerConnector[];
+  row: (wallet: PickerWallet, index: number) => ReactNode;
+}) {
+  const { recommended, more } = useMemo(() => pickerWallets(connectors), [connectors]);
+  return (
+    <>
+      <div className="cd-wallet-picker__rows">{recommended.map(row)}</div>
+      {more.length > 0 && (
+        <details className="cd-wallet-picker__more">
+          <summary>More wallets</summary>
+          <div className="cd-wallet-picker__rows">
+            {more.map((wallet, i) => row(wallet, recommended.length + i))}
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
+export function CandidateDWalletPicker({ open, onClose }: CandidateDWalletPickerProps) {
+  const { isConnected } = useAccount();
+  const { connectors, connect, error, isPending, reset, variables } = useConnect();
   const firstRef = useRef<HTMLButtonElement>(null);
   const [pairing, setPairing] = useState<Pairing | null>(null);
 
   useEffect(() => {
-    if (pairing === null) firstRef.current?.focus();
-  }, [pairing]);
+    if (open && isConnected) onClose();
+  }, [isConnected, onClose, open]);
+  // A closed picker forgets an unfinished attempt, so reopening starts clean.
+  useEffect(() => {
+    if (open) return;
+    setPairing(null);
+    reset();
+  }, [open, reset]);
 
-  useLayoutEffect(() => () => attempt.current?.abort(), []);
-
-  const { recommended, more } = useMemo(
-    () => pickerWallets(connectors as readonly PickerConnector[]),
-    [connectors],
-  );
-
-  const pending = variables?.connector;
-  const choose = async (wallet: PickerWallet) => {
-    if (isPending || attempt.current) return;
-    setFailed(false);
-    const { connector } = wallet;
-    if (!wallet.pairs) {
-      connect({ connector });
-      return;
-    }
-
-    const controller = new AbortController();
-    attempt.current = controller;
-    setPairing({ wallet, uri: null });
-    const display = (uri: string) => {
-      setPairing({ wallet, uri });
+  const pairingConnector = pairing?.wallet.connector;
+  useEffect(() => {
+    if (!pairingConnector) return;
+    const onMessage = ({ type, data }: { type: string; data?: unknown }) => {
+      if (type !== "display_uri" || typeof data !== "string") return;
+      setPairing((current) =>
+        current?.wallet.connector === pairingConnector ? { ...current, uri: data } : current,
+      );
       if (isMobileUserAgent()) {
-        try {
-          window.location.href = connector.rkDetails?.mobile?.getUri?.(uri) ?? uri;
-        } catch {
-          // Keep the tap link if navigation is blocked. PairingView handles a bad formatter.
-        }
+        const link = pairingConnector.rkDetails?.mobile?.getUri?.(data) ?? data;
+        window.location.href = link;
       }
     };
-    try {
-      await pairWallet(await connector.getProvider(), controller.signal, display, () =>
-        connectAsync({ connector }),
-      );
-    } catch {
-      if (controller.signal.aborted) return;
-      setFailed(true);
-      setPairing(null);
-    } finally {
-      if (attempt.current === controller) attempt.current = null;
-    }
+    pairingConnector.emitter.on("message", onMessage);
+    return () => pairingConnector.emitter.off("message", onMessage);
+  }, [pairingConnector]);
+
+  if (!open) return null;
+
+  const pending = variables?.connector;
+  const choose = (wallet: PickerWallet) => {
+    if (isPending) return;
+    if (wallet.pairs) setPairing({ wallet, uri: null });
+    connect(
+      { connector: wallet.connector },
+      {
+        onError: (failure) => {
+          console.warn(`[wallet-picker] ${wallet.name} did not connect`, failure);
+          setPairing(null);
+        },
+      },
+    );
   };
   const back = () => {
-    attempt.current?.abort();
-    attempt.current = null;
     setPairing(null);
     reset();
   };
@@ -335,7 +356,7 @@ function WalletChooser({ onClose }: OpenPickerProps) {
       type="button"
       className="cd-wallet-picker__row"
       aria-disabled={isPending || undefined}
-      onClick={() => void choose(wallet)}
+      onClick={() => choose(wallet)}
     >
       <WalletIcon wallet={wallet} />
       <span>{wallet.name}</span>
@@ -346,23 +367,19 @@ function WalletChooser({ onClose }: OpenPickerProps) {
   );
 
   return (
-    <PickerDialog title={pairing ? pairing.wallet.name : "Connect wallet"} onClose={onClose}>
-      {pairing ? (
-        <PairingView pairing={pairing} onBack={back} />
-      ) : (
-        <>
-          <div className="cd-wallet-picker__rows">{recommended.map(row)}</div>
-          {more.length > 0 && (
-            <details className="cd-wallet-picker__more">
-              <summary>More wallets</summary>
-              <div className="cd-wallet-picker__rows">
-                {more.map((wallet, i) => row(wallet, recommended.length + i))}
-              </div>
-            </details>
-          )}
-        </>
-      )}
-      {(failed || error) && <p role="alert">Connection failed. Try again.</p>}
-    </PickerDialog>
+    <PickerBoundary onClose={onClose} onFailure={back}>
+      <PickerDialog
+        title={pairing ? pairing.wallet.name : "Connect wallet"}
+        onClose={onClose}
+        firstRef={pairing ? undefined : firstRef}
+      >
+        {pairing ? (
+          <PairingView pairing={pairing} onBack={back} />
+        ) : (
+          <WalletRows connectors={connectors} row={row} />
+        )}
+        {error && <p role="alert">Connection failed. Try again.</p>}
+      </PickerDialog>
+    </PickerBoundary>
   );
 }

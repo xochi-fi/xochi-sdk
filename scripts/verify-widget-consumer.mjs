@@ -343,10 +343,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 const widget = createRequire(import.meta.resolve('@xochi/widget/package.json'));
 const rainbow = createRequire(widget.resolve('@rainbow-me/rainbowkit'));
-assert.equal(rainbow('cuer/package.json').version, '0.0.4');
 const { Cuer } = await import(pathToFileURL(rainbow.resolve('cuer')).href);
 const qr = createElement(Cuer.Root, { value: 'offline', errorCorrection: 'medium' }, createElement(Cuer.Cells));
-assert.match(renderToStaticMarkup(qr), /<svg/);`,
+assert.match(renderToStaticMarkup(qr), /<svg[^>]*>.*<path[^>]+d="M/);`,
 ]);
 console.log(
   run("node", [

@@ -4,8 +4,7 @@
 
 ### Fixed
 
-- Candidate D’s wallet picker offers one retry per opening after a render failure. Trade and its providers stay mounted, and choosing a different wallet can show its QR code while the previous approval is pending.
-- After a failed WalletConnect attempt, RainbowKit’s mobile picker no longer also launches the previous choice’s link. Connecting a different named wallet over WalletConnect clears the saved link for the earlier choice.
+- A render failure in Candidate D’s wallet picker leaves Trade and its providers mounted. The picker offers one retry per opening without repeating the connection request.
 
 ## [0.23.0] - 2027-01-01
 
