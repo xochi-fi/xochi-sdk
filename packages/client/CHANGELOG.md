@@ -4,6 +4,10 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- The trade machine checks each signature reply against its 90-second limit and stops signing at the earliest order deadline. Cancel also discards a signature held between WalletConnect taps. Hosts can use the optional `execute` check `canSend` to withhold the first request before fetch.
+
 ## [0.17.0] - 2026-12-31
 
 ### Added

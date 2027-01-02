@@ -5,6 +5,7 @@ import {
   decideSignPreflight,
   decideExecuteResult,
   executeDeadline,
+  executeDeadlineMs,
   decideExecuteResend,
   mapStatusUpdate,
   mapStatusFrame,
@@ -34,7 +35,7 @@ import {
   type IntentStatus,
 } from "../shared/index.js";
 import type { ExecuteResponse, IntentWebSocketMessage, QuoteResponse } from "./wire.js";
-import { T0, erc3009Pull, intentTypedData, quote } from "./test/session.js";
+import { T0, erc3009Pull, firmLongTailQuote, intentTypedData, quote } from "./test/session.js";
 
 describe("buildQuoteRequest", () => {
   const base = {
@@ -352,24 +353,65 @@ describe("executeDeadline (the earliest deadline a resent execute carries)", () 
     expect(executeDeadline(held)).toBe(expirySec);
   });
 
-  it("is the signed intent's deadline when earlier, decimal string or number", () => {
-    for (const deadline of [expirySec - 20, String(expirySec - 20)]) {
+  it("uses the earlier signed intent deadline in accepted integer formats", () => {
+    for (const deadline of [
+      expirySec - 20,
+      String(expirySec - 20),
+      BigInt(expirySec - 20),
+      "0x" + (expirySec - 20).toString(16),
+    ]) {
       expect(executeDeadline({ ...held, eip712Data: intentTypedData({ deadline }) })).toBe(
         expirySec - 20,
       );
     }
-    // Neither a number nor a decimal string: not a deadline.
-    expect(executeDeadline({ ...held, eip712Data: intentTypedData({ deadline: "soon" }) })).toBe(
-      expirySec,
-    );
   });
+
+  it.each(["soon", "", null, undefined, -1, 0.1, true, [], {}])(
+    "refuses an unreadable signed deadline %j",
+    (deadline) => {
+      expect(executeDeadline({ ...held, eip712Data: intentTypedData({ deadline }) })).toBeNull();
+      const pull = erc3009Pull();
+      expect(
+        executeDeadlineMs({
+          ...held,
+          pullAuthorization: { ...pull, message: { ...pull.message, validBefore: deadline } },
+        }),
+      ).toBeNull();
+    },
+  );
 
   it("is the origin pull's validBefore (ERC-3009) or deadline (Permit2) when earlier", () => {
     const pull = erc3009Pull();
     const erc3009 = { ...pull, message: { ...pull.message, validBefore: expirySec - 30 } };
     expect(executeDeadline({ ...held, pullAuthorization: erc3009 })).toBe(expirySec - 30);
-    const permit2 = { ...pull, message: { deadline: String(expirySec - 40) } };
+    const transfer = { ...erc3009, primaryType: "TransferWithAuthorization" };
+    expect(executeDeadline({ ...held, pullAuthorization: transfer })).toBe(expirySec - 30);
+    const permit = firmLongTailQuote({
+      expiry: expirySec,
+      pullDeadline: expirySec - 40,
+    }).pullAuthorization!;
+    const permit2 = {
+      ...permit,
+      message: { ...permit.message, deadline: String(expirySec - 40), validBefore: 1 },
+    };
     expect(executeDeadline({ ...held, pullAuthorization: permit2 })).toBe(expirySec - 40);
+    for (const [typed, key] of [
+      [erc3009, "validBefore"],
+      [permit2, "deadline"],
+    ] as const) {
+      const bound = expirySec - 45;
+      const message = { ...typed.message, [key]: "0x" + bound.toString(16) };
+      expect(executeDeadlineMs({ ...held, pullAuthorization: { ...typed, message } })).toBe(
+        bound * 1000,
+      );
+    }
+  });
+
+  it("keeps subsecond quote precision until the resend calculation", () => {
+    const expiry = expirySec * 1000 + 500;
+    const served = { ...held, expiry: new Date(expiry).toISOString() };
+    expect(executeDeadlineMs(served)).toBe(expiry);
+    expect(executeDeadline(served)).toBe(expirySec);
   });
 
   it("is null without a quote or a readable expiry, which never resends", () => {

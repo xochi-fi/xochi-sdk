@@ -1590,7 +1590,8 @@ describe("two signatures (origin pull)", () => {
 
   it("re-arms step 2 when the deep-link prompt never comes back", () => {
     const s = new Session(ctx({}, { stepwise: true }));
-    s.quoteWith(pulled());
+    // Retry needs a quote that outlives the 90-second prompt.
+    s.quoteWith({ ...pulled(), expiry: new Date(T0 + 300_000).toISOString() });
     const prompt = signIntent(s);
     s.send({
       type: "SignReplied",
