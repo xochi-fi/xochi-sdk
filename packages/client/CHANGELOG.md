@@ -4,6 +4,8 @@ All notable changes to `@xochi/client` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
 **Every app that calls `execute`, with or without the state machine, should pass the new `canSend` check on the first send.** Without it, `execute` still sends an order that has expired. Example: README, ["Last check before sending"](https://github.com/xochi-fi/xochi-sdk/blob/main/packages/client/README.md#last-check-before-sending).
 
 ### Added

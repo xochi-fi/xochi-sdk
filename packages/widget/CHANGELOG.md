@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+Pins `@xochi/client` 0.18.0, which refuses late signatures and expired orders.
+
 ### Fixed
 
 - After a wallet change, a late Stealth sale result no longer shows in the next wallet.
