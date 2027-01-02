@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- After a wallet change, a late Stealth sale result no longer shows in the next wallet.
+
 ## [0.23.0] - 2027-01-01
 
 ### Added
