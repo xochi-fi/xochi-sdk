@@ -320,6 +320,9 @@ describe("SettlementRegistryClient (anvil)", () => {
       address: oracleAddress,
       abi: ORACLE_ABI,
       functionName: "submitCompliance",
+      // Anvil can estimate a same-second overwrite, then mine with a new
+      // timestamp and expiry. Cover those writes and the first insert (~671k).
+      gas: proofType === PROOF_TYPES.COMPLIANCE ? 800_000n : undefined,
       args: [jurisdictionId, proofType, fakeProof, publicInputsEncoded, providerSetHash],
       chain: foundry,
     });
