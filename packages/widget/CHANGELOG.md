@@ -7,6 +7,7 @@ Pins `@xochi/client` 0.18.0, which refuses late signatures and expired orders.
 ### Fixed
 
 - After a wallet change, a late Stealth sale result no longer shows in the next wallet.
+- A quote refused as too large offers no smaller amount when its USD limit is above $1 million. The widget used to ignore that limit and size the amount from the token limit alone. A zk.money send still uses its own 4,900 DAI cap.
 
 ## [0.23.0] - 2027-01-01
 
